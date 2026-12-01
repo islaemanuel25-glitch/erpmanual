@@ -77,9 +77,7 @@ import { vigenciasDeUbicaciones } from "@/lib/semanaOperativa/semanaOperativaSer
 import { relacionesDelDeposito } from "@/lib/transferencias/relacionesDelDeposito";
 import { destinosDeTransferencia } from "@/lib/transferencias/destinosDeTransferencia";
 import { resolverLocalPedido } from "@/lib/finanzas/alcanceFinanciero";
-
-/** `YYYY-MM-DD`, que es la forma en la que `periodoDePago` compara. */
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
+import { leerRangoElegido } from "@/lib/finanzas/periodoFinanciero";
 
 /**
  * LO QUE VIAJA DE CADA TRANSFERENCIA.
@@ -196,13 +194,16 @@ export async function GET(req) {
     const unidad = UNIDADES[unidadPedida] ? unidadPedida : UNIDADES.SEMANA;
 
     // El chip "Otro": dos fechas elegidas a mano. Solo se acepta si las DOS son
-    // ISO y están en orden; una sola no es un rango y al revés tampoco.
-    const desdePedido = searchParams.get("desde") || "";
-    const hastaPedido = searchParams.get("hasta") || "";
-    const rangoFijo =
-      ISO.test(desdePedido) && ISO.test(hastaPedido) && desdePedido <= hastaPedido
-        ? { desde: desdePedido, hasta: hastaPedido }
-        : null;
+    // días que existen y están en orden; una sola no es un rango y al revés
+    // tampoco. Lo lee la misma función que Finanzas: hasta el 2026-12-01 acá se
+    // miraba solo la forma, y un 2026-13-01 llegaba a Prisma como fecha
+    // inválida —500 con la consulta entera en el mensaje— y un 2026-02-31 se
+    // corría al 3 de marzo y contestaba 200 sobre un período que no existe.
+    const rangoLeido = leerRangoElegido({
+      desde: searchParams.get("desde"),
+      hasta: searchParams.get("hasta"),
+    });
+    const rangoFijo = rangoLeido.rango || null;
 
     // ── QUIÉN SOY: DEPÓSITO O LOCAL ────────────────────────────────────────
     //
@@ -362,10 +363,7 @@ export async function GET(req) {
     // la semana y la pantalla mostraba un período distinto del elegido.
     const esOtro = unidadPedida === "OTRO";
     if (esOtro && localPedido && !rangoFijo) {
-      return NextResponse.json(
-        { ok: false, error: "Para «Otro» hacen falta las dos fechas, desde y hasta, en orden." },
-        { status: 400 }
-      );
+      return NextResponse.json({ ok: false, error: rangoLeido.error }, { status: 400 });
     }
     const otroDelLocal = esOtro && localPedido ? rangoFijo : null;
     const desplazamiento = otroDelLocal ? null : Math.min(0, desplazamientoPedido);
