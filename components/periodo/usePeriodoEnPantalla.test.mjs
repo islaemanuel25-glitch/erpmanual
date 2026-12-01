@@ -117,7 +117,18 @@ const PASADAS_DEL_CALENDARIO_VIEJO = [
   "app/modulos/auditoria-pos-ventas/balances/page.jsx",
   "app/modulos/clientes/analytics/page.jsx",
   "app/modulos/reportes-ventas/page.jsx",
+  "app/modulos/transferencias/page.jsx",
 ];
+
+test("reiniciar vuelve a la semana en curso desde cualquier lado", async () => {
+  const { desmontar } = await montar();
+  const enCurso = ultimo.periodo.rango;
+  await act(async () => ultimo.fijarRango("2026-01-01", "2026-01-31"));
+  await act(async () => ultimo.reiniciar());
+  assert.equal(ultimo.selector.ctx.unidad, "SEMANA");
+  assert.deepEqual(ultimo.periodo.rango, enCurso);
+  await desmontar();
+});
 
 test("volver del detalle con un rango exacto deja el selector en «Otro» con ese rango", async () => {
   const { raiz, desmontar } = await montar();

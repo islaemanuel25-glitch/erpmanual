@@ -47,7 +47,6 @@ import SinPermisos from "@/components/auth/SinPermisos";
 
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
-import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import SunmiSelectAdv from "@/components/sunmi/SunmiSelectAdv";
 
@@ -59,8 +58,8 @@ import ReporteTransferenciasPorDestino from "@/components/transferencias/Reporte
 import TableroMovil from "@/components/transferencias/TableroMovil";
 import useEsEscritorio from "@/hooks/useEsEscritorio";
 import { RUTA_CUENTA } from "@/lib/transferencias/contextoDelTablero";
-
-const TZ_AR = "America/Argentina/Cordoba";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
 
 // Estados OFRECIDOS como filtro. "Confirmando" y "Cancelando" son transitorios
 // (viven dentro de una transacción) y no se ofrecen; "Pendiente" es el default
@@ -188,8 +187,7 @@ function normalizarColumnas(guardado) {
 }
 
 // `fechaHoraAR` viene del helper único (import arriba). Antes había acá un
-// wrapper con el mismo nombre; se sacó. `TZ_AR` se conserva porque el filtro de
-// día de más abajo lo sigue usando.
+// wrapper con el mismo nombre; se sacó.
 
 // Cantidades: enteros sin decimales, fraccionarios con hasta 3 útiles (la escala
 // física de StockLocal).
@@ -235,22 +233,6 @@ function claseDiferencia(n) {
 function getScrollEl() {
   if (typeof document === "undefined") return null;
   return document.querySelector("main");
-}
-
-// Fecha de hoy en Argentina como YYYY-MM-DD (sin tocar UTC). Misma función que
-// usa Ventas: el día lo define TZ_AR, no el reloj del dispositivo, así que un
-// equipo con la zona mal configurada no corre el período un día.
-function hoyArgentinaISO() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: TZ_AR,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const y = parts.find((p) => p.type === "year")?.value;
-  const m = parts.find((p) => p.type === "month")?.value;
-  const d = parts.find((p) => p.type === "day")?.value;
-  return `${y}-${m}-${d}`;
 }
 
 const RESUMEN_VACIO = {
@@ -306,8 +288,11 @@ export default function TransferenciasPage() {
 
   const [items, setItems] = useState([]);
   const [estado, setEstado] = useState("");
-  const [fechaDesde, setFechaDesde] = useState(hoyArgentinaISO);
-  const [fechaHasta, setFechaHasta] = useState(hoyArgentinaISO);
+  // El período: el selector de fechas de Tesorería, arrancando en la semana en
+  // curso (Emanuel, 2026-11-30). Antes: Desde / Hasta en el día de hoy. Sigue
+  // consultando solo con «Generar reporte», como antes.
+  const { periodo, selector, fijarRango, reiniciar } = usePeriodoEnPantalla();
+  const { desde: fechaDesde, hasta: fechaHasta } = periodo.rango;
 
   // Interruptor del flujo manual. Mientras sea false no se consulta la API y no
   // se renderiza ningún resultado: solo el mensaje inicial.
@@ -494,8 +479,8 @@ export default function TransferenciasPage() {
     }
 
     if (over) {
-      if (over.fechaDesde != null) setFechaDesde(over.fechaDesde);
-      if (over.fechaHasta != null) setFechaHasta(over.fechaHasta);
+      // Volviendo del detalle, el selector queda en «Otro» con el rango exacto.
+      if (over.fechaDesde != null && over.fechaHasta != null) fijarRango(over.fechaDesde, over.fechaHasta);
       if (over.estado != null) setEstado(over.estado);
     }
 
@@ -511,8 +496,7 @@ export default function TransferenciasPage() {
   // hay un reporte que limpiar.
   const limpiar = () => {
     setEstado("");
-    setFechaDesde(hoyArgentinaISO());
-    setFechaHasta(hoyArgentinaISO());
+    reiniciar();
     setReporteGenerado(false);
     setFiltrosVigentes(null);
     setItems([]);
@@ -577,28 +561,13 @@ export default function TransferenciasPage() {
         </div>
 
         {/* Misma grilla que Ventas: 2 columnas en móvil, 4 en lg, alineadas al
-            pie. Los tres primeros huecos son Desde / Hasta / tercer filtro y el
-            cuarto es el botón que genera. Acá el tercer filtro es Estado; en
-            Ventas es Forma de pago. */}
+            pie. Los dos primeros huecos son el período, después el tercer
+            filtro y el botón que genera. Acá el tercer filtro es Estado; en
+            Ventas es Forma de pago. Esta pantalla es solo de escritorio: el
+            selector va compacto. */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 items-end">
-          <div>
-            <label className="text-[11px] sunmi-text-muted mb-1 block">Desde</label>
-            <SunmiInput
-              type="date"
-              value={fechaDesde}
-              onChange={(e) => setFechaDesde(e.target.value)}
-              className="!border !border-[var(--pos-link)]"
-            />
-          </div>
-
-          <div>
-            <label className="text-[11px] sunmi-text-muted mb-1 block">Hasta</label>
-            <SunmiInput
-              type="date"
-              value={fechaHasta}
-              onChange={(e) => setFechaHasta(e.target.value)}
-              className="!border !border-[var(--pos-link)]"
-            />
+          <div className="col-span-2">
+            <SelectorDePeriodo {...selector} tamano="compacto" />
           </div>
 
           <div className="col-span-2 lg:col-span-1 relative">

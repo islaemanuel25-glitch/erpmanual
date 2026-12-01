@@ -72,5 +72,12 @@ export default function usePeriodoEnPantalla({ unidadInicial = UNIDADES.SEMANA }
     setDesplazamiento(0);
   };
 
-  return { periodo, selector, fijarRango };
+  /** Volver a como arrancó la pantalla: el período en curso de la unidad inicial. */
+  const reiniciar = () => {
+    setUnidad(unidadInicial);
+    setDesplazamiento(0);
+    setRangoElegido(null);
+  };
+
+  return { periodo, selector, fijarRango, reiniciar };
 }
