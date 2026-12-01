@@ -107,6 +107,19 @@ test("Historial y Pendientes en la compu: el selector de Tesorería y no Desde /
   }
 });
 
+// Las pantallas que tenían Desde / Hasta con el calendario del navegador y
+// pasaron al selector de Tesorería. Se suman acá a medida que se pasan.
+const PASADAS_DEL_CALENDARIO_VIEJO = ["app/modulos/compras-proveedor/ganancia/page.jsx"];
+
+test("las pantallas pasadas del calendario viejo dibujan el selector y no vuelven a Desde / Hasta", () => {
+  for (const ruta of PASADAS_DEL_CALENDARIO_VIEJO) {
+    const codigo = sinComentarios(readFileSync(ruta, "utf8"));
+    assert.ok(codigo.includes("<SelectorDePeriodo"), `${ruta} no dibuja el selector`);
+    assert.ok(codigo.includes("usePeriodoEnPantalla("), `${ruta} no usa usePeriodoEnPantalla`);
+    assert.ok(!codigo.includes('type="date"'), `${ruta} volvió al calendario del navegador`);
+  }
+});
+
 test("las dos pantallas de Compras usan el selector de Tesorería y no arman el período a mano", () => {
   for (const ruta of ["app/modulos/compras-proveedor/recepcion/page.jsx", "app/modulos/compras-proveedor/pendientes/page.jsx"]) {
     const codigo = sinComentarios(readFileSync(ruta, "utf8"));

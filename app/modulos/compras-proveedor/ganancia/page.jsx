@@ -7,7 +7,6 @@ import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiHeader from "@/components/sunmi/SunmiHeader";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiBackButton from "@/components/sunmi/SunmiBackButton";
-import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiPanel from "@/components/sunmi/SunmiPanel";
 import SunmiTable from "@/components/sunmi/SunmiTable";
 import SunmiTableRow from "@/components/sunmi/SunmiTableRow";
@@ -17,6 +16,9 @@ import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelec
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
 import SinPermisos from "@/components/auth/SinPermisos";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 
 function formatFecha(f) {
   if (!f) return "-";
@@ -27,23 +29,16 @@ function formatFecha(f) {
   });
 }
 
-function defaultDesde() {
-  const d = new Date();
-  d.setDate(d.getDate() - 30);
-  return d.toISOString().slice(0, 10);
-}
-
-function defaultHasta() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 export default function GananciaComprasPage() {
   const router = useRouter();
   const { perfil } = useUser();
   const { loading: loadingCtx, needsContexto } = useContextoActivo();
+  const desdeMd = useDesdeMd();
 
-  const [desde, setDesde] = useState(defaultDesde);
-  const [hasta, setHasta] = useState(defaultHasta);
+  // El selector de fechas de Tesorería, arrancando en la semana en curso
+  // (Emanuel, 2026-11-30). Antes: Desde / Hasta con los últimos 30 días.
+  const { periodo, selector } = usePeriodoEnPantalla();
+  const { desde, hasta } = periodo.rango;
   const [proveedorId, setProveedorId] = useState("");
   const [proveedores, setProveedores] = useState([]);
 
@@ -80,9 +75,12 @@ export default function GananciaComprasPage() {
     }
   };
 
+  // Se consulta sola al cambiar el período o el proveedor, como Tesorería: con
+  // el selector ya no hay fechas a medio cargar que esperen un «Buscar».
   useEffect(() => {
     buscar();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [desde, hasta, proveedorId]);
 
   if (!perfil || loadingCtx) return null;
   if (needsContexto) {
@@ -107,23 +105,8 @@ export default function GananciaComprasPage() {
         {/* Filtros */}
         <SunmiPanel className="ring-2 ring-inset sunmi-ring shadow-sm mb-4">
           <div className="flex flex-wrap items-end gap-3">
-            <div>
-              <label className="block text-xs sunmi-text-muted mb-1">Desde</label>
-              <SunmiInput
-                type="date"
-                value={desde}
-                onChange={(e) => setDesde(e.target.value)}
-                className="!border !border-[var(--pos-link)]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs sunmi-text-muted mb-1">Hasta</label>
-              <SunmiInput
-                type="date"
-                value={hasta}
-                onChange={(e) => setHasta(e.target.value)}
-                className="!border !border-[var(--pos-link)]"
-              />
+            <div className="w-full">
+              <SelectorDePeriodo {...selector} tamano={desdeMd ? "compacto" : "normal"} />
             </div>
             <div className="min-w-[180px]">
               <label className="block text-xs sunmi-text-muted mb-1">Proveedor</label>
@@ -140,14 +123,7 @@ export default function GananciaComprasPage() {
                 ))}
               </SunmiSelectAdv>
             </div>
-            <SunmiButton
-              color="amber"
-              onClick={buscar}
-              disabled={loading}
-              className="!border !border-[var(--pos-link)]"
-            >
-              {loading ? "Buscando..." : "Buscar"}
-            </SunmiButton>
+            {loading && <span className="text-xs sunmi-text-muted">Buscando...</span>}
           </div>
         </SunmiPanel>
 
