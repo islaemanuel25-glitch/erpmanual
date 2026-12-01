@@ -38,10 +38,13 @@
 
 import { Check, Pencil } from "lucide-react";
 
-import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
-import SunmiSeparator from "@/components/sunmi/SunmiSeparator";
-import SunmiLinkButton from "@/components/sunmi/SunmiLinkButton";
+import {
+  CantidadDestacada,
+  CLASE_ACCION_CORREGIR,
+  FilaRevisada,
+  TarjetaDeRevision,
+} from "@/components/revision/PiezasDeRevision";
 import SunmiAccionRapida, { TEXTO_COINCIDE } from "@/components/sunmi/SunmiAccionRapida";
 import { formatearMoneda } from "@/lib/moneda";
 import { renglonesDeLaTarjeta } from "@/lib/compras-proveedor/tarjetaDeRecepcion";
@@ -67,9 +70,6 @@ import {
 // "Dejás tu precio" cuando esa decisión está sobre algo que no coincide
 // (`dejaSuPrecio`, Pablo #337): sin eso, una tarjeta en "Coincide" o en alerta
 // contaría otra cosa que lo que se decidió.
-
-/** La clase de "Corregir", la misma que usa la tarjeta de transferencias. */
-const CLASE_CORREGIR = "sunmi-btn-accent-suave";
 
 // "✓ Coincide" es la acción rápida del kit, la de la tarjeta de transferencias
 // (Emanuel, 2026-10-26): acá era un `SunmiLinkButton` que se veía como una
@@ -168,27 +168,22 @@ export default function TarjetaLineaFactura({
   // y scrollear un documento. Lo que la colapsa es el toque de la persona, no
   // el cálculo.
   if (resuelta) {
+    // Tocarla la vuelve a abrir, que es de donde sale "Desmarcar". Es
+    // `FilaRevisada`, la MISMA pieza que la tarjeta colapsada de la recepción
+    // de una transferencia (2026-12-01: antes era una copia a mano).
     return (
-      <SunmiCard className="p-2" data-linea-factura={fila?.producto || fila?.lineaId}>
-        {/* Tocarla la vuelve a abrir, que es de donde sale "Desmarcar". Mismo
-            gesto que la tarjeta colapsada de la recepción de una transferencia:
-            la lista queda atrás y cerrar es un gesto, no una decisión. */}
-        <SunmiLinkButton
-          onClick={() => onCorregir?.(fila)}
-          aria-label={`Ver ${fila?.producto || "este producto"}`}
-          className="block w-full text-left no-underline"
-        >
-        <div className="flex items-center gap-2">
-          <Check size={16} aria-hidden="true" className="shrink-0 sunmi-text-success" />
-          <span className="min-w-0 flex-auto truncate text-sm2 sunmi-text-strong text-left">
-            {fila?.producto || fila?.textoCrudo || "Sin nombre"}
-          </span>
-          {/* El MISMO número que el pie de la tarjeta abierta: es la misma
-              tarjeta, y decir el neto acá y el total con impuestos allá haría
-              que el renglón cambiara de valor al tocarlo. */}
-          {/* «No vino» (2026-10-26): una persona lo sacó del papel desde la
-              hoja de Corregir. El mismo renglón, con la palabra en lugar del
-              número: ni stock ni costo. Tocarlo abre la hoja, que lo deshace. */}
+      <FilaRevisada
+        data-linea-factura={fila?.producto || fila?.lineaId}
+        onTocar={() => onCorregir?.(fila)}
+        ariaLabel={`Ver ${fila?.producto || "este producto"}`}
+        icono={<Check size={16} aria-hidden="true" className="shrink-0 sunmi-text-success" />}
+        nombre={fila?.producto || fila?.textoCrudo || "Sin nombre"}
+        // El MISMO número que el pie de la tarjeta abierta: es la misma
+        // tarjeta, y decir el neto acá y el total con impuestos allá haría que
+        // el renglón cambiara de valor al tocarlo. «No vino» (2026-10-26): una
+        // persona lo sacó del papel desde la hoja de Corregir; la palabra en
+        // lugar del número. Tocarlo abre la hoja, que lo deshace.
+        derecha={
           <span className="shrink-0 whitespace-nowrap tabular-nums text-sm2 sunmi-text-strong">
             {fila?.noVino ? (
               "No vino"
@@ -199,9 +194,8 @@ export default function TarjetaLineaFactura({
               </>
             )}
           </span>
-        </div>
-        </SunmiLinkButton>
-      </SunmiCard>
+        }
+      />
     );
   }
 
@@ -236,16 +230,16 @@ export default function TarjetaLineaFactura({
       ? ""
       : "sunmi-state-warning";
 
+  // La forma es `TarjetaDeRevision`, la MISMA pieza que dibuja la recepción
+  // de una transferencia (2026-12-01: antes era una copia a mano de sus
+  // clases). Lo propio de la factura va en sus ranuras.
   return (
-    <SunmiCard
-      className={`p-4 space-y-3 ${tono}`.trimEnd()}
+    <TarjetaDeRevision
+      tono={tono}
       data-linea-factura={fila?.producto || fila?.lineaId}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-md2 font-semibold sunmi-text-strong break-words">
-            {fila?.producto || fila?.textoCrudo || "Sin nombre"}
-          </p>
+      nombre={fila?.producto || fila?.textoCrudo || "Sin nombre"}
+      debajo={
+        <>
 
           {/* Mauro #298: un bloque que puede haberse leído corrido una fila y
               no se pudo acomodar con el pedido. Se dice acá, arriba, antes que
@@ -311,11 +305,7 @@ export default function TarjetaLineaFactura({
                   "Enviado" de la tarjeta de transferencias: rótulo chico en
                   gris y el número en acento, que es el dato que se cotejа
                   contra el papel. */}
-              <p className="flex items-baseline gap-x-2 flex-wrap break-words">
-                <span className="text-xs sunmi-text-muted shrink-0">{sinPapel ? "Llegó" : "Factura"}</span>
-                <span className="min-w-0 whitespace-nowrap text-base2 font-semibold tabular-nums sunmi-text-accent">
-                  {renglones.cantidad ?? "—"}
-                </span>
+              <CantidadDestacada rotulo={sinPapel ? "Llegó" : "Factura"} cantidad={renglones.cantidad ?? "—"}>
                 {/* De dónde salió ese número, cuando no es el del papel. Sin
                     esto, quien coteja ve 8 donde el papel dice 80 y no sabe si
                     la pantalla se equivocó. */}
@@ -332,7 +322,7 @@ export default function TarjetaLineaFactura({
                     {faltan > 0 ? `falta ${fmtCant(faltan)}` : `sobra ${fmtCant(-faltan)}`}
                   </span>
                 )}
-              </p>
+              </CantidadDestacada>
 
               {/* ── LÍNEA 2 · PAPEL ──────────────────────────────────────
                   Lo que el proveedor cobra por UNA unidad de compra, con el
@@ -406,25 +396,17 @@ export default function TarjetaLineaFactura({
               )}
             </>
           )}
-        </div>
-
-        {/* ── "✓ COINCIDE" ARRIBA A LA DERECHA ────────────────────────────
-            La misma esquina fija que la tarjeta de transferencias: el caso
-            feliz en un toque, sin abrir nada. Se ofrece solo cuando el cálculo
-            no encontró diferencias — ofrecerlo sobre algo que no coincide
-            invita a cerrar sin mirar, que es justo lo que tiene que evitar.
-
-            ── ACÁ ESTABAN EL TACHADO Y "YA DECIDIDO", Y SE FUERON ────────
-            Eran dos bloques de precio sin rótulo, en la misma esquina, que se
-            turnaban. El tachado ponía el costo del ERP arriba y el del papel
-            abajo en warning; "Ya decidido" ponía el número que quedó. Los dos
-            decían en gris y chico lo que ahora dicen las líneas Papel y ERP con
-            su nombre al lado, y el tachado además afirmaba que algo se
-            reemplazó cuando la decisión todavía no se tomó.
-
-            La decisión de precio no se movió: sigue viviendo en la hoja de
-            Corregir, con los mismos dos caminos. */}
-        {!esNoPedida && !sinVincular && estado === ESTADO_LINEA.COINCIDE && (
+        </>
+      }
+      // ── "✓ COINCIDE" ARRIBA A LA DERECHA ──────────────────────────────
+      // La misma esquina fija que la tarjeta de transferencias: el caso feliz
+      // en un toque, sin abrir nada. Se ofrece solo cuando el cálculo no
+      // encontró diferencias — ofrecerlo sobre algo que no coincide invita a
+      // cerrar sin mirar. (Acá estaban el tachado y «Ya decidido»: los dos
+      // decían lo que ahora dicen las líneas Papel y ERP con su nombre al
+      // lado. La decisión de precio sigue en la hoja de Corregir.)
+      accionArriba={
+        !esNoPedida && !sinVincular && estado === ESTADO_LINEA.COINCIDE ? (
           <SunmiAccionRapida
             onClick={() => onCoincide?.(fila)}
             disabled={guardando}
@@ -436,44 +418,33 @@ export default function TarjetaLineaFactura({
           >
             {TEXTO_COINCIDE}
           </SunmiAccionRapida>
-        )}
-      </div>
-
-      <SunmiSeparator />
-
-      {/* ── EL PIE: LA ACCIÓN A LA IZQUIERDA, EL TOTAL A LA DERECHA ──────
-          Las dos esquinas fijas de la tarjeta de transferencias, copiadas.
-
-          ── Y AHORA CON RÓTULO, PORQUE EL NÚMERO CAMBIÓ DE BASE ──────────
-          Acá decía `fila.subtotal` —el subtotal IMPRESO, o sea el neto— sin
-          rótulo, y arriba el renglón "Papel" muestra el costo CON los
-          impuestos del pie adentro. Dos bases en la misma tarjeta: sobre el
-          pedido 246 se leía "Papel $21.790,88 / pack" y abajo "$17.573,34",
-          que es el mismo importe dividido por 1,24.
-
-          El número pasa a ser el total en la base del "Papel" y lleva su
-          nombre al lado, con el mismo rótulo chico que ya usan "Factura",
-          "Papel" y "ERP". El cálculo vive en `tarjetaDeRecepcion.js` con sus
-          candados. */}
-      <div className="flex items-center justify-between gap-3">
+        ) : null
+      }
+      // ── EL PIE: CORREGIR A LA IZQUIERDA, EL TOTAL A LA DERECHA ────────
+      // El total va en la base del renglón "Papel" y con su rótulo: antes era
+      // el subtotal impreso (el neto) sin rótulo, y con el "Papel" con
+      // impuestos arriba la tarjeta mostraba dos bases (pedido 246). El
+      // cálculo vive en `tarjetaDeRecepcion.js` con sus candados.
+      accionAbajo={
         <SunmiButton
           type="button"
           onClick={() => onCorregir?.(fila)}
           disabled={guardando}
-          className={`shrink-0 ${CLASE_CORREGIR}`}
+          className={`shrink-0 ${CLASE_ACCION_CORREGIR}`}
         >
           {TEXTO_CORREGIR}
         </SunmiButton>
-
-        {renglones.total !== null && (
+      }
+      alPie={
+        renglones.total !== null ? (
           <span className="shrink-0 flex items-baseline gap-2">
             <span className="text-xs sunmi-text-muted shrink-0">Total</span>
             <span className="whitespace-nowrap tabular-nums text-lg2 font-semibold sunmi-text-strong">
               {formatearMoneda(renglones.total)}
             </span>
           </span>
-        )}
-      </div>
-    </SunmiCard>
+        ) : null
+      }
+    />
   );
 }
