@@ -10,7 +10,9 @@ import {
 } from "@/lib/reportes-ventas/returnParams";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
-import SunmiInput from "@/components/sunmi/SunmiInput";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 import SunmiSelectAdv from "@/components/sunmi/SunmiSelectAdv";
 import SunmiTable from "@/components/sunmi/SunmiTable";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
@@ -19,8 +21,6 @@ import { ShoppingCart, Banknote, Scissors, Wallet, TrendingUp } from "lucide-rea
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
 import SinPermisos from "@/components/auth/SinPermisos";
-
-const TZ_AR = "America/Argentina/Cordoba";
 
 function formatPrecio(n) {
   return Number(n).toLocaleString("es-AR", {
@@ -38,26 +38,10 @@ function formatCantidad(n) {
   return num.toLocaleString("es-AR", { maximumFractionDigits: 3 });
 }
 
-// Fecha de hoy en Argentina como YYYY-MM-DD (sin tocar UTC).
-function hoyArgentinaISO() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: TZ_AR,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const y = parts.find((p) => p.type === "year")?.value;
-  const m = parts.find((p) => p.type === "month")?.value;
-  const d = parts.find((p) => p.type === "day")?.value;
-  return `${y}-${m}-${d}`;
-}
-
 // Formatea una fecha ISO (o Date) en hora argentina, ej: 13/05/2026 21:35
 function formatFechaHoraAR(iso) {
   if (!iso) return "";
   const d = iso instanceof Date ? iso : new Date(iso);
-  // Ya declaraba la zona; le faltaba `hour12: false`. `TZ_AR` se conserva porque
-  // el filtro de día de más abajo lo sigue usando.
   return fechaHoraAR(d, { vacio: "" });
 }
 
@@ -76,8 +60,12 @@ export default function ReportesVentasPage() {
   const { loading: loadingCtx, contexto, needsContexto } = useContextoActivo();
 
   // Filtros
-  const [fechaDesde, setFechaDesde] = useState("");
-  const [fechaHasta, setFechaHasta] = useState("");
+  // El período: el selector de fechas de Tesorería, arrancando en la semana en
+  // curso (Emanuel, 2026-11-30). Antes: Desde / Hasta en el día de hoy. Sigue
+  // generando el reporte solo con «Generar Reporte», como antes.
+  const desdeMd = useDesdeMd();
+  const { periodo, selector, fijarRango } = usePeriodoEnPantalla();
+  const { desde: fechaDesde, hasta: fechaHasta } = periodo.rango;
   const [formaPago, setFormaPago] = useState("");
 
   // Datos
@@ -109,17 +97,6 @@ export default function ReportesVentasPage() {
   // Se anota para que no vuelva: si alguien necesita ver una operación interna,
   // la pregunta correcta no es "cómo la muestro en el listado comercial" sino
   // "qué le falta al módulo de Transferencias".
-
-  // Fecha por defecto = hoy, SALVO que volvamos con contexto (query params con
-  // fechas válidas): en ese caso no pisamos, la hidratación las restaura.
-  useEffect(() => {
-    const ctx = parseReturnParams(searchParams);
-    if (ctx.fechaDesde && ctx.fechaHasta) return;
-    const hoy = hoyArgentinaISO();
-    setFechaDesde(hoy);
-    setFechaHasta(hoy);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Hidratación desde el contexto de retorno (UNA sola vez). Reconstruye el reporte
   // automáticamente cuando los params son válidos; sin params, flujo manual normal.
@@ -233,8 +210,8 @@ export default function ReportesVentasPage() {
     }
 
     if (over) {
-      if (over.fechaDesde != null) setFechaDesde(over.fechaDesde);
-      if (over.fechaHasta != null) setFechaHasta(over.fechaHasta);
+      // Volviendo del detalle, el selector queda en «Otro» con el rango exacto.
+      if (over.fechaDesde != null && over.fechaHasta != null) fijarRango(over.fechaDesde, over.fechaHasta);
       if (over.formaPago != null) setFormaPago(over.formaPago);
       if (over.vista != null) setVista(over.vista);
     }
@@ -306,24 +283,9 @@ export default function ReportesVentasPage() {
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 items-end">
-          <div>
-            <label className="text-[11px] sunmi-text-muted mb-1 block">Desde</label>
-            <SunmiInput
-              type="date"
-              value={fechaDesde}
-              onChange={(e) => setFechaDesde(e.target.value)}
-              className="!border !border-[var(--pos-link)]"
-            />
-          </div>
-
-          <div>
-            <label className="text-[11px] sunmi-text-muted mb-1 block">Hasta</label>
-            <SunmiInput
-              type="date"
-              value={fechaHasta}
-              onChange={(e) => setFechaHasta(e.target.value)}
-              className="!border !border-[var(--pos-link)]"
-            />
+          {/* El período ocupa el lugar que tenían Desde y Hasta. */}
+          <div className="col-span-2">
+            <SelectorDePeriodo {...selector} tamano={desdeMd ? "compacto" : "normal"} />
           </div>
 
           <div className="col-span-2 lg:col-span-1 relative">

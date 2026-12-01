@@ -116,7 +116,17 @@ const PASADAS_DEL_CALENDARIO_VIEJO = [
   "app/modulos/auditoria-pos-ventas/productos/page.jsx",
   "app/modulos/auditoria-pos-ventas/balances/page.jsx",
   "app/modulos/clientes/analytics/page.jsx",
+  "app/modulos/reportes-ventas/page.jsx",
 ];
+
+test("volver del detalle con un rango exacto deja el selector en «Otro» con ese rango", async () => {
+  const { raiz, desmontar } = await montar();
+  await act(async () => ultimo.fijarRango("2026-10-03", "2026-10-09"));
+  assert.equal(ultimo.selector.ctx.unidad, "OTRO");
+  assert.deepEqual(ultimo.periodo.rango, { desde: "2026-10-03", hasta: "2026-10-09" });
+  assert.ok(raiz.textContent.includes("Período elegido"));
+  await desmontar();
+});
 
 test("las pantallas pasadas del calendario viejo dibujan el selector y no vuelven a Desde / Hasta", () => {
   for (const ruta of PASADAS_DEL_CALENDARIO_VIEJO) {

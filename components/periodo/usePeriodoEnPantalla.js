@@ -60,5 +60,17 @@ export default function usePeriodoEnPantalla({ unidadInicial = UNIDADES.SEMANA }
     onAdelante: () => setDesplazamiento((d) => Math.min(0, d + 1)),
   };
 
-  return { periodo, selector };
+  /**
+   * Volver a un rango exacto que viene de afuera —el regreso desde el detalle
+   * de una venta trae desde y hasta en la URL—: queda como «Otro» con ese
+   * rango, que es lo único que se puede afirmar de dos fechas sueltas.
+   */
+  const fijarRango = (desde, hasta) => {
+    if (!desde || !hasta) return;
+    setRangoElegido({ desde, hasta });
+    setUnidad(CLAVE_OTRO);
+    setDesplazamiento(0);
+  };
+
+  return { periodo, selector, fijarRango };
 }
