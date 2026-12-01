@@ -19,7 +19,8 @@ const celular = pagina.slice(pagina.indexOf("function PendientesCelular"));
 
 test("P1 · el celular usa las piezas de Recibir y no los filtros viejos", () => {
   assert.ok(pagina.indexOf("function PendientesCelular") > 0, "falta la versión del celular");
-  for (const pieza of ["<TarjetaPorEntrar", "<ChipsDePeriodo", "<NavegadorDePeriodo", "<SunmiInput", "<DiaDePedidos", "<SunmiPantallaDeTrabajo", "<SunmiBackButton"]) {
+  // El período es el selector estándar de Tesorería, el mismo que Recibir.
+  for (const pieza of ["<TarjetaPorEntrar", "<SelectorDePeriodo", "<SunmiInput", "<DiaDePedidos", "<SunmiPantallaDeTrabajo", "<SunmiBackButton"]) {
     assert.ok(celular.includes(pieza), `el celular no usa ${pieza}`);
   }
   for (const viejo of ["<FiltrosPedidosProveedor", "<ListadoPedidosProveedor", "<SunmiHeader", "fechaDesde", "proveedorId"]) {

@@ -32,10 +32,9 @@ import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import SunmiBackButton from "@/components/sunmi/SunmiBackButton";
 import SunmiPantallaDeTrabajo from "@/components/sunmi/SunmiPantallaDeTrabajo";
 
-import ChipsDePeriodo, { CLAVE_OTRO } from "@/components/transferencias/ChipsDePeriodo";
-import NavegadorDePeriodo from "@/components/transferencias/NavegadorDePeriodo";
-import { UNIDADES, caeEnElPeriodo } from "@/lib/transferencias/periodoDePago";
-import { descripcionDelPeriodo } from "@/lib/transferencias/descripcionDelPeriodo";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
+import { caeEnElPeriodo } from "@/lib/transferencias/periodoDePago";
 
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
@@ -189,18 +188,8 @@ function PendientesCelular() {
   useAccionDePagina(() => <SunmiBackButton href="/modulos/compras" />, []);
 
   // Arranca en Semana, igual que Recibir mercadería.
-  const [unidad, setUnidad] = useState(UNIDADES.SEMANA);
-  const [desplazamiento, setDesplazamiento] = useState(0);
+  const { periodo, selector } = usePeriodoEnPantalla();
   const [busqueda, setBusqueda] = useState("");
-
-  const periodo = useMemo(
-    () =>
-      descripcionDelPeriodo({
-        unidad: unidad === CLAVE_OTRO ? UNIDADES.SEMANA : unidad,
-        desplazamiento,
-      }),
-    [unidad, desplazamiento]
-  );
 
   // La misma consulta que Recibir, con los estados de esta pantalla. El
   // período y el texto se aplican en el cliente sobre esta lista, igual que
@@ -248,22 +237,7 @@ function PendientesCelular() {
         }
         antesDeLista={
           <>
-            <ChipsDePeriodo
-              valor={unidad}
-              onCambiar={(u) => {
-                setUnidad(u);
-                setDesplazamiento(0);
-              }}
-            />
-
-            <NavegadorDePeriodo
-              titulo={periodo.titulo}
-              subtitulo={periodo.subtitulo}
-              puedeRetroceder
-              puedeAvanzar={desplazamiento < 0}
-              onAtras={() => setDesplazamiento((d) => d - 1)}
-              onAdelante={() => setDesplazamiento((d) => Math.min(0, d + 1))}
-            />
+            <SelectorDePeriodo {...selector} />
 
             <SunmiInput
               type="text"

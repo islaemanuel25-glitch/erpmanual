@@ -1,0 +1,105 @@
+// EL SELECTOR DE FECHA DE TESORERÍA EN LAS PANTALLAS QUE FILTRAN EN EL CLIENTE.
+//
+//   node --import ./scripts/alias-loader.mjs --test components/periodo/usePeriodoEnPantalla.test.mjs
+//
+// Recibir mercadería y Pedidos pendientes dibujan `SelectorDePeriodo` con lo que
+// arma `usePeriodoEnPantalla`. Se monta de verdad y se toca como lo hace la
+// persona: el defecto que esto cierra era de comportamiento —tocar "Otro"
+// marcaba el chip y la lista seguía en la semana—, y leyendo el código no se ve.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/", pretendToBeVisual: true });
+for (const clave of ["window", "document", "HTMLElement", "Node", "Event", "MouseEvent", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame"]) {
+  Object.defineProperty(globalThis, clave, { value: clave === "window" ? dom.window : dom.window[clave], configurable: true, writable: true });
+}
+Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true, writable: true });
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const React = (await import("react")).default;
+const { act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { default: usePeriodoEnPantalla } = await import("@/components/periodo/usePeriodoEnPantalla.js");
+const { default: SelectorDePeriodo } = await import("@/components/periodo/SelectorDePeriodo.jsx");
+const { descripcionDelPeriodo } = await import("@/lib/transferencias/descripcionDelPeriodo");
+const { hoyArgentinaISO } = await import("@/lib/fechas/rangoArgentina");
+
+let ultimo = null;
+function Pantalla() {
+  const r = usePeriodoEnPantalla();
+  ultimo = r;
+  return React.createElement(SelectorDePeriodo, r.selector);
+}
+
+async function montar() {
+  const raiz = document.createElement("div");
+  document.body.appendChild(raiz);
+  const root = createRoot(raiz);
+  await act(async () => root.render(React.createElement(Pantalla)));
+  return { raiz, desmontar: () => act(async () => root.unmount()) };
+}
+const botonQueDice = (raiz, t) => [...raiz.querySelectorAll("button")].find((b) => b.textContent.trim() === t);
+const tocar = (b) => act(async () => b.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+
+test("arranca en la semana en curso, con el mismo título que daba el cálculo de antes", async () => {
+  const { raiz, desmontar } = await montar();
+  const esperado = descripcionDelPeriodo({ unidad: "SEMANA", desplazamiento: 0, hoy: hoyArgentinaISO() });
+  assert.equal(ultimo.periodo.titulo, esperado.titulo);
+  assert.deepEqual(ultimo.periodo.rango, esperado.rango);
+  assert.ok(raiz.textContent.includes(esperado.titulo), "el navegador no muestra el título de la semana");
+  await desmontar();
+});
+
+test("las flechas: atrás cambia el período, adelante no pasa del período en curso", async () => {
+  const { raiz, desmontar } = await montar();
+  const enCurso = ultimo.periodo.rango;
+  await act(async () => ultimo.selector.onAdelante());
+  assert.deepEqual(ultimo.periodo.rango, enCurso, "adelante se fue al futuro");
+  await act(async () => ultimo.selector.onAtras());
+  assert.notDeepEqual(ultimo.periodo.rango, enCurso, "atrás no cambió el período");
+  assert.equal(ultimo.selector.datos.puedeAvanzar, true);
+  await desmontar();
+  void raiz;
+});
+
+test("Otro ya no miente: aparece el calendario, dice «Período elegido» y las flechas se apagan", async () => {
+  const { raiz, desmontar } = await montar();
+  const semana = ultimo.periodo.rango;
+  const otro = botonQueDice(raiz, "Otro");
+  assert.ok(otro, "falta el chip Otro");
+  assert.ok(!otro.disabled, "Otro está apagado");
+  const botonesAntes = raiz.querySelectorAll("button").length;
+  await tocar(otro);
+  // El calendario de rango del kit entra como un botón más (el que lo abre).
+  assert.equal(raiz.querySelectorAll("button").length, botonesAntes + 1, "no apareció el calendario de rango");
+  assert.equal(ultimo.periodo.titulo, "Período elegido");
+  // Arranca en lo que se estaba mirando: la lista no queda vacía mientras se eligen fechas.
+  assert.deepEqual(ultimo.periodo.rango, semana);
+  assert.equal(ultimo.selector.datos.puedeAvanzar, false);
+  assert.equal(ultimo.selector.datos.puedeRetroceder, false);
+  assert.ok(raiz.textContent.includes("Período elegido"));
+
+  await act(async () => ultimo.selector.onElegirRango("2026-11-01", "2026-11-10"));
+  assert.deepEqual(ultimo.periodo.rango, { desde: "2026-11-01", hasta: "2026-11-10" });
+
+  // Volver a una unidad vuelve al período en curso de esa unidad.
+  await tocar(botonQueDice(raiz, "Mes"));
+  const mes = descripcionDelPeriodo({ unidad: "MES", desplazamiento: 0, hoy: hoyArgentinaISO() });
+  assert.deepEqual(ultimo.periodo.rango, mes.rango);
+  await desmontar();
+});
+
+test("las dos pantallas de Compras usan el selector de Tesorería y no arman el período a mano", () => {
+  const sinComentarios = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+  for (const ruta of ["app/modulos/compras-proveedor/recepcion/page.jsx", "app/modulos/compras-proveedor/pendientes/page.jsx"]) {
+    const codigo = sinComentarios(readFileSync(ruta, "utf8"));
+    assert.ok(codigo.includes("<SelectorDePeriodo"), `${ruta} no usa SelectorDePeriodo`);
+    assert.ok(codigo.includes("usePeriodoEnPantalla("), `${ruta} no usa usePeriodoEnPantalla`);
+    for (const viejo of ["<ChipsDePeriodo", "<NavegadorDePeriodo", "CLAVE_OTRO"]) {
+      assert.ok(!codigo.includes(viejo), `${ruta} todavía arma el período a mano (${viejo})`);
+    }
+  }
+});

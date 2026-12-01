@@ -20,11 +20,9 @@
 //
 // ── LA ESTRUCTURA ES LA DE LA CUENTA DE TRANSFERENCIAS ────────────────────
 //
-// Y las piezas del período son LAS MISMAS, importadas de ahí: `ChipsDePeriodo`,
-// `NavegadorDePeriodo` y el cálculo de `periodoDePago` / `descripcionDelPeriodo`.
-// No se copiaron. Viven en `components/transferencias/` y no en el kit, que es
-// donde deberían estar: moverlas arrastra `periodoDePago`, que tiene 19
-// importadores incluidas rutas de API, así que esa mudanza es su propia tanda.
+// El período es el selector estándar del celular, el de Tesorería
+// (`SelectorDePeriodo`), alimentado por `usePeriodoEnPantalla`, que filtra en el
+// cliente con el mismo cálculo de `periodoDePago` / `descripcionDelPeriodo`.
 //
 // El armado —gutter, separación entre bloques, lista y pie— lo pone
 // `SunmiPantallaDeTrabajo`, que ya existe.
@@ -43,10 +41,8 @@ import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import SunmiBackButton from "@/components/sunmi/SunmiBackButton";
 import SunmiPantallaDeTrabajo from "@/components/sunmi/SunmiPantallaDeTrabajo";
 
-import ChipsDePeriodo, { CLAVE_OTRO } from "@/components/transferencias/ChipsDePeriodo";
-import NavegadorDePeriodo from "@/components/transferencias/NavegadorDePeriodo";
-import { UNIDADES } from "@/lib/transferencias/periodoDePago";
-import { descripcionDelPeriodo } from "@/lib/transferencias/descripcionDelPeriodo";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
 
 import TarjetaPorEntrar from "@/components/compras-proveedor/TarjetaPorEntrar";
 import DiaDePedidos from "@/components/compras-proveedor/DiaDePedidos";
@@ -120,19 +116,10 @@ export default function RecepcionMercaderiaPage() {
   // —transferencias lo pone en la URL porque vuelve del detalle y necesita
   // recuperar dónde estaba—; acá volver de recibir cae en la semana en curso,
   // que es el default y casi siempre es donde se estaba. Queda anotado.
-  const [unidad, setUnidad] = useState(UNIDADES.SEMANA);
-  const [desplazamiento, setDesplazamiento] = useState(0);
+  // El selector es el de Tesorería (`SelectorDePeriodo`); el cálculo sigue
+  // siendo `descripcionDelPeriodo`, ahora adentro de `usePeriodoEnPantalla`.
+  const { periodo, selector } = usePeriodoEnPantalla();
   const [busqueda, setBusqueda] = useState("");
-
-
-  const periodo = useMemo(
-    () =>
-      descripcionDelPeriodo({
-        unidad: unidad === CLAVE_OTRO ? UNIDADES.SEMANA : unidad,
-        desplazamiento,
-      }),
-    [unidad, desplazamiento]
-  );
 
   // Bandeja de recepción: SOLO pedidos ENVIADO. Deja de ser un campo en
   // pantalla porque nunca fue una elección: es qué es esta pantalla.
@@ -268,25 +255,7 @@ export default function RecepcionMercaderiaPage() {
         }
         antesDeLista={
           <>
-            <ChipsDePeriodo
-              valor={unidad}
-              onCambiar={(u) => {
-                // Cambiar de unidad vuelve al período en curso: quedarse en el
-                // desplazamiento anterior mostraría "hace tres meses" sin que
-                // nadie lo haya pedido. Es lo mismo que hace transferencias.
-                setUnidad(u);
-                setDesplazamiento(0);
-              }}
-            />
-
-            <NavegadorDePeriodo
-              titulo={periodo.titulo}
-              subtitulo={periodo.subtitulo}
-              puedeRetroceder
-              puedeAvanzar={desplazamiento < 0}
-              onAtras={() => setDesplazamiento((d) => d - 1)}
-              onAdelante={() => setDesplazamiento((d) => Math.min(0, d + 1))}
-            />
+            <SelectorDePeriodo {...selector} />
 
             {/* EL BUSCADOR ES SIMPLE, SIN VOZ, y es el mismo criterio que
                 transferencias: acá se busca un NÚMERO de pedido o un nombre de
