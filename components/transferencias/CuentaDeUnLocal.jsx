@@ -41,10 +41,10 @@ import SunmiLoader from "@/components/sunmi/SunmiLoader";
 
 import ResumenConImporte from "@/components/periodo/ResumenConImporte";
 
-import ChipsDePeriodo, { CLAVE_OTRO } from "./ChipsDePeriodo";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import CuentaDelPeriodoCerrado from "./CuentaDelPeriodoCerrado";
 import DiaDeTransferencias from "./DiaDeTransferencias";
-import NavegadorDePeriodo from "./NavegadorDePeriodo";
 import {
   CRITERIO_CUENTA,
   fechaDeRecepcion,
@@ -61,7 +61,9 @@ export default function CuentaDeUnLocal({
   cargando = false,
   error = "",
   unidad,
+  contexto,
   onCambiarUnidad,
+  onElegirRango,
   onAtras,
   onAdelante,
   puedeConfigurarCorte = false,
@@ -96,24 +98,19 @@ export default function CuentaDeUnLocal({
 
   return (
     <>
-      <ChipsDePeriodo valor={unidad} onCambiar={onCambiarUnidad} />
-
-      {/* ── CON "OTRO" NO HAY NAVEGACIÓN ──────────────────────────────────
-          El rango lo eligió una persona a mano, así que no hay un período
-          anterior que calcular: ¿el anterior a un rango arbitrario de nueve
-          días cuál sería? Las flechas ahí no tendrían un significado que se
-          pueda defender, y una flecha que hace algo impredecible es peor que
-          no tenerla. */}
-      {unidad !== CLAVE_OTRO && periodo?.descripcion && (
-        <NavegadorDePeriodo
-          titulo={periodo.descripcion.titulo}
-          subtitulo={periodo.descripcion.subtitulo}
-          puedeAvanzar={Boolean(datos?.puedeAvanzar)}
-          puedeRetroceder={Boolean(datos?.puedeRetroceder)}
-          onAtras={onAtras}
-          onAdelante={onAdelante}
-        />
-      )}
+      {/* El selector de Tesorería. Con "Otro", el calendario de rango y
+          "Período elegido"; las flechas las apaga el servidor, porque el
+          anterior a un rango elegido a mano no tiene un significado que se
+          pueda defender. */}
+      <SelectorDePeriodo
+        datos={datos}
+        ctx={{ unidad, desde: contexto?.desde || "", hasta: contexto?.hasta || "" }}
+        hoy={hoyArgentinaISO()}
+        onCambiarUnidad={onCambiarUnidad}
+        onElegirRango={onElegirRango}
+        onAtras={onAtras}
+        onAdelante={onAdelante}
+      />
 
       {cargando && (
         <div className="py-12">

@@ -126,9 +126,8 @@ export async function GET(req) {
     const descripcion = descripcionFinanciera({ unidad, desplazamiento, vigencias, rangoFijo });
     // Un rango elegido no navega con flechas: se elige otro.
     const avanza = esOtro ? false : puedeAvanzar(desplazamiento);
-    // Transferencias todavía no sabe mirar un rango elegido: con «Otro» sus
-    // enlaces abrirían otro período, así que no se ofrecen.
-    const puedeVerTransferencias = !esOtro && checkPerm(session, PERMISO_VER_TRANSFERENCIAS).ok;
+    // Con «Otro» el rango viaja en los enlaces: Transferencias lo abre igual.
+    const puedeVerTransferencias = checkPerm(session, PERMISO_VER_TRANSFERENCIAS).ok;
 
     // El depósito consultado no se paga a sí mismo: no se consulta nada y el
     // bloque no aplica. A esta rama solo se llega con una URL escrita a mano,
@@ -169,6 +168,7 @@ export async function GET(req) {
         puedeVerTransferencias,
         unidad,
         desplazamiento,
+        rangoFijo,
         localDelEnlace: esDeposito ? localId : null,
       }),
       // El "Ver pendientes": el mismo local y período, con la vista en solo las
@@ -177,6 +177,7 @@ export async function GET(req) {
         puedeVerTransferencias,
         unidad,
         desplazamiento,
+        rangoFijo,
         localDelEnlace: esDeposito ? localId : null,
       }),
     });

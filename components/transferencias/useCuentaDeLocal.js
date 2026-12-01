@@ -27,7 +27,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { CLAVE_OTRO } from "./ChipsDePeriodo";
-import { UNIDADES } from "@/lib/transferencias/periodoDePago";
 import {
   DESPLAZAMIENTO_POR_DEFECTO as DEFECTO,
   parseContextoDelTablero,
@@ -103,6 +102,12 @@ export function useCuentaDeLocal({ destino = null } = {}) {
   const [error, setError] = useState("");
 
   const cargar = useCallback(async () => {
+    // «Otro» sin las dos fechas todavía: no hay período que pedir.
+    if (unidad === CLAVE_OTRO && !(ctx.desde && ctx.hasta)) {
+      setDatos(null);
+      setCargando(false);
+      return;
+    }
     setCargando(true);
     setError("");
     try {
@@ -123,8 +128,15 @@ export function useCuentaDeLocal({ destino = null } = {}) {
         // adivinar quién es antes de preguntar.
         url.searchParams.set("entrada", "1");
       }
-      url.searchParams.set("unidad", unidad === CLAVE_OTRO ? UNIDADES.SEMANA : unidad);
-      url.searchParams.set("desplazamiento", String(desplazamiento));
+      // «Otro» viaja como lo que es: el rango elegido. Antes se mandaba la
+      // semana y el chip marcado mostraba otro período (2026-12-01).
+      url.searchParams.set("unidad", unidad);
+      if (unidad === CLAVE_OTRO) {
+        url.searchParams.set("desde", ctx.desde);
+        url.searchParams.set("hasta", ctx.hasta);
+      } else {
+        url.searchParams.set("desplazamiento", String(desplazamiento));
+      }
       // El criterio viaja solo cuando no es el de siempre: es el que abre el
       // "Ver" del Pago a depósito de Finanzas, y le pide a la ruta la cuenta
       // por recepción para que el número coincida con el de allá.
@@ -139,15 +151,25 @@ export function useCuentaDeLocal({ destino = null } = {}) {
     } finally {
       setCargando(false);
     }
-  }, [destino, unidad, desplazamiento, criterio]);
+  }, [destino, unidad, desplazamiento, criterio, ctx.desde, ctx.hasta]);
 
   useEffect(() => {
     cargar();
   }, [cargar]);
 
   /** Cambiar de unidad VUELVE al período por defecto. Ver el encabezado. */
+  // «Otro» arranca con el rango que se estaba mirando, así no queda vacío
+  // mientras se eligen las fechas.
+  const rangoActual = datos?.periodo?.rango;
   const onCambiarUnidad = useCallback(
-    (u) => escribirUrl({ unidad: u, desp: DEFECTO }),
+    (u) =>
+      u === CLAVE_OTRO
+        ? escribirUrl({ unidad: u, desp: DEFECTO, desde: rangoActual?.desde ?? null, hasta: rangoActual?.hasta ?? null })
+        : escribirUrl({ unidad: u, desp: DEFECTO, desde: null, hasta: null }),
+    [escribirUrl, rangoActual]
+  );
+  const onElegirRango = useCallback(
+    (desde, hasta) => escribirUrl({ unidad: CLAVE_OTRO, desde, hasta }),
     [escribirUrl]
   );
 
@@ -170,6 +192,7 @@ export function useCuentaDeLocal({ destino = null } = {}) {
     unidad,
     vista,
     onCambiarUnidad,
+    onElegirRango,
     onAtras,
     onAdelante,
     recargar: cargar,
@@ -178,6 +201,14 @@ export function useCuentaDeLocal({ destino = null } = {}) {
     // lo que decide a dónde vuelve el botón.
     // Y el criterio, para que entrar a una transferencia y volver no pierda la
     // cuenta por recepción que abrió el "Ver" de Finanzas.
-    contexto: { unidad, desp: desplazamiento, local: destino ? Number(destino) : null, criterio, vista },
+    contexto: {
+      unidad,
+      desp: desplazamiento,
+      desde: ctx.desde,
+      hasta: ctx.hasta,
+      local: destino ? Number(destino) : null,
+      criterio,
+      vista,
+    },
   };
 }

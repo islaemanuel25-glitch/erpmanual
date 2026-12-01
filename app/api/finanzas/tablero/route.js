@@ -310,11 +310,11 @@ export async function GET(req) {
       // `transferencias.ver`: el importe es del resumen y lo ve `finanzas.ver`,
       // pero la puerta al módulo no puede saltearse su permiso.
       verDetalle: enlaceDePagoADeposito({
-        // Transferencias todavía no sabe mirar un rango elegido: con «Otro» el
-        // enlace abriría otro período, así que no se ofrece.
-        puedeVerTransferencias: !esOtro && checkPerm(session, PERMISO_VER_TRANSFERENCIAS).ok,
+        // Con «Otro» el rango viaja: Transferencias lo abre igual (2026-12-01).
+        puedeVerTransferencias: checkPerm(session, PERMISO_VER_TRANSFERENCIAS).ok,
         unidad,
         desplazamiento,
+        rangoFijo,
         localDelEnlace: esDeposito ? localId : null,
       }),
     });

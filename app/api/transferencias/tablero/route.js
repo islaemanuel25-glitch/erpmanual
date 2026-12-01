@@ -356,11 +356,36 @@ export async function GET(req) {
     // no solo deshabilitando la flecha, porque la flecha es una sugerencia y la
     // URL se puede escribir a mano.
     const desplazamientoPedido = Math.trunc(Number(searchParams.get("desplazamiento") ?? -1) || 0);
-    const desplazamiento = Math.min(0, desplazamientoPedido);
+    // «Otro» en la cuenta de un local (2026-12-01): `unidad=OTRO` con las dos
+    // fechas. El período mirado es el rango elegido, no hay desplazamiento y
+    // las flechas no navegan. Sin las dos fechas válidas es 400: antes caía en
+    // la semana y la pantalla mostraba un período distinto del elegido.
+    const esOtro = unidadPedida === "OTRO";
+    if (esOtro && localPedido && !rangoFijo) {
+      return NextResponse.json(
+        { ok: false, error: "Para «Otro» hacen falta las dos fechas, desde y hasta, en orden." },
+        { status: 400 }
+      );
+    }
+    const otroDelLocal = esOtro && localPedido ? rangoFijo : null;
+    const desplazamiento = otroDelLocal ? null : Math.min(0, desplazamientoPedido);
 
-    const periodoMirado = localPedido
-      ? rangoDesplazado({ unidad, diaDeCorte: corteDelLocal, hoy, desplazamiento, rangoDeFecha })
+    const periodoMirado = otroDelLocal
+      ? otroDelLocal
+      : localPedido
+        ? rangoDesplazado({ unidad, diaDeCorte: corteDelLocal, hoy, desplazamiento, rangoDeFecha })
+        : null;
+    // Lo que se le responde a la pantalla sobre el período: la descripción y si
+    // las flechas avanzan. Con «Otro», «Período elegido» y flechas apagadas.
+    const descripcionMirada = localPedido
+      ? otroDelLocal
+        ? descripcionDelPeriodo({ rangoFijo: otroDelLocal, hoy })
+        : descripcionDelPeriodo({ unidad, diaDeCorte: corteDelLocal, hoy, desplazamiento, rangoDeFecha })
       : null;
+    const avanza = !otroDelLocal && desplazamiento < 0;
+    const retrocede = (primerMovimiento) =>
+      !otroDelLocal && Boolean(primerMovimiento && periodoMirado.desde > primerMovimiento);
+    const unidadRespondida = otroDelLocal ? "OTRO" : unidad;
     // El período en curso se sigue calculando: es el borde superior de la
     // ventana de consulta y lo que decide si se puede avanzar.
     const periodoEnCurso = localPedido
@@ -393,7 +418,7 @@ export async function GET(req) {
         ok: true,
         vista: "UN_LOCAL",
         criterio,
-        unidad,
+        unidad: unidadRespondida,
         desplazamiento,
         local: {
           id: localPedido,
@@ -419,16 +444,10 @@ export async function GET(req) {
             transferencias: cuenta.pendientes.transferencias.map(resumir),
           },
           totalCerrado: true,
-          descripcion: descripcionDelPeriodo({
-            unidad,
-            diaDeCorte: corteDelLocal,
-            hoy,
-            desplazamiento,
-            rangoDeFecha,
-          }),
+          descripcion: descripcionMirada,
         },
-        puedeAvanzar: desplazamiento < 0,
-        puedeRetroceder: Boolean(primerMovimiento && periodoMirado.desde > primerMovimiento),
+        puedeAvanzar: avanza,
+        puedeRetroceder: retrocede(primerMovimiento),
         primerMovimiento,
       });
     }
@@ -439,9 +458,12 @@ export async function GET(req) {
     // Con navegación, el borde de abajo ya no es el período cerrado sino el que
     // se está mirando, que puede ser de hace meses. El de arriba sigue siendo el
     // fin del período en curso.
-    const ventana = localPedido
-      ? { desde: periodoMirado.desde, hasta: periodoEnCurso.hasta }
-      : rangoFijo || ventanaDeConsulta({ unidad, semanas, localIds: idsConSemana, hoy });
+    // Con «Otro» la ventana es el rango elegido: la cuenta solo mira ese rango.
+    const ventana = otroDelLocal
+      ? otroDelLocal
+      : localPedido
+        ? { desde: periodoMirado.desde, hasta: periodoEnCurso.hasta }
+        : rangoFijo || ventanaDeConsulta({ unidad, semanas, localIds: idsConSemana, hoy });
 
     // ── EL FILTRO DE FECHA SIGUE A `fechaDeCorte`, NO A UNA COLUMNA ────────
     //
@@ -545,7 +567,7 @@ export async function GET(req) {
       return NextResponse.json({
         ok: true,
         vista: "UN_LOCAL",
-        unidad,
+        unidad: unidadRespondida,
         desplazamiento,
         local: {
           id: localPedido,
@@ -567,21 +589,13 @@ export async function GET(req) {
         periodo: {
           ...mirado,
           totalCerrado: mirado.sinRecibir === 0,
-          descripcion: descripcionDelPeriodo({
-            unidad,
-            diaDeCorte: corteDelLocal,
-            hoy,
-            desplazamiento,
-            rangoDeFecha,
-          }),
+          descripcion: descripcionMirada,
         },
         // Hacia adelante solo se puede si NO se está ya en el período en curso.
-        puedeAvanzar: desplazamiento < 0,
-        // Hacia atrás, hasta donde haya dato. `null` = este local no recibió nada
-        // nunca, y ahí no hay a dónde ir.
-        puedeRetroceder: Boolean(
-          primerMovimiento && periodoMirado.desde > primerMovimiento
-        ),
+        // Hacia atrás, hasta donde haya dato (`null` = este local no recibió
+        // nada nunca). Con «Otro», ninguna de las dos.
+        puedeAvanzar: avanza,
+        puedeRetroceder: retrocede(primerMovimiento),
         primerMovimiento,
       });
     }

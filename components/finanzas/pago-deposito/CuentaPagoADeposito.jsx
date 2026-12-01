@@ -120,6 +120,9 @@ export default function CuentaPagoADeposito({
   const ctxDetalle = {
     unidad: datos?.unidad,
     desp: datos?.desplazamiento,
+    // Con «Otro», el rango elegido, para volver al mismo lugar.
+    desde: contexto?.desde ?? null,
+    hasta: contexto?.hasta ?? null,
     local: datos?.localDelEnlace ?? null,
     criterio: CRITERIO_CUENTA.RECEPCION,
   };
