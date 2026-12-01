@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiBackButton from "@/components/sunmi/SunmiBackButton";
-import SunmiInput from "@/components/sunmi/SunmiInput";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
@@ -14,7 +16,6 @@ import SinPermisos from "@/components/auth/SinPermisos";
 
 import TablaRentabilidadProductos from "@/components/auditoria-pos-ventas/TablaRentabilidadProductos";
 import TablaTicketsConflictivos from "@/components/auditoria-pos-ventas/TablaTicketsConflictivos";
-import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 
 const TABS = [
   { key: "productos", label: "Rentabilidad" },
@@ -26,8 +27,12 @@ export default function AuditoriaProductosPage() {
   const { perfil, cargando: cargandoUsuario } = useUser();
   const { loading: loadingCtx, contexto, needsContexto } = useContextoActivo();
 
-  const [fechaDesde, setFechaDesde] = useState("");
-  const [fechaHasta, setFechaHasta] = useState("");
+  // El selector de fechas de Tesorería, arrancando en la semana en curso
+  // (Emanuel, 2026-11-30). Antes: Desde / Hasta en el día de hoy. Sigue
+  // consultando solo con «Consultar», como antes: la consulta es pesada.
+  const desdeMd = useDesdeMd();
+  const { periodo, selector } = usePeriodoEnPantalla();
+  const { desde: fechaDesde, hasta: fechaHasta } = periodo.rango;
   const [ticketsPage, setTicketsPage] = useState(1);
   const [activeTab, setActiveTab] = useState("productos");
   const [sortMode, setSortMode] = useState("rentabilidad");
@@ -47,12 +52,6 @@ export default function AuditoriaProductosPage() {
     cargar,
     cargarTicketsPage,
   } = useAuditoriaProductos();
-
-  useEffect(() => {
-    const hoy = hoyArgentinaISO();
-    setFechaDesde(hoy);
-    setFechaHasta(hoy);
-  }, []);
 
   const ejecutarConsulta = useCallback(() => {
     setTicketsPage(1);
@@ -126,24 +125,7 @@ export default function AuditoriaProductosPage() {
         <div className="flex flex-col items-end gap-2">
           <SunmiBackButton href="/modulos/auditoria-pos-ventas" />
           <div className="flex flex-wrap items-end justify-end gap-1.5">
-            <div>
-              <label className="text-[9px] sunmi-text-muted mb-0.5 block">Desde</label>
-              <SunmiInput
-                type="date"
-                value={fechaDesde}
-                onChange={(e) => setFechaDesde(e.target.value)}
-                className="!py-1 text-xs !border !border-[var(--pos-link)]"
-              />
-            </div>
-            <div>
-              <label className="text-[9px] sunmi-text-muted mb-0.5 block">Hasta</label>
-              <SunmiInput
-                type="date"
-                value={fechaHasta}
-                onChange={(e) => setFechaHasta(e.target.value)}
-                className="!py-1 text-xs !border !border-[var(--pos-link)]"
-              />
-            </div>
+            <SelectorDePeriodo {...selector} tamano={desdeMd ? "compacto" : "normal"} />
             <SunmiButton color="amber" onClick={ejecutarConsulta} disabled={loading} className="py-1 text-xs">
               {loading ? "Cargando..." : "Consultar"}
             </SunmiButton>
