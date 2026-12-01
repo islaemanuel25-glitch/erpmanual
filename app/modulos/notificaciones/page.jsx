@@ -7,7 +7,9 @@ import { horaAR } from "@/lib/fechas/formatearFechaHora";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiHeader from "@/components/sunmi/SunmiHeader";
 import SunmiButton from "@/components/sunmi/SunmiButton";
-import SunmiInput from "@/components/sunmi/SunmiInput";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
@@ -20,22 +22,6 @@ const TABS = [
   { key: "noleidas", label: "No leídas" },
   { key: "leidas", label: "Leídas" },
 ];
-
-// ---- Helpers de fecha (YYYY-MM-DD, hora local AR) ----
-function ymd(d) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const da = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${da}`;
-}
-function hoyYMD() {
-  return ymd(new Date());
-}
-function haceDiasYMD(n) {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return ymd(d);
-}
 
 // Etiqueta de día para agrupar: "Hoy — dd/mm/aaaa", "Ayer — ...", o la fecha.
 function etiquetaDia(f) {
@@ -82,10 +68,14 @@ export default function NotificacionesPage() {
   const { loading: loadingCtx, needsContexto } = useContextoActivo();
 
   const [filtro, setFiltro] = useState("todas");
-  // Rango obligatorio: por defecto, últimos 7 días.
-  const [fechaDesde, setFechaDesde] = useState(() => haceDiasYMD(7));
-  const [fechaHasta, setFechaHasta] = useState(() => hoyYMD());
+  // El selector de fechas de Tesorería, arrancando en la semana en curso
+  // (Emanuel, 2026-11-30). Antes: Desde / Hasta con los últimos 7 días.
+  const desdeMd = useDesdeMd();
+  const { periodo, selector } = usePeriodoEnPantalla();
+  const { desde: fechaDesde, hasta: fechaHasta } = periodo.rango;
   const [page, setPage] = useState(1);
+  // Otro período arranca en la primera página, como hacían Desde / Hasta.
+  useEffect(() => setPage(1), [fechaDesde, fechaHasta]);
 
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
@@ -128,12 +118,6 @@ export default function NotificacionesPage() {
 
   if (!perfil || loadingCtx) return null;
   if (needsContexto) return null;
-
-  const aplicarRango = (dias) => {
-    setFechaDesde(dias === 0 ? hoyYMD() : haceDiasYMD(dias));
-    setFechaHasta(hoyYMD());
-    setPage(1);
-  };
 
   const cambiarTab = (key) => {
     setFiltro(key);
@@ -215,28 +199,9 @@ export default function NotificacionesPage() {
           ))}
         </div>
 
-        {/* Rango de fechas (obligatorio) + atajos */}
-        <div className="flex flex-col md:flex-row md:items-end gap-3 mb-4">
-          <div>
-            <label className="block text-[11px] sunmi-text-muted mb-1">Desde</label>
-            <SunmiInput
-              type="date"
-              value={fechaDesde}
-              onChange={(e) => { setFechaDesde(e.target.value); setPage(1); }}
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] sunmi-text-muted mb-1">Hasta</label>
-            <SunmiInput
-              type="date"
-              value={fechaHasta}
-              onChange={(e) => { setFechaHasta(e.target.value); setPage(1); }}
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <SunmiButton color="slate" type="button" onClick={() => aplicarRango(0)}>Hoy</SunmiButton>
-            <SunmiButton color="slate" type="button" onClick={() => aplicarRango(7)}>Últimos 7 días</SunmiButton>
-          </div>
+        {/* El período: el selector estándar de Tesorería. */}
+        <div className="mb-4">
+          <SelectorDePeriodo {...selector} tamano={desdeMd ? "compacto" : "normal"} />
         </div>
 
         {/* Listado agrupado por día */}

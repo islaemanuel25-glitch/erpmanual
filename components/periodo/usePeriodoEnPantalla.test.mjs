@@ -109,7 +109,10 @@ test("Historial y Pendientes en la compu: el selector de Tesorería y no Desde /
 
 // Las pantallas que tenían Desde / Hasta con el calendario del navegador y
 // pasaron al selector de Tesorería. Se suman acá a medida que se pasan.
-const PASADAS_DEL_CALENDARIO_VIEJO = ["app/modulos/compras-proveedor/ganancia/page.jsx"];
+const PASADAS_DEL_CALENDARIO_VIEJO = [
+  "app/modulos/compras-proveedor/ganancia/page.jsx",
+  "app/modulos/notificaciones/page.jsx",
+];
 
 test("las pantallas pasadas del calendario viejo dibujan el selector y no vuelven a Desde / Hasta", () => {
   for (const ruta of PASADAS_DEL_CALENDARIO_VIEJO) {
