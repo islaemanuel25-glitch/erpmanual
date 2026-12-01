@@ -2,11 +2,11 @@
   "_lea_esto": "Línea de base del hardcodeo. La sella scripts/hardcodeo.mjs --linea-base --sellar; sin --sellar el mismo comando solo la muestra. NO se edita a mano: si un número sube, se arregla el código o se decide subir la base a propósito y se dice por qué en el commit.",
   "_commit": "`commit` es el árbol que se ESCANEÓ, no la fecha en que se selló: pueden diferir. Cuando se corrige un falso positivo del contador, la base se REEXPRESA desde el árbol histórico —no desde main— para no perdonar la deuda que entró después.",
   "_inventario": "El trinquete compara el INVENTARIO, no los totales: una ocurrencia es archivo + categoría + texto, con cantidad. Sin número de línea, para que mover código no invente violaciones. Un alta en cualquier clave pone rojo aunque el total baje.",
-  "generada": "2026-12-01 00:46",
-  "commit": "6dacc67d8bad91559af06ebd51ea7412a27701ea",
+  "generada": "2026-12-01 00:48",
+  "commit": "29c395865747718fbb7fd686a13d88908d30c57a",
   "total": {
     "color": 240,
-    "medida": 1295,
+    "medida": 1293,
     "modal": 33,
     "crudo": 251,
     "celda": 391,
@@ -43,7 +43,7 @@
     },
     "auditoria-pos-ventas": {
       "color": 10,
-      "medida": 54,
+      "medida": 52,
       "modal": 0,
       "crudo": 6,
       "celda": 42,
@@ -518,8 +518,8 @@
     "app/modulos/auditoria-pos-ventas/productos/page.jsx": {
       "medida": {
         "text-[11px]": 7,
-        "text-[9px]": 3,
-        "h-[2px]": 1
+        "h-[2px]": 1,
+        "text-[9px]": 1
       },
       "crudo": {
         "<button>": 4
