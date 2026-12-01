@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiBackButton from "@/components/sunmi/SunmiBackButton";
-import SunmiInput from "@/components/sunmi/SunmiInput";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
@@ -14,7 +16,6 @@ import SinPermisos from "@/components/auth/SinPermisos";
 
 import ResumenKpis from "@/components/auditoria-pos-ventas/ResumenKpis";
 import TablaMediosPago from "@/components/auditoria-pos-ventas/TablaMediosPago";
-import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 
 function fmt(n) {
   return Number(n ?? 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -149,19 +150,19 @@ export default function AuditoriaBalancesPage() {
   const { perfil, cargando: cargandoUsuario } = useUser();
   const { loading: loadingCtx, contexto, needsContexto } = useContextoActivo();
 
-  const [fechaDesde, setFechaDesde] = useState("");
-  const [fechaHasta, setFechaHasta] = useState("");
+  // Los dos períodos —el consultado y el de comparación— con el selector de
+  // fechas de Tesorería, arrancando en la semana en curso (Emanuel,
+  // 2026-11-30). Antes: Desde / Hasta en el día de hoy. Sigue consultando solo
+  // con «Consultar», como antes.
+  const desdeMd = useDesdeMd();
+  const tamanoSelector = desdeMd ? "compacto" : "normal";
+  const principal = usePeriodoEnPantalla();
+  const anterior = usePeriodoEnPantalla();
+  const { desde: fechaDesde, hasta: fechaHasta } = principal.periodo.rango;
+  const { desde: fechaDesde2, hasta: fechaHasta2 } = anterior.periodo.rango;
   const [comparar, setComparar] = useState(false);
-  const [fechaDesde2, setFechaDesde2] = useState("");
-  const [fechaHasta2, setFechaHasta2] = useState("");
 
   const { loading, error, resumen, medios, estadoMedios, comparacion, cargar } = useAuditoriaBalances();
-
-  useEffect(() => {
-    const hoy = hoyArgentinaISO();
-    setFechaDesde(hoy);
-    setFechaHasta(hoy);
-  }, []);
 
   const ejecutarConsulta = useCallback(() => {
     cargar(fechaDesde, fechaHasta, comparar ? fechaDesde2 : null, comparar ? fechaHasta2 : null);
@@ -196,14 +197,7 @@ export default function AuditoriaBalancesPage() {
         <div className="flex flex-col items-end gap-2">
           <SunmiBackButton href="/modulos/auditoria-pos-ventas" />
           <div className="flex flex-wrap items-end justify-end gap-1.5">
-            <div>
-              <label className="text-[9px] sunmi-text-muted mb-0.5 block">Desde</label>
-              <SunmiInput type="date" value={fechaDesde} onChange={(e) => setFechaDesde(e.target.value)} className="!py-1 text-xs !border !border-[var(--pos-link)]" />
-            </div>
-            <div>
-              <label className="text-[9px] sunmi-text-muted mb-0.5 block">Hasta</label>
-              <SunmiInput type="date" value={fechaHasta} onChange={(e) => setFechaHasta(e.target.value)} className="!py-1 text-xs !border !border-[var(--pos-link)]" />
-            </div>
+            <SelectorDePeriodo {...principal.selector} tamano={tamanoSelector} />
             <SunmiButton color="amber" onClick={ejecutarConsulta} disabled={loading} className="py-1 text-xs">
               {loading ? "Cargando..." : "Consultar"}
             </SunmiButton>
@@ -226,14 +220,7 @@ export default function AuditoriaBalancesPage() {
         </button>
         {comparar && (
           <div className="flex flex-wrap items-end gap-1.5 pl-1 border-l-2 border-[var(--accent)] ml-1">
-            <div>
-              <label className="text-[9px] sunmi-text-muted mb-0.5 block">Desde (ant.)</label>
-              <SunmiInput type="date" value={fechaDesde2} onChange={(e) => setFechaDesde2(e.target.value)} className="!py-1 text-xs !border !border-[var(--pos-link)]" />
-            </div>
-            <div>
-              <label className="text-[9px] sunmi-text-muted mb-0.5 block">Hasta (ant.)</label>
-              <SunmiInput type="date" value={fechaHasta2} onChange={(e) => setFechaHasta2(e.target.value)} className="!py-1 text-xs !border !border-[var(--pos-link)]" />
-            </div>
+            <SelectorDePeriodo {...anterior.selector} tamano={tamanoSelector} />
           </div>
         )}
       </div>

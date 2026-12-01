@@ -114,6 +114,7 @@ const PASADAS_DEL_CALENDARIO_VIEJO = [
   "app/modulos/notificaciones/page.jsx",
   "components/auditoria/BitacoraAuditoria.jsx",
   "app/modulos/auditoria-pos-ventas/productos/page.jsx",
+  "app/modulos/auditoria-pos-ventas/balances/page.jsx",
 ];
 
 test("las pantallas pasadas del calendario viejo dibujan el selector y no vuelven a Desde / Hasta", () => {
