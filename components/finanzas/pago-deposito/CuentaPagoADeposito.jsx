@@ -19,14 +19,13 @@
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 
-import ChipsDePeriodo from "@/components/transferencias/ChipsDePeriodo";
-import NavegadorDePeriodo from "@/components/transferencias/NavegadorDePeriodo";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import ResumenConImporte from "@/components/periodo/ResumenConImporte";
 import DiaConBanda from "@/components/periodo/DiaConBanda";
 import FilaConImporte from "@/components/periodo/FilaConImporte";
 import EnlaceAlModulo from "@/components/stock_diario/EnlaceAlModulo";
-import { CHIPS_APAGADOS } from "@/components/finanzas/CuentaFinancieraDeUnLocal";
 
 import { formatearMoneda } from "@/lib/moneda";
 import { diaLegible } from "@/lib/fechas/diaISO";
@@ -104,8 +103,9 @@ export default function CuentaPagoADeposito({
   datos,
   cargando = false,
   error = "",
-  unidad,
+  contexto,
   onCambiarUnidad,
+  onElegirRango,
   onAtras,
   onAdelante,
 }) {
@@ -134,18 +134,16 @@ export default function CuentaPagoADeposito({
 
   return (
     <>
-      <ChipsDePeriodo valor={unidad} onCambiar={onCambiarUnidad} deshabilitadas={CHIPS_APAGADOS} />
-
-      {periodo?.descripcion && (
-        <NavegadorDePeriodo
-          titulo={periodo.descripcion.titulo}
-          subtitulo={periodo.descripcion.subtitulo}
-          puedeAvanzar={Boolean(datos?.puedeAvanzar)}
-          puedeRetroceder={Boolean(datos?.puedeRetroceder)}
-          onAtras={onAtras}
-          onAdelante={onAdelante}
-        />
-      )}
+      {/* El selector de Tesorería: con «Otro», el calendario de rango. */}
+      <SelectorDePeriodo
+        datos={datos}
+        ctx={contexto}
+        hoy={hoyArgentinaISO()}
+        onCambiarUnidad={onCambiarUnidad}
+        onElegirRango={onElegirRango}
+        onAtras={onAtras}
+        onAdelante={onAdelante}
+      />
 
       {cargando && (
         <div className="py-12">

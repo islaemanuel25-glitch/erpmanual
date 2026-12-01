@@ -65,7 +65,11 @@ function pantalla({ unidad = UNIDADES.DIA, descripcion = DESCRIPCION_DIA, movimi
         actividad: actividad(movimientos),
       },
       unidad,
+      // Lo que devuelve `useFinanzasDelLocal` desde que «Otro» funciona
+      // (2026-11-30): el contexto del período entero, que lee el selector.
+      contexto: { unidad, desp: 0, desde: null, hasta: null },
       onCambiarUnidad: nada,
+      onElegirRango: nada,
       onAtras: nada,
       onAdelante: nada,
       onAbrirTurno: nada,
@@ -169,13 +173,37 @@ for (const [unidad, texto] of [
   });
 }
 
-test("P2 · 'Otro' conserva su disponibilidad actual: dibujado y deshabilitado", () => {
+// Hasta el 2026-11-30 'Otro' estaba dibujado y apagado. Desde entonces
+// funciona: el selector de Tesorería con el calendario de rango.
+test("P2 · 'Otro' está dibujado y se puede tocar", () => {
   for (const unidad of [UNIDADES.DIA, UNIDADES.SEMANA, UNIDADES.MES]) {
     const otro = botonDe(pantalla({ unidad }), "Otro");
     assert.ok(otro, "desapareció el chip Otro");
-    assert.match(otro, /\bdisabled=""/, "Otro dejó de estar deshabilitado");
+    assert.doesNotMatch(otro, /\bdisabled=""/, "Otro volvió a estar apagado");
     assert.match(otro, /aria-pressed="false"/);
   }
+});
+
+test("P3 · con 'Otro' aparece el calendario de rango y el título del período elegido", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(CuentaFinancieraDeUnLocal, {
+      datos: {
+        periodo: { descripcion: { titulo: "Período elegido", subtitulo: "1 al 10 de noviembre" } },
+        puedeAvanzar: false,
+        puedeRetroceder: false,
+        resumen: casoLleno(),
+        actividad: [],
+      },
+      contexto: { unidad: "OTRO", desp: 0, desde: "2026-11-01", hasta: "2026-11-10" },
+      onCambiarUnidad: nada,
+      onElegirRango: nada,
+      onAtras: nada,
+      onAdelante: nada,
+    }),
+  );
+  assert.match(botonDe(html, "Otro") || "", /aria-pressed="true"/, "Otro no quedó elegido");
+  assert.ok(html.includes("Período elegido"));
+  assert.ok(html.includes("2026") || html.includes("/11/"), "no se dibujó el calendario con el rango");
 });
 
 // ══════════════════════════════════════════════════════════════════════════

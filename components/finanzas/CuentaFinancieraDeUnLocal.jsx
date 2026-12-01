@@ -13,30 +13,21 @@
 // entrada por lo que allá costó descubrirla: había dos pantallas para la misma
 // pregunta y una se quedó atrás mostrando el período equivocado.
 //
-// ── "OTRO" SE DIBUJA APAGADO ─────────────────────────────────────────────
+// ── EL PERÍODO ES EL SELECTOR DE TESORERÍA ───────────────────────────────
 //
-// El chip existe y todavía no hay selector de rango: ni calendario acá, ni
-// `desde`/`hasta` en el endpoint. Las dos alternativas eran peores —no dibujarlo
-// cambia el ancho de los otros tres, y dejarlo caer a Semana muestra un período
-// distinto del que se eligió—. Apagado dice la verdad.
+// `SelectorDePeriodo`, con «Otro» funcionando desde el 2026-11-30: el calendario
+// de rango acá y `desde`/`hasta` en el endpoint (`leerPeriodoDelPedido`).
 
 import { useState } from "react";
 
-import ChipsDePeriodo, { CLAVE_OTRO } from "@/components/transferencias/ChipsDePeriodo";
-import NavegadorDePeriodo from "@/components/transferencias/NavegadorDePeriodo";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import SunmiLinkButton from "@/components/sunmi/SunmiLinkButton";
 import { recortarActividad } from "@/lib/finanzas/presentacionResumen";
 
 import DiaDeActividad from "./DiaDeActividad";
 import ResumenDelPeriodo from "./ResumenDelPeriodo";
-
-/**
- * Los chips que no se pueden usar todavía. Es una constante del módulo y no un
- * arreglo escrito en el JSX: así no se crea uno nuevo en cada render y, sobre
- * todo, el día que "Otro" se implemente se borra de UN lugar.
- */
-export const CHIPS_APAGADOS = Object.freeze([CLAVE_OTRO]);
 
 /** Cuántos hechos muestra el Resumen de celular antes de "Ver toda la actividad". */
 export const HECHOS_EN_EL_RESUMEN = 3;
@@ -95,8 +86,9 @@ export default function CuentaFinancieraDeUnLocal({
   datos,
   cargando = false,
   error = "",
-  unidad,
+  contexto,
   onCambiarUnidad,
+  onElegirRango,
   onAtras,
   onAdelante,
   onAbrirTurno,
@@ -106,22 +98,16 @@ export default function CuentaFinancieraDeUnLocal({
 
   return (
     <>
-      <ChipsDePeriodo
-        valor={unidad}
-        onCambiar={onCambiarUnidad}
-        deshabilitadas={CHIPS_APAGADOS}
+      {/* El selector de Tesorería: con «Otro», el calendario de rango. */}
+      <SelectorDePeriodo
+        datos={datos}
+        ctx={contexto}
+        hoy={hoyArgentinaISO()}
+        onCambiarUnidad={onCambiarUnidad}
+        onElegirRango={onElegirRango}
+        onAtras={onAtras}
+        onAdelante={onAdelante}
       />
-
-      {periodo?.descripcion && (
-        <NavegadorDePeriodo
-          titulo={periodo.descripcion.titulo}
-          subtitulo={periodo.descripcion.subtitulo}
-          puedeAvanzar={Boolean(datos?.puedeAvanzar)}
-          puedeRetroceder={Boolean(datos?.puedeRetroceder)}
-          onAtras={onAtras}
-          onAdelante={onAdelante}
-        />
-      )}
 
       {cargando && (
         <div className="py-12">

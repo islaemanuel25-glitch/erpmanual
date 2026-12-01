@@ -34,8 +34,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   parseContextoFinanzas,
   serializarContextoFinanzas,
+  periodoParaLaApi,
 } from "@/lib/finanzas/contextoFinanzas";
-import { DESPLAZAMIENTO_POR_DEFECTO } from "@/lib/finanzas/periodoFinanciero";
+import { CLAVE_OTRO_FINANZAS, DESPLAZAMIENTO_POR_DEFECTO } from "@/lib/finanzas/periodoFinanciero";
 
 export function useFinanzasDelLocal({ destino = null } = {}) {
   const router = useRouter();
@@ -46,6 +47,8 @@ export function useFinanzasDelLocal({ destino = null } = {}) {
   // en cada render; por eso la dependencia es él y el parseo es barato.
   const ctx = useMemo(() => parseContextoFinanzas(params), [params]);
   const { unidad, desp: desplazamiento } = ctx;
+  // Lo que se le pide a la API. `null` = «Otro» sin las dos fechas todavía.
+  const consultaPeriodo = useMemo(() => periodoParaLaApi(ctx)?.toString() ?? null, [ctx]);
 
   const escribirUrl = useCallback(
     (siguiente) => {
@@ -62,6 +65,11 @@ export function useFinanzasDelLocal({ destino = null } = {}) {
   const [error, setError] = useState("");
 
   const cargar = useCallback(async () => {
+    if (destino && !consultaPeriodo) {
+      setDatos(null);
+      setCargando(false);
+      return;
+    }
     setCargando(true);
     setError("");
     try {
@@ -79,8 +87,7 @@ export function useFinanzasDelLocal({ destino = null } = {}) {
         // vistas, sin que la pantalla tenga que adivinar quién es.
         url.searchParams.set("entrada", "1");
       }
-      url.searchParams.set("unidad", unidad);
-      url.searchParams.set("desplazamiento", String(desplazamiento));
+      for (const [k, v] of new URLSearchParams(consultaPeriodo || "")) url.searchParams.set(k, v);
       const res = await fetch(url.toString(), { cache: "no-store", credentials: "include" });
       const j = await res.json();
       if (!res.ok || !j.ok) throw new Error(j?.error || "No se pudo cargar Finanzas.");
@@ -91,14 +98,24 @@ export function useFinanzasDelLocal({ destino = null } = {}) {
     } finally {
       setCargando(false);
     }
-  }, [destino, unidad, desplazamiento]);
+  }, [destino, consultaPeriodo]);
 
   useEffect(() => {
     cargar();
   }, [cargar]);
 
+  // «Otro» arranca con el rango que se estaba mirando, así no queda vacío
+  // mientras se eligen las fechas; las demás unidades vuelven al período en curso.
+  const rangoActual = datos?.periodo?.rango;
   const onCambiarUnidad = useCallback(
-    (u) => escribirUrl({ unidad: u, desp: DESPLAZAMIENTO_POR_DEFECTO }),
+    (u) =>
+      u === CLAVE_OTRO_FINANZAS
+        ? escribirUrl({ unidad: u, desp: DESPLAZAMIENTO_POR_DEFECTO, desde: rangoActual?.desde ?? null, hasta: rangoActual?.hasta ?? null })
+        : escribirUrl({ unidad: u, desp: DESPLAZAMIENTO_POR_DEFECTO, desde: null, hasta: null }),
+    [escribirUrl, rangoActual]
+  );
+  const onElegirRango = useCallback(
+    (desde, hasta) => escribirUrl({ unidad: CLAVE_OTRO_FINANZAS, desde, hasta }),
     [escribirUrl]
   );
 
@@ -120,9 +137,10 @@ export function useFinanzasDelLocal({ destino = null } = {}) {
     error,
     unidad,
     onCambiarUnidad,
+    onElegirRango,
     onAtras,
     onAdelante,
     recargar: cargar,
-    contexto: { unidad, desp: desplazamiento },
+    contexto: ctx,
   };
 }

@@ -8,8 +8,8 @@
 //
 // De arriba hacia abajo, lo mismo que `ListaCuentasPorPagar`:
 //
-//   1. Día / Semana / Mes / Otro       → `ChipsDePeriodo`, con Otro apagado.
-//   2. el período, con sus flechas      → `NavegadorDePeriodo`.
+//   1-2. el período                    → `SelectorDePeriodo`, el de Tesorería
+//                                         (con «Otro» desde el 2026-11-30).
 //   3. Pendientes / Pagados / Todos     → `SunmiSelectorDeOpciones`.
 //   4. la categoría                     → `SunmiChipsFiltro`, desde la API.
 //   5. el resumen                       → `ResumenConImporte`, por `ResumenDeGastos`.
@@ -61,9 +61,8 @@ import SunmiSelectorDeOpciones from "@/components/sunmi/SunmiSelectorDeOpciones"
 import SunmiChipsFiltro from "@/components/sunmi/SunmiChipsFiltro";
 import SunmiAviso from "@/components/sunmi/SunmiAviso";
 import DiaConBanda from "@/components/periodo/DiaConBanda";
-import ChipsDePeriodo from "@/components/transferencias/ChipsDePeriodo";
-import NavegadorDePeriodo from "@/components/transferencias/NavegadorDePeriodo";
-import { CHIPS_APAGADOS } from "@/components/finanzas/CuentaFinancieraDeUnLocal";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import { CLAVE_OTRO_FINANZAS } from "@/lib/finanzas/periodoFinanciero";
 import { OPCIONES_FILTRO_CUENTAS } from "@/components/finanzas/pagos/ListaCuentasPorPagar";
 import { formatearMoneda } from "@/lib/moneda";
 import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
@@ -111,7 +110,9 @@ export default function ListaGastos({ volver = null }) {
   const { estado: filtro, unidad, desp, cat, destino } = ctx;
 
   const hoy = hoyArgentinaISO();
-  const descripcion = descripcionDePagos({ unidad, desplazamiento: desp, filtro, hoy });
+  // «Otro» (2026-11-30): el rango elegido en el calendario, que viaja en la URL.
+  const rangoElegido = unidad === CLAVE_OTRO_FINANZAS && ctx.desde && ctx.hasta ? { desde: ctx.desde, hasta: ctx.hasta } : null;
+  const descripcion = descripcionDePagos({ unidad, desplazamiento: desp, filtro, hoy, rangoFijo: rangoElegido });
   const { desde, hasta } = descripcion.rango || {};
 
   const [datos, setDatos] = useState(null);
@@ -202,6 +203,26 @@ export default function ListaGastos({ volver = null }) {
   // `scroll: false`: lo que cambió es el período, la pestaña o la categoría.
   const ir = (siguiente) => router.replace(urlDeGastos({ ...ctx, ...siguiente }), { scroll: false });
 
+  // Lo que dibuja `SelectorDePeriodo`, el de Tesorería, en celular y en la
+  // barra de escritorio. Un rango elegido no navega con flechas.
+  const selector = {
+    datos: {
+      periodo: { descripcion },
+      puedeAvanzar: !rangoElegido && puedeAvanzarPagos(desp, filtro),
+      puedeRetroceder: !rangoElegido && puedeRetrocederPagos(desp, filtro),
+    },
+    ctx: { unidad, desde: ctx.desde, hasta: ctx.hasta },
+    hoy,
+    // «Otro» arranca con el período que se estaba mirando.
+    onCambiarUnidad: (u) =>
+      u === CLAVE_OTRO_FINANZAS
+        ? ir({ unidad: u, desp: 0, desde: descripcion.rango.desde, hasta: descripcion.rango.hasta })
+        : ir({ unidad: u, desp: 0, desde: null, hasta: null }),
+    onElegirRango: (d, h) => ir({ unidad: CLAVE_OTRO_FINANZAS, desde: d, hasta: h }),
+    onAtras: () => ir({ desp: desp - 1 }),
+    onAdelante: () => ir({ desp: desp + 1 }),
+  };
+
   // El resumen mira TODO lo del período; el buscador solo achica lo que se lista.
   const calendario = calendarioDeGastos({ gastos: datos?.gastos || [], anteriores: anteriores?.gastos || [], filtro });
   const lista = gastosDeLaLista({ periodo: datos, anteriores, busqueda, contexto, resultado });
@@ -220,25 +241,7 @@ export default function ListaGastos({ volver = null }) {
   return (
     <>
       <LayoutFinanzasEscritorio
-        periodo={
-          <>
-            <ChipsDePeriodo
-              valor={unidad}
-              onCambiar={(u) => ir({ unidad: u, desp: 0 })}
-              deshabilitadas={CHIPS_APAGADOS}
-              tamano="compacto"
-            />
-            <NavegadorDePeriodo
-              titulo={descripcion.titulo}
-              subtitulo={descripcion.subtitulo}
-              puedeAvanzar={puedeAvanzarPagos(desp, filtro)}
-              puedeRetroceder={puedeRetrocederPagos(desp, filtro)}
-              onAtras={() => ir({ desp: desp - 1 })}
-              onAdelante={() => ir({ desp: desp + 1 })}
-              tamano="compacto"
-            />
-          </>
-        }
+        periodo={<SelectorDePeriodo {...selector} tamano="compacto" />}
         acciones={
           <>
             {volver}
@@ -318,16 +321,7 @@ export default function ListaGastos({ volver = null }) {
         }
         celular={
     <>
-      <ChipsDePeriodo valor={unidad} onCambiar={(u) => ir({ unidad: u, desp: 0 })} deshabilitadas={CHIPS_APAGADOS} />
-
-      <NavegadorDePeriodo
-        titulo={descripcion.titulo}
-        subtitulo={descripcion.subtitulo}
-        puedeAvanzar={puedeAvanzarPagos(desp, filtro)}
-        puedeRetroceder={puedeRetrocederPagos(desp, filtro)}
-        onAtras={() => ir({ desp: desp - 1 })}
-        onAdelante={() => ir({ desp: desp + 1 })}
-      />
+      <SelectorDePeriodo {...selector} />
 
       <SunmiSelectorDeOpciones
         opciones={OPCIONES_FILTRO_CUENTAS}

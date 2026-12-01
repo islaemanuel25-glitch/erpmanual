@@ -46,12 +46,10 @@ import { aCentavos, desdeCentavos } from "@/lib/caja/efectivoEsperado";
 import { esVistaDeDeposito, resolverLocalPedido } from "@/lib/finanzas/alcanceFinanciero";
 import { localesDeFinanzas } from "@/lib/finanzas/localesDelGrupo";
 import {
-  DESPLAZAMIENTO_POR_DEFECTO,
   descripcionFinanciera,
-  desplazamientoFinanciero,
+  leerPeriodoDelPedido,
   puedeAvanzar,
   rangoFinanciero,
-  unidadFinanciera,
 } from "@/lib/finanzas/periodoFinanciero";
 import { corteDeUbicacion } from "@/lib/semanaOperativa/semanaOperativa";
 import { vigenciasDeUbicaciones } from "@/lib/semanaOperativa/semanaOperativaServer";
@@ -126,10 +124,13 @@ export async function GET(req) {
     }
 
     const { searchParams } = new URL(req.url);
-    const unidad = unidadFinanciera(searchParams.get("unidad"));
-    const desplazamiento = desplazamientoFinanciero(
-      searchParams.get("desplazamiento") ?? DESPLAZAMIENTO_POR_DEFECTO
-    );
+    // El mismo parseo que Tesorería: Día, Semana, Mes y «Otro» con desde/hasta.
+    // Un rango mal formado es 400, nunca una caída en silencio a otra unidad.
+    const periodoPedido = leerPeriodoDelPedido(searchParams);
+    if (periodoPedido.error) {
+      return NextResponse.json({ ok: false, error: periodoPedido.error }, { status: 400 });
+    }
+    const { esOtro, unidad, desplazamiento, rangoFijo } = periodoPedido;
 
     // ── QUIÉN SOY ──────────────────────────────────────────────────────────
     //
@@ -184,7 +185,7 @@ export async function GET(req) {
     const vigencias = (await vigenciasDeUbicaciones(prisma, [localId])).get(localId) || [];
     const semanaDelLocal = corteDeUbicacion(vigencias);
 
-    const rango = rangoFinanciero({ unidad, desplazamiento, vigencias });
+    const rango = rangoFijo ? { desde: rangoFijo.desde, hasta: rangoFijo.hasta } : rangoFinanciero({ unidad, desplazamiento, vigencias });
     const { fechaInicio, fechaFin } = getRangoArgentina(rango.desde, rango.hasta);
 
     // ── LAS VENTAS DEL PERÍODO ────────────────────────────────────────────
@@ -309,7 +310,9 @@ export async function GET(req) {
       // `transferencias.ver`: el importe es del resumen y lo ve `finanzas.ver`,
       // pero la puerta al módulo no puede saltearse su permiso.
       verDetalle: enlaceDePagoADeposito({
-        puedeVerTransferencias: checkPerm(session, PERMISO_VER_TRANSFERENCIAS).ok,
+        // Transferencias todavía no sabe mirar un rango elegido: con «Otro» el
+        // enlace abriría otro período, así que no se ofrece.
+        puedeVerTransferencias: !esOtro && checkPerm(session, PERMISO_VER_TRANSFERENCIAS).ok,
         unidad,
         desplazamiento,
         localDelEnlace: esDeposito ? localId : null,
@@ -325,7 +328,14 @@ export async function GET(req) {
       // El "Ver gastos" abre el módulo de Gastos en el MISMO conjunto: pestaña
       // Todos, mismo período, y el local cuando mira el depósito/admin. Es el
       // mismo permiso de Finanzas, así que no se gatea aparte.
-      verGastos: urlDeGastosDelResumen({ localId, unidad, desp: desplazamiento, esDeposito }),
+      verGastos: urlDeGastosDelResumen({
+        localId,
+        unidad,
+        desp: desplazamiento,
+        desde: rangoFijo?.desde ?? null,
+        hasta: rangoFijo?.hasta ?? null,
+        esDeposito,
+      }),
     });
 
     const actividad = actividadPorDia({
@@ -359,7 +369,8 @@ export async function GET(req) {
       ok: true,
       vista: "UN_LOCAL",
       unidad,
-      desplazamiento,
+      // Con OTRO no hay desplazamiento: el período es el elegido.
+      desplazamiento: esOtro ? null : desplazamiento,
       local: {
         id: localId,
         nombre: locales.find((l) => l.localId === localId)?.nombre || localPropio?.nombre || "—",
@@ -374,14 +385,15 @@ export async function GET(req) {
         // el mismo motivo por el que viaja el rango: quien sabe qué período se
         // consultó es el que lo consultó. Es lo que evita que el título diga
         // "Semana" con el chip en Mes.
-        descripcion: descripcionFinanciera({ unidad, desplazamiento, vigencias }),
+        descripcion: descripcionFinanciera({ unidad, desplazamiento, vigencias, rangoFijo }),
       },
       resumen,
       actividad,
-      puedeAvanzar: puedeAvanzar(desplazamiento),
+      // Un rango elegido no navega con flechas: se elige otro.
+      puedeAvanzar: esOtro ? false : puedeAvanzar(desplazamiento),
       // Hacia atrás, hasta donde haya dato. `null` = este local no vendió nunca,
       // y ahí no hay a dónde ir.
-      puedeRetroceder: Boolean(primerMovimiento && rango.desde > primerMovimiento),
+      puedeRetroceder: !esOtro && Boolean(primerMovimiento && rango.desde > primerMovimiento),
       primerMovimiento,
     });
   } catch (e) {

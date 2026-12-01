@@ -22,12 +22,11 @@
 // fecha ubica a cada cuenta según la pestaña, y por qué Vencidas y Sin fecha se
 // ven en cualquier período, está en `lib/finanzas/calendarioDePagos.js`.
 //
-// ── "OTRO" ESTÁ APAGADO, COMO EN EL RESTO DE FINANZAS ────────────────────
+// ── EL PERÍODO ES EL SELECTOR DE TESORERÍA ───────────────────────────────
 //
-// `CHIPS_APAGADOS` es el de la cuenta financiera de un local: el día que Otro
-// se implemente se borra de UN lugar. Transferencias tampoco abre un calendario:
-// elige el chip, esconde las flechas y consulta la semana. Copiar eso sería
-// mostrar un chip elegido con otro período debajo.
+// `SelectorDePeriodo`, con «Otro» funcionando desde el 2026-11-30: el rango
+// elegido viaja en la URL (`desde`/`hasta`) y ubica las cuentas igual que un
+// período calculado. Las flechas se apagan con un rango elegido.
 //
 // ── TODO VIVE EN LA URL ──────────────────────────────────────────────────
 //
@@ -48,9 +47,8 @@ import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import SunmiSelectorDeOpciones from "@/components/sunmi/SunmiSelectorDeOpciones";
 import SunmiAviso from "@/components/sunmi/SunmiAviso";
 import DiaConBanda from "@/components/periodo/DiaConBanda";
-import ChipsDePeriodo from "@/components/transferencias/ChipsDePeriodo";
-import NavegadorDePeriodo from "@/components/transferencias/NavegadorDePeriodo";
-import { CHIPS_APAGADOS } from "@/components/finanzas/CuentaFinancieraDeUnLocal";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import { CLAVE_OTRO_FINANZAS } from "@/lib/finanzas/periodoFinanciero";
 import { formatearMoneda } from "@/lib/moneda";
 import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import { FILTRO_CUENTAS, cuentaCoincideConBusqueda } from "@/lib/finanzas/pagosProveedores";
@@ -117,7 +115,28 @@ export default function ListaCuentasPorPagar() {
   const ir = (siguiente) => router.replace(urlDePagosProveedores({ ...ctx, ...siguiente }), { scroll: false });
 
   const hoy = hoyArgentinaISO();
-  const descripcion = descripcionDePagos({ unidad, desplazamiento: desp, filtro, hoy });
+  // «Otro» (2026-11-30): el rango elegido en el calendario, que viaja en la URL.
+  const rangoElegido = unidad === CLAVE_OTRO_FINANZAS && ctx.desde && ctx.hasta ? { desde: ctx.desde, hasta: ctx.hasta } : null;
+  const descripcion = descripcionDePagos({ unidad, desplazamiento: desp, filtro, hoy, rangoFijo: rangoElegido });
+  // Lo que dibuja `SelectorDePeriodo`, el de Tesorería. Un rango elegido no
+  // navega con flechas: se elige otro.
+  const selector = {
+    datos: {
+      periodo: { descripcion },
+      puedeAvanzar: !rangoElegido && puedeAvanzarPagos(desp, filtro),
+      puedeRetroceder: !rangoElegido && puedeRetrocederPagos(desp, filtro),
+    },
+    ctx: { unidad, desde: ctx.desde, hasta: ctx.hasta },
+    hoy,
+    // «Otro» arranca con el período que se estaba mirando.
+    onCambiarUnidad: (u) =>
+      u === CLAVE_OTRO_FINANZAS
+        ? ir({ unidad: u, desp: 0, desde: descripcion.rango.desde, hasta: descripcion.rango.hasta })
+        : ir({ unidad: u, desp: 0, desde: null, hasta: null }),
+    onElegirRango: (desde, hasta) => ir({ unidad: CLAVE_OTRO_FINANZAS, desde, hasta }),
+    onAtras: () => ir({ desp: desp - 1 }),
+    onAdelante: () => ir({ desp: desp + 1 }),
+  };
   // El resumen mira TODO lo del período; el buscador solo achica lo que se lista.
   // Es la misma regla que Transferencias: el número de arriba no cambia al buscar.
   const calendario = calendarioDeCuentas({ cuentas, filtro, rango: descripcion.rango, hoy });
@@ -132,20 +151,7 @@ export default function ListaCuentasPorPagar() {
 
   return (
     <>
-      <ChipsDePeriodo
-        valor={unidad}
-        onCambiar={(u) => ir({ unidad: u, desp: 0 })}
-        deshabilitadas={CHIPS_APAGADOS}
-      />
-
-      <NavegadorDePeriodo
-        titulo={descripcion.titulo}
-        subtitulo={descripcion.subtitulo}
-        puedeAvanzar={puedeAvanzarPagos(desp, filtro)}
-        puedeRetroceder={puedeRetrocederPagos(desp, filtro)}
-        onAtras={() => ir({ desp: desp - 1 })}
-        onAdelante={() => ir({ desp: desp + 1 })}
-      />
+      <SelectorDePeriodo {...selector} />
 
       <SunmiSelectorDeOpciones
         opciones={OPCIONES_FILTRO_CUENTAS}

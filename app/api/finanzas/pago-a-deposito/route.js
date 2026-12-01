@@ -34,12 +34,10 @@ import { resolveVistaOperativa } from "@/lib/grupos";
 import { esVistaDeDeposito, resolverLocalPedido } from "@/lib/finanzas/alcanceFinanciero";
 import { localesDeFinanzas } from "@/lib/finanzas/localesDelGrupo";
 import {
-  DESPLAZAMIENTO_POR_DEFECTO,
   descripcionFinanciera,
-  desplazamientoFinanciero,
+  leerPeriodoDelPedido,
   puedeAvanzar,
   rangoFinanciero,
-  unidadFinanciera,
 } from "@/lib/finanzas/periodoFinanciero";
 import { vigenciasDeUbicaciones } from "@/lib/semanaOperativa/semanaOperativaServer";
 // EL PAGO A DEPÓSITO ES DE TRANSFERENCIAS. La cuenta y su listado salen de la
@@ -74,10 +72,13 @@ export async function GET(req) {
     }
 
     const { searchParams } = new URL(req.url);
-    const unidad = unidadFinanciera(searchParams.get("unidad"));
-    const desplazamiento = desplazamientoFinanciero(
-      searchParams.get("desplazamiento") ?? DESPLAZAMIENTO_POR_DEFECTO
-    );
+    // El mismo parseo que Tesorería: Día, Semana, Mes y «Otro» con desde/hasta.
+    // Un rango mal formado es 400, nunca una caída en silencio a otra unidad.
+    const periodoPedido = leerPeriodoDelPedido(searchParams);
+    if (periodoPedido.error) {
+      return NextResponse.json({ ok: false, error: periodoPedido.error }, { status: 400 });
+    }
+    const { esOtro, unidad, desplazamiento, rangoFijo } = periodoPedido;
 
     // Quién pregunta: por `Local.es_deposito`, no por el `modo` de la vista.
     const localPropio = vista.localId
@@ -121,8 +122,13 @@ export async function GET(req) {
     // La semana es la de ESTA ubicación, del cargador canónico, igual que el
     // tablero y que Transferencias.
     const vigencias = (await vigenciasDeUbicaciones(prisma, [localId])).get(localId) || [];
-    const rango = rangoFinanciero({ unidad, desplazamiento, vigencias });
-    const descripcion = descripcionFinanciera({ unidad, desplazamiento, vigencias });
+    const rango = rangoFijo ? { desde: rangoFijo.desde, hasta: rangoFijo.hasta } : rangoFinanciero({ unidad, desplazamiento, vigencias });
+    const descripcion = descripcionFinanciera({ unidad, desplazamiento, vigencias, rangoFijo });
+    // Un rango elegido no navega con flechas: se elige otro.
+    const avanza = esOtro ? false : puedeAvanzar(desplazamiento);
+    // Transferencias todavía no sabe mirar un rango elegido: con «Otro» sus
+    // enlaces abrirían otro período, así que no se ofrecen.
+    const puedeVerTransferencias = !esOtro && checkPerm(session, PERMISO_VER_TRANSFERENCIAS).ok;
 
     // El depósito consultado no se paga a sí mismo: no se consulta nada y el
     // bloque no aplica. A esta rama solo se llega con una URL escrita a mano,
@@ -132,14 +138,14 @@ export async function GET(req) {
         ok: true,
         vista: "UN_LOCAL",
         unidad,
-        desplazamiento,
+        desplazamiento: esOtro ? null : desplazamiento,
         local: { id: localId, nombre, esDeposito: true },
         periodo: { rango, descripcion },
         pagoADeposito: armarPagoADeposito({ esDeposito: true }),
         recibidas: [],
         puedeVerTransferencias: false,
         localDelEnlace: null,
-        puedeAvanzar: puedeAvanzar(desplazamiento),
+        puedeAvanzar: avanza,
         puedeRetroceder: false,
         primerMovimiento: null,
       });
@@ -153,7 +159,6 @@ export async function GET(req) {
       pagadoAlDepositoDesdeCaja(prisma, { localId, rango }),
     ]);
 
-    const puedeVerTransferencias = checkPerm(session, PERMISO_VER_TRANSFERENCIAS).ok;
     const pagoADeposito = armarPagoADeposito({
       esDeposito: false,
       cuenta,
@@ -180,7 +185,7 @@ export async function GET(req) {
       ok: true,
       vista: "UN_LOCAL",
       unidad,
-      desplazamiento,
+      desplazamiento: esOtro ? null : desplazamiento,
       local: { id: localId, nombre, esDeposito: false },
       periodo: { rango, descripcion },
       pagoADeposito,
@@ -192,9 +197,9 @@ export async function GET(req) {
       // local mirado; del local, el suyo (null)—.
       puedeVerTransferencias,
       localDelEnlace: esDeposito ? localId : null,
-      puedeAvanzar: puedeAvanzar(desplazamiento),
+      puedeAvanzar: avanza,
       // Hacia atrás hasta la primera recepción confirmada; `null` = nunca recibió.
-      puedeRetroceder: Boolean(primerMovimiento && rango.desde > primerMovimiento),
+      puedeRetroceder: !esOtro && Boolean(primerMovimiento && rango.desde > primerMovimiento),
       primerMovimiento,
     });
   } catch (e) {

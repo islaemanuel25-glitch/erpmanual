@@ -292,7 +292,9 @@ test("S14 · el desplazamiento se conserva, sea cual sea la unidad", () => {
     assert.equal(parseContextoFinanzas({ unidad, desp: -3 }).desp, -3, unidad);
   }
   // Y una unidad basura cae en el default sin pisar el desplazamiento.
-  assert.deepEqual(parseContextoFinanzas({ unidad: "QUINCENA", desp: -2 }), { unidad: "DIA", desp: -2 });
+  // `desde` y `hasta` existen desde que «Otro» funciona (2026-11-30); sin
+  // «Otro» van en null.
+  assert.deepEqual(parseContextoFinanzas({ unidad: "QUINCENA", desp: -2 }), { unidad: "DIA", desp: -2, desde: null, hasta: null });
 });
 
 // ── 7 · "VER PENDIENTES" ───────────────────────────────────────────────────

@@ -175,9 +175,10 @@ test("el resumen de Pagados suma lo que se terminó de pagar en el período", ()
 
 test("la lista usa las mismas piezas que Transferencias, en el mismo orden", () => {
   const src = codigo("./ListaCuentasPorPagar.jsx");
+  // El período es el selector de Tesorería (chips y navegador juntos) desde
+  // el 2026-11-30, con «Otro» funcionando.
   const orden = [
-    "<ChipsDePeriodo",
-    "<NavegadorDePeriodo",
+    "<SelectorDePeriodo",
     "<SunmiSelectorDeOpciones",
     "<ResumenDeCuentasPorPagar",
     "<SunmiInput",
@@ -189,7 +190,8 @@ test("la lista usa las mismas piezas que Transferencias, en el mismo orden", () 
   });
   assert.deepEqual([...orden].sort((a, b) => a - b), orden, "las piezas no están en el orden de Transferencias");
   assert.ok(!src.includes("cuentasPorProveedor"), "volvió la agrupación por proveedor");
-  assert.ok(src.includes("deshabilitadas={CHIPS_APAGADOS}"), "«Otro» tiene que estar apagado como en Finanzas");
+  assert.ok(!src.includes("deshabilitadas="), "«Otro» volvió a estar apagado");
+  assert.match(src, /onElegirRango: \(desde, hasta\) => ir\(\{ unidad: CLAVE_OTRO_FINANZAS, desde, hasta \}\)/, "elegir un rango no lo escribe en la URL");
   // Vencidas arriba, los días, Sin fecha abajo.
   assert.match(src, /\[visibles\.vencidas, \.\.\.visibles\.dias, visibles\.sinFecha\]/);
   // El buscador solo con filas, como en Transferencias.
