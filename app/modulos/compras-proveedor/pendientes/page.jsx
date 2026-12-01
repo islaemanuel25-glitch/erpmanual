@@ -117,15 +117,15 @@ function PendientesEscritorio() {
 
   const [estado, setEstado] = useState(searchParams.get("estado") || "");
   const [proveedorId, setProveedorId] = useState(searchParams.get("proveedorId") || "");
-  const [fechaDesde, setFechaDesde] = useState("");
-  const [fechaHasta, setFechaHasta] = useState("");
+  // Semana en curso de entrada, con el mismo selector que el celular.
+  const { periodo, selector } = usePeriodoEnPantalla();
 
   const { loading, items, page, setPage, totalPages, recargar } = usePedidosProveedor({
     estados: ESTADOS_EN_CURSO,
     estado,
     proveedorId,
-    fechaDesde,
-    fechaHasta,
+    fechaDesde: periodo.rango.desde,
+    fechaHasta: periodo.rango.hasta,
     pageSize: 50,
     ordenar: true,
   });
@@ -154,15 +154,10 @@ function PendientesEscritorio() {
           separadorLabel={null}
           proveedorId={proveedorId}
           onProveedor={setProveedorId}
-          fechaDesde={fechaDesde}
-          onFechaDesde={setFechaDesde}
-          fechaHasta={fechaHasta}
-          onFechaHasta={setFechaHasta}
+          periodo={selector}
           onLimpiar={() => {
             setEstado("");
             setProveedorId("");
-            setFechaDesde("");
-            setFechaHasta("");
           }}
         />
 

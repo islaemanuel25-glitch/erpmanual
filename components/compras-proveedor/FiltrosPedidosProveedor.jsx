@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiSeparator from "@/components/sunmi/SunmiSeparator";
 import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelectAdv";
-import { hoyLocalISO } from "@/components/compras-proveedor/usePedidosProveedor";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 
 /**
  * Filtros compartidos de pedidos a proveedor.
@@ -17,7 +17,8 @@ import { hoyLocalISO } from "@/components/compras-proveedor/usePedidosProveedor"
  *  - estadoTodosLabel: string      → etiqueta de la opción "todos"
  *  - estado, onEstado
  *  - proveedorId, onProveedor
- *  - fechaDesde, onFechaDesde, fechaHasta, onFechaHasta
+ *  - periodo: lo que devuelve `usePeriodoEnPantalla().selector` → el selector
+ *    de fechas estándar (Día / Semana / Mes / Otro). Sin él no hay fechas.
  *  - onLimpiar
  */
 export default function FiltrosPedidosProveedor({
@@ -30,13 +31,11 @@ export default function FiltrosPedidosProveedor({
   separadorLabel = "Filtros",
   proveedorId = "",
   onProveedor,
-  fechaDesde = "",
-  onFechaDesde,
-  fechaHasta = "",
-  onFechaHasta,
+  periodo = null,
   onLimpiar,
 }) {
   const [proveedores, setProveedores] = useState([]);
+  const desdeMd = useDesdeMd();
 
   useEffect(() => {
     const cargar = async () => {
@@ -104,48 +103,13 @@ export default function FiltrosPedidosProveedor({
           </SunmiSelectAdv>
         </div>
 
-        {/* Fechas */}
-        <div>
-          <label className="block text-[11px] sunmi-text-muted mb-1">Desde</label>
-          <SunmiInput
-            type="date"
-            value={fechaDesde}
-            onChange={(e) => onFechaDesde?.(e.target.value)}
-            className="!border !border-[var(--pos-link)]"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[11px] sunmi-text-muted mb-1">Hasta</label>
-          <SunmiInput
-            type="date"
-            value={fechaHasta}
-            onChange={(e) => onFechaHasta?.(e.target.value)}
-            className="!border !border-[var(--pos-link)]"
-          />
-        </div>
-
-        <SunmiButton
-          color="cyan"
-          onClick={() => {
-            const hoy = hoyLocalISO();
-            onFechaDesde?.(hoy);
-            onFechaHasta?.(hoy);
-          }}
-        >
-          Hoy
-        </SunmiButton>
-
-        <SunmiButton
-          color="slate"
-          className="!border !border-[var(--pos-link)]"
-          onClick={() => {
-            onFechaDesde?.("");
-            onFechaHasta?.("");
-          }}
-        >
-          Ver todo
-        </SunmiButton>
+        {/* Fechas: el selector estándar de Tesorería, en su propio renglón.
+            Reemplaza Desde / Hasta / Hoy / Ver todo. */}
+        {periodo && (
+          <div className="w-full">
+            <SelectorDePeriodo {...periodo} tamano={desdeMd ? "compacto" : "normal"} />
+          </div>
+        )}
 
         <SunmiButton
           color="slate"

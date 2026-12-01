@@ -92,8 +92,22 @@ test("Otro ya no miente: aparece el calendario, dice «Período elegido» y las 
   await desmontar();
 });
 
+const sinComentarios = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+
+test("Historial y Pendientes en la compu: el selector de Tesorería y no Desde / Hasta / Ver todo", () => {
+  const filtros = sinComentarios(readFileSync("components/compras-proveedor/FiltrosPedidosProveedor.jsx", "utf8"));
+  assert.ok(filtros.includes("<SelectorDePeriodo"), "los filtros no dibujan el selector");
+  for (const viejo of ['type="date"', "Ver todo", "onFechaDesde"]) {
+    assert.ok(!filtros.includes(viejo), `a los filtros les quedó ${viejo}`);
+  }
+  for (const ruta of ["app/modulos/compras-proveedor/historial/page.jsx", "app/modulos/compras-proveedor/pendientes/page.jsx"]) {
+    const codigo = sinComentarios(readFileSync(ruta, "utf8"));
+    assert.match(codigo, /<FiltrosPedidosProveedor[\s\S]*?periodo=\{selector\}/, `${ruta} no le pasa el período a los filtros`);
+    assert.match(codigo, /fechaDesde:\s*periodo\.rango\.desde/, `${ruta} no filtra la consulta por el período`);
+  }
+});
+
 test("las dos pantallas de Compras usan el selector de Tesorería y no arman el período a mano", () => {
-  const sinComentarios = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
   for (const ruta of ["app/modulos/compras-proveedor/recepcion/page.jsx", "app/modulos/compras-proveedor/pendientes/page.jsx"]) {
     const codigo = sinComentarios(readFileSync(ruta, "utf8"));
     assert.ok(codigo.includes("<SelectorDePeriodo"), `${ruta} no usa SelectorDePeriodo`);

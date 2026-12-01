@@ -16,25 +16,6 @@ export function diasDesde(fecha) {
   return Math.floor(ms / 86400000);
 }
 
-// YYYY-MM-DD de hace n días (para el default de Historial).
-export function isoHaceDias(n) {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-// Hoy local en YYYY-MM-DD (zona del navegador, default AR).
-export function hoyLocalISO() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
 // Rango operativo por estado y antigüedad (>7 días = atrasado/antiguo):
 //  1) ENVIADO atrasado · 2) ENVIADO reciente · 3) CONFIRMADO reciente
 //  4) BORRADOR reciente · 5) CONFIRMADO/BORRADOR antiguos (y cualquier otro)

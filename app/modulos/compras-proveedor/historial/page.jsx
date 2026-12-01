@@ -11,7 +11,8 @@ import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
 import SinPermisos from "@/components/auth/SinPermisos";
 
-import usePedidosProveedor, { ESTADOS_HISTORIAL, isoHaceDias, hoyLocalISO } from "@/components/compras-proveedor/usePedidosProveedor";
+import usePedidosProveedor, { ESTADOS_HISTORIAL } from "@/components/compras-proveedor/usePedidosProveedor";
+import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
 import FiltrosPedidosProveedor from "@/components/compras-proveedor/FiltrosPedidosProveedor";
 import ListadoPedidosProveedor from "@/components/compras-proveedor/ListadoPedidosProveedor";
 
@@ -24,16 +25,17 @@ export default function HistorialComprasPage() {
 
   const [estado, setEstado] = useState(searchParams.get("estado") || "");
   const [proveedorId, setProveedorId] = useState(searchParams.get("proveedorId") || "");
-  // Historial arranca por defecto en los últimos 7 días (el usuario puede "Ver todo").
-  const [fechaDesde, setFechaDesde] = useState(() => isoHaceDias(7));
-  const [fechaHasta, setFechaHasta] = useState(() => hoyLocalISO());
+  // Arranca en la semana en curso, con el selector de fechas de Tesorería
+  // (decidido por Emanuel el 2026-11-30). Lo viejo se mira yendo hacia atrás
+  // o con «Otro».
+  const { periodo, selector } = usePeriodoEnPantalla();
 
   const { loading, items, page, setPage, totalPages } = usePedidosProveedor({
     estados: ESTADOS_HISTORIAL,
     estado,
     proveedorId,
-    fechaDesde,
-    fechaHasta,
+    fechaDesde: periodo.rango.desde,
+    fechaHasta: periodo.rango.hasta,
     pageSize: 20,
   });
 
@@ -72,15 +74,10 @@ export default function HistorialComprasPage() {
           onEstado={setEstado}
           proveedorId={proveedorId}
           onProveedor={setProveedorId}
-          fechaDesde={fechaDesde}
-          onFechaDesde={setFechaDesde}
-          fechaHasta={fechaHasta}
-          onFechaHasta={setFechaHasta}
+          periodo={selector}
           onLimpiar={() => {
             setEstado("");
             setProveedorId("");
-            setFechaDesde("");
-            setFechaHasta("");
           }}
         />
 
