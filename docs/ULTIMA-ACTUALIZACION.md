@@ -1,12 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-11-30 22:19
+**Fecha:** 2026-12-01 07:31
 
 ## Módulos modificados recientemente
 
 ### transferencias
-- feat: la lista de Transferencias en la compu usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
-- Archivos: 1 modificados (1 total)
+- feat: «Otro» funciona en la Cuenta de transferencias, y Finanzas vuelve a ofrecer «Ver transferencias» con un rango elegido — SIN VERIFICAR EN PANTALLA NI CONTRA LA BASE, feat: la lista de Transferencias en la compu usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
+- Archivos: 4 modificados (4 total)
 
 ### reportes-ventas
 - feat: Reportes de ventas usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
