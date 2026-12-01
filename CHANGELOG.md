@@ -1,5 +1,15 @@
 # Changelog
 
+## [2026-11-30] - Actualización: transferencias, reportes-ventas, pos-ventas, auditoria
+
+### Modificado
+- **transferencias**: feat: la lista de Transferencias en la compu usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
+- **reportes-ventas**: feat: Reportes de ventas usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
+- **pos-ventas**: feat: Balances usa el selector de fechas de Tesorería, también para el período a comparar — SIN VERIFICAR EN PANTALLA
+- **pos-ventas**: feat: Auditoría de productos usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
+- **auditoria**: feat: la Bitácora usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
+
+
 ## [2026-11-27] - Actualización: compras-proveedor
 
 ### Modificado
