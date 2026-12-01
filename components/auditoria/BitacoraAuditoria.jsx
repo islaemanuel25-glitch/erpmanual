@@ -4,7 +4,9 @@ import { useEffect, useState, useCallback, Fragment } from "react";
 
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiCardHeader from "@/components/sunmi/SunmiCardHeader";
-import SunmiInput from "@/components/sunmi/SunmiInput";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiSelectAdv from "@/components/sunmi/SunmiSelectAdv";
 import SunmiSeparator from "@/components/sunmi/SunmiSeparator";
@@ -15,7 +17,9 @@ import SunmiTableEmpty from "@/components/sunmi/SunmiTableEmpty";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 const PAGE_SIZE = 25;
-const FILTROS_VACIOS = { desde: "", hasta: "", localId: "", usuarioId: "", operadorId: "", accion: "" };
+// El período no es un filtro más: lo lleva el selector de fechas de Tesorería
+// (semana en curso de entrada, Emanuel 2026-11-30) y «Limpiar» no lo toca.
+const FILTROS_VACIOS = { localId: "", usuarioId: "", operadorId: "", accion: "" };
 
 function fmtFecha(iso) {
   if (!iso) return "—";
@@ -65,6 +69,9 @@ function CambiosView({ cambios }) {
 
 export default function BitacoraAuditoria() {
   const [filtros, setFiltros] = useState(FILTROS_VACIOS);
+  const desdeMd = useDesdeMd();
+  const { periodo, selector } = usePeriodoEnPantalla();
+  const { desde, hasta } = periodo.rango;
   const [opciones, setOpciones] = useState({ acciones: [], locales: [], operadores: [], usuarios: [] });
 
   const [items, setItems] = useState([]);
@@ -100,7 +107,7 @@ export default function BitacoraAuditoria() {
   const fetchItems = useCallback(async () => {
     setCargando(true);
     try {
-      const qs = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
+      const qs = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE), desde, hasta });
       for (const [k, v] of Object.entries(filtros)) {
         if (v) qs.set(k, v);
       }
@@ -119,16 +126,16 @@ export default function BitacoraAuditoria() {
     } finally {
       setCargando(false);
     }
-  }, [page, filtros]);
+  }, [page, filtros, desde, hasta]);
 
   useEffect(() => {
     fetchItems();
   }, [fetchItems]);
 
-  // Al cambiar filtros, volver a la página 1
+  // Al cambiar filtros o período, volver a la página 1
   useEffect(() => {
     setPage(1);
-  }, [filtros]);
+  }, [filtros, desde, hasta]);
 
   const limpiar = () => setFiltros(FILTROS_VACIOS);
 
@@ -143,15 +150,11 @@ export default function BitacoraAuditoria() {
         {/* FILTROS */}
         <SunmiSeparator label="Filtros" />
 
+        <div className="mb-3">
+          <SelectorDePeriodo {...selector} tamano={desdeMd ? "compacto" : "normal"} />
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <label className="text-xs opacity-70">Desde</label>
-            <SunmiInput type="date" value={filtros.desde} onChange={(e) => setF("desde", e.target.value)} />
-          </div>
-          <div>
-            <label className="text-xs opacity-70">Hasta</label>
-            <SunmiInput type="date" value={filtros.hasta} onChange={(e) => setF("hasta", e.target.value)} />
-          </div>
           <div>
             <label className="text-xs opacity-70">Acción</label>
             <SunmiSelectAdv value={filtros.accion} onChange={(v) => setF("accion", v)} placeholder="Todas" searchable>
