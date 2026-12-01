@@ -10,6 +10,9 @@ import SunmiSeparator from "@/components/sunmi/SunmiSeparator";
 import SunmiTable from "@/components/sunmi/SunmiTable";
 import SunmiTableRow from "@/components/sunmi/SunmiTableRow";
 import SunmiTableEmpty from "@/components/sunmi/SunmiTableEmpty";
+import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
 import { Search } from "lucide-react";
@@ -35,15 +38,6 @@ function formatPrecio(n) {
   });
 }
 
-function toDateStr(date) {
-  return date.toISOString().split("T")[0];
-}
-
-function daysAgo(n) {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return toDateStr(d);
-}
 
 export default function AnalyticsClientesPage() {
   const router = useRouter();
@@ -53,8 +47,12 @@ export default function AnalyticsClientesPage() {
   const localIdFinal = contexto?.localId || null;
 
   // Filtros globales
-  const [from, setFrom] = useState(daysAgo(30));
-  const [to, setTo] = useState(toDateStr(new Date()));
+  // El selector de fechas de Tesorería, arrancando en la semana en curso
+  // (Emanuel, 2026-11-30). Antes: atajos 7d / 30d / 90d / 180d y Desde / Hasta
+  // con el calendario del navegador, en los últimos 30 días.
+  const desdeMd = useDesdeMd();
+  const { periodo, selector } = usePeriodoEnPantalla();
+  const { desde: from, hasta: to } = periodo.rango;
   const [q, setQ] = useState("");
   const [qDebounced, setQDebounced] = useState("");
   const [tagId, setTagId] = useState("");
@@ -188,12 +186,6 @@ export default function AnalyticsClientesPage() {
     return () => inactAbort.current?.abort();
   }, [fetchInactivos]);
 
-  // Preset buttons
-  const handlePreset = (days) => {
-    setFrom(daysAgo(days));
-    setTo(toDateStr(new Date()));
-  };
-
   if (!perfil || loadingCtx) return null;
   if (needsContexto) { router.push("/inicio"); return null; }
 
@@ -215,36 +207,8 @@ export default function AnalyticsClientesPage() {
       {/* Filtros globales */}
       <SunmiCard className="p-3">
         <div className="flex flex-col gap-2">
-          {/* Presets + rango */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] sunmi-text-muted">Período:</span>
-            {[7, 30, 90, 180].map((d) => (
-              <button
-                key={d}
-                onClick={() => handlePreset(d)}
-                className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${
-                  from === daysAgo(d)
-                    ? "sunmi-btn-link-soft"
-                    : "sunmi-control sunmi-border"
-                }`}
-              >
-                {d}d
-              </button>
-            ))}
-            <input
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-              className="h-8 rounded-lg px-2 text-xs sunmi-select-native"
-            />
-            <span className="sunmi-text-muted text-xs">—</span>
-            <input
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              className="h-8 rounded-lg px-2 text-xs sunmi-select-native"
-            />
-          </div>
+          {/* El período: el selector estándar de Tesorería. */}
+          <SelectorDePeriodo {...selector} tamano={desdeMd ? "compacto" : "normal"} />
 
           {/* Search + tag */}
           <div className="flex flex-wrap gap-2">
