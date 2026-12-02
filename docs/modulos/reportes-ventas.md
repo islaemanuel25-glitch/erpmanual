@@ -1,6 +1,6 @@
 # Módulo: Reportes de Ventas
 
-**Última actualización:** 2026-12-02 17:48
+**Última actualización:** 2026-12-02 18:48
 **Archivos principales:** `app/modulos/reportes-ventas/*`, `components/reportes-ventas/*`, `app/api/reportes-ventas/*`, `lib/reportes-ventas/*`
 
 ## Descripción
@@ -19,7 +19,7 @@ Todo el flujo son **páginas navegables reales**: no hay modales grandes ni over
 ## Funcionalidad principal
 
 ### Listado (`/modulos/reportes-ventas`)
-- Filtros compactos en una franja: desde, hasta, forma de pago y "Generar reporte"
+- Filtros compactos en una franja: el selector de período de Tesorería (Día / Semana / Mes / Otro con ‹ ›) y la forma de pago, sin título propio (el shell ya dice "Ventas"). Desde el 2026-12-02 no hay "Generar reporte": el reporte se carga solo al entrar, con la semana en curso, y cada vez que cambia el período o la forma de pago; si llegan dos respuestas, gana la del último pedido. *(verificado en código y en `components/reportes-ventas/cargaSolaYVolver.test.mjs`)*
 - Resumen financiero en cards con icono y color semántico: ventas, total bruto, comisiones, neto recibido y ganancia neta (destacada)
 - Desglose por forma de pago (tabla)
 - Ventas del período con dos vistas en tabs segmentadas:
@@ -45,7 +45,7 @@ Todo el flujo son **páginas navegables reales**: no hay modales grandes ni over
 - Historial de correcciones en grilla, desde `VentaCorreccion`
 
 ### Navegación y contexto de retorno
-`lib/reportes-ventas/returnParams.js` mantiene un contexto de retorno con whitelist (tab, page, fechaDesde, fechaHasta, localId, formaPago). "Ver venta" lo escribe en la URL del detalle y "Volver a ventas" lo reconstruye, restaurando tab, página, fechas, local y forma de pago. Además se guarda el scroll del listado en `sessionStorage` acotado por tab.
+`lib/reportes-ventas/returnParams.js` mantiene un contexto de retorno con whitelist (tab, page, fechaDesde, fechaHasta, localId, formaPago y, desde el 2026-12-02, el chip del período `unidad` y cuántos períodos hacia atrás `desp`). El listado lo escribe en SU PROPIA URL con `replaceState` a medida que cambia, y nace de ella: así el atrás del celular vuelve al mismo lugar. "Ver venta" lo escribe en la URL del detalle y "Volver a ventas" lo reconstruye: los dos caminos llegan a la misma URL. El scroll del listado se guarda en `sessionStorage` acotado por tab, y se restaura recién cuando hay qué mostrar (antes se consumía al montar, con la lista vacía, y se perdía). *(verificado en código y en `components/reportes-ventas/cargaSolaYVolver.test.mjs`)*
 
 ## Comprobante de venta (PDF y Compartir)
 
@@ -110,6 +110,9 @@ Flujo migrado a páginas reales y desplegado en producción. El detalle muestra 
 - El descriptor `deposito` devuelve `modo: null` para líneas legacy sin `cantidadStock`; evaluar si vale reconstruirlo o dejarlo neutro de forma definitiva
 
 ## Cambios recientes
+- 2026-12-02: feat: Reportes de ventas carga solo y al volver de una venta queda donde estaba
+- 2026-12-02: feat: el retorno de Reportes de ventas lleva el chip del período
+- 2026-12-02: fix: Reportes de ventas no repite el título "Ventas" en la tarjeta de filtros
 - 2026-12-02: feat: Reportes de ventas en el celular usa las piezas del kit
 - 2026-12-02: feat: título de sección y tarjeta de números pasan al kit
 - 2026-11-30: feat: Reportes de ventas usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA

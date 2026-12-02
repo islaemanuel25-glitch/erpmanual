@@ -1,12 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-02 17:48
+**Fecha:** 2026-12-02 18:48
 
 ## Módulos modificados recientemente
 
 ### reportes-ventas
-- feat: Reportes de ventas en el celular usa las piezas del kit, feat: título de sección y tarjeta de números pasan al kit
-- Archivos: 1 nuevos, 3 modificados (4 total)
+- feat: Reportes de ventas carga solo y al volver de una venta queda donde estaba, feat: el retorno de Reportes de ventas lleva el chip del período, fix: Reportes de ventas no repite el título "Ventas" en la tarjeta de filtros
+- Archivos: 2 nuevos, 5 modificados (7 total)
 
 ### stock
 - feat: campo de fecha suelto y navegador de período pasan al kit, feat: el kit suma insignia, botón ancho, cifra grande y encabezado de detalle
@@ -42,6 +42,7 @@
 
 
 ## Archivos nuevos desde última sincronización
+- components/reportes-ventas/cargaSolaYVolver.test.mjs
 - components/reportes-ventas/celularConPiezasDelKit.test.mjs
 - components/productos/formProductoCelular.test.mjs
 
