@@ -1,6 +1,6 @@
 # Modulo: Proveedores
 
-**Última actualización:** 2026-11-25 21:33
+**Última actualización:** 2026-12-01 23:49
 
 ## Ubicacion
 - UI: `app/modulos/proveedores/page.jsx`
@@ -71,6 +71,7 @@ enum DiaPedido {
 ```
 
 ## Cambios recientes
+- 2026-12-01: feat: el historial de Listas de proveedor usa el filtro de estado estándar, con el número de cada estado — SIN VERIFICAR EN PANTALLA
 - 2026-11-25: fix: «Dejar como está» elegido ya no se sale de la tarjeta
 - 2026-11-25: perf: tocar una tarjeta trae esa tarjeta y no la lista entera — SIN VERIFICAR en pantalla
 - 2026-11-25: perf: aplicar una lista escribe en lote, con la misma auditoría y el mismo Libro de Costos
