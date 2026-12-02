@@ -145,6 +145,10 @@ test("las pantallas pasadas del calendario viejo dibujan el selector y no vuelve
     assert.ok(codigo.includes("<SelectorDePeriodo"), `${ruta} no dibuja el selector`);
     assert.ok(codigo.includes("usePeriodoEnPantalla("), `${ruta} no usa usePeriodoEnPantalla`);
     assert.ok(!codigo.includes('type="date"'), `${ruta} volvió al calendario del navegador`);
+    // Desde el 2026-12-02 el kit tiene `SunmiCampoFecha`, que ES el calendario
+    // del navegador con otro nombre: sin esta línea, volver a Desde / Hasta por
+    // ese camino pasaría en verde.
+    assert.ok(!codigo.includes("<SunmiCampoFecha"), `${ruta} volvió al calendario del navegador por SunmiCampoFecha`);
   }
 });
 
@@ -153,7 +157,9 @@ test("las dos pantallas de Compras usan el selector de Tesorería y no arman el 
     const codigo = sinComentarios(readFileSync(ruta, "utf8"));
     assert.ok(codigo.includes("<SelectorDePeriodo"), `${ruta} no usa SelectorDePeriodo`);
     assert.ok(codigo.includes("usePeriodoEnPantalla("), `${ruta} no usa usePeriodoEnPantalla`);
-    for (const viejo of ["<ChipsDePeriodo", "<NavegadorDePeriodo", "CLAVE_OTRO"]) {
+    // `<SunmiNavegadorDePeriodo` es el mismo navegador, mudado al kit el
+    // 2026-12-02: armarlo a mano con el nombre nuevo también es armarlo a mano.
+    for (const viejo of ["<ChipsDePeriodo", "<NavegadorDePeriodo", "<SunmiNavegadorDePeriodo", "CLAVE_OTRO"]) {
       assert.ok(!codigo.includes(viejo), `${ruta} todavía arma el período a mano (${viejo})`);
     }
   }

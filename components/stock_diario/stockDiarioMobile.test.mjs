@@ -66,7 +66,9 @@ test("la pantalla NO muestra productos: ni buscador, ni lista, ni paginador, ni 
 test("el orden del tablero: capital, causas y atención, después del período", () => {
   const p = codigo("components/stock_diario/PantallaStockDiario.jsx");
   const pos = (s) => p.indexOf(s);
-  const orden = ["<ChipsDePeriodo", "<NavegadorDePeriodo", "<CapitalEnMercaderia", "<PorQueCambio", "<AtencionDelValor"].map(pos);
+  // El navegador es `SunmiNavegadorDePeriodo` desde el 2026-12-02 (se mudó al kit
+  // tal cual); lo que se afirma —el orden— no cambia.
+  const orden = ["<ChipsDePeriodo", "<SunmiNavegadorDePeriodo","<CapitalEnMercaderia", "<PorQueCambio", "<AtencionDelValor"].map(pos);
   assert.ok(orden.every((x) => x > 0), orden.join());
   assert.deepEqual([...orden].sort((a, b) => a - b), orden, "el orden cambió");
 });

@@ -1,8 +1,23 @@
 "use client";
 
-// components/transferencias/NavegadorDePeriodo.jsx
+// components/sunmi/SunmiNavegadorDePeriodo.jsx
 //
 // MOVERSE ENTRE PERÍODOS: ‹ el título del período ›
+//
+// ── POR QUÉ ESTÁ EN EL KIT (2026-12-02) ──────────────────────────────────
+//
+// Era `components/transferencias/NavegadorDePeriodo.jsx` y se mudó TAL CUAL
+// —mismo marcado, mismas props— porque no sabe nada de dominio: recibe un
+// título, un subtítulo y dos flechas que decide otro. Lo que sí sabe de dominio
+// —qué chips hay, qué es «Otro»— sigue afuera, en `SelectorDePeriodo` y
+// `ChipsDePeriodo`, que ahora la usan desde acá. El HTML de las pantallas quedó
+// idéntico, comparado antes y después.
+//
+// ── QUÉ NEGOCIA ───────────────────────────────────────────────────────────
+//
+// La raíz cede, eje por eje, la superficie, el borde, el radio y el padding que
+// declare la pantalla. Sin `className` la cadena es carácter por carácter la de
+// antes, en los dos tamaños.
 //
 // ── LO QUE VIENE A RESOLVER ───────────────────────────────────────────────
 //
@@ -34,6 +49,30 @@
 // la URL se puede escribir a mano.
 
 import SunmiButton from "@/components/sunmi/SunmiButton";
+import {
+  declaraSuperficie,
+  declaraBorde,
+  declaraRadio,
+  paddingQueSobrevive,
+} from "@/lib/sunmi/claseNegociada";
+
+/**
+ * La clase de la raíz: sin `className`, la de siempre; con él, lo propio que la
+ * pantalla no declaró y después lo que pidió.
+ */
+function claseDeRaiz({ layout, radio, padding }, className) {
+  if (!className) return `${layout} ${radio} border sunmi-border sunmi-bg-card ${padding}`;
+  return [
+    layout,
+    declaraRadio(className) ? "" : radio,
+    declaraBorde(className) ? "" : "border sunmi-border",
+    declaraSuperficie(className) ? "" : "sunmi-bg-card",
+    paddingQueSobrevive(padding, className),
+    className,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 /** El botón de una flecha. Los dos son la misma pieza con distinto símbolo. */
 function Flecha({ simbolo, etiqueta, habilitada, onClick }) {
@@ -56,7 +95,7 @@ function Flecha({ simbolo, etiqueta, habilitada, onClick }) {
   );
 }
 
-export default function NavegadorDePeriodo({
+export default function SunmiNavegadorDePeriodo({
   titulo,
   subtitulo,
   puedeAvanzar = false,
@@ -64,6 +103,7 @@ export default function NavegadorDePeriodo({
   onAtras,
   onAdelante,
   tamano = "normal",
+  className = "",
 }) {
   if (tamano === "compacto") {
     return (
@@ -74,11 +114,12 @@ export default function NavegadorDePeriodo({
         puedeRetroceder={puedeRetroceder}
         onAtras={onAtras}
         onAdelante={onAdelante}
+        className={className}
       />
     );
   }
   return (
-    <div className="flex items-center gap-3 rounded-xl border sunmi-border sunmi-bg-card p-2">
+    <div className={claseDeRaiz({ layout: "flex items-center gap-3", radio: "rounded-xl", padding: "p-2" }, className)}>
       <Flecha
         simbolo="‹"
         etiqueta="Período anterior"
@@ -112,9 +153,9 @@ export default function NavegadorDePeriodo({
  * fecha en una línea, el rango debajo en chico—. Es la misma pieza con el mismo
  * contrato: las flechas, sus etiquetas y cuándo están apagadas no cambian.
  */
-function NavegadorCompacto({ titulo, subtitulo, puedeAvanzar, puedeRetroceder, onAtras, onAdelante }) {
+function NavegadorCompacto({ titulo, subtitulo, puedeAvanzar, puedeRetroceder, onAtras, onAdelante, className }) {
   return (
-    <div className="inline-flex min-w-0 items-center gap-1 rounded-lg border sunmi-border sunmi-bg-card p-0.5">
+    <div className={claseDeRaiz({ layout: "inline-flex min-w-0 items-center gap-1", radio: "rounded-lg", padding: "p-0.5" }, className)}>
       <FlechaCompacta simbolo="‹" etiqueta="Período anterior" habilitada={puedeRetroceder} onClick={onAtras} />
       <div className="min-w-0 px-1">
         <div className="text-sm3 font-semibold sunmi-text-strong truncate">{titulo}</div>

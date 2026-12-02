@@ -19,7 +19,8 @@
 // unidades con que este negocio mira la plata, y decide qué es «Otro» con
 // `CLAVE_OTRO_FINANZAS`. Una pieza del kit que conociera "SEMANA" dejaría de
 // ser del kit —está escrito en `ChipsDePeriodo`—. Lo que NO sabe de dominio ya
-// está en el kit: `SunmiSelectorDeOpciones` y `SunmiDateRangePicker`.
+// está en el kit: `SunmiSelectorDeOpciones`, `SunmiDateRangePicker` y, desde el
+// 2026-12-02, `SunmiNavegadorDePeriodo` (antes en components/transferencias).
 //
 // ── LO QUE RECIBE ─────────────────────────────────────────────────────────
 //
@@ -29,7 +30,7 @@
 // (`parseContextoTesoreria`). Las flechas y el título no se calculan acá.
 
 import ChipsDePeriodo from "@/components/transferencias/ChipsDePeriodo";
-import NavegadorDePeriodo from "@/components/transferencias/NavegadorDePeriodo";
+import SunmiNavegadorDePeriodo from "@/components/sunmi/SunmiNavegadorDePeriodo";
 import SunmiDateRangePicker from "@/components/sunmi/SunmiDateRangePicker";
 import { CLAVE_OTRO_FINANZAS } from "@/lib/finanzas/periodoFinanciero";
 
@@ -80,7 +81,7 @@ export default function SelectorDePeriodo({
         />
       )}
       {descripcion && (
-        <NavegadorDePeriodo
+        <SunmiNavegadorDePeriodo
           titulo={descripcion.titulo}
           subtitulo={descripcion.subtitulo}
           puedeAvanzar={Boolean(datos?.puedeAvanzar)}

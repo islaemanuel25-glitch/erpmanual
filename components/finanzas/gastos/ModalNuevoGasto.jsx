@@ -40,6 +40,7 @@ import { useEffect, useRef, useState } from "react";
 import SunmiModalLayout, { NIVEL_MODAL_GLOBAL } from "@/components/sunmi/SunmiModalLayout";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiInput from "@/components/sunmi/SunmiInput";
+import SunmiCampoFecha from "@/components/sunmi/SunmiCampoFecha";
 import SunmiAviso from "@/components/sunmi/SunmiAviso";
 import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelectAdv";
 import SunmiSelectorDeOpciones from "@/components/sunmi/SunmiSelectorDeOpciones";
@@ -204,7 +205,7 @@ export default function ModalNuevoGasto({ abierto, categorias = [], ubicacion = 
       </Campo>
 
       <Campo rotulo="Fecha">
-        <SunmiInput type="date" value={form.fecha} onChange={(e) => cambiar({ fecha: e.target.value })} aria-label="Fecha del gasto" />
+        <SunmiCampoFecha value={form.fecha} onChange={(e) => cambiar({ fecha: e.target.value })} aria-label="Fecha del gasto" />
       </Campo>
 
       <Campo rotulo="Beneficiario (opcional)">
@@ -225,7 +226,7 @@ export default function ModalNuevoGasto({ abierto, categorias = [], ubicacion = 
       </Campo>
 
       <Campo rotulo="Vencimiento (opcional)">
-        <SunmiInput type="date" value={form.vencimiento} onChange={(e) => cambiar({ vencimiento: e.target.value })} aria-label="Vencimiento" />
+        <SunmiCampoFecha value={form.vencimiento} onChange={(e) => cambiar({ vencimiento: e.target.value })} aria-label="Vencimiento" />
       </Campo>
 
       <Campo rotulo="Pago">
@@ -251,7 +252,7 @@ export default function ModalNuevoGasto({ abierto, categorias = [], ubicacion = 
 
           {!efectivo && (
             <Campo rotulo="Fecha del pago">
-              <SunmiInput type="date" value={form.fechaPago} max={hoyArgentinaISO()} onChange={(e) => cambiar({ fechaPago: e.target.value })} aria-label="Fecha del pago" />
+              <SunmiCampoFecha value={form.fechaPago} max={hoyArgentinaISO()} onChange={(e) => cambiar({ fechaPago: e.target.value })} aria-label="Fecha del pago" />
             </Campo>
           )}
         </>

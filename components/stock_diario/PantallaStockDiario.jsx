@@ -49,7 +49,7 @@ import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelec
 import { CODIGO_FALTA_UBICACION } from "@/lib/stock/libro/stockDiarioApi";
 import ResumenConImporte from "@/components/periodo/ResumenConImporte";
 import ChipsDePeriodo, { CLAVE_OTRO } from "@/components/transferencias/ChipsDePeriodo";
-import NavegadorDePeriodo from "@/components/transferencias/NavegadorDePeriodo";
+import SunmiNavegadorDePeriodo from "@/components/sunmi/SunmiNavegadorDePeriodo";
 import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import { ESTADO_DEL_DIA } from "@/lib/stock/libro/stockDiario";
 import {
@@ -174,7 +174,7 @@ export default function PantallaStockDiario() {
       )}
 
       {navegador && (
-        <NavegadorDePeriodo
+        <SunmiNavegadorDePeriodo
           titulo={navegador.titulo}
           subtitulo={navegador.subtitulo}
           puedeAvanzar={puedeAvanzar(ctx, respuesta)}
