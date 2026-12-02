@@ -92,8 +92,11 @@ Header con gradiente para secciones.
 Props: `title`, `color?` ("amber"|"cyan"), `children?`
 
 ### SunmiTituloSeccion
-El título de una sección: un renglón en negrita (`text-sm`) alineado a la
-izquierda y, si hay, una línea de 11 px debajo. Era `SectionHead`, escrito igual
+El título de una sección: un renglón en negrita alineado a la izquierda y, si
+hay, una línea de 11 px debajo. El título mide 15 px (`text-base2`) debajo de md
+y `text-sm` desde md, idéntico a antes (`TAMANO_DEL_TITULO`, candado
+`lib/sunmi/tituloSeccionTamano.test.mjs`). Si la pantalla declara un tamaño de
+letra, el título cede el suyo. Era `SectionHead`, escrito igual
 en Reportes de ventas, Transferencias, `VentaDetalleAdmin` y
 `detallePresentacion` (2026-12-02). No es `SunmiCardHeader`, que es 15 px
 semibold con margen propio.

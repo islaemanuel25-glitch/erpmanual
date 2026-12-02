@@ -894,7 +894,9 @@ que hace falta para elegir una pieza y para dibujarla.
   `title`, `titleAbajo`, resto. La línea de abajo es `text-xs2` +
   `sunmi-text-muted`, negociada.
 - `SunmiTituloSeccion` — 9 / 19. Props: `title`, `subtitle`, `className`. Título
-  `text-sm` bold, subtítulo 11 px. Era `SectionHead`, escrito igual en cuatro
+  bold en 15 px (`text-base2`) debajo de md y `text-sm` desde md —Figma
+  `uKqV9nKnR7pfzNfi6wTWbx`, 160:448—; cede el tamaño si la pantalla lo
+  declara. Subtítulo 11 px. Era `SectionHead`, escrito igual en cuatro
   lugares (Reportes de ventas, Transferencias, `VentaDetalleAdmin`,
   `detallePresentacion`). **No es `SunmiCardHeader`**: aquél es 15 px semibold con
   margen propio.

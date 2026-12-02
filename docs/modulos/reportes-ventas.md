@@ -1,6 +1,6 @@
 # Módulo: Reportes de Ventas
 
-**Última actualización:** 2026-12-02 21:17
+**Última actualización:** 2026-12-02 21:41
 **Archivos principales:** `app/modulos/reportes-ventas/*`, `components/reportes-ventas/*`, `app/api/reportes-ventas/*`, `lib/reportes-ventas/*`
 
 ## Descripción
@@ -123,6 +123,7 @@ Flujo migrado a páginas reales y desplegado en producción. El detalle muestra 
 - El descriptor `deposito` devuelve `modo: null` para líneas legacy sin `cantidadStock`; evaluar si vale reconstruirlo o dejarlo neutro de forma definitiva
 
 ## Cambios recientes
+- 2026-12-02: fix: el título de sección mide 15 px en el celular
 - 2026-12-02: fix: el resumen y el desglose del celular de Reportes, más chicos y con el signo pegado al rótulo
 - 2026-12-02: feat: el celular de Reportes de ventas con el rediseño aprobado en Figma
 - 2026-12-02: fix: el listado de Reportes de ventas filtra por forma de pago como el resumen
