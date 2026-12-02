@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { whereVentaComercial } from "@/lib/ventas/filtroVentaComercial";
+import { condicionDeMedio } from "@/lib/reportes-ventas/resumenVentas";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { getRangoArgentina } from "@/lib/fechas/rangoArgentina";
@@ -99,9 +100,11 @@ export async function GET(req) {
       where.localId = vista.modo === "GLOBAL" ? { in: vista.localIds } : vista.localId;
     }
 
-    if (formaPagoParam) {
-      where.formaPago = formaPagoParam;
-    }
+    // El mismo criterio que el resumen y el desglose: una venta es "de este
+    // medio" si tiene al menos un pago de ese medio (ver `condicionDeMedio`).
+    // Antes se comparaba la columna `formaPago` y una venta mixta no aparecía
+    // bajo ninguno de sus medios aunque el resumen la contara (2026-12-02).
+    Object.assign(where, condicionDeMedio(formaPagoParam));
 
     // ── QUÉ SE MUESTRA ACÁ, Y POR QUÉ NO ES LO MISMO QUE QUÉ SUMA ───────────
     //
