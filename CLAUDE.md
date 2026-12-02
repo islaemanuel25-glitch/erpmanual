@@ -786,10 +786,14 @@ qué en el commit. El trinquete compara el INVENTARIO —archivo, categoría, te
 cantidad—, no los totales, así que mover una ocurrencia de lugar también se ve.
 
 Las siete categorías, con el número medido el 2026-12-02 —`--linea-base`, delta
-cero contra la base sellada en `38d6e5a`—: colores fijos 229; clases del tema
+cero contra la base sellada en `d1dcd75`—: colores fijos 229; clases del tema
 paralelo del POS 87; modales armados a mano 29; componentes del kit que pisan la
 clase recibida 0; elementos crudos con reemplazo en el kit 247; celdas de tabla
-escritas a mano 376; medidas mágicas 1236.
+escritas a mano 376; medidas mágicas 1217.
+
+La ficha ofrece como reemplazo de un tamaño de letra el token que mide lo mismo,
+y desde el 2026-12-02 los lee de `tailwind.config.js`: antes conocía tres de los
+diez y decía "sin token" sobre 13, 15 y 17 px.
 
 **Y desde el 2026-12-02 hay un segundo control encima del trinquete**: una
 pantalla de `app/modulos/` no puede SUMAR deuda visual, salvo que esté en la

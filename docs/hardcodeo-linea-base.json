@@ -2,11 +2,11 @@
   "_lea_esto": "Línea de base del hardcodeo. La sella scripts/hardcodeo.mjs --linea-base --sellar; sin --sellar el mismo comando solo la muestra. NO se edita a mano: si un número sube, se arregla el código o se decide subir la base a propósito y se dice por qué en el commit.",
   "_commit": "`commit` es el árbol que se ESCANEÓ, no la fecha en que se selló: pueden diferir. Cuando se corrige un falso positivo del contador, la base se REEXPRESA desde el árbol histórico —no desde main— para no perdonar la deuda que entró después.",
   "_inventario": "El trinquete compara el INVENTARIO, no los totales: una ocurrencia es archivo + categoría + texto, con cantidad. Sin número de línea, para que mover código no invente violaciones. Un alta en cualquier clave pone rojo aunque el total baje.",
-  "generada": "2026-12-02 17:00",
-  "commit": "38d6e5a05022011f31e99ffde13de00f605b6a09",
+  "generada": "2026-12-02 17:47",
+  "commit": "d1dcd75691ed2f56cfcc7e4af4b57b5b88f067ee",
   "total": {
     "color": 229,
-    "medida": 1236,
+    "medida": 1217,
     "modal": 29,
     "crudo": 247,
     "celda": 376,
@@ -322,7 +322,7 @@
     },
     "reportes-ventas": {
       "color": 0,
-      "medida": 142,
+      "medida": 123,
       "modal": 0,
       "crudo": 12,
       "celda": 34,
@@ -936,9 +936,7 @@
     },
     "app/modulos/reportes-ventas/page.jsx": {
       "medida": {
-        "text-[11px]": 7,
-        "text-[15px]": 1,
-        "text-[17px]": 1,
+        "text-[11px]": 6,
         "text-[12px]": 2,
         "max-w-[200px]": 1,
         "text-[13px]": 1,
@@ -2142,15 +2140,13 @@
       }
     },
     "components/reportes-ventas/LineaEditableCard.jsx": {
+      "crudo": {
+        "<button>": 2
+      },
       "medida": {
-        "text-[10px]": 7,
-        "text-[11px]": 6,
         "text-[12px]": 2,
         "w-[64px]": 1,
         "w-[90px]": 1
-      },
-      "crudo": {
-        "<button>": 2
       }
     },
     "components/reportes-ventas/PanelAnularVenta.jsx": {
@@ -2173,10 +2169,8 @@
     "components/reportes-ventas/VentaDetalleAdmin.jsx": {
       "medida": {
         "text-[10px]": 4,
-        "text-[11px]": 8,
+        "text-[11px]": 7,
         "text-[12px]": 2,
-        "text-[14px]": 1,
-        "text-[15px]": 1,
         "text-[13px]": 1
       },
       "celda": {
