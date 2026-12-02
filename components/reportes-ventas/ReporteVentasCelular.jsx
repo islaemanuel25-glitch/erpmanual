@@ -25,7 +25,11 @@
 
 import { Banknote, CreditCard, Package, Scissors, ShoppingCart, Smartphone, TrendingUp, Wallet } from "lucide-react";
 
-import SunmiTarjetaMetrica, { SIGNOS_DE_TARJETA } from "@/components/sunmi/SunmiTarjetaMetrica";
+import SunmiTarjetaMetrica, { SIGNOS_DE_TARJETA, TAMANOS_DE_TARJETA } from "@/components/sunmi/SunmiTarjetaMetrica";
+
+// El tamaño compacto de la tarjeta de números: el del frame 160:448 corregido.
+// Lo usa SOLO este resumen; la computadora y Transferencias siguen con el normal.
+const COMPACTO = TAMANOS_DE_TARJETA.COMPACTO;
 import SunmiTituloSeccion from "@/components/sunmi/SunmiTituloSeccion";
 import SunmiBarraDeProgreso from "@/components/sunmi/SunmiBarraDeProgreso";
 import SunmiSeparator from "@/components/sunmi/SunmiSeparator";
@@ -60,12 +64,12 @@ export function ResumenCelular({ resumen, subtitulo }) {
     <section className="space-y-2" data-seccion="resumen">
       <SunmiTituloSeccion title="Resumen financiero" subtitle={subtitulo} />
       <div className="grid grid-cols-2 gap-3">
-        <SunmiTarjetaMetrica icon={ShoppingCart} tone="accent" label="Ventas" value={r.cantidadVentas} explicacion="tickets cobrados en el período" />
-        <SunmiTarjetaMetrica icon={Banknote} tone="accent" label="Total bruto" value={money(r.totalBruto)} explicacion="lo que vendiste, antes de descontar nada" />
-        <SunmiTarjetaMetrica icon={Scissors} tone="warning" label="Comisiones" value={money(r.totalComisiones)} signo={SIGNOS_DE_TARJETA.MENOS} explicacion="lo que se quedan Mercado Pago y las tarjetas" />
-        <SunmiTarjetaMetrica icon={Wallet} tone="success" label="Neto recibido" value={money(r.totalNeto)} signo={SIGNOS_DE_TARJETA.IGUAL} explicacion="lo que te entró de verdad" />
-        <SunmiTarjetaMetrica icon={Package} tone="warning" label="Costo de mercadería" value={money(r.totalCostos)} signo={SIGNOS_DE_TARJETA.MENOS} explicacion="lo que te costó lo que vendiste" />
-        <SunmiTarjetaMetrica icon={TrendingUp} tone="success" highlight label="Ganancia neta" value={money(r.gananciaNeta)} signo={SIGNOS_DE_TARJETA.IGUAL} explicacion="lo que te queda limpio" />
+        <SunmiTarjetaMetrica tamano={COMPACTO} icon={ShoppingCart} tone="accent" label="Ventas" value={r.cantidadVentas} explicacion="tickets cobrados en el período" />
+        <SunmiTarjetaMetrica tamano={COMPACTO} icon={Banknote} tone="accent" label="Total bruto" value={money(r.totalBruto)} explicacion="lo que vendiste, antes de descontar nada" />
+        <SunmiTarjetaMetrica tamano={COMPACTO} icon={Scissors} tone="warning" label="Comisiones" value={money(r.totalComisiones)} signo={SIGNOS_DE_TARJETA.MENOS} explicacion="lo que se quedan Mercado Pago y las tarjetas" />
+        <SunmiTarjetaMetrica tamano={COMPACTO} icon={Wallet} tone="success" label="Neto recibido" value={money(r.totalNeto)} signo={SIGNOS_DE_TARJETA.IGUAL} explicacion="lo que te entró de verdad" />
+        <SunmiTarjetaMetrica tamano={COMPACTO} icon={Package} tone="warning" label="Costo de mercadería" value={money(r.totalCostos)} signo={SIGNOS_DE_TARJETA.MENOS} explicacion="lo que te costó lo que vendiste" />
+        <SunmiTarjetaMetrica tamano={COMPACTO} icon={TrendingUp} tone="success" highlight label="Ganancia neta" value={money(r.gananciaNeta)} signo={SIGNOS_DE_TARJETA.IGUAL} explicacion="lo que te queda limpio" />
       </div>
     </section>
   );
@@ -99,33 +103,36 @@ export function DesgloseCelular({ desglose = [], totalBruto }) {
         const parte = parteDeLoVendido(item.total, totalBruto);
         const conComision = Number(item.comision) > 0;
         return (
-          <div key={item.formaPago} className={`${CAJA} p-4 flex flex-col gap-2`} data-forma-pago={item.formaPago}>
+          // Tamaños del frame 165:448 corregido: nada más grande que el título de
+          // la sección —el nombre va en su misma letra, `text-sm`—, el total en
+          // 15 px y en un renglón, y los renglones de comisión y neto en 13 px.
+          <div key={item.formaPago} className={`${CAJA} p-3.5 flex flex-col gap-1.5`} data-forma-pago={item.formaPago}>
             <div className="flex items-center gap-3">
-              <div className="shrink-0 grid place-items-center size-11 rounded-md sunmi-surface sunmi-text-accent">
-                <Icono size={22} strokeWidth={2} />
+              <div className="shrink-0 grid place-items-center size-9 rounded-md sunmi-surface sunmi-text-accent">
+                <Icono size={18} strokeWidth={2} />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="text-base2 font-semibold sunmi-text-strong capitalize leading-tight">{item.formaPago}</div>
+                <div className="text-sm font-semibold sunmi-text-strong capitalize leading-tight truncate" data-nombre>{item.formaPago}</div>
                 <div className="text-sm2 sunmi-text-muted">
                   {item.cantidad} venta{item.cantidad === 1 ? "" : "s"}
                 </div>
               </div>
               <div className="shrink-0 text-right">
-                <div className="text-lg3 font-bold tabular-nums sunmi-text-accent leading-tight">{money(item.total)}</div>
-                <div className="text-sm2 sunmi-text-muted">{parte} % de lo vendido</div>
+                <div className="text-base2 font-bold tabular-nums sunmi-text-accent leading-tight whitespace-nowrap" data-importe>{money(item.total)}</div>
+                <div className="text-sm2 sunmi-text-muted whitespace-nowrap">{parte} % de lo vendido</div>
               </div>
             </div>
             <SunmiBarraDeProgreso hechos={Number(item.total)} total={Number(totalBruto)} etiqueta={`${parte} % de lo vendido`} />
             <SunmiSeparator className="my-0" />
-            <div className="flex items-center gap-2">
-              <span className="flex-1 text-sm3 sunmi-text-muted">− Comisión</span>
-              <span className={`text-base2 font-semibold tabular-nums ${conComision ? "sunmi-text-warning" : "sunmi-text-muted"}`}>
+            <div className="flex items-center gap-2 text-sm3">
+              <span className="flex-1 sunmi-text-muted">− Comisión</span>
+              <span className={`font-semibold tabular-nums whitespace-nowrap ${conComision ? "sunmi-text-warning" : "sunmi-text-muted"}`}>
                 {conComision ? money(item.comision) : "sin comisión"}
               </span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="flex-1 text-sm3 sunmi-text-muted">= Neto recibido</span>
-              <span className="text-base2 font-semibold tabular-nums sunmi-text-success">{money(item.neto)}</span>
+            <div className="flex items-center gap-2 text-sm3">
+              <span className="flex-1 sunmi-text-muted">= Neto recibido</span>
+              <span className="font-semibold tabular-nums whitespace-nowrap sunmi-text-success">{money(item.neto)}</span>
             </div>
           </div>
         );

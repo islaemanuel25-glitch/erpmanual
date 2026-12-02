@@ -153,14 +153,39 @@ test("resumen: seis tarjetas de a dos, con signo y explicación, y el costo de l
   ];
   esperado.forEach(([rotulo, signo, explicacion, valor], i) => {
     const t = texto(tarjetas[i]);
-    assert.ok(t.includes(rotulo), `tarjeta ${i + 1}: falta «${rotulo}»`);
     assert.ok(t.includes(explicacion), `${rotulo}: falta la explicación`);
     assert.ok(t.includes(valor), `${rotulo}: el importe no es el de la ruta (${t})`);
-    const conSigno = [...tarjetas[i].querySelectorAll("span")].find((e) => e.getAttribute("aria-hidden") === "true");
-    assert.equal(conSigno ? texto(conSigno) : null, signo, `${rotulo}: el signo`);
+    // EL SIGNO VA PEGADO AL RÓTULO, en el mismo texto (corrección del
+    // 2026-12-02: al lado del ícono quedaba lejos). Un solo nodo de texto.
+    const elRotulo = tarjetas[i].querySelector("[data-rotulo]");
+    assert.equal(elRotulo?.textContent, signo ? `${signo} ${rotulo}` : rotulo, `${rotulo}: el signo no está pegado al rótulo`);
+    assert.equal(elRotulo.childNodes.length, 1, `${rotulo}: el signo y el rótulo tienen que ser UN texto`);
+    // Y al lado del ícono no queda nada: su cuadro va solo, como hijo directo
+    // de la tarjeta, sin un renglón que comparta con el signo.
+    const cuadroDelIcono = tarjetas[i].querySelector("svg").parentElement;
+    assert.ok(cuadroDelIcono.parentElement === tarjetas[i], `${rotulo}: el ícono volvió a ir en un renglón compartido`);
+    assert.equal(texto(cuadroDelIcono), "", `${rotulo}: quedó texto al lado del ícono`);
   });
   assert.ok(tarjetas[5].className.includes("sunmi-state-success"), "la ganancia va resaltada");
   assert.ok(texto(s).includes("Semana en curso"), "el subtítulo es el período");
+});
+
+test("resumen: los tamaños del frame corregido, en tokens del tema", async () => {
+  await montar();
+  for (const tarjeta of seccion("resumen").querySelectorAll(".grid > div")) {
+    const clases = (sel) => tarjeta.querySelector(sel).className.split(/\s+/);
+    assert.ok(clases("[data-rotulo]").includes("text-sm3"), "el rótulo va en 13 px (text-sm3)");
+    const importe = clases("[data-importe]");
+    // jsdom no mide: el importe queda en su escalón más grande, 17 px.
+    assert.ok(importe.includes("text-lg2") && importe.includes("font-bold") && importe.includes("whitespace-nowrap"), "el importe: 17 px, negrita, un renglón");
+    assert.ok(tarjeta.querySelector("svg").parentElement.className.includes("size-9"), "el cuadro del ícono chico (31,5 px)");
+    assert.equal(tarjeta.querySelector("svg").getAttribute("width"), "18", "el ícono de 18");
+    // Nada de los tamaños de la primera versión, ni medidas escritas a mano.
+    for (const viejo of ["text-lg3", "text-base2", "size-11", "p-4"]) {
+      assert.ok(!tarjeta.outerHTML.includes(`"${viejo} `) && !tarjeta.outerHTML.includes(` ${viejo} `) && !tarjeta.outerHTML.includes(` ${viejo}"`), `volvió ${viejo}`);
+    }
+    assert.ok(!/text-\[\d/.test(tarjeta.outerHTML), "un tamaño de letra escrito a mano");
+  }
 });
 
 // ── DESGLOSE ────────────────────────────────────────────────────────────────
@@ -182,6 +207,28 @@ test("desglose: una tarjeta por forma de pago, sin tabla, con su parte de lo ven
     }
   }
   assert.equal(s.querySelectorAll('[role="progressbar"]').length, 2, "cada tarjeta lleva su barra");
+});
+
+test("desglose: los tamaños del frame corregido, nada más grande que lo pedido", async () => {
+  await montar();
+  for (const tarjeta of seccion("desglose").querySelectorAll("[data-forma-pago]")) {
+    const clases = (el) => el.className.split(/\s+/);
+    // El nombre a la altura del título de la sección: su misma letra.
+    const tituloDeLaSeccion = clases(seccion("desglose").querySelector("h2")).find((c) => c.startsWith("text-"));
+    assert.ok(clases(tarjeta.querySelector("[data-nombre]")).includes(tituloDeLaSeccion), "el nombre tiene que ir a la altura del título");
+    const total = clases(tarjeta.querySelector("[data-importe]"));
+    assert.ok(total.includes("text-base2") && total.includes("font-bold") && total.includes("whitespace-nowrap"), "el total: 15 px, negrita, un renglón");
+    const parte = [...tarjeta.querySelectorAll("div")].find((e) => texto(e).endsWith("% de lo vendido") && e.children.length === 0);
+    assert.ok(clases(parte).includes("text-sm2"), "«% de lo vendido» en 11 px");
+    for (const renglon of [...tarjeta.querySelectorAll("div")].filter((e) => /^[−=] (Comisión|Neto recibido)/.test(texto(e)))) {
+      assert.ok(clases(renglon).includes("text-sm3"), `«${texto(renglon)}» en 13 px`);
+    }
+    assert.ok(tarjeta.querySelector("svg").parentElement.className.includes("size-9"), "el cuadro del ícono chico");
+    assert.equal(tarjeta.querySelector("svg").getAttribute("width"), "18");
+    for (const viejo of ["text-lg3", "size-11", "text-base2 font-semibold"]) {
+      assert.ok(!tarjeta.outerHTML.includes(viejo), `volvió ${viejo}`);
+    }
+  }
 });
 
 // ── VENTAS ──────────────────────────────────────────────────────────────────
