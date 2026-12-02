@@ -91,6 +91,28 @@ Header con gradiente para secciones.
 ```
 Props: `title`, `color?` ("amber"|"cyan"), `children?`
 
+### SunmiTituloSeccion
+El título de una sección: un renglón en negrita (`text-sm`) alineado a la
+izquierda y, si hay, una línea de 11 px debajo. Era `SectionHead`, escrito igual
+en Reportes de ventas, Transferencias, `VentaDetalleAdmin` y
+`detallePresentacion` (2026-12-02). No es `SunmiCardHeader`, que es 15 px
+semibold con margen propio.
+```jsx
+<SunmiTituloSeccion title="Ventas del período" subtitle="120 ventas" />
+```
+Props: `title`, `subtitle?`, `className?` (si declara un ancho mínimo, cede el
+`min-w-0`).
+
+### SunmiEncabezadoDetalle
+El encabezado de una pantalla de detalle en el celular: la flecha de volver de
+44 px, el título en 17 px y el local a la derecha, con una etiqueta opcional
+arriba y una línea de contexto abajo. Sale de Tesorería (2026-12-02).
+```jsx
+<SunmiEncabezadoDetalle titulo="Cierre #188" local="Centro" contexto="Lunes 12" onVolver={volver} />
+```
+Props: `titulo`, `local?`, `contexto?`, `onVolver?`, `etiqueta?`, `className?`
+(si declara un `space-y-*`, cede el suyo).
+
 ### SunmiModalLayout
 Modal full-screen con scroll.
 ```jsx
@@ -120,12 +142,34 @@ Boton de icono compacto.
 ```
 Props: `icon` (componente Lucide), `color?` ("amber"|"red"|"slate"), `size?` (16), `onClick?`
 
+### SunmiBotonAncho
+El botón de ancho completo de las pantallas del celular: alto de toque
+(`min-h-toque`), `rounded-xl`, 14 px semibold. Delega en `SunmiButton`. Era
+`BotonTesoreria`; lo usan Tesorería, Sueldos y Control de stock (2026-12-02).
+```jsx
+<SunmiBotonAncho tipo="primario" onClick={confirmar}>Verificar efectivo</SunmiBotonAncho>
+```
+Props: `tipo?` ("primario"|"secundario"|"peligro"|"fantasma"), `children`,
+`className?` (cede ancho, alto mínimo, justificado, radio, tamaño y peso de
+letra), `...htmlButtonProps`. Exporta `TIPOS_DE_BOTON_ANCHO`.
+
 ### SunmiInput
 Input de texto con estilos del tema.
 ```jsx
 <SunmiInput type="number" step="0.01" value={val} onChange={fn} placeholder="Ej: 10" />
 ```
 Props: `className?`, `...htmlInputProps`
+
+### SunmiCampoFecha
+Un día suelto, con el calendario del navegador: es `SunmiInput` con
+`type="date"`. Salió de Nuevo gasto (2026-12-02). **No es para elegir un
+período**: eso es `SelectorDePeriodo` con `usePeriodoEnPantalla`, y las
+pantallas que salieron del calendario viejo tienen un candado que les prohíbe
+volver por acá.
+```jsx
+<SunmiCampoFecha value={fecha} onChange={(e) => setFecha(e.target.value)} aria-label="Fecha del gasto" />
+```
+Props: las de `SunmiInput`, con `ref`.
 
 ### SunmiSelect
 Select con chevron custom.
@@ -173,6 +217,19 @@ abría el reloj del navegador.
 ```
 Props: `value` ("HH:MM" o vacío), `onChange` (recibe "HH:MM", o "" si se
 quitó), `etiqueta`, `vaciable?` (muestra «Sin hora»).
+
+### SunmiNavegadorDePeriodo
+"‹ período ›": el título del período con una flecha a cada lado. No sabe de
+calendario: cuánto salta cada flecha lo decide quien la usa, y cuándo están
+apagadas lo contesta el servidor. Se mudó de `components/transferencias` al kit
+el 2026-12-02. El selector completo de Día / Semana / Mes / Otro sigue afuera,
+en `components/periodo/SelectorDePeriodo.jsx`, porque sabe del negocio.
+```jsx
+<SunmiNavegadorDePeriodo titulo="Semana del 7" subtitulo="7 al 13 de diciembre" puedeAvanzar={false} onAtras={atras} onAdelante={adelante} />
+```
+Props: `titulo`, `subtitulo?`, `puedeAvanzar?` (false), `puedeRetroceder?`
+(true), `onAtras`, `onAdelante`, `tamano?` ("normal"|"compacto"), `className?`
+(cede superficie, borde, radio y padding).
 
 ---
 
@@ -226,6 +283,42 @@ Pill/badge compacto.
 ```
 Props: `children`
 
+### SunmiInsignia
+Etiqueta de estado: borde del color del texto, un punto adelante, `rounded-lg`,
+11 px semibold. Sale de Tesorería (2026-12-02); desde la misma fecha la usa
+también la tarjeta de venta del listado de Reportes en el celular.
+```jsx
+<SunmiInsignia tono="success">Cobrado</SunmiInsignia>
+```
+Props: `tono` ("warning"|"success"|"danger"|"muted"), `children`, `className?`
+(cede radio y padding), `...props` (se reenvían al `<span>`). Exporta
+`TONOS_DE_INSIGNIA`.
+
+### SunmiTarjetaMetrica
+La tarjeta de números: ícono en un cuadrado y el valor con su rótulo. En el
+celular el ícono va arriba para que un importe grande no se corte. Era
+`MetricCard`, igual en Reportes de ventas y Transferencias (2026-12-02).
+```jsx
+<SunmiTarjetaMetrica icon={Banknote} tone="accent" label="Total bruto" value={money(total)} />
+```
+Props: `icon` (componente Lucide), `label`, `value`, `tone?`
+("neutral"|"link"|"accent"|"warning"|"success"), `highlight?`, `className?`
+(cede superficie, radio y padding).
+
+### SunmiCifraGrande / SunmiTarjetaCifra
+El número protagonista de una pantalla, en 28 px con su rótulo arriba, y la
+tarjeta que lo contiene, con una franja de acento. Salen de Tesorería
+(2026-12-02).
+```jsx
+<SunmiTarjetaCifra>
+  <SunmiCifraGrande rotulo="EFECTIVO EN CAJA" valor={money(saldo)} />
+</SunmiTarjetaCifra>
+```
+Props de `SunmiCifraGrande`: `rotulo`, `valor`, `color?`
+("sunmi-text-strong"), `accesorio?`, `className?`. Props de
+`SunmiTarjetaCifra`: `children`, `franja?` (true), `className?` (cede
+superficie, radio, borde, padding y espacio entre hijos).
+
 ### SunmiUserCell
 Celda de usuario con avatar y email.
 ```jsx
@@ -261,6 +354,17 @@ Lista tipo card con items removibles.
   </SunmiListCardItem>
 </SunmiListCard>
 ```
+
+### SunmiVacio
+Estado vacío para listas y tarjetas, dicho sin que parezca un error:
+`SunmiCard` centrada, el título en negrita y el detalle debajo.
+`SunmiTableEmpty` solo sirve dentro de una tabla. Salió de Listas de proveedor
+(2026-12-02).
+```jsx
+<SunmiVacio titulo="Todavía no subiste ninguna lista" detalle="Subí el archivo de un proveedor." accion={<SunmiButton>Subir una lista</SunmiButton>} />
+```
+Props: `titulo`, `detalle?`, `accion?`, `className?` (cede padding, alineación
+y espacio entre hijos).
 
 ---
 
