@@ -861,8 +861,14 @@ que hace falta para elegir una pieza y para dibujarla.
 - `SunmiHeader` — 34 / 34. Props: `title`, `color` (`amber` | `cyan`), `subtitle`,
   `children`. Cinta en degradado, `rounded-xl`, `px-4 py-2`, 13 px, bold,
   MAYÚSCULAS. El subtítulo va debajo de la cinta, 11 px.
-- `SunmiSection` — 0 / 0. Props: `title`, `description`, `children`, `footer`,
-  `noSeparator`, `className`. Título 13 px, descripción 11 px. **Sin consumidores.**
+- `SunmiSection` — 1 / 1. Props: `title`, `description`, `children`, `footer`,
+  `noSeparator`, `className`, y desde el 2026-12-02 `plegable`, `abierta`,
+  `onAlternar`, `resumen`. Sin `plegable`: título 13 px, descripción 11 px, como
+  siempre. Con `plegable` (la ficha de producto en el celular): tarjeta
+  `sunmi-card-surface` `rounded-xl` `p-4`, encabezado que es un botón entero
+  —título `text-base2` semibold y flecha—, el resumen `text-sm2` solo plegada, y
+  los hijos NO se montan plegada. `abierta` la maneja quien la usa. Negocia
+  superficie y borde, radio y aire.
 - `SunmiSeparator` — 40 / 89. Props: `label`, `className`. 12 px, `my-2`
   negociado, línea de 1 px del borde del tema.
 - `SunmiRow` — 1 / 1. Props: `left`, `right`, `center`, `align`
@@ -1072,8 +1078,9 @@ Es el caso de la regla 1 con nombre y apellido: **la misma cosa visual escrita
 cuatro veces.** Para la biblioteca de Figma va UNO, el del kit, y los otros tres
 se migran; dibujar los cuatro sería copiar la duplicación al diseño.
 
-**Siete piezas no tienen NINGÚN importador hoy**: `SunmiBadge`, `SunmiEntityCard`,
-`SunmiEstadoCell`, `SunmiGrid`, `SunmiList`, `SunmiSection` y `SunmiTableMaster`.
+**Seis piezas no tienen NINGÚN importador hoy**: `SunmiBadge`, `SunmiEntityCard`,
+`SunmiEstadoCell`, `SunmiGrid`, `SunmiList` y `SunmiTableMaster`. `SunmiSection`
+salió de la lista el 2026-12-02: la usa la ficha de producto en el celular.
 Antes de llevarlas a Figma hay que decidir si existen o se borran: dibujar en la
 biblioteca una pieza que el repo no usa es prometer un componente que nadie
 mantiene. `SunmiRow` NO está en esa lista: tiene un importador,

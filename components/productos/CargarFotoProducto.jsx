@@ -52,7 +52,17 @@ import { LADO_MAXIMO } from "@/lib/productos/fotoProducto";
 const CUADROS =
   "[background-image:linear-gradient(45deg,var(--hover-bg)_25%,transparent_25%),linear-gradient(-45deg,var(--hover-bg)_25%,transparent_25%),linear-gradient(45deg,transparent_75%,var(--hover-bg)_75%),linear-gradient(-45deg,transparent_75%,var(--hover-bg)_75%)] [background-size:12px_12px] [background-position:0_0,0_6px,6px_-6px,-6px_0]";
 
-export default function CargarFotoProducto({ productoBaseId, valor, onCambio, disabled = false }) {
+// ── LA FORMA "BLOQUE" (2026-12-02): LA FICHA DEL PRODUCTO EN EL CELULAR ───
+//
+// Figma uKqV9nKnR7pfzNfi6wTWbx, frames 130:448 y 130:565: arriba de todo, la
+// miniatura y al lado UN botón slate a lo ancho, "Cambiar foto" o "Sacar foto".
+// Es la misma pieza con el mismo flujo —propuesta, recorte, subida, errores—;
+// lo único que cambia es cómo se acomoda la fila de abajo. Sin `forma` dibuja
+// exactamente lo de siempre.
+//
+// La miniatura mide `size-16` (56 px) y no los 64 del diseño: 64 no cae en la
+// escala de 14 px del proyecto y escribirlo a mano es una medida mágica más.
+export default function CargarFotoProducto({ productoBaseId, valor, onCambio, disabled = false, forma = "fila" }) {
   const entradaRef = useRef(null);
   const [procesando, setProcesando] = useState(false);
   const [subiendo, setSubiendo] = useState(false);
@@ -149,6 +159,22 @@ export default function CargarFotoProducto({ productoBaseId, valor, onCambio, di
     }
   };
 
+  // La entrada de archivo, una sola: la usan las dos formas en su lugar.
+  const entrada = (
+    <input
+      ref={entradaRef}
+      type="file"
+      // `image/*` y no una lista de extensiones: el sistema muestra la cámara
+      // y la galería, y elige la persona. Sin `capture` fijo a propósito —
+      // forzarlo a la cámara impide subir una foto que ya está en el
+      // teléfono, que es la mitad de los casos.
+      accept="image/*"
+      onChange={alElegir}
+      className="hidden"
+      disabled={ocupado}
+    />
+  );
+
   return (
     <div className="flex flex-col gap-2">
       {/* ── LA PROPUESTA, ANTES DE SUBIR NADA ──────────────────────────── */}
@@ -226,6 +252,30 @@ export default function CargarFotoProducto({ productoBaseId, valor, onCambio, di
         </div>
       )}
 
+      {forma === "bloque" ? (
+        <div className="flex items-center gap-3">
+          {valor && !propuesta ? (
+            <img src={valor} alt="Foto del producto" className={`size-16 shrink-0 rounded-md object-contain ${CUADROS}`} />
+          ) : (
+            <div className="size-16 shrink-0 rounded-md border sunmi-border sunmi-bg flex items-center justify-center text-xs2 sunmi-text-muted">
+              Sin foto
+            </div>
+          )}
+
+          {entrada}
+
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <SunmiButton color="slate" onClick={() => entradaRef.current?.click()} disabled={ocupado} className="w-full">
+              {procesando ? "Quitando el fondo…" : subiendo ? "Subiendo…" : valor ? "Cambiar foto" : "Sacar foto"}
+            </SunmiButton>
+            {valor && !propuesta && !subiendo && (
+              <SunmiButton color="slate" onClick={() => onCambio?.("")} disabled={disabled} className="w-full">
+                Quitar
+              </SunmiButton>
+            )}
+          </div>
+        </div>
+      ) : (
       <div className="flex items-center gap-2">
         {valor && !propuesta ? (
           // La foto que ya tiene el producto. Es la confirmación de que lo que se
@@ -237,18 +287,7 @@ export default function CargarFotoProducto({ productoBaseId, valor, onCambio, di
           />
         ) : null}
 
-        <input
-          ref={entradaRef}
-          type="file"
-          // `image/*` y no una lista de extensiones: el sistema muestra la cámara
-          // y la galería, y elige la persona. Sin `capture` fijo a propósito —
-          // forzarlo a la cámara impide subir una foto que ya está en el
-          // teléfono, que es la mitad de los casos.
-          accept="image/*"
-          onChange={alElegir}
-          className="hidden"
-          disabled={ocupado}
-        />
+        {entrada}
 
         <SunmiButton
           color="amber"
@@ -276,6 +315,7 @@ export default function CargarFotoProducto({ productoBaseId, valor, onCambio, di
           </SunmiButton>
         )}
       </div>
+      )}
 
       {sinProducto && (
         <p className="text-xs sunmi-text-muted">
@@ -289,9 +329,11 @@ export default function CargarFotoProducto({ productoBaseId, valor, onCambio, di
         </p>
       )}
 
-      <p className="text-xs sunmi-text-muted">
-        Se achica a {LADO_MAXIMO} px y se intenta quitar el fondo antes de subir.
-      </p>
+      {forma !== "bloque" && (
+        <p className="text-xs sunmi-text-muted">
+          Se achica a {LADO_MAXIMO} px y se intenta quitar el fondo antes de subir.
+        </p>
+      )}
     </div>
   );
 }
