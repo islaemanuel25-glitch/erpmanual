@@ -303,16 +303,21 @@ celular el ícono va arriba para que un importe grande no se corte. Era
 <SunmiTarjetaMetrica icon={Banknote} tone="accent" label="Total bruto" value={money(total)} />
 ```
 Props: `icon` (componente Lucide), `label`, `value`, `tone?`
-("neutral"|"link"|"accent"|"warning"|"success"), `highlight?`, `explicacion?`,
-`signo?`, `className?` (cede superficie, radio y padding).
+("neutral"|"link"|"accent"|"warning"|"success"), `highlight?`, `tamano?`
+("normal"|"compacto", `TAMANOS_DE_TARJETA`), `explicacion?`, `signo?`,
+`className?` (cede superficie, radio y padding, en los dos tamaños).
 
-**Con explicación y signo** (2026-12-02): la forma del resumen financiero del
-celular de Reportes (Figma `uKqV9nKnR7pfzNfi6wTWbx`, nodo `160:448`). El signo
-—"−" o "=", exportados como `SIGNOS_DE_TARJETA`— va al lado del ícono, y debajo
-de la cifra una línea chica que dice qué es. Se dibuja solo si se pasa alguna de
-las dos; sin ellas, la tarjeta es la de siempre.
+**Tamaño compacto** (2026-12-02): la forma del resumen financiero del celular de
+Reportes (Figma `uKqV9nKnR7pfzNfi6wTWbx`, nodo `160:448` corregido), y la única
+que la usa. Cuadro de ícono `size-9` con el ícono de 18, rótulo de 13 px con el
+signo PEGADO en el mismo texto ("− Comisiones"; `SIGNOS_DE_TARJETA`), importe de
+17 px en un renglón y, debajo, la explicación de 11 px. El importe nunca se
+parte: si no entra, baja de a un escalón de `ESCALONES_DEL_IMPORTE` (17, 15, 14,
+13 px). Medido en la página real a 360 px, el más largo ("$ 9.999.999,99")
+queda en 15 px. `explicacion` y `signo` solo se dibujan en la compacta; sin
+`tamano`, la tarjeta es la de siempre.
 ```jsx
-<SunmiTarjetaMetrica icon={Wallet} tone="success" label="Neto recibido" value={money(neto)} signo={SIGNOS_DE_TARJETA.IGUAL} explicacion="lo que te entró de verdad" />
+<SunmiTarjetaMetrica tamano="compacto" icon={Wallet} tone="success" label="Neto recibido" value={money(neto)} signo={SIGNOS_DE_TARJETA.IGUAL} explicacion="lo que te entró de verdad" />
 ```
 
 ### SunmiCifraGrande / SunmiTarjetaCifra

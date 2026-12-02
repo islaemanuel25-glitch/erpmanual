@@ -31,8 +31,9 @@ Todo el flujo son **páginas navegables reales**: no hay modales grandes ni over
 ### Listado en el celular (debajo de md, desde el 2026-12-02)
 Rediseño aprobado en Figma (`uKqV9nKnR7pfzNfi6wTWbx`, página "Reportes de ventas"), en `components/reportes-ventas/ReporteVentasCelular.jsx`. La página elige en el código qué dibuja: de md para arriba, exactamente lo de la computadora; abajo, estas secciones. *(verificado en código y en `components/reportes-ventas/celularRediseno.test.mjs`)*
 - Sin el desplegable de forma de pago: el reporte del celular es siempre de todas las formas.
-- Resumen: seis `SunmiTarjetaMetrica` de a dos, con signo y explicación —ventas, total bruto, − comisiones, = neto recibido, − costo de mercadería (`totalCostos` de la ruta general), = ganancia neta—.
-- Desglose: una tarjeta por forma de pago con su parte de lo vendido (total de la forma sobre el total bruto, redondeado).
+- Resumen: seis `SunmiTarjetaMetrica` de a dos en `tamano="compacto"`, con el signo pegado al rótulo y su explicación —ventas, total bruto, − comisiones, = neto recibido, − costo de mercadería (`totalCostos` de la ruta general), = ganancia neta—. Rótulo de 13 px, importe de 17 px en un renglón (el más largo baja a 15 px a 360 px de ancho, medido), explicación de 11 px.
+- Desglose: una tarjeta por forma de pago con su parte de lo vendido (total de la forma sobre el total bruto, redondeado). Nombre a la altura del título de la sección, total de 15 px en un renglón, renglones de comisión y neto de 13 px.
+- El título de sección (`SunmiTituloSeccion`) mide 12,25 px en la pantalla —`text-sm` con la raíz de 14 px—, no los 15 px de Figma, así que los importes de 17 y 15 px quedan más grandes que él. *(medido en la página real el 2026-12-02)*
 - Ventas: cada venta es una tarjeta con la hora y el día (`horaAR`, `fechaCortaAR`) adelante; arriba de la lista, `SunmiChipsFiltro` con las formas del desglose, que filtran SOLO la lista por el servidor y viajan en la URL (`formaLista`). Paginado con `SunmiPaginador`.
 - Productos más vendidos en renglones, con los cortes de margen de la tabla (30 y 15). La ruta los ordena por total vendido.
 

@@ -1068,14 +1068,19 @@ que hace falta para elegir una pieza y para dibujarla.
   Listas de proveedor; el relevamiento contó 57 archivos que lo escriben a mano.
 - `SunmiTarjetaMetrica` — 4 / 16. Props: `icon`, `label`, `value`, `tone`
   (`neutral` | `link` | `accent` | `warning` | `success`), `highlight`,
-  `explicacion`, `signo`, `className`. La tarjeta de números: ícono en un
-  cuadrado y el valor; en el celular el ícono va arriba para que un importe
-  grande no se corte. Era `MetricCard`, igual en Reportes de ventas y
-  Transferencias. **Con `explicacion` o `signo` (2026-12-02) dibuja la forma del
-  resumen del celular de Reportes** —Figma `uKqV9nKnR7pfzNfi6wTWbx`, nodo
-  `160:448`—: el signo ("−" / "=", `SIGNOS_DE_TARJETA`) al lado del ícono,
-  rótulo de 15 px, cifra de 19 px y la explicación de 11 px; sin ninguna de las
-  dos, la de siempre carácter por carácter.
+  `tamano` (`normal` | `compacto`, `TAMANOS_DE_TARJETA`), `explicacion`, `signo`,
+  `className`. La tarjeta de números: ícono en un cuadrado y el valor; en el
+  celular el ícono va arriba para que un importe grande no se corte. Era
+  `MetricCard`, igual en Reportes de ventas y Transferencias. **`tamano="compacto"`
+  (2026-12-02) es la forma del resumen del celular de Reportes**, y solo ahí se
+  usa (candado `lib/sunmi/tarjetaMetricaCompacta.test.mjs`) —Figma
+  `uKqV9nKnR7pfzNfi6wTWbx`, nodo `160:448` corregido—: cuadro de ícono `size-9`
+  con ícono de 18, rótulo de 13 px con el signo pegado ("− Comisiones",
+  `SIGNOS_DE_TARJETA`), importe de 17 px en un renglón y explicación de 11 px.
+  El importe nunca se parte: si no entra, baja por `ESCALONES_DEL_IMPORTE`
+  (17 → 15 → 14 → 13); el más largo, "$ 9.999.999,99", queda en 15 px a 360 px
+  (113,2 de 127,3, medido en la página real). Sin `tamano`, la de siempre
+  carácter por carácter; `explicacion` y `signo` solo existen en la compacta.
 - `SunmiCifraGrande` — 5 / 4. Props: `rotulo`, `valor`, `color`, `accesorio`,
   `className`. El número protagonista, 28 px. Exporta también
   `SunmiTarjetaCifra` —`children`, `franja`, `className`—, la tarjeta que lo
