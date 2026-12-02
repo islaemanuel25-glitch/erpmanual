@@ -16,7 +16,8 @@
 //
 // Pendiente, parcial y pagada no son columnas: salen de total y pagos con
 // `estadoDeCuenta`. Por eso se traen las cuentas del alcance y se filtran acá,
-// con la misma función que usa la pantalla para dibujar el estado.
+// con `cuentasDelFiltro`. La pantalla pide `estado=TODAS` y separa cada solapa
+// con esa misma función, para el número de cada botón.
 
 import { NextResponse } from "next/server";
 
@@ -25,7 +26,7 @@ import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import {
   PERMISO_VER_FINANZAS,
-  cuentaPasaFiltro,
+  cuentasDelFiltro,
   filtroDeCuentas,
 } from "@/lib/finanzas/pagosProveedores";
 import {
@@ -64,7 +65,7 @@ export async function GET(req) {
         })
       : [];
 
-    const cuentas = filas.map(serializarCuenta).filter((c) => cuentaPasaFiltro(c.estado, filtro));
+    const cuentas = cuentasDelFiltro(filas.map(serializarCuenta), filtro);
 
     return NextResponse.json({
       ok: true,

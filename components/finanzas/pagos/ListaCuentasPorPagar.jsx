@@ -11,7 +11,8 @@
 //
 //   1. Día / Semana / Mes / Otro       → `ChipsDePeriodo`, la de Transferencias.
 //   2. el período, con sus flechas      → `NavegadorDePeriodo`, la de Transferencias.
-//   3. Pendientes / Pagados / Todos     → `SunmiSelectorDeOpciones`.
+//   3. Pendientes / Pagados / Todos     → `SunmiFiltroEstado`, el de Control de
+//                                         stock, con cuántas lista cada uno.
 //   4. el resumen                       → `ResumenConImporte`, sacado de Transferencias.
 //   5. el buscador, si hay filas        → `SunmiInput`, igual que allá.
 //   6. Vencidas, solo en Pendientes     → `DiaConBanda`.
@@ -35,25 +36,28 @@
 //
 // ── LA PANTALLA NO DECIDE QUÉ ES PENDIENTE ───────────────────────────────
 //
-// Pide la pestaña y recibe las cuentas ya filtradas por el servidor con
-// `cuentaPasaFiltro`. Lo que se hace acá es ubicarlas en el calendario, sobre lo
-// que ya llegó: la ruta manda todas las de la pestaña, sin paginar.
+// Desde el 2026-12-02 pide TODAS una sola vez —la ruta las manda sin paginar— y
+// separa cada pestaña con `cuentasDelFiltro`, la misma función con la que la
+// ruta contesta una pestaña sola. Así cada botón del filtro dice cuántas lista
+// (`cantidadesPorFiltro`) y cambiar de botón no vuelve a pedir nada. Lo que se
+// hace acá es ubicarlas en el calendario, sobre lo que ya llegó.
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
-import SunmiSelectorDeOpciones from "@/components/sunmi/SunmiSelectorDeOpciones";
+import SunmiFiltroEstado from "@/components/sunmi/SunmiFiltroEstado";
 import SunmiAviso from "@/components/sunmi/SunmiAviso";
 import DiaConBanda from "@/components/periodo/DiaConBanda";
 import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
 import { CLAVE_OTRO_FINANZAS } from "@/lib/finanzas/periodoFinanciero";
 import { formatearMoneda } from "@/lib/moneda";
 import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
-import { FILTRO_CUENTAS, cuentaCoincideConBusqueda } from "@/lib/finanzas/pagosProveedores";
+import { FILTRO_CUENTAS, cuentaCoincideConBusqueda, cuentasDelFiltro } from "@/lib/finanzas/pagosProveedores";
 import {
   calendarioDeCuentas,
+  cantidadesPorFiltro,
   descripcionDePagos,
   puedeAvanzarPagos,
   puedeRetrocederPagos,
@@ -80,7 +84,8 @@ export default function ListaCuentasPorPagar() {
   const ctx = parseContextoPagos(params);
   const { estado: filtro, unidad, desp } = ctx;
 
-  const [cuentas, setCuentas] = useState([]);
+  // Las de las tres pestañas: se separan abajo, sin volver a pedir.
+  const [todas, setTodas] = useState([]);
   const [variasUbicaciones, setVariasUbicaciones] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
@@ -91,21 +96,21 @@ export default function ListaCuentasPorPagar() {
     setError("");
     try {
       const url = new URL("/api/finanzas/pagos-proveedores", window.location.origin);
-      url.searchParams.set("estado", filtro);
+      url.searchParams.set("estado", FILTRO_CUENTAS.TODAS);
       const res = await fetch(url.toString(), { cache: "no-store", credentials: "include" });
       const j = await res.json().catch(() => ({}));
       // El caso malo tiene rama propia: un 500 que se viera como una lista
       // vacía diría "no hay deudas" cuando lo que pasa es que no se pudo leer.
       if (!res.ok || !j.ok) throw new Error(j?.error || "No se pudieron leer las cuentas por pagar.");
-      setCuentas(j.cuentas || []);
+      setTodas(j.cuentas || []);
       setVariasUbicaciones(Boolean(j.variasUbicaciones));
     } catch (e) {
       setError(e.message);
-      setCuentas([]);
+      setTodas([]);
     } finally {
       setCargando(false);
     }
-  }, [filtro]);
+  }, []);
 
   useEffect(() => {
     cargar();
@@ -137,6 +142,10 @@ export default function ListaCuentasPorPagar() {
     onAtras: () => ir({ desp: desp - 1 }),
     onAdelante: () => ir({ desp: desp + 1 }),
   };
+  // Las de la pestaña elegida, y cuántas lista cada botón, de lo ya cargado.
+  const cuentas = cuentasDelFiltro(todas, filtro);
+  const cantidades = cantidadesPorFiltro({ cuentas: todas, unidad, desplazamiento: desp, hoy, rangoFijo: rangoElegido });
+  const listas = !cargando && !error;
   // El resumen mira TODO lo del período; el buscador solo achica lo que se lista.
   // Es la misma regla que Transferencias: el número de arriba no cambia al buscar.
   const calendario = calendarioDeCuentas({ cuentas, filtro, rango: descripcion.rango, hoy });
@@ -153,11 +162,13 @@ export default function ListaCuentasPorPagar() {
     <>
       <SelectorDePeriodo {...selector} />
 
-      <SunmiSelectorDeOpciones
-        opciones={OPCIONES_FILTRO_CUENTAS}
+      {/* El filtro de estado de todo el ERP, con cuántas lista cada botón
+          (2026-12-02). Sin número mientras carga o si no se pudo leer. */}
+      <SunmiFiltroEstado
+        opciones={OPCIONES_FILTRO_CUENTAS.map((o) => ({ ...o, cantidad: listas ? cantidades[o.clave] : null }))}
         valor={filtro}
         onCambiar={(v) => ir({ estado: v })}
-        etiqueta="Estado de las cuentas"
+        ariaLabel="Estado de las cuentas"
       />
 
       {cargando && (

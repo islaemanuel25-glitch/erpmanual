@@ -179,7 +179,8 @@ test("la lista usa las mismas piezas que Transferencias, en el mismo orden", () 
   // el 2026-11-30, con «Otro» funcionando.
   const orden = [
     "<SelectorDePeriodo",
-    "<SunmiSelectorDeOpciones",
+    // El filtro de estado estándar del ERP, con su número (2026-12-02).
+    "<SunmiFiltroEstado",
     "<ResumenDeCuentasPorPagar",
     "<SunmiInput",
     "<DiaConBanda",

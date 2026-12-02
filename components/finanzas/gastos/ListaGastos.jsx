@@ -10,7 +10,8 @@
 //
 //   1-2. el período                    → `SelectorDePeriodo`, el de Tesorería
 //                                         (con «Otro» desde el 2026-11-30).
-//   3. Pendientes / Pagados / Todos     → `SunmiSelectorDeOpciones`.
+//   3. Pendientes / Pagados / Todos     → `SunmiFiltroEstado`, el de Control de
+//                                         stock, con cuántos lista cada uno.
 //   4. la categoría                     → `SunmiChipsFiltro`, desde la API.
 //   5. el resumen                       → `ResumenConImporte`, por `ResumenDeGastos`.
 //   6. Nuevo gasto, si se puede crear   → `SunmiButton`, según `puedeCrear`.
@@ -20,9 +21,17 @@
 //
 // ── EL PERÍODO FILTRA POR LA FECHA DEL GASTO ─────────────────────────────
 //
-// Y lo filtra la API, no la pantalla: se le pide el rango del período y la
-// pestaña. En Pendientes se pide además lo pendiente de ANTES del período, que
-// si no desaparecería. Está en `lib/finanzas/calendarioDeGastos.js`.
+// Y lo filtra la API, no la pantalla: se le pide el rango del período, y lo
+// pendiente de ANTES del período, que si no desaparecería de Pendientes. Está en
+// `lib/finanzas/calendarioDeGastos.js`.
+//
+// ── LAS TRES PESTAÑAS DE UN SOLO PEDIDO (2026-12-02) ─────────────────────
+//
+// El filtro de estado dice cuántos lista cada botón, así que el período se pide
+// con `estado=TODAS` y los anteriores siempre, y cada pestaña se separa de lo
+// cargado con `respuestasDelFiltro`. Cambiar de botón no vuelve a pedir nada;
+// solo vuelve a pedir si cambia el período (en Pendientes se puede mirar una
+// semana futura, y las otras dos no).
 //
 // ── TODO VIVE EN LA URL ──────────────────────────────────────────────────
 //
@@ -51,13 +60,13 @@
 // permiso Y operar una ubicación. Y la ubicación del gasto nuevo es la que el
 // servidor dice que se opera (`ubicacionOperada`): no se elige.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
-import SunmiSelectorDeOpciones from "@/components/sunmi/SunmiSelectorDeOpciones";
+import SunmiFiltroEstado from "@/components/sunmi/SunmiFiltroEstado";
 import SunmiChipsFiltro from "@/components/sunmi/SunmiChipsFiltro";
 import SunmiAviso from "@/components/sunmi/SunmiAviso";
 import DiaConBanda from "@/components/periodo/DiaConBanda";
@@ -67,15 +76,18 @@ import { OPCIONES_FILTRO_CUENTAS } from "@/components/finanzas/pagos/ListaCuenta
 import { formatearMoneda } from "@/lib/moneda";
 import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import { descripcionDePagos, puedeAvanzarPagos, puedeRetrocederPagos } from "@/lib/finanzas/calendarioDePagos";
+import { FILTRO_CUENTAS } from "@/lib/finanzas/pagosProveedores";
 import {
   ESPERA_BUSQUEDA_MS,
   VACIO_DE_LA_LISTA,
   busquedaEnElServidor,
   calendarioDeGastos,
+  cantidadesDeGastosPorFiltro,
   claveDeBusqueda,
   consultaDeAnteriores,
   consultaDelPeriodo,
   gastosDeLaLista,
+  respuestasDelFiltro,
   rotuloDeGastos,
   textoDeBusqueda,
   vacioDeLaLista,
@@ -115,8 +127,8 @@ export default function ListaGastos({ volver = null }) {
   const descripcion = descripcionDePagos({ unidad, desplazamiento: desp, filtro, hoy, rangoFijo: rangoElegido });
   const { desde, hasta } = descripcion.rango || {};
 
-  const [datos, setDatos] = useState(null);
-  const [anteriores, setAnteriores] = useState(null);
+  // Lo pedido, de las tres pestañas: `{ rango, periodo, anteriores }`.
+  const [cargado, setCargado] = useState(null);
   const [categorias, setCategorias] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
@@ -147,27 +159,41 @@ export default function ListaGastos({ volver = null }) {
     setError("");
     try {
       const rango = { desde, hasta };
-      const deAntes = consultaDeAnteriores({ filtro, rango, categoriaId: cat, destino });
+      // Las tres pestañas: el período en Todas y lo pendiente de antes siempre,
+      // que es de Pendientes. Se separan abajo, sin volver a pedir.
+      const deAntes = consultaDeAnteriores({ filtro: FILTRO_CUENTAS.PENDIENTES, rango, categoriaId: cat, destino });
       // Dos consultas a la MISMA ruta, en paralelo: el período, y lo pendiente
       // de antes. Ninguna por fila.
       const [periodo, previos] = await Promise.all([
-        pedirGastos(consultaDelPeriodo({ filtro, rango, categoriaId: cat, destino })),
+        pedirGastos(consultaDelPeriodo({ filtro: FILTRO_CUENTAS.TODAS, rango, categoriaId: cat, destino })),
         deAntes ? pedirGastos(deAntes) : Promise.resolve(null),
       ]);
-      setDatos(periodo);
-      setAnteriores(previos);
+      setCargado({ rango, periodo, anteriores: previos });
     } catch (e) {
       setError(e.message);
-      setDatos(null);
-      setAnteriores(null);
+      setCargado(null);
     } finally {
       setCargando(false);
     }
-  }, [filtro, desde, hasta, cat, destino]);
+  }, [desde, hasta, cat, destino]);
 
   useEffect(() => {
     cargar();
   }, [cargar]);
+
+  // La pestaña elegida, con la forma de siempre: todo lo de abajo la lee como
+  // si se hubiera pedido sola. Memorizada porque `datos` es dependencia del
+  // efecto de la búsqueda: un objeto nuevo en cada render lo relanzaría siempre.
+  const { periodo: datos, anteriores } = useMemo(
+    () => respuestasDelFiltro({ periodo: cargado?.periodo, anteriores: cargado?.anteriores, filtro }),
+    [cargado, filtro]
+  );
+  // Cuántos lista cada botón; sin número mientras carga o si no se pudo leer.
+  const cantidades =
+    !cargando && !error
+      ? cantidadesDeGastosPorFiltro({ cargado, unidad, desplazamiento: desp, hoy, rangoFijo: rangoElegido })
+      : {};
+  const opcionesDeEstado = OPCIONES_FILTRO_CUENTAS.map((o) => ({ ...o, cantidad: cantidades[o.clave] ?? null }));
 
   const termino = textoDeBusqueda(busqueda);
   const contexto = { filtro, rango: { desde, hasta }, categoriaId: cat };
@@ -255,12 +281,14 @@ export default function ListaGastos({ volver = null }) {
         totales={listo ? totalesDeGastos({ filtro, calendario }) : null}
         filtros={
           <>
-            <SunmiSelectorDeOpciones
-              opciones={OPCIONES_FILTRO_CUENTAS}
+            {/* El filtro de estado de todo el ERP, con su número (2026-12-02).
+                `shrink-0`: en la franja no se aplasta contra el buscador. */}
+            <SunmiFiltroEstado
+              opciones={opcionesDeEstado}
               valor={filtro}
               onCambiar={(v) => ir({ estado: v })}
-              etiqueta="Estado de los gastos"
-              tamano="compacto"
+              ariaLabel="Estado de los gastos"
+              className="shrink-0"
             />
             <SunmiSelectAdv
               value={cat == null ? "" : String(cat)}
@@ -323,11 +351,11 @@ export default function ListaGastos({ volver = null }) {
     <>
       <SelectorDePeriodo {...selector} />
 
-      <SunmiSelectorDeOpciones
-        opciones={OPCIONES_FILTRO_CUENTAS}
+      <SunmiFiltroEstado
+        opciones={opcionesDeEstado}
         valor={filtro}
         onCambiar={(v) => ir({ estado: v })}
-        etiqueta="Estado de los gastos"
+        ariaLabel="Estado de los gastos"
       />
 
       <SunmiChipsFiltro
