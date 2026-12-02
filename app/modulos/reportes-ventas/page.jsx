@@ -23,6 +23,7 @@ import useContextoActivo from "@/hooks/useContextoActivo";
 import SinPermisos from "@/components/auth/SinPermisos";
 import SunmiTituloSeccion from "@/components/sunmi/SunmiTituloSeccion";
 import SunmiTarjetaMetrica from "@/components/sunmi/SunmiTarjetaMetrica";
+import SunmiInsignia from "@/components/sunmi/SunmiInsignia";
 
 function formatPrecio(n) {
   return Number(n).toLocaleString("es-AR", {
@@ -438,24 +439,28 @@ export default function ReportesVentasPage() {
                         return (
                           <div key={v.id} className="sunmi-surface-soft sunmi-border rounded-lg p-3 space-y-1.5">
                             <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0 font-semibold sunmi-text-strong text-[15px] leading-tight truncate">
+                              <div className="min-w-0 font-semibold sunmi-text-strong text-base2 leading-tight truncate">
                                 {v.cliente?.nombre || "Consumidor final"}
                               </div>
-                              <div className="font-mono font-bold text-[17px] sunmi-text-strong whitespace-nowrap tabular-nums">
+                              <div className="font-mono font-bold text-lg2 sunmi-text-strong whitespace-nowrap tabular-nums">
                                 {money(v.total)}
                               </div>
                             </div>
-                            <div className="text-[11px] sunmi-text-muted">
+                            <div className="text-sm2 sunmi-text-muted">
                               Ticket #{v.numero ?? v.id} · {formatFechaHoraAR(v.fecha)}
                             </div>
                             <div className="text-[12px] sunmi-text-muted truncate">
                               {v.local?.nombre || "—"} · {v.vendedor?.nombre || "—"} · {v.items} ítem{v.items === 1 ? "" : "s"}
                             </div>
+                            {/* Las etiquetas de estado de la tarjeta son las del kit
+                                (`SunmiInsignia`) desde el 2026-12-02. La tabla de
+                                computadora sigue con sus píldoras: esta migración
+                                es solo de lo que se ve debajo de md. */}
                             <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                              <EstadoBadge fiado={esFiado} />
+                              <SunmiInsignia tono={esFiado ? "warning" : "success"}>{esFiado ? "Pendiente" : "Cobrado"}</SunmiInsignia>
                               <span className="text-[12px] sunmi-text-muted capitalize">{v.formaPago}</span>
-                              {v.anulada && <AnuladaBadge />}
-                              {v.corregida && <CorregidaBadge version={v.version} />}
+                              {v.anulada && <SunmiInsignia tono="danger">⛔ Anulada</SunmiInsignia>}
+                              {v.corregida && <SunmiInsignia tono="warning">✎ Corregida{v.version ? ` · v${v.version}` : ""}</SunmiInsignia>}
                             </div>
                             <SunmiButton color="amber" size="sm" onClick={() => irADetalle(v.id)} className="w-full mt-1">
                               Ver venta

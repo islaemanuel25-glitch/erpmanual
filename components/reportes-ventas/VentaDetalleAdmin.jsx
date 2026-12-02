@@ -241,10 +241,10 @@ export default function VentaDetalleAdmin({ venta, permisos }) {
               {detalles.map((d) => (
                 <div key={d.id} className="sunmi-surface-soft sunmi-border rounded-lg p-3 space-y-1.5">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 font-semibold sunmi-text-strong text-[14px] leading-tight">
+                    <div className="min-w-0 font-semibold sunmi-text-strong text-base leading-tight">
                       {d.nombre}
                     </div>
-                    <div className="font-mono font-bold text-[15px] sunmi-text-strong whitespace-nowrap tabular-nums">
+                    <div className="font-mono font-bold text-base2 sunmi-text-strong whitespace-nowrap tabular-nums">
                       {fmtMoneda(d.subtotal)}
                     </div>
                   </div>
@@ -285,7 +285,7 @@ export default function VentaDetalleAdmin({ venta, permisos }) {
                     )}
                   </div>
                   {d.esServicio && d.importeBaseServicio != null && (
-                    <div className="text-[11px] sunmi-text-muted">
+                    <div className="text-sm2 sunmi-text-muted">
                       Base {fmtMoneda(d.importeBaseServicio)}
                       {d.recargoServicioPct != null && ` · recargo ${d.recargoServicioPct}%`}
                       {d.recargoServicioImporte != null &&

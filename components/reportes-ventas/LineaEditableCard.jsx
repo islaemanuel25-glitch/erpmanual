@@ -40,16 +40,16 @@ export default function LineaEditableCard({ linea, onChange, onRemove, onModoVen
         <div className="min-w-0">
           <div className="font-medium sunmi-text-strong truncate">
             {l.nombre}
-            {l.esCombo && <span className="ml-2 text-[10px] sunmi-text-link font-medium">COMBO</span>}
-            {l.esServicio && <span className="ml-2 text-[10px] sunmi-text-link font-medium">SERVICIO</span>}
-            {esNuevo && <span className="ml-2 text-[10px] sunmi-text-success font-medium">NUEVO</span>}
+            {l.esCombo && <span className="ml-2 text-xs2 sunmi-text-link font-medium">COMBO</span>}
+            {l.esServicio && <span className="ml-2 text-xs2 sunmi-text-link font-medium">SERVICIO</span>}
+            {esNuevo && <span className="ml-2 text-xs2 sunmi-text-success font-medium">NUEVO</span>}
             {l.puedeToggle && (
-              <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full sunmi-surface sunmi-text-accent font-medium">
+              <span className="ml-2 text-xs2 px-1.5 py-0.5 rounded-full sunmi-surface sunmi-text-accent font-medium">
                 {esPack ? "Pack" : "Unidad suelta"}
               </span>
             )}
           </div>
-          <div className="text-[11px] sunmi-text-muted">{l.codigo || l.presentacion || ""}</div>
+          <div className="text-sm2 sunmi-text-muted">{l.codigo || l.presentacion || ""}</div>
         </div>
         <SunmiButton color="red" type="button" onClick={onRemove}>Quitar</SunmiButton>
       </div>
@@ -63,27 +63,27 @@ export default function LineaEditableCard({ linea, onChange, onRemove, onModoVen
             <button type="button" onClick={() => onModoVenta && onModoVenta(MODO_UNIDAD)}
               className={`px-3 py-1 text-[12px] font-medium ${!esPack ? "sunmi-state-success sunmi-text-success" : "sunmi-text-muted"}`}>Unidad suelta</button>
           </div>
-          <span className="text-[10px] sunmi-text-muted">1 pack = {factorPack} u · físico: {fmtCant(stockFisico)} u</span>
+          <span className="text-xs2 sunmi-text-muted">1 pack = {factorPack} u · físico: {fmtCant(stockFisico)} u</span>
         </div>
       )}
 
       {/* Aviso: producto agregado sin costo resoluble → bloquea revisar */}
       {l.costoResoluble === false && (
-        <div className="text-[11px] sunmi-state-danger sunmi-text-danger rounded px-2 py-1">
+        <div className="text-sm2 sunmi-state-danger sunmi-text-danger rounded px-2 py-1">
           ⚠ Este producto no tiene costo resoluble. No se puede revisar hasta definir un costo.
         </div>
       )}
 
       {/* Consumo histórico legacy */}
       {rec?.estado === "reconstruido" && (
-        <div className="text-[11px] sunmi-state-success sunmi-text-success rounded px-2 py-1">
+        <div className="text-sm2 sunmi-state-success sunmi-text-success rounded px-2 py-1">
           ✓ Consumo histórico reconstruido — {rec.modalidad || "—"} · {fmtCant(rec.cantidadFisica)} u
         </div>
       )}
       {esAmbiguo && (
         <div className="sunmi-state-warning rounded px-2 py-1.5 space-y-1.5">
-          <div className="text-[11px] sunmi-text-accent font-medium">⚠ Consumo original no registrado</div>
-          <div className="text-[10px] sunmi-text-muted">Esta venta es anterior al registro exacto de consumo. Indicá cómo se vendió originalmente:</div>
+          <div className="text-sm2 sunmi-text-accent font-medium">⚠ Consumo original no registrado</div>
+          <div className="text-xs2 sunmi-text-muted">Esta venta es anterior al registro exacto de consumo. Indicá cómo se vendió originalmente:</div>
           <SunmiSelectAdv
             value={l.modalidadConfirmada || ""}
             onChange={(v) => onChange({ modalidadConfirmada: v || null })}
@@ -95,14 +95,14 @@ export default function LineaEditableCard({ linea, onChange, onRemove, onModoVen
               </SunmiSelectOption>
             ))}
           </SunmiSelectAdv>
-          {!l.modalidadConfirmada && <div className="text-[10px] sunmi-text-danger">Seleccioná una modalidad para poder revisar los cambios.</div>}
+          {!l.modalidadConfirmada && <div className="text-xs2 sunmi-text-danger">Seleccioná una modalidad para poder revisar los cambios.</div>}
         </div>
       )}
 
       {/* Cantidad / Precio: original → corregido */}
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
-          <span className="text-[11px] sunmi-text-muted">
+          <span className="text-sm2 sunmi-text-muted">
             {l.puedeToggle ? (esPack ? "Packs corregidos" : "Unidades corregidas") : "Cant. corregida"}
             {!esNuevo && <> · orig. <span className="line-through">{fmtCant(l.cantidadOriginal)}</span></>}
           </span>
@@ -121,7 +121,7 @@ export default function LineaEditableCard({ linea, onChange, onRemove, onModoVen
         </div>
 
         <div className="flex flex-col gap-1">
-          <span className="text-[11px] sunmi-text-muted">
+          <span className="text-sm2 sunmi-text-muted">
             Precio corregido
             {!esNuevo && <> · orig. <span className="line-through">{money(l.precioOriginal)}</span></>}
           </span>
