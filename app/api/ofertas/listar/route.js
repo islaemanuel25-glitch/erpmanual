@@ -51,11 +51,19 @@ export async function GET(req) {
     const q = (searchParams.get("q") || "").trim();
     const estadoPedido = (searchParams.get("estado") || "").trim().toUpperCase();
 
+    const porNombre = q ? { nombre: { contains: q, mode: "insensitive" } } : {};
+    // Cuántas hay en cada solapa, para el número del filtro de estado
+    // (2026-12-01). Con la misma búsqueda que la lista, así no se contradicen.
+    const [enCurso, terminadas] = await Promise.all([
+      prisma.oferta.count({ where: { localId, finalizadaEn: null, ...porNombre } }),
+      prisma.oferta.count({ where: { localId, finalizadaEn: { not: null }, ...porNombre } }),
+    ]);
+
     const ofertas = await prisma.oferta.findMany({
       where: {
         localId,
         finalizadaEn: archivadas ? { not: null } : null,
-        ...(q ? { nombre: { contains: q, mode: "insensitive" } } : {}),
+        ...porNombre,
       },
       orderBy: archivadas ? { finalizadaEn: "desc" } : { inicioEn: "desc" },
       // El archivo se pagina de a poco: es la parte que crece para siempre.
@@ -95,6 +103,7 @@ export async function GET(req) {
       ok: true,
       items,
       resumen,
+      conteo: { enCurso, terminadas },
       totalProductosPorRevisar: items.reduce((a, o) => a + o.lineasPorRevisar, 0),
     });
   } catch (err) {

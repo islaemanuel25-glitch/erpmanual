@@ -1,6 +1,6 @@
 "use client";
 
-// UN FILTRO SEGMENTADO DE 3 A 5 ESTADOS, DONDE TODOS SE VEN A LA VEZ.
+// UN FILTRO SEGMENTADO DE 2 A 5 ESTADOS, DONDE TODOS SE VEN A LA VEZ.
 //
 // ── POR QUÉ NO ALCANZABA CON LO QUE HABÍA, MIRADO PIEZA POR PIEZA ─────────
 //
@@ -74,6 +74,10 @@ import SunmiButton from "@/components/sunmi/SunmiButton";
  * que nada avise — es la misma trampa que la sonda de cascada documenta.
  */
 const COLUMNAS = Object.freeze({
+  // Dos (2026-12-01): Ofertas, En curso / Terminadas. Emanuel fijó un solo
+  // formato para los filtros de estado, así que dos opciones no pasan a otra
+  // pieza: van en la misma grilla, una al lado de la otra.
+  2: "grid-cols-2",
   3: "grid-cols-3",
   4: "grid-cols-2 sm:grid-cols-4",
   5: "grid-cols-2 sm:grid-cols-5",
@@ -89,7 +93,7 @@ const GRILLA_DE_PAGINA = Object.freeze({
 });
 
 export default function SunmiFiltroEstado({
-  /** `[{ clave, texto, cantidad? }]`. Entre 3 y 5; con menos usá el selector. */
+  /** `[{ clave, texto, cantidad? }]`. Entre 2 y 5 (es EL filtro de estado de todo el ERP). */
   opciones = [],
   valor = null,
   onCambiar,

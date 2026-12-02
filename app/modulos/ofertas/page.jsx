@@ -35,7 +35,7 @@ import SinPermisos from "@/components/auth/SinPermisos";
 
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
-import SunmiSolapas from "@/components/sunmi/SunmiSolapas";
+import SunmiFiltroEstado from "@/components/sunmi/SunmiFiltroEstado";
 import SunmiListaProductoCards from "@/components/sunmi/SunmiListaProductoCards";
 
 import TarjetaOfertaMovil from "@/components/ofertas/TarjetaOfertaMovil";
@@ -70,6 +70,8 @@ export default function OfertasPage() {
 
   const [solapa, setSolapa] = useState(EN_CURSO);
   const [items, setItems] = useState([]);
+  // Cuántas hay en cada solapa, por clave de solapa. Lo cuenta la API.
+  const [conteo, setConteo] = useState(null);
   const [cargandoLista, setCargandoLista] = useState(true);
   const [error, setError] = useState(null);
 
@@ -97,6 +99,7 @@ export default function OfertasPage() {
         return;
       }
       setItems(json.items || []);
+      if (json.conteo) setConteo({ [EN_CURSO]: json.conteo.enCurso, [TERMINADAS]: json.conteo.terminadas });
     } catch (e) {
       setItems([]);
       setError(`No se pudo hablar con el servidor: ${e.message}`);
@@ -141,11 +144,13 @@ export default function OfertasPage() {
         </SunmiButton>
       )}
 
-      <SunmiSolapas
-        opciones={SOLAPAS}
+      {/* El filtro de estado estándar (el de Control de stock), con cuántas
+          hay en cada una. Antes eran solapas sin número (2026-12-01). */}
+      <SunmiFiltroEstado
+        opciones={SOLAPAS.map((s) => ({ clave: s.valor, texto: s.texto, cantidad: conteo?.[s.valor] }))}
         valor={solapa}
         onCambiar={setSolapa}
-        etiqueta="Qué ofertas mostrar"
+        ariaLabel="Qué ofertas mostrar"
       />
 
       {error && (
