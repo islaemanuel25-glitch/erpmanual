@@ -1,11 +1,11 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-02 20:45
+**Fecha:** 2026-12-02 21:17
 
 ## Módulos modificados recientemente
 
 ### reportes-ventas
-- feat: el celular de Reportes de ventas con el rediseño aprobado en Figma, fix: el listado de Reportes de ventas filtra por forma de pago como el resumen, feat: Reportes de ventas carga solo y al volver de una venta queda donde estaba
+- fix: el resumen y el desglose del celular de Reportes, más chicos y con el signo pegado al rótulo, feat: el celular de Reportes de ventas con el rediseño aprobado en Figma, fix: el listado de Reportes de ventas filtra por forma de pago como el resumen
 - Archivos: 5 nuevos, 7 modificados (12 total)
 
 ### stock
@@ -43,9 +43,9 @@
 
 ## Archivos nuevos desde última sincronización
 - components/reportes-ventas/ReporteVentasCelular.jsx
+- components/reportes-ventas/celularRediseno.test.mjs
 - components/reportes-ventas/cargaSolaYVolver.test.mjs
 - components/reportes-ventas/celularConPiezasDelKit.test.mjs
-- components/reportes-ventas/celularRediseno.test.mjs
 - lib/reportes-ventas/condicionDeMedio.test.mjs
 - components/productos/formProductoCelular.test.mjs
 
