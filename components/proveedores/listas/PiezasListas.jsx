@@ -11,8 +11,9 @@
 // ella sin querer, desde "Ver los N" y desde un "Volver al historial"— así que
 // sus piezas se van con ella.
 //
-// Quedan tres, que son las que usan las pantallas nuevas: el vacío, el error
-// recuperable y la paginación del historial. Se comprobó una por una con
+// Quedaron tres, que son las que usan las pantallas nuevas: el vacío, el error
+// recuperable y la paginación del historial (el vacío pasó al kit el
+// 2026-12-02, como `SunmiVacio`). Se comprobó una por una con
 // `git grep` antes de borrar: las otras once no las importa nadie.
 //
 // Todo el color sale de tokens semánticos del sistema de temas. Ninguna clase de
@@ -22,16 +23,7 @@
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 
-/** Nada que mostrar, dicho sin que parezca un error. */
-export function Vacio({ titulo, detalle, accion = null }) {
-  return (
-    <SunmiCard className="p-6 text-center space-y-2">
-      <p className="text-sm font-semibold sunmi-text-strong">{titulo}</p>
-      {detalle && <p className="text-sm2 sunmi-text-muted">{detalle}</p>}
-      {accion}
-    </SunmiCard>
-  );
-}
+// El vacío es `SunmiVacio` del kit desde el 2026-12-02: se sacó de acá tal cual.
 
 /** Error recuperable: dice qué pasó y ofrece reintentar. */
 export function ErrorRecuperable({ mensaje, onReintentar }) {

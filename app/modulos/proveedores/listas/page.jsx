@@ -36,7 +36,8 @@ import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import SunmiFiltroEstado from "@/components/sunmi/SunmiFiltroEstado";
 
-import { Paginacion, Vacio, ErrorRecuperable } from "@/components/proveedores/listas/PiezasListas";
+import { Paginacion, ErrorRecuperable } from "@/components/proveedores/listas/PiezasListas";
+import SunmiVacio from "@/components/sunmi/SunmiVacio";
 // LA MISMA confirmación que usa el resultado. Escribir acá una parecida dejaría
 // dos versiones de lo que pasa con los costos aplicados, y el día que una se
 // corrija la otra miente.
@@ -357,7 +358,7 @@ export default function HistorialListasPage() {
       {!cargando && error && <ErrorRecuperable mensaje={error} onReintentar={cargar} />}
 
       {!cargando && !error && items.length === 0 && (
-        <Vacio
+        <SunmiVacio
           titulo={buscado ? "No hay listas de ese proveedor" : "Todavía no subiste ninguna lista"}
           detalle={
             buscado
