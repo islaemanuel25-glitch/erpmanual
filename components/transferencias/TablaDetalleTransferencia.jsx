@@ -26,8 +26,8 @@ import SunmiSelectAdv from "@/components/sunmi/SunmiSelectAdv";
 import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiPageSizer from "@/components/sunmi/SunmiPageSizer";
+import SunmiTituloSeccion from "@/components/sunmi/SunmiTituloSeccion";
 import {
-  SectionHead,
   BadgePresentacion,
   BadgeAgregado,
   fmtCantidad,
@@ -330,7 +330,7 @@ export default function TablaDetalleTransferencia({
           para quien no es el destino no aparece — y no porque acá se repita la
           regla, sino porque la pantalla no entrega el handler. */}
       <div className="flex items-end justify-between gap-3 flex-wrap">
-        <SectionHead
+        <SunmiTituloSeccion
           title="Productos transferidos"
           subtitle={`${allItems.length} línea${allItems.length === 1 ? "" : "s"}`}
         />

@@ -61,7 +61,8 @@ import AgregarProductoRecibido, { ACCION_AGREGAR } from "./AgregarProductoRecibi
 // cuerpo. Con dos armadores, el día que el contrato cambie uno de los dos manda
 // un pedido que el servidor rechaza.
 import { unidadDeProductoNuevo, validarLineaNueva } from "@/lib/transferencias/recepcionUI";
-import { SectionHead, fmtMoneda } from "./detallePresentacion";
+import { fmtMoneda } from "./detallePresentacion";
+import SunmiTituloSeccion from "@/components/sunmi/SunmiTituloSeccion";
 import {
   ESTADO_PRODUCTO,
   FILTRO,
@@ -594,7 +595,7 @@ export default function WorkspaceRecepcion({
           el `lg:hidden`, que es lo ÚNICO que se le agregó. Entre 768 y 1023
           sigue siendo exactamente esta pantalla. */}
       <div className="hidden md:block lg:hidden space-y-3">
-      <SectionHead
+      <SunmiTituloSeccion
         title="Control de recepción"
         subtitle={`${resumen.revisados} de ${resumen.totalRemito} productos revisados`}
       />

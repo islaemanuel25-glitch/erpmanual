@@ -14,7 +14,8 @@
 
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import EstadoTransferenciaBadge from "./EstadoTransferenciaBadge";
-import { SectionHead, Campo, fmtFechaHoraAR } from "./detallePresentacion";
+import { Campo, fmtFechaHoraAR } from "./detallePresentacion";
+import SunmiTituloSeccion from "@/components/sunmi/SunmiTituloSeccion";
 
 export default function TransferenciaHeader({ item }) {
   if (!item) return null;
@@ -23,7 +24,7 @@ export default function TransferenciaHeader({ item }) {
 
   return (
     <section className="space-y-2">
-      <SectionHead title="Información general" />
+      <SunmiTituloSeccion title="Información general" />
       <SunmiCard>
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-x-4 gap-y-3">
           <Campo label="Transferencia">

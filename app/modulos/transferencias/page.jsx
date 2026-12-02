@@ -6,15 +6,15 @@
 //
 //   contenedor  w-full min-h-full p-2 lg:p-3 space-y-3
 //   1 · franja  SunmiCard p-3 overflow-visible backdrop-blur-0 → título + filtros
-//   2 · métricas section space-y-2 → SectionHead + grid 2/3/5 de MetricCard
-//   3 · listado  section space-y-2 → SectionHead + acciones a la derecha, SunmiCard
+//   2 · métricas section space-y-2 → SunmiTituloSeccion + grid 2/3/5 de SunmiTarjetaMetrica
+//   3 · listado  section space-y-2 → SunmiTituloSeccion + acciones a la derecha, SunmiCard
 //   4 · paginación dentro de la card, mt-3 pt-3 border-t
 //
 // Lo único que cambia es el CONTENIDO: acá los filtros son estado y período, las
 // métricas cuentan transferencias y la tabla lista remitos. La lógica de Ventas
 // no se importa ni se toca.
 //
-// Las piezas de presentación (SectionHead, MetricCard) están duplicadas a
+// Las piezas de presentación (SunmiTituloSeccion, SunmiTarjetaMetrica) están duplicadas a
 // propósito al final de este archivo: en Ventas viven dentro de su propia
 // page.jsx y extraerlas a components/ obligaría a modificar Ventas.
 //
@@ -59,6 +59,8 @@ import TableroMovil from "@/components/transferencias/TableroMovil";
 import useEsEscritorio from "@/hooks/useEsEscritorio";
 import { RUTA_CUENTA } from "@/lib/transferencias/contextoDelTablero";
 import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
+import SunmiTituloSeccion from "@/components/sunmi/SunmiTituloSeccion";
+import SunmiTarjetaMetrica from "@/components/sunmi/SunmiTarjetaMetrica";
 import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
 
 // Estados OFRECIDOS como filtro. "Confirmando" y "Cancelando" son transitorios
@@ -643,33 +645,33 @@ export default function TransferenciasPage() {
           financiero de Ventas: 2 columnas en móvil, 3 en md y 5 en xl, con la
           última destacada y ocupando el ancho sobrante en móvil. */}
       <section className="space-y-2">
-        <SectionHead title="Resumen del período" />
+        <SunmiTituloSeccion title="Resumen del período" />
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2 sm:gap-3">
-          <MetricCard
+          <SunmiTarjetaMetrica
             icon={ArrowLeftRight}
             tone="link"
             label="Transferencias"
             value={formatCantidad(resumen.total)}
           />
-          <MetricCard
+          <SunmiTarjetaMetrica
             icon={Send}
             tone="accent"
             label="Enviadas"
             value={formatCantidad(resumen.enviadas)}
           />
-          <MetricCard
+          <SunmiTarjetaMetrica
             icon={PackageCheck}
             tone="success"
             label="Recibidas"
             value={formatCantidad(resumen.recibidas)}
           />
-          <MetricCard
+          <SunmiTarjetaMetrica
             icon={TriangleAlert}
             tone="warning"
             label="Con diferencias"
             value={formatCantidad(resumen.conDiferencias)}
           />
-          <MetricCard
+          <SunmiTarjetaMetrica
             icon={Banknote}
             tone="success"
             highlight
@@ -681,7 +683,7 @@ export default function TransferenciasPage() {
       </section>
 
       {/* 3 · Desglose por estado — bloque secundario, mismo lugar y misma
-          composición que "Desglose por forma de pago" en Ventas: SectionHead,
+          composición que "Desglose por forma de pago" en Ventas: SunmiTituloSeccion,
           SunmiCard, overflow-x-auto y SunmiTable.
 
           NO hay fila "Con diferencias": sería un estado inventado y rompería que
@@ -690,7 +692,7 @@ export default function TransferenciasPage() {
           recurso tipográfico que la tabla de Ventas usa para Cliente / Ticket. */}
       {desgloseEstado.length > 0 && (
         <section className="space-y-2">
-          <SectionHead title="Desglose por estado" />
+          <SunmiTituloSeccion title="Desglose por estado" />
           <SunmiCard>
             <div className="overflow-x-auto">
               <SunmiTable
@@ -726,7 +728,7 @@ export default function TransferenciasPage() {
           las acciones comparten fila, igual que el título de Ventas y sus tabs. */}
       <section className="space-y-2">
         <div className="flex items-end justify-between gap-3 flex-wrap">
-          <SectionHead
+          <SunmiTituloSeccion
             title="Transferencias del período"
             subtitle={`${total} transferencia${total === 1 ? "" : "s"}`}
           />
@@ -857,7 +859,7 @@ export default function TransferenciasPage() {
           horizontal una tabla de 5 columnas numéricas. */}
       {productos.length > 0 && (
         <section className="space-y-2">
-          <SectionHead
+          <SunmiTituloSeccion
             title="Productos más transferidos"
             subtitle={`${productos.length} producto${productos.length === 1 ? "" : "s"} · ordenados por importe`}
           />
@@ -945,38 +947,6 @@ export default function TransferenciasPage() {
 }
 
 // ── Subcomponentes de presentación (solo UI) ─────────────────────────────────
-// Duplicados del patrón de Ventas a propósito: allá viven dentro de su page.jsx
-// y extraerlos a components/ obligaría a modificar Ventas.
-
-function SectionHead({ title, subtitle }) {
-  return (
-    <div className="min-w-0">
-      <h2 className="text-sm font-bold sunmi-text-strong leading-tight">{title}</h2>
-      {subtitle && <p className="text-[11px] sunmi-text-muted leading-tight">{subtitle}</p>}
-    </div>
-  );
-}
-
-function MetricCard({ icon: Icon, label, value, tone = "neutral", highlight = false, className = "" }) {
-  const toneColor = {
-    neutral: "sunmi-text-strong",
-    link: "sunmi-text-link",
-    accent: "sunmi-text-accent",
-    warning: "sunmi-text-warning",
-    success: "sunmi-text-success",
-  }[tone] || "sunmi-text-strong";
-  const box = highlight ? "sunmi-state-success" : "sunmi-surface sunmi-border";
-  return (
-    // Móvil: icono arriba y valor a ancho completo (no se truncan importes grandes).
-    // Desktop (sm+): icono a la izquierda con el texto al lado.
-    <div className={`${box} rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 ${className}`}>
-      <div className={`shrink-0 grid place-items-center w-9 h-9 rounded-lg sunmi-surface-soft ${toneColor}`}>
-        <Icon size={18} strokeWidth={2} />
-      </div>
-      <div className="min-w-0">
-        <div className="text-[11px] sunmi-text-muted leading-tight">{label}</div>
-        <div className={`text-base sm:text-lg font-bold tabular-nums leading-tight ${toneColor}`}>{value}</div>
-      </div>
-    </div>
-  );
-}
+// El título de sección y la tarjeta de métrica eran copias exactas de las de
+// Ventas; desde el 2026-12-02 las dos pantallas usan las del kit,
+// `SunmiTituloSeccion` y `SunmiTarjetaMetrica`.

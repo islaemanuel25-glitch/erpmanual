@@ -240,7 +240,10 @@ test("8. escritorio conserva su composición y sus contratos", () => {
   assert.doesNotMatch(ws, /<SunmiSelectorUnidad/, "volvió el selector de pack/unidad como filtro");
   assert.match(ws, /<SunmiChipsFiltro/, "el escritorio perdió sus chips de categoría");
   assert.match(ws, /className="hidden lg:grid lg:grid-cols-2 gap-3 items-start"/);
-  assert.match(ws, /<SectionHead\s*\n\s*title="Control de recepción"/);
+  // El título de sección es `SunmiTituloSeccion` desde el 2026-12-02: el
+  // `SectionHead` de `detallePresentacion` era copia exacta y pasó al kit. Lo que
+  // se afirma no cambia: el título sigue ahí, con el mismo texto.
+  assert.match(ws, /<SunmiTituloSeccion\s*\n\s*title="Control de recepción"/);
 
   // Y todo eso vive detrás del corte `md`, así que de 768 px para arriba se
   // dibuja exactamente lo que se dibujaba antes.

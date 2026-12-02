@@ -10,6 +10,7 @@
 
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiTable from "@/components/sunmi/SunmiTable";
+import SunmiTituloSeccion from "@/components/sunmi/SunmiTituloSeccion";
 import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import { comisionEsExacta, TEXTO_PENDIENTE } from "@/lib/pos-ventas/comisionPendiente";
 
@@ -112,15 +113,8 @@ function fmtFechaHoraAR(iso) {
   return fechaHoraAR(d);
 }
 
-// Título de sección alineado a la izquierda (mismo criterio que el listado).
-function SectionHead({ title, subtitle }) {
-  return (
-    <div className="min-w-0">
-      <h2 className="text-sm font-bold sunmi-text-strong leading-tight">{title}</h2>
-      {subtitle && <p className="text-[11px] sunmi-text-muted leading-tight">{subtitle}</p>}
-    </div>
-  );
-}
+// El título de sección es `SunmiTituloSeccion` del kit desde el 2026-12-02: era
+// copia exacta del de Ventas.
 
 // Campo de la grilla de información general: label muted + valor.
 function Campo({ label, children, className = "" }) {
@@ -168,7 +162,7 @@ export default function VentaDetalleAdmin({ venta, permisos }) {
     <>
       {/* 1 · Información general — grilla que se ensancha con la pantalla */}
       <section className="space-y-2">
-        <SectionHead title="Información general" />
+        <SunmiTituloSeccion title="Información general" />
         <SunmiCard>
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-x-4 gap-y-3">
             <Campo label="Ticket">
@@ -232,7 +226,7 @@ export default function VentaDetalleAdmin({ venta, permisos }) {
 
       {/* 2 · Ítems — sección principal: tabla en desktop, cards en móvil */}
       <section className="space-y-2">
-        <SectionHead
+        <SunmiTituloSeccion
           title="Ítems"
           subtitle={`${detalles.length} línea${detalles.length === 1 ? "" : "s"}`}
         />
@@ -386,7 +380,7 @@ export default function VentaDetalleAdmin({ venta, permisos }) {
 
       {/* 3 · Totales — panel en grilla, no una columna de filas */}
       <section className="space-y-2">
-        <SectionHead title="Totales" />
+        <SunmiTituloSeccion title="Totales" />
         <SunmiCard>
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 sm:gap-3">
             <TotalTile label="Subtotal" value={fmtMoneda(t.subtotal)} />

@@ -3,8 +3,8 @@
 // Piezas de presentación del detalle de transferencia.
 //
 // Son duplicados deliberados de los helpers que viven DENTRO de
-// components/reportes-ventas/VentaDetalleAdmin.jsx (SectionHead, Campo,
-// TotalTile). Allá no se exportan, y extraerlos a un módulo compartido
+// components/reportes-ventas/VentaDetalleAdmin.jsx (Campo, TotalTile; el
+// título de sección ya es `SunmiTituloSeccion` del kit). Allá no se exportan, y extraerlos a un módulo compartido
 // obligaría a modificar Ventas, que está fuera de alcance. Son ~20 líneas de
 // presentación pura: mismas clases, mismos tamaños, mismos tonos.
 
@@ -151,15 +151,9 @@ export function BadgePresentacion({ d }) {
 
 // ── Bloques de layout ───────────────────────────────────────────────────────
 
-// Título de sección alineado a la izquierda.
-export function SectionHead({ title, subtitle }) {
-  return (
-    <div className="min-w-0">
-      <h2 className="text-sm font-bold sunmi-text-strong leading-tight">{title}</h2>
-      {subtitle && <p className="text-[11px] sunmi-text-muted leading-tight">{subtitle}</p>}
-    </div>
-  );
-}
+// El título de sección es `SunmiTituloSeccion` del kit desde el 2026-12-02: el
+// que vivía acá era copia exacta del de Ventas, y quien lo importaba usa ahora
+// el del kit.
 
 // Campo de la grilla de información general: label muted + valor.
 export function Campo({ label, children, className = "" }) {

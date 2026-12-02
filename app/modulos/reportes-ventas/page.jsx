@@ -21,6 +21,8 @@ import { ShoppingCart, Banknote, Scissors, Wallet, TrendingUp } from "lucide-rea
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
 import SinPermisos from "@/components/auth/SinPermisos";
+import SunmiTituloSeccion from "@/components/sunmi/SunmiTituloSeccion";
+import SunmiTarjetaMetrica from "@/components/sunmi/SunmiTarjetaMetrica";
 
 function formatPrecio(n) {
   return Number(n).toLocaleString("es-AR", {
@@ -334,13 +336,13 @@ export default function ReportesVentasPage() {
         <>
           {/* 2 · Resumen financiero — grilla de cards */}
           <section className="space-y-2">
-            <SectionHead title="Resumen financiero" />
+            <SunmiTituloSeccion title="Resumen financiero" />
             <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2 sm:gap-3">
-              <MetricCard icon={ShoppingCart} tone="link" label="Ventas" value={r.cantidadVentas} />
-              <MetricCard icon={Banknote} tone="accent" label="Total bruto" value={money(r.totalBruto)} />
-              <MetricCard icon={Scissors} tone="warning" label="Comisiones" value={`- ${money(r.totalComisiones)}`} />
-              <MetricCard icon={Wallet} tone="success" label="Neto recibido" value={money(r.totalNeto)} />
-              <MetricCard
+              <SunmiTarjetaMetrica icon={ShoppingCart} tone="link" label="Ventas" value={r.cantidadVentas} />
+              <SunmiTarjetaMetrica icon={Banknote} tone="accent" label="Total bruto" value={money(r.totalBruto)} />
+              <SunmiTarjetaMetrica icon={Scissors} tone="warning" label="Comisiones" value={`- ${money(r.totalComisiones)}`} />
+              <SunmiTarjetaMetrica icon={Wallet} tone="success" label="Neto recibido" value={money(r.totalNeto)} />
+              <SunmiTarjetaMetrica
                 icon={TrendingUp}
                 tone="success"
                 highlight
@@ -354,7 +356,7 @@ export default function ReportesVentasPage() {
           {/* 3 · Desglose por forma de pago — bloque secundario */}
           {reporte.desglosePago && reporte.desglosePago.length > 0 && (
             <section className="space-y-2">
-              <SectionHead title="Desglose por forma de pago" />
+              <SunmiTituloSeccion title="Desglose por forma de pago" />
               <SunmiCard>
                 <div className="overflow-x-auto">
                   <SunmiTable
@@ -388,7 +390,7 @@ export default function ReportesVentasPage() {
           {/* 4 · Ventas del período — sección protagonista */}
           <section className="space-y-2">
             <div className="flex items-end justify-between gap-3 flex-wrap">
-              <SectionHead
+              <SunmiTituloSeccion
                 title="Ventas del período"
                 subtitle={paginacion ? `${paginacion.total} venta${paginacion.total === 1 ? "" : "s"}` : null}
               />
@@ -548,7 +550,7 @@ export default function ReportesVentasPage() {
           {/* Top productos */}
           {reporte.topProductos && reporte.topProductos.length > 0 && (
             <section className="space-y-2">
-              <SectionHead title="Productos más vendidos" />
+              <SunmiTituloSeccion title="Productos más vendidos" />
               <SunmiCard>
                 <div className="overflow-x-auto">
                   <SunmiTable
@@ -603,42 +605,9 @@ export default function ReportesVentasPage() {
 
 // ── Subcomponentes de presentación (solo UI) ─────────────────────────────────
 
-// Título de sección: reemplaza el separador centrado por un encabezado alineado a
-// la izquierda, más legible y con jerarquía clara.
-function SectionHead({ title, subtitle }) {
-  return (
-    <div className="min-w-0">
-      <h2 className="text-sm font-bold sunmi-text-strong leading-tight">{title}</h2>
-      {subtitle && <p className="text-[11px] sunmi-text-muted leading-tight">{subtitle}</p>}
-    </div>
-  );
-}
-
-// Card de métrica del resumen financiero: icono + label muted + valor fuerte, con
-// color semántico. `highlight` resalta la Ganancia neta con fondo de estado.
-function MetricCard({ icon: Icon, label, value, tone = "neutral", highlight = false, className = "" }) {
-  const toneColor = {
-    neutral: "sunmi-text-strong",
-    link: "sunmi-text-link",
-    accent: "sunmi-text-accent",
-    warning: "sunmi-text-warning",
-    success: "sunmi-text-success",
-  }[tone] || "sunmi-text-strong";
-  const box = highlight ? "sunmi-state-success" : "sunmi-surface sunmi-border";
-  return (
-    // Móvil: icono arriba y valor a ancho completo (no se truncan importes grandes).
-    // Desktop (sm+): icono a la izquierda con el texto al lado.
-    <div className={`${box} rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 ${className}`}>
-      <div className={`shrink-0 grid place-items-center w-9 h-9 rounded-lg sunmi-surface-soft ${toneColor}`}>
-        <Icon size={18} strokeWidth={2} />
-      </div>
-      <div className="min-w-0">
-        <div className="text-[11px] sunmi-text-muted leading-tight">{label}</div>
-        <div className={`text-base sm:text-lg font-bold tabular-nums leading-tight ${toneColor}`}>{value}</div>
-      </div>
-    </div>
-  );
-}
+// El título de sección y la tarjeta de métrica del resumen son, desde el
+// 2026-12-02, `SunmiTituloSeccion` y `SunmiTarjetaMetrica` del kit: se sacaron
+// de acá tal cual.
 
 // Badge de estado de la venta (Cobrado / Pendiente).
 function EstadoBadge({ fiado }) {

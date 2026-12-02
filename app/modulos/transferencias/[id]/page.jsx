@@ -40,7 +40,8 @@ import TablaDetalleTransferencia from "@/components/transferencias/TablaDetalleT
 import AccionesRecepcion from "@/components/transferencias/AccionesRecepcion";
 import WorkspaceRecepcion from "@/components/transferencias/WorkspaceRecepcion";
 import PanelCancelarTransferencia from "@/components/transferencias/PanelCancelarTransferencia";
-import { SectionHead, TotalTile, fmtCantidad, fmtMoneda } from "@/components/transferencias/detallePresentacion";
+import { TotalTile, fmtCantidad, fmtMoneda } from "@/components/transferencias/detallePresentacion";
+import SunmiTituloSeccion from "@/components/sunmi/SunmiTituloSeccion";
 import { exigeMotivo } from "@/lib/transferencias/recepcion";
 import { ESTADO_PRODUCTO, estadoDeProducto } from "@/lib/transferencias/controlFisico";
 import {
@@ -844,7 +845,7 @@ export default function TransferenciaDetallePage() {
                 revisados"— y las cinco cifras aparecen recién al llegar a
                 15/15, que es cuando dejan de ser ruido. */}
             <section className={`hidden md:block ${puedeRecibir ? "lg:hidden " : ""}space-y-2`}>
-              <SectionHead title="Totales" />
+              <SunmiTituloSeccion title="Totales" />
               <SunmiCard>
                 <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 sm:gap-3">
                   <TotalTile label="Líneas" value={fmtCantidad(lineas.length)} />
