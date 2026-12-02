@@ -291,8 +291,9 @@ también la tarjeta de venta del listado de Reportes en el celular.
 <SunmiInsignia tono="success">Cobrado</SunmiInsignia>
 ```
 Props: `tono` ("warning"|"success"|"danger"|"muted"), `children`, `className?`
-(cede radio y padding), `...props` (se reenvían al `<span>`). Exporta
-`TONOS_DE_INSIGNIA`.
+(cede radio, padding y —desde el 2026-12-02— el tamaño de letra: la tarjeta de
+venta del celular de Reportes la pide con `text-sm3`), `...props` (se reenvían
+al `<span>`). Exporta `TONOS_DE_INSIGNIA`.
 
 ### SunmiTarjetaMetrica
 La tarjeta de números: ícono en un cuadrado y el valor con su rótulo. En el
@@ -302,8 +303,17 @@ celular el ícono va arriba para que un importe grande no se corte. Era
 <SunmiTarjetaMetrica icon={Banknote} tone="accent" label="Total bruto" value={money(total)} />
 ```
 Props: `icon` (componente Lucide), `label`, `value`, `tone?`
-("neutral"|"link"|"accent"|"warning"|"success"), `highlight?`, `className?`
-(cede superficie, radio y padding).
+("neutral"|"link"|"accent"|"warning"|"success"), `highlight?`, `explicacion?`,
+`signo?`, `className?` (cede superficie, radio y padding).
+
+**Con explicación y signo** (2026-12-02): la forma del resumen financiero del
+celular de Reportes (Figma `uKqV9nKnR7pfzNfi6wTWbx`, nodo `160:448`). El signo
+—"−" o "=", exportados como `SIGNOS_DE_TARJETA`— va al lado del ícono, y debajo
+de la cifra una línea chica que dice qué es. Se dibuja solo si se pasa alguna de
+las dos; sin ellas, la tarjeta es la de siempre.
+```jsx
+<SunmiTarjetaMetrica icon={Wallet} tone="success" label="Neto recibido" value={money(neto)} signo={SIGNOS_DE_TARJETA.IGUAL} explicacion="lo que te entró de verdad" />
+```
 
 ### SunmiCifraGrande / SunmiTarjetaCifra
 El número protagonista de una pantalla, en 28 px con su rótulo arriba, y la
