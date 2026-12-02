@@ -433,13 +433,30 @@ function altasContraHead(rel) {
   return altasContraBase(invPrevio, invAhora);
 }
 
+/**
+ * LAS ALTAS DEL ÁRBOL CONTRA LA LÍNEA DE BASE: lo que decide el veredicto del
+ * modo `--trinquete` global, sacado a una función para que el candado de las
+ * páginas especiales (`scripts/paginasEspeciales.test.mjs`, 2026-12-02) lea
+ * EXACTAMENTE lo mismo y no un segundo cálculo parecido al lado.
+ *
+ * Devuelve `{ base, total, inventario, altas }`; `base` es `null` si no hay
+ * línea de base, y `altas` queda vacío si la base no trae inventario —ese caso
+ * lo tiene que decir quien llama, como hace `trinquete()`—.
+ */
+export function altasContraLineaBase() {
+  const base = leerLineaBase();
+  const { total, inventario } = totalesActuales();
+  const altas = base?.inventario ? altasContraBase(base.inventario, inventario) : [];
+  return { base, total, inventario, altas };
+}
+
 function trinquete() {
   const base = leerLineaBase();
   if (!base) {
     console.error("No hay línea de base. Generala con: node scripts/hardcodeo.mjs --linea-base");
     return 2;
   }
-  const { total, inventario } = totalesActuales();
+  const { total, inventario, altas: altasDelArbol } = altasContraLineaBase();
 
   // ── EL VEREDICTO LO DECIDEN LAS ALTAS, NO EL TOTAL ──────────────────────
   //
@@ -478,7 +495,7 @@ function trinquete() {
   // El modo GLOBAL no cambia: sin `--archivo` se compara contra la línea base
   // histórica exactamente como antes.
   const soloArchivo = valor("--archivo");
-  const todasLasAltas = base.inventario ? altasContraBase(base.inventario, inventario) : [];
+  const todasLasAltas = altasDelArbol;
   const altas = soloArchivo ? altasContraHead(soloArchivo) : todasLasAltas;
   const { estado, subieron, bajaron } = compararConLineaBase(base.total, total);
 
