@@ -16,7 +16,8 @@
 // el borde es el mismo token que el texto en los catorce temas.
 
 import SunmiActionCard from "@/components/sunmi/SunmiActionCard";
-import SunmiButton from "@/components/sunmi/SunmiButton";
+import SunmiBotonAncho from "@/components/sunmi/SunmiBotonAncho";
+import SunmiInsignia from "@/components/sunmi/SunmiInsignia";
 import SunmiLinkButton from "@/components/sunmi/SunmiLinkButton";
 import { Bloque, Renglon } from "@/components/finanzas/PiezasDelResumen";
 import { formatearMoneda } from "@/lib/moneda";
@@ -56,48 +57,22 @@ export function textoDeDiferencia(valor) {
 }
 
 /**
- * INSIGNIA DE ESTADO (Figma 14:29). Contorno y texto en el token semántico, sin
- * relleno, con un punto del mismo color. El texto dice el estado: no depende
- * del color para entenderse.
+ * INSIGNIA DE ESTADO (Figma 14:29). El dibujo —contorno y punto del color del
+ * estado— es `SunmiInsignia` del kit desde el 2026-12-02; acá queda lo que es
+ * de Tesorería: qué estado tiene qué tono y qué texto.
  */
 export function InsigniaDeEstado({ estado }) {
   const i = INSIGNIA_TESORERIA[estado];
   if (!i) return null;
   return (
-    <span
-      data-insignia={estado}
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-current px-2 py-0.5 text-sm2 font-semibold whitespace-nowrap ${CLASE_TONO[i.tono]}`}
-    >
-      <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+    <SunmiInsignia data-insignia={estado} tono={i.tono}>
       {i.texto}
-    </span>
+    </SunmiInsignia>
   );
 }
 
-const CLASE_BOTON = Object.freeze({
-  primario: { color: "primary", clase: "" },
-  secundario: { color: "ghost", clase: "border sunmi-divider sunmi-text-strong" },
-  peligro: { color: "ghost", clase: "border sunmi-border-danger sunmi-text-danger" },
-  fantasma: { color: "ghost", clase: "sunmi-text-accent" },
-});
-
-/**
- * BOTÓN (Figma 14:67): 44 px de alto —`min-h-toque`—, ancho completo. Es
- * `SunmiButton`; el tipo elige color y contorno del kit.
- */
-export function BotonTesoreria({ tipo = "primario", children, className = "", ...props }) {
-  const b = CLASE_BOTON[tipo] || CLASE_BOTON.primario;
-  return (
-    <SunmiButton
-      color={b.color}
-      type="button"
-      className={`w-full min-h-toque justify-center rounded-xl text-base font-semibold ${b.clase} ${className}`}
-      {...props}
-    >
-      {children}
-    </SunmiButton>
-  );
-}
+// El botón de Tesorería (Figma 14:67) es `SunmiBotonAncho` del kit desde el
+// 2026-12-02: se sacó de acá tal cual, con sus cuatro tipos.
 
 /** Un enlace de texto de la tarjeta: "Ver cajas del turno ›". */
 export function EnlaceTesoreria({ children, onClick }) {
@@ -138,63 +113,10 @@ export function AvisoDeEstado({ tono = "danger", children, accion = null }) {
   );
 }
 
-/**
- * La tarjeta protagonista: el número grande. La franja de acento la lleva solo
- * la Base conocida, como en el Figma; los detalles la dibujan sin franja.
- */
-export function TarjetaHero({ children, franja = true }) {
-  return (
-    <section className="sunmi-bg-card rounded-xl2 border sunmi-border p-4 space-y-2">
-      {franja ? <span className="block h-1 w-9 rounded-full sunmi-bg-accent" aria-hidden="true" /> : null}
-      {children}
-    </section>
-  );
-}
-
-/** El número grande de una tarjeta, con su rótulo en mayúsculas arriba. */
-export function CifraHero({ rotulo, valor, color = "sunmi-text-strong", accesorio = null }) {
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center gap-2">
-        <div className="flex-1 min-w-0 text-xs2 font-semibold sunmi-text-muted tracking-wider">{rotulo}</div>
-        {accesorio}
-      </div>
-      <div className={`text-xl3 font-semibold tabular-nums ${color}`}>{valor}</div>
-    </div>
-  );
-}
-
-/**
- * EL ENCABEZADO DE UN DETALLE (B, C, I): ‹, el título, el local y una línea de
- * contexto. "‹" vuelve a la vista anterior.
- *
- * `etiqueta` es el rótulo chico en el color de acción ARRIBA del título
- * ("STOCK · CONTROL"), y sin `onVolver` no hay "‹": los dos los pidió el
- * Control de stock. Sin ellos, el encabezado es el de siempre.
- */
-export function EncabezadoDeDetalle({ titulo, local, contexto, onVolver, etiqueta = null }) {
-  return (
-    <header className="space-y-1">
-      {etiqueta ? <div className="text-xs2 font-semibold tracking-wider sunmi-text-accent">{etiqueta}</div> : null}
-      <div className="flex items-center gap-2.5">
-        {onVolver ? (
-          <SunmiButton
-            color="ghost"
-            type="button"
-            onClick={onVolver}
-            aria-label="Volver"
-            className="min-h-toque min-w-toque justify-center px-0 text-xl2 sunmi-text-muted"
-          >
-            ‹
-          </SunmiButton>
-        ) : null}
-        <h1 className="flex-1 min-w-0 text-lg2 font-semibold sunmi-text-strong">{titulo}</h1>
-        {local ? <span className="shrink-0 text-sm2 font-medium sunmi-text-muted">{local}</span> : null}
-      </div>
-      {contexto ? <p className="text-sm2 sunmi-text-muted">{contexto}</p> : null}
-    </header>
-  );
-}
+// La tarjeta protagonista y su número grande (`TarjetaHero` y `CifraHero`) son
+// `SunmiTarjetaCifra` y `SunmiCifraGrande` del kit, y el encabezado de un
+// detalle (`EncabezadoDeDetalle`) es `SunmiEncabezadoDetalle`, desde el
+// 2026-12-02: se sacaron de acá tal cual.
 
 /**
  * EL AVANCE DE LO VERIFICADO sobre lo entregado (Figma EVJ2KvVCrY0oVSowfboymQ,
@@ -278,11 +200,11 @@ export function TarjetaDeTurno({
         <AvisoDeEstado tono="warning">{sinImporte.join(", ")} cerró sin conteo: no hay importe para verificar.</AvisoDeEstado>
       )}
 
-      {puedeVerificar && g.pendientes.length > 0 && <BotonTesoreria onClick={onVerificar}>Verificar efectivo</BotonTesoreria>}
+      {puedeVerificar && g.pendientes.length > 0 && <SunmiBotonAncho onClick={onVerificar}>Verificar efectivo</SunmiBotonAncho>}
       {enRevision && g.enRevision.length > 0 && (
-        <BotonTesoreria tipo="secundario" onClick={() => onVerVerificacion(g.enRevision[0].id)}>
+        <SunmiBotonAncho tipo="secundario" onClick={() => onVerVerificacion(g.enRevision[0].id)}>
           Revisar verificación
-        </BotonTesoreria>
+        </SunmiBotonAncho>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">

@@ -56,10 +56,10 @@ import {
   RotuloDeSeccion,
   SinTurnoAsignado,
   TarjetaDeTurno,
-  TarjetaHero,
   colorDeDiferencia,
   textoDeDiferencia,
 } from "./PiezasTesoreria";
+import { SunmiTarjetaCifra } from "@/components/sunmi/SunmiCifraGrande";
 import { DetalleDeCaja, DetalleDeTurno, DetalleDeVerificacion } from "./DetallesTesoreria";
 import LayoutFinanzasEscritorio, { AnchoDeLectura } from "@/components/finanzas/LayoutFinanzasEscritorio";
 
@@ -461,7 +461,7 @@ function EfectivoEntregado({ lectura, resumen: r }) {
   const diferencia = diferenciaDelPeriodo(lectura);
   const texto = textoFaltaSobra(diferencia);
   return (
-    <TarjetaHero franja={false}>
+    <SunmiTarjetaCifra franja={false}>
       <div className="text-xs2 font-semibold sunmi-text-muted tracking-wider">EFECTIVO ENTREGADO</div>
       <div className="text-xl3 font-semibold tabular-nums sunmi-text-strong break-words" data-efectivo-entregado>
         {formatearMoneda(r.efectivoDeclaradoEntregado)}
@@ -473,7 +473,7 @@ function EfectivoEntregado({ lectura, resumen: r }) {
       {r.baseIncompleta && (
         <p className="text-xs2 sunmi-text-warning">Hay cajas sin cerrar o que cerraron sin conteo: su efectivo no está acá.</p>
       )}
-    </TarjetaHero>
+    </SunmiTarjetaCifra>
   );
 }
 

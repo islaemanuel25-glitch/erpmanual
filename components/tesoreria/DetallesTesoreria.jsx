@@ -32,18 +32,18 @@ import {
 } from "@/lib/tesoreria/pantallaTesoreria";
 import { ALERTA, ESTADO_ENTREGA, etiquetaDeCaja } from "@/lib/tesoreria/lecturaTesoreria";
 
+import SunmiBotonAncho from "@/components/sunmi/SunmiBotonAncho";
+import SunmiCifraGrande, { SunmiTarjetaCifra } from "@/components/sunmi/SunmiCifraGrande";
+import SunmiEncabezadoDetalle from "@/components/sunmi/SunmiEncabezadoDetalle";
+
 import {
   AvisoDeEstado,
   Bloque,
-  BotonTesoreria,
   CajasDelTurno,
-  CifraHero,
-  EncabezadoDeDetalle,
   InsigniaDeEstado,
   NotaPunteada,
   Renglon,
   TarjetaDeTurno,
-  TarjetaHero,
   colorDeDiferencia,
   textoDeDiferencia,
 } from "./PiezasTesoreria";
@@ -51,7 +51,7 @@ import {
 function NoEsta({ texto, local, onVolver }) {
   return (
     <div className="space-y-3.5">
-      <EncabezadoDeDetalle titulo="Tesorería" local={local} onVolver={onVolver} />
+      <SunmiEncabezadoDetalle titulo="Tesorería" local={local} onVolver={onVolver} />
       <div className="text-center py-12 sunmi-text-muted text-xs">{texto}</div>
     </div>
   );
@@ -75,7 +75,7 @@ export function DetalleDeTurno({ datos, lectura, ctx, local, onIr, onVolver, onV
   // cajas abajo, en el mismo bloque.
   return (
     <div className="space-y-3.5">
-      <EncabezadoDeDetalle titulo={g.nombre} local={local} contexto={contexto} onVolver={onVolver} />
+      <SunmiEncabezadoDetalle titulo={g.nombre} local={local} contexto={contexto} onVolver={onVolver} />
 
       <TarjetaDeTurno
         g={g}
@@ -142,10 +142,10 @@ export function DetalleDeCaja({ lectura, ctx, local, onIr, onVolver }) {
 
   return (
     <div className="space-y-3.5">
-      <EncabezadoDeDetalle titulo={etiquetaDe(caja)} local={local} contexto={contexto} onVolver={onVolver} />
+      <SunmiEncabezadoDetalle titulo={etiquetaDe(caja)} local={local} contexto={contexto} onVolver={onVolver} />
 
-      <TarjetaHero franja={false}>
-        <CifraHero
+      <SunmiTarjetaCifra franja={false}>
+        <SunmiCifraGrande
           rotulo="EFECTIVO ENTREGADO"
           valor={caja.efectivoDeclaradoEntregado == null ? "Sin importe declarado" : formatearMoneda(caja.efectivoDeclaradoEntregado)}
           color={caja.efectivoDeclaradoEntregado == null ? "sunmi-text-muted" : "sunmi-text-strong"}
@@ -156,7 +156,7 @@ export function DetalleDeCaja({ lectura, ctx, local, onIr, onVolver }) {
             <span className="flex-1 min-w-0 text-sm2 sunmi-text-muted">{leyendaEstado}</span>
           </div>
         )}
-      </TarjetaHero>
+      </SunmiTarjetaCifra>
 
       {(caja.alertas || []).includes(ALERTA.TURNO_ANULADO) && (
         <AvisoDeEstado tono="warning">Turno anulado: su entrega se conserva y se muestra marcada.</AvisoDeEstado>
@@ -263,9 +263,9 @@ export function DetalleDeCaja({ lectura, ctx, local, onIr, onVolver }) {
       )}
 
       {grupo && (
-        <BotonTesoreria tipo="secundario" onClick={() => onIr({ vista: VISTA_TESORERIA.TURNO, grupo: grupo.clave })}>
+        <SunmiBotonAncho tipo="secundario" onClick={() => onIr({ vista: VISTA_TESORERIA.TURNO, grupo: grupo.clave })}>
           Ir a {nombreGrupo}
-        </BotonTesoreria>
+        </SunmiBotonAncho>
       )}
     </div>
   );
@@ -304,7 +304,7 @@ export function DetalleDeVerificacion({ datos, lectura, ctx, local, onVolver, on
 
   return (
     <div className="space-y-3.5">
-      <EncabezadoDeDetalle
+      <SunmiEncabezadoDetalle
         titulo={`Verificación #${acto.id}`}
         local={local}
         contexto={[turnoVerificado, acto.cantidadDeCajas === 1 ? "1 caja incluida" : `${acto.cantidadDeCajas} cajas incluidas`]
@@ -313,8 +313,8 @@ export function DetalleDeVerificacion({ datos, lectura, ctx, local, onVolver, on
         onVolver={onVolver}
       />
 
-      <TarjetaHero franja={false}>
-        <CifraHero
+      <SunmiTarjetaCifra franja={false}>
+        <SunmiCifraGrande
           rotulo="DIFERENCIA TESORERÍA"
           valor={textoDeDiferencia(acto.diferencia)}
           color={colorDeDiferencia(acto.diferencia) || "sunmi-text-strong"}
@@ -322,7 +322,7 @@ export function DetalleDeVerificacion({ datos, lectura, ctx, local, onVolver, on
         />
         <Renglon rotulo="Declarado" nota="Lo que las cajas dijeron que entregaron" valor={formatearMoneda(acto.importeDeclarado)} />
         <Renglon rotulo="Verificado" nota="Lo que se contó" valor={formatearMoneda(acto.importeVerificado)} />
-      </TarjetaHero>
+      </SunmiTarjetaCifra>
 
       {acto.desactualizada && (
         <AvisoDeEstado tono="danger">
@@ -378,9 +378,9 @@ export function DetalleDeVerificacion({ datos, lectura, ctx, local, onVolver, on
       </Bloque>
 
       {datos.puedeAnularVerificacion && vigente && (
-        <BotonTesoreria tipo="peligro" onClick={() => onAnular(acto)}>
+        <SunmiBotonAncho tipo="peligro" onClick={() => onAnular(acto)}>
           Anular verificación
-        </BotonTesoreria>
+        </SunmiBotonAncho>
       )}
     </div>
   );

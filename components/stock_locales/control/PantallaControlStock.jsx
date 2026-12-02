@@ -45,15 +45,10 @@ import TarjetaConteo, { CLASE_TONO } from "@/components/stock_locales/control/Ta
 import { InsigniaEnCurso, InsigniaTerminada } from "@/components/transferencias/EstadoTransferenciaBadge";
 // El texto del buscador y el del "⋯" son los de recibir una transferencia.
 import { PLACEHOLDER_BUSCADOR, TITULO_MAS_ACCIONES } from "@/components/transferencias/RecepcionMovil";
-import {
-  AvisoDeEstado,
-  Bloque,
-  BotonTesoreria,
-  CifraHero,
-  EncabezadoDeDetalle,
-  Renglon,
-  TarjetaHero,
-} from "@/components/tesoreria/PiezasTesoreria";
+import { AvisoDeEstado, Bloque, Renglon } from "@/components/tesoreria/PiezasTesoreria";
+import SunmiBotonAncho from "@/components/sunmi/SunmiBotonAncho";
+import SunmiCifraGrande, { SunmiTarjetaCifra } from "@/components/sunmi/SunmiCifraGrande";
+import SunmiEncabezadoDetalle from "@/components/sunmi/SunmiEncabezadoDetalle";
 import { useAvisoAlSalir } from "@/hooks/useAvisoAlSalir";
 import { formatearMoneda } from "@/lib/moneda";
 import { MS_MAX_ENTRE_TECLAS_ESCANER, esLecturaDeEscaner } from "@/lib/pos-ventas/lecturaEscaner";
@@ -86,7 +81,7 @@ export default function PantallaControlStock({ c, puedeGestionar }) {
   if (c.error && !c.estado) {
     return (
       <div className="space-y-3.5">
-        <AvisoDeEstado tono="danger" accion={<BotonTesoreria tipo="secundario" onClick={c.recargar}>Reintentar</BotonTesoreria>}>
+        <AvisoDeEstado tono="danger" accion={<SunmiBotonAncho tipo="secundario" onClick={c.recargar}>Reintentar</SunmiBotonAncho>}>
           {c.error}
         </AvisoDeEstado>
       </div>
@@ -125,9 +120,9 @@ function SinControl({ c, puedeGestionar }) {
   return (
     <>
       {puedeGestionar && (
-        <BotonTesoreria onClick={c.abrir} disabled={c.ocupado}>
+        <SunmiBotonAncho onClick={c.abrir} disabled={c.ocupado}>
           Empezar control
-        </BotonTesoreria>
+        </SunmiBotonAncho>
       )}
       {historial.length > 0 && (
         <Bloque titulo="CONTROLES TERMINADOS">
@@ -486,7 +481,7 @@ function VistaTerminar({ c, local }) {
   const t = c.terminar;
   return (
     <div className="space-y-3.5">
-      <EncabezadoDeDetalle etiqueta="CONTROL DE STOCK · TERMINAR" titulo="Terminar control" contexto={local} onVolver={c.volverAlInicio} />
+      <SunmiEncabezadoDetalle etiqueta="CONTROL DE STOCK · TERMINAR" titulo="Terminar control" contexto={local} onVolver={c.volverAlInicio} />
       <Aviso texto={c.aviso} />
       {!t ? (
         <div className="py-12">
@@ -511,12 +506,12 @@ function ListasDeTerminar({ c, t }) {
   const visibles = todos ? t.aCero : t.aCero.slice(0, PRIMEROS_EN_CERO);
   return (
     <>
-      <TarjetaHero franja={false}>
-        <CifraHero rotulo="NADIE LOS CONTÓ Y EL SISTEMA DICE QUE HAY" valor={t.vendidos.length + t.aCero.length} />
+      <SunmiTarjetaCifra franja={false}>
+        <SunmiCifraGrande rotulo="NADIE LOS CONTÓ Y EL SISTEMA DICE QUE HAY" valor={t.vendidos.length + t.aCero.length} />
         <p className="text-sm2 sunmi-text-muted">productos</p>
         <Renglon rotulo="Quedan en 0" valor={t.aCero.length} />
         <Renglon rotulo="Se vendieron durante el control" valor={t.vendidos.length} colorValor="sunmi-text-warning" />
-      </TarjetaHero>
+      </SunmiTarjetaCifra>
 
       {t.vendidos.length > 0 && (
         <section className="rounded-xl2 border sunmi-border-warning sunmi-state-warning-soft p-4 space-y-3">
@@ -550,9 +545,9 @@ function ListasDeTerminar({ c, t }) {
         </Bloque>
       )}
 
-      <BotonTesoreria onClick={() => setConfirmando(true)} disabled={c.ocupado}>
+      <SunmiBotonAncho onClick={() => setConfirmando(true)} disabled={c.ocupado}>
         Terminar control
-      </BotonTesoreria>
+      </SunmiBotonAncho>
 
       <ConfirmarTerminar
         abierto={confirmando}
@@ -669,7 +664,7 @@ export function VistaMaximos({ c }) {
 
   return (
     <div className="space-y-3.5">
-      <EncabezadoDeDetalle
+      <SunmiEncabezadoDetalle
         titulo="Stock alto"
         onVolver={c.volverAlInicio}
         contexto={`${m?.local?.nombre ?? ""} · Más de este máximo, el producto aparece en el filtro Stock alto. Sin máximo, no se revisa.`}
@@ -709,9 +704,9 @@ export function VistaMaximos({ c }) {
               ))
             )}
           </Bloque>
-          <BotonTesoreria onClick={guardar} disabled={c.ocupado}>
+          <SunmiBotonAncho onClick={guardar} disabled={c.ocupado}>
             Guardar
-          </BotonTesoreria>
+          </SunmiBotonAncho>
         </>
       )}
     </div>
@@ -771,7 +766,7 @@ export function InformeDeDiferencias({ d }) {
       {comoEstaban ? (
         <AvisoDeEstado tono="warning">{textoQuedaronComoEstaban(d.control.noContadosComoEstaban ?? 0)}</AvisoDeEstado>
       ) : null}
-      <TarjetaHero franja={false}>
+      <SunmiTarjetaCifra franja={false}>
         {/* Uno debajo del otro, cada uno en su renglón: lado a lado, con siete
             cifras, se pisaban y el segundo se salía de la tarjeta. */}
         {d.conPlata ? (
@@ -785,7 +780,7 @@ export function InformeDeDiferencias({ d }) {
           <p className="text-xs2 sunmi-text-muted">{`${productos(t.sinCosto)} sin costo cargado: no suman plata.`}</p>
         ) : null}
         {!d.conPlata ? <p className="text-xs2 sunmi-text-muted">La plata la ve quien puede ver costos.</p> : null}
-      </TarjetaHero>
+      </SunmiTarjetaCifra>
 
       {filas.length === 0 ? (
         <p className="text-sm2 sunmi-text-muted py-2">No hubo diferencias.</p>

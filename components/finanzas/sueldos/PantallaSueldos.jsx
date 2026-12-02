@@ -24,7 +24,9 @@ import SunmiAviso from "@/components/sunmi/SunmiAviso";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import { Bloque, Renglon } from "@/components/finanzas/PiezasDelResumen";
-import { BotonTesoreria, CifraHero, EncabezadoDeDetalle, TarjetaHero } from "@/components/tesoreria/PiezasTesoreria";
+import SunmiBotonAncho from "@/components/sunmi/SunmiBotonAncho";
+import SunmiCifraGrande, { SunmiTarjetaCifra } from "@/components/sunmi/SunmiCifraGrande";
+import SunmiEncabezadoDetalle from "@/components/sunmi/SunmiEncabezadoDetalle";
 import { formatearMoneda } from "@/lib/moneda";
 import { VISTA_SUELDOS } from "@/lib/finanzas/contextoSueldos";
 import { diaYMes, textoDePagosDelEmpleado } from "@/lib/finanzas/sueldos";
@@ -94,7 +96,7 @@ export default function PantallaSueldos({
   if (ctx.vista === VISTA_SUELDOS.PAGAR) {
     return (
       <div className="space-y-3.5">
-        <EncabezadoDeDetalle titulo="Pagar sueldo" local={local} onVolver={onVolver} />
+        <SunmiEncabezadoDetalle titulo="Pagar sueldo" local={local} onVolver={onVolver} />
         {estado}
         {hay && (
           <FormularioPagarSueldo
@@ -115,7 +117,7 @@ export default function PantallaSueldos({
     const e = (datos?.empleados || []).find((x) => x.id === ctx.empleado) || null;
     return (
       <div className="space-y-3.5">
-        <EncabezadoDeDetalle titulo={e?.nombre || "Empleado"} local={local} contexto={periodo} onVolver={onVolver} />
+        <SunmiEncabezadoDetalle titulo={e?.nombre || "Empleado"} local={local} contexto={periodo} onVolver={onVolver} />
         {selector}
         {estado}
         {hay && !e && (
@@ -127,9 +129,9 @@ export default function PantallaSueldos({
           <>
             <TarjetaDePagos titulo={`${e.nombre.toUpperCase()} · ESTE PERÍODO`} pagos={e.pagos} total={e.total} />
             {datos.puedePagar && e.activo ? (
-              <BotonTesoreria onClick={() => onIr({ vista: VISTA_SUELDOS.PAGAR, empleado: e.id })}>
+              <SunmiBotonAncho onClick={() => onIr({ vista: VISTA_SUELDOS.PAGAR, empleado: e.id })}>
                 Pagar sueldo
-              </BotonTesoreria>
+              </SunmiBotonAncho>
             ) : null}
           </>
         )}
@@ -140,7 +142,7 @@ export default function PantallaSueldos({
   if (ctx.vista === VISTA_SUELDOS.SIN_EMPLEADO) {
     return (
       <div className="space-y-3.5">
-        <EncabezadoDeDetalle titulo={ROTULO_SIN_EMPLEADO} local={local} contexto={periodo} onVolver={onVolver} />
+        <SunmiEncabezadoDetalle titulo={ROTULO_SIN_EMPLEADO} local={local} contexto={periodo} onVolver={onVolver} />
         {selector}
         {estado}
         {hay && <SueldosSinEmpleado datos={datos} onRecargar={onRecargar} />}
@@ -165,11 +167,11 @@ function ResumenDeSueldos({ datos, onIr }) {
   const sin = datos.sinEmpleado;
   return (
     <>
-      <TarjetaHero franja={false}>
-        <CifraHero rotulo="PAGADO EN EL PERÍODO" valor={formatearMoneda(datos.total)} />
+      <SunmiTarjetaCifra franja={false}>
+        <SunmiCifraGrande rotulo="PAGADO EN EL PERÍODO" valor={formatearMoneda(datos.total)} />
         <Renglon rotulo="Desde la caja" valor={formatearMoneda(datos.desdeLaCaja)} />
         <Renglon rotulo="Desde Finanzas" valor={formatearMoneda(datos.desdeFinanzas)} />
-      </TarjetaHero>
+      </SunmiTarjetaCifra>
 
       <Bloque titulo="EMPLEADOS">
         {datos.empleados.length === 0 && !sin ? (
@@ -197,7 +199,7 @@ function ResumenDeSueldos({ datos, onIr }) {
       </Bloque>
 
       {datos.puedePagar ? (
-        <BotonTesoreria onClick={() => onIr({ vista: VISTA_SUELDOS.PAGAR })}>Pagar sueldo</BotonTesoreria>
+        <SunmiBotonAncho onClick={() => onIr({ vista: VISTA_SUELDOS.PAGAR })}>Pagar sueldo</SunmiBotonAncho>
       ) : null}
     </>
   );
@@ -223,9 +225,9 @@ function SueldosSinEmpleado({ datos, onRecargar }) {
                 valor={formatearMoneda(s.total)}
               />
               {datos.puedePagar ? (
-                <BotonTesoreria tipo="secundario" onClick={() => setAsignando(s)}>
+                <SunmiBotonAncho tipo="secundario" onClick={() => setAsignando(s)}>
                   Asignar empleado
-                </BotonTesoreria>
+                </SunmiBotonAncho>
               ) : null}
             </div>
           ))}

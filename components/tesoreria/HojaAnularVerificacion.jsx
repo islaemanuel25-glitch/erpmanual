@@ -20,7 +20,7 @@ import SunmiAviso from "@/components/sunmi/SunmiAviso";
 import { showSuccess } from "@/components/sunmi/SunmiToast";
 import { formatearMoneda } from "@/lib/moneda";
 
-import { BotonTesoreria } from "./PiezasTesoreria";
+import SunmiBotonAncho from "@/components/sunmi/SunmiBotonAncho";
 import { enviarAnulacion } from "./accionesTesoreria";
 
 /** El cuerpo de la hoja, sin estado: lo que se ve con un motivo dado. */
@@ -55,12 +55,12 @@ export function ContenidoAnular({ acto, motivo, onMotivo, onAnular, onCancelar, 
           {error}
         </SunmiAviso>
       ) : null}
-      <BotonTesoreria tipo="peligro" onClick={onAnular} disabled={vacio || enviando} aria-busy={enviando || undefined}>
+      <SunmiBotonAncho tipo="peligro" onClick={onAnular} disabled={vacio || enviando} aria-busy={enviando || undefined}>
         {enviando ? "Anulando…" : "Anular verificación"}
-      </BotonTesoreria>
-      <BotonTesoreria tipo="fantasma" onClick={onCancelar} disabled={enviando}>
+      </SunmiBotonAncho>
+      <SunmiBotonAncho tipo="fantasma" onClick={onCancelar} disabled={enviando}>
         Cancelar
-      </BotonTesoreria>
+      </SunmiBotonAncho>
     </>
   );
 }

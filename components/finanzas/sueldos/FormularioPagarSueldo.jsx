@@ -30,7 +30,7 @@ import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelec
 import SunmiSelectorDeOpciones from "@/components/sunmi/SunmiSelectorDeOpciones";
 import { showSuccess } from "@/components/sunmi/SunmiToast";
 import CamposDeOrigenDelPago, { Campo } from "@/components/finanzas/pagos/CamposDeOrigenDelPago";
-import { BotonTesoreria } from "@/components/tesoreria/PiezasTesoreria";
+import SunmiBotonAncho from "@/components/sunmi/SunmiBotonAncho";
 import { MEDIO_PAGO_GASTO, MEDIOS_PAGO_GASTO, ROTULO_MEDIO_GASTO, nuevaClaveDeGasto } from "@/lib/finanzas/gastos";
 import { medioTocaLaCaja } from "@/lib/finanzas/pagosProveedores";
 import { MODALIDAD_SUELDO, OPCIONES_MODALIDAD_SUELDO } from "@/lib/finanzas/sueldos";
@@ -158,9 +158,9 @@ export default function FormularioPagarSueldo({ datos, empleadoInicial = null, h
         </SunmiAviso>
       )}
 
-      <BotonTesoreria onClick={registrar} disabled={enviando || faltaAlgoDelPagoDeSueldo(form)}>
+      <SunmiBotonAncho onClick={registrar} disabled={enviando || faltaAlgoDelPagoDeSueldo(form)}>
         {enviando ? "Registrando…" : "Registrar pago"}
-      </BotonTesoreria>
+      </SunmiBotonAncho>
     </div>
   );
 }

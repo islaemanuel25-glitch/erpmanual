@@ -43,7 +43,8 @@ import {
   totalDeclarado,
 } from "@/lib/tesoreria/pantallaTesoreria";
 
-import { BotonTesoreria, InsigniaDeEstado, Renglon, colorDeDiferencia, textoDeDiferencia } from "./PiezasTesoreria";
+import SunmiBotonAncho from "@/components/sunmi/SunmiBotonAncho";
+import { InsigniaDeEstado, Renglon, colorDeDiferencia, textoDeDiferencia } from "./PiezasTesoreria";
 import { enviarVerificacion } from "./accionesTesoreria";
 
 export const PASO_VERIFICAR = Object.freeze({ CONTAR: "contar", CONFIRMAR: "confirmar" });
@@ -107,12 +108,12 @@ export function PasoContar({ entregas, cajas, texto, onTexto, onCorrecto, onConf
       <EntregasIncluidas entregas={entregas} cajas={cajas} />
       <CampoContado valor={texto} onCambiar={onTexto} invalido={Boolean(texto) && Boolean(leido.error)} />
       <div className="flex gap-2.5">
-        <BotonTesoreria className="flex-1" onClick={onCorrecto}>
+        <SunmiBotonAncho className="flex-1" onClick={onCorrecto}>
           Correcto
-        </BotonTesoreria>
-        <BotonTesoreria tipo="secundario" className="flex-1" disabled={Boolean(leido.error)} onClick={onConfirmarImporte}>
+        </SunmiBotonAncho>
+        <SunmiBotonAncho tipo="secundario" className="flex-1" disabled={Boolean(leido.error)} onClick={onConfirmarImporte}>
           Confirmar importe
-        </BotonTesoreria>
+        </SunmiBotonAncho>
       </div>
       <p className="text-sm2 sunmi-text-muted">
         “Correcto” significa que contaste exactamente {formatearMoneda(declarado)}. Si contaste otra cosa, escribila y
@@ -182,12 +183,12 @@ export function PasoConfirmar({
           {error}
         </SunmiAviso>
       ) : null}
-      <BotonTesoreria onClick={onConfirmar} disabled={enviando} aria-busy={enviando || undefined}>
+      <SunmiBotonAncho onClick={onConfirmar} disabled={enviando} aria-busy={enviando || undefined}>
         {enviando ? "Registrando…" : "Confirmar verificación"}
-      </BotonTesoreria>
-      <BotonTesoreria tipo="fantasma" onClick={onCambiarImporte} disabled={enviando}>
+      </SunmiBotonAncho>
+      <SunmiBotonAncho tipo="fantasma" onClick={onCambiarImporte} disabled={enviando}>
         Cambiar importe
-      </BotonTesoreria>
+      </SunmiBotonAncho>
     </>
   );
 }
