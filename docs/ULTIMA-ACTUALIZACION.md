@@ -1,24 +1,30 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-02 10:54
+**Fecha:** 2026-12-02 03:14
 
 ## Módulos modificados recientemente
-
-### productos
-- feat: la ficha de producto (alta y edición) tiene su forma celular — SIN VERIFICAR EN PANTALLA, feat(kit): SunmiSection plegable y la forma "bloque" de la foto del producto
-- Archivos: 1 nuevos, 4 modificados (5 total)
 
 ### proveedores
 - feat: el historial de Listas de proveedor usa el filtro de estado estándar, con el número de cada estado — SIN VERIFICAR EN PANTALLA
 - Archivos: 1 modificados (1 total)
 
 ### transferencias
-- feat: Recibir transferencia en tablet usa el filtro de estado estándar, con su número — SIN VERIFICAR EN PANTALLA
-- Archivos: 4 modificados (4 total)
+- feat: Recibir transferencia en tablet usa el filtro de estado estándar, con su número — SIN VERIFICAR EN PANTALLA, fix: «Otro» en la Cuenta de transferencias rechaza con 400 un día que no existe, feat: «Otro» funciona en la Cuenta de transferencias, y Finanzas vuelve a ofrecer «Ver transferencias» con un rango elegido — SIN VERIFICAR EN PANTALLA NI CONTRA LA BASE
+- Archivos: 8 modificados (8 total)
+
+### reportes-ventas
+- feat: Reportes de ventas usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
+- Archivos: 1 modificados (1 total)
+
+### pos-ventas
+- feat: Balances usa el selector de fechas de Tesorería, también para el período a comparar — SIN VERIFICAR EN PANTALLA, feat: Auditoría de productos usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
+- Archivos: 2 modificados (2 total)
+
+### auditoria
+- feat: la Bitácora usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
+- Archivos: 1 modificados (1 total)
 
 
-## Archivos nuevos desde última sincronización
-- components/productos/formProductoCelular.test.mjs
 
 ## Acción recomendada
 ✅ Subir archivos nuevos al Proyecto Claude en claude.ai

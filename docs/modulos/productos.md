@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-02 10:54
+**Última actualización:** 2026-11-18 23:16
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,8 +102,6 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
-- 2026-12-02: feat: la ficha de producto (alta y edición) tiene su forma celular — SIN VERIFICAR EN PANTALLA
-- 2026-12-02: feat(kit): SunmiSection plegable y la forma "bloque" de la foto del producto
 - 2026-11-18: feat: ningún alta se guarda sin ganancia, y si no se elige se propone la de la categoría — SIN VERIFICAR en pantalla
 - 2026-11-18: fix: el texto de un vínculo por texto ya no se muestra como código, y la corrección de la recepción respeta el código compartido — SIN VERIFICAR en pantalla
 - 2026-11-18: feat: las latas van por plancha entera y la pregunta del precio sigue al Factor pack en vivo — SIN VERIFICAR en pantalla
