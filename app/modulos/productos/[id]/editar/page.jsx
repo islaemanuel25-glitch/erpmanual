@@ -9,8 +9,6 @@ import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import FormProducto from "@/components/productos/FormProducto";
 import useContextoActivo from "@/hooks/useContextoActivo";
 import { urlRetornoPedido } from "@/lib/compras-proveedor/retornoPedido";
-import { useAccionDePagina, useTituloDePagina } from "@/app/context/AccionDePaginaContext";
-import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 
 export default function EditarProductoPage({ params }) {
   const router = useRouter();
@@ -37,16 +35,6 @@ export default function EditarProductoPage({ params }) {
     const qs = listing.toString();
     return qs ? `/modulos/productos?${qs}` : "/modulos/productos";
   }, [searchParams]);
-
-  // ── EL CELULAR (2026-12-02, Figma 130:448) ──────────────────────────────
-  // Debajo de `md` no va la cinta: el título lo pone el shell y el Volver va en
-  // su slot, afuera del `<main>` que scrollea, con el mismo destino que el de
-  // escritorio. De `md` para arriba nada de esto se registra y la pantalla queda
-  // como era. `useDesdeMd` es `null` hasta saber el ancho.
-  const desdeMd = useDesdeMd();
-  const celular = desdeMd === false;
-  useTituloDePagina(celular ? "Editar producto" : null);
-  useAccionDePagina(() => (celular ? <SunmiBackButton href={returnUrl} /> : null), [celular, returnUrl]);
 
   const [catalogos, setCatalogos] = useState({
     CATEGORIAS: [],
@@ -189,34 +177,6 @@ export default function EditarProductoPage({ params }) {
   if (needsContexto) { router.push("/inicio"); return null; }
 
   const loading = loadingCat || loadingProd;
-
-  if (desdeMd === null) return null;
-
-  if (celular) {
-    return (
-      <div className="sunmi-bg w-full min-h-full px-4 pt-1">
-        {loading ? (
-          <SunmiLoader />
-        ) : initialData ? (
-          <FormProducto
-            initialData={initialData}
-            catalogos={catalogos}
-            onSubmit={handleSubmit}
-            onCancel={handleCancel}
-            submitLabel="Guardar cambios"
-            enableVoiceInputs={true}
-            onCatalogoCreado={handleCatalogoCreado}
-            puedeEditarCosto={puedeEditarCosto}
-            puedeEditarBase={puedeEditarBase}
-            editandoOverrideLocal={localId > 0 && !contexto?.esDeposito}
-            formaCelular
-          />
-        ) : (
-          <p className="sunmi-text-muted text-sm">Producto no encontrado.</p>
-        )}
-      </div>
-    );
-  }
 
   return (
     <div className="sunmi-bg w-full min-h-full p-2">
