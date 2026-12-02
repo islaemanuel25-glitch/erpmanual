@@ -99,7 +99,9 @@ const TABS = [
 ];
 
 /** De dónde sale el número de cada tab. Del MISMO resumen que las cards. */
-const CONTEO = {
+// Exportado (2026-12-01): lo usan también el escritorio y la franja de
+// tablet, para que los cuatro números salgan de UN solo lugar.
+export const CONTEO = {
   [FILTRO.PENDIENTES]: (r) => r.pendientes,
   [FILTRO.DIFERENCIAS]: (r) => r.diferencias,
   [FILTRO.REVISADOS]: (r) => r.revisados,

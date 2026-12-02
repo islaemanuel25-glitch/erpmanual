@@ -72,7 +72,8 @@ import FichaProductoRecepcion from "./FichaProductoRecepcion";
 import FilaCatalogoRecepcion, { ROTULO_CATALOGO } from "./FilaCatalogoRecepcion";
 import FiltroEstadoCompacto from "./FiltroEstadoCompacto";
 import MasAccionesRecepcion, { TITULO_MAS_ACCIONES } from "./MasAccionesRecepcion";
-import { AVISO_FALTA_CANTIDAD, MENSAJE_NO_FIGURA_CORTO, PLACEHOLDER_BUSCADOR } from "./RecepcionMovil";
+// CONTEO: de dónde sale el número de cada filtro, del MISMO resumen que el teléfono.
+import { AVISO_FALTA_CANTIDAD, CONTEO, MENSAJE_NO_FIGURA_CORTO, PLACEHOLDER_BUSCADOR } from "./RecepcionMovil";
 import { TEXTO_COINCIDE, TEXTO_CORREGIR } from "./TarjetaRecepcionMovil";
 import { fmtCantidad, fmtFechaHoraAR } from "./detallePresentacion";
 
@@ -200,13 +201,6 @@ const TABS = [
   { clave: FILTRO.TODOS, texto: "Todos" },
 ];
 
-/** De dónde sale el número de cada filtro: del MISMO resumen que el teléfono. */
-const CONTEO = {
-  [FILTRO.PENDIENTES]: (r) => r.pendientes,
-  [FILTRO.DIFERENCIAS]: (r) => r.diferencias,
-  [FILTRO.REVISADOS]: (r) => r.revisados,
-  [FILTRO.TODOS]: (r) => r.totalFisico ?? r.totalRemito,
-};
 
 export const TEXTO_TODO_REVISADO = "Está todo revisado. Revisá las diferencias y confirmá la recepción.";
 

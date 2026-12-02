@@ -38,7 +38,7 @@ import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiActionCard from "@/components/sunmi/SunmiActionCard";
 import SunmiCampoBusquedaVoz from "@/components/sunmi/SunmiCampoBusquedaVoz";
 import SunmiChipsFiltro from "@/components/sunmi/SunmiChipsFiltro";
-import SunmiSelectorUnidad from "@/components/sunmi/SunmiSelectorUnidad";
+import SunmiFiltroEstado from "@/components/sunmi/SunmiFiltroEstado";
 import SunmiAviso from "@/components/sunmi/SunmiAviso";
 import SunmiEscanerCodigoBarra, {
   MENSAJES_SIN_CAMARA,
@@ -46,7 +46,7 @@ import SunmiEscanerCodigoBarra, {
 } from "@/components/sunmi/SunmiEscanerCodigoBarra";
 
 import ResumenControlFisico from "./ResumenControlFisico";
-import RecepcionMovil from "./RecepcionMovil";
+import RecepcionMovil, { CONTEO } from "./RecepcionMovil";
 import RecepcionEscritorio from "./RecepcionEscritorio";
 import FichaProductoRecepcion, { TEXTO_ESTADO } from "./FichaProductoRecepcion";
 import {
@@ -630,12 +630,14 @@ export default function WorkspaceRecepcion({
 
       {/* ── FILTROS ──────────────────────────────────────────────────────── */}
       <div className="space-y-2">
-        <SunmiSelectorUnidad
+        {/* El filtro de estado estándar (el de Control de stock), con su
+            número: el mismo que el teléfono. Antes era el par de botones de
+            «Pack | Un», que es otro control (2026-12-01). */}
+        <SunmiFiltroEstado
           rotulo="Ver"
+          opciones={TABS.map((t) => ({ ...t, cantidad: CONTEO[t.clave](resumen || {}) }))}
           valor={TABS.some((t) => t.clave === filtro) ? filtro : null}
-          opciones={TABS}
           onCambiar={setFiltro}
-          nota={null}
         />
         <SunmiChipsFiltro
           rotulo="Categoría"

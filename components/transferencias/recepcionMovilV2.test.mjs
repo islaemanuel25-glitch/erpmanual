@@ -234,7 +234,10 @@ test("8. escritorio conserva su composición y sus contratos", () => {
 
   // Las piezas del escritorio siguen ahí, con el mismo contrato.
   assert.match(ws, /<ResumenControlFisico resumen=\{resumen\} filtro=\{filtro\} onFiltrar=\{setFiltro\} \/>/);
-  assert.match(ws, /<SunmiSelectorUnidad/, "el escritorio perdió su selector de tabs");
+  // Desde el 2026-12-01 el filtro de estado es el estándar (`SunmiFiltroEstado`)
+  // y no el par de botones de «Pack | Un».
+  assert.match(ws, /<SunmiFiltroEstado/, "el escritorio perdió su filtro de estado");
+  assert.doesNotMatch(ws, /<SunmiSelectorUnidad/, "volvió el selector de pack/unidad como filtro");
   assert.match(ws, /<SunmiChipsFiltro/, "el escritorio perdió sus chips de categoría");
   assert.match(ws, /className="hidden lg:grid lg:grid-cols-2 gap-3 items-start"/);
   assert.match(ws, /<SectionHead\s*\n\s*title="Control de recepción"/);
@@ -245,7 +248,7 @@ test("8. escritorio conserva su composición y sus contratos", () => {
   // 1023 se dibuja exactamente lo de antes.
   const escritorio = ws.indexOf('<div className="hidden md:block lg:hidden space-y-3">');
   assert.ok(escritorio > 0, "se perdió el envoltorio de escritorio");
-  for (const marca of ["<ResumenControlFisico", "<SunmiSelectorUnidad", "<SunmiChipsFiltro", "hidden lg:grid"]) {
+  for (const marca of ["<ResumenControlFisico", "<SunmiFiltroEstado", "<SunmiChipsFiltro", "hidden lg:grid"]) {
     assert.ok(ws.indexOf(marca) > escritorio, `${marca} quedó fuera del envoltorio de escritorio`);
   }
 
