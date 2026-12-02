@@ -213,9 +213,16 @@ test("desglose: los tamaños del frame corregido, nada más grande que lo pedido
   await montar();
   for (const tarjeta of seccion("desglose").querySelectorAll("[data-forma-pago]")) {
     const clases = (el) => el.className.split(/\s+/);
-    // El nombre a la altura del título de la sección: su misma letra.
-    const tituloDeLaSeccion = clases(seccion("desglose").querySelector("h2")).find((c) => c.startsWith("text-"));
-    assert.ok(clases(tarjeta.querySelector("[data-nombre]")).includes(tituloDeLaSeccion), "el nombre tiene que ir a la altura del título");
+    // El nombre nunca más grande que el título de la sección. Hasta 70eb464 iban
+    // con la misma letra; desde 2026-12-02 el título del celular mide 15 px
+    // (SunmiTituloSeccion) y el nombre se quedó en `text-sm`, 12,25 px.
+    // Se comparan los tamaños sin prefijo, que son los del celular.
+    const PX = { "text-sm2": 11, "text-sm": 12.25, "text-sm3": 13, "text-base": 14, "text-base2": 15, "text-md2": 16, "text-lg2": 17 };
+    const tamanoCelular = (el) => clases(el).find((c) => c in PX);
+    const delTitulo = tamanoCelular(seccion("desglose").querySelector("h2"));
+    const delNombre = tamanoCelular(tarjeta.querySelector("[data-nombre]"));
+    assert.ok(delTitulo && delNombre, `sin tamaño reconocible: título ${delTitulo}, nombre ${delNombre}`);
+    assert.ok(PX[delNombre] <= PX[delTitulo], `el nombre (${delNombre}) quedó más grande que el título (${delTitulo})`);
     const total = clases(tarjeta.querySelector("[data-importe]"));
     assert.ok(total.includes("text-base2") && total.includes("font-bold") && total.includes("whitespace-nowrap"), "el total: 15 px, negrita, un renglón");
     const parte = [...tarjeta.querySelectorAll("div")].find((e) => texto(e).endsWith("% de lo vendido") && e.children.length === 0);
