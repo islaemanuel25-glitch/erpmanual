@@ -24,10 +24,40 @@ import { UNIDADES } from "@/lib/transferencias/periodoDePago";
 import { descripcionDelPeriodo } from "@/lib/transferencias/descripcionDelPeriodo";
 import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 
-export default function usePeriodoEnPantalla({ unidadInicial = UNIDADES.SEMANA } = {}) {
-  const [unidad, setUnidad] = useState(unidadInicial);
-  const [desplazamiento, setDesplazamiento] = useState(0);
-  const [rangoElegido, setRangoElegido] = useState(null);
+const UNIDADES_CON_FLECHAS = new Set(Object.values(UNIDADES));
+
+/**
+ * El período con el que vuelve una pantalla que guardó el suyo en la URL. Es la
+ * misma regla de `fijarRango`, extendida: si vino el chip, se vuelve al chip
+ * —"la semana anterior" sigue siendo la semana anterior y no un «Otro» con dos
+ * fechas—; si vinieron solo las fechas, «Otro» con ese rango, que es lo único
+ * que se puede afirmar de dos fechas sueltas; si no vino nada, el período en
+ * curso de la unidad inicial.
+ *
+ * @param {{ unidad?: string, desp?: number, fechaDesde?: string, fechaHasta?: string } | null} retorno
+ *   lo que devuelve `parseReturnParams`, ya validado.
+ */
+export function periodoDeRetorno(retorno, unidadInicial = UNIDADES.SEMANA) {
+  const rango = retorno?.fechaDesde && retorno?.fechaHasta ? { desde: retorno.fechaDesde, hasta: retorno.fechaHasta } : null;
+  if (retorno?.unidad && UNIDADES_CON_FLECHAS.has(retorno.unidad)) {
+    return { unidad: retorno.unidad, desplazamiento: Math.min(0, Number(retorno.desp) || 0), rangoElegido: null };
+  }
+  if (rango) return { unidad: CLAVE_OTRO, desplazamiento: 0, rangoElegido: rango };
+  return { unidad: unidadInicial, desplazamiento: 0, rangoElegido: null };
+}
+
+/**
+ * @param {object} [opciones]
+ * @param {string} [opciones.unidadInicial] el chip con el que arranca (Semana).
+ * @param {object} [opciones.retorno] el período guardado en la URL, para nacer
+ *   ya en él (ver `periodoDeRetorno`). Se lee una sola vez, al montar: nacer en
+ *   el período correcto evita dibujar y pedir primero la semana en curso.
+ */
+export default function usePeriodoEnPantalla({ unidadInicial = UNIDADES.SEMANA, retorno = null } = {}) {
+  const [inicio] = useState(() => periodoDeRetorno(retorno, unidadInicial));
+  const [unidad, setUnidad] = useState(inicio.unidad);
+  const [desplazamiento, setDesplazamiento] = useState(inicio.desplazamiento);
+  const [rangoElegido, setRangoElegido] = useState(inicio.rangoElegido);
 
   const hoy = hoyArgentinaISO();
   const esOtro = unidad === CLAVE_OTRO && Boolean(rangoElegido);
@@ -79,5 +109,7 @@ export default function usePeriodoEnPantalla({ unidadInicial = UNIDADES.SEMANA }
     setRangoElegido(null);
   };
 
-  return { periodo, selector, fijarRango, reiniciar };
+  // `estado` es lo que una pantalla guarda en la URL para poder volver al mismo
+  // período (Reportes de ventas, desde el 2026-12-02).
+  return { periodo, selector, fijarRango, reiniciar, estado: { unidad, desplazamiento } };
 }
