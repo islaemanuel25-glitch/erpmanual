@@ -44,7 +44,6 @@ ABM de usuarios del sistema. Cada usuario tiene un rol (con permisos) y opcional
 
 ## Componentes principales
 - `ModalUsuario`: Modal de crear/editar
-- `SunmiTableUsuarios`: Tabla de usuarios
 - `CeldaUsuario`: Celda con avatar y email
 
 ## Estado y hooks

@@ -45,7 +45,6 @@ ABM de locales fisicos (tiendas) y depositos (almacenes). Cada local pertenece a
 
 ## Componentes principales
 - `ModalLocal`: Modal de crear/editar
-- `SunmiTableLocales`: Tabla de locales
 
 ## Estado y hooks
 - Estado local con `useState`

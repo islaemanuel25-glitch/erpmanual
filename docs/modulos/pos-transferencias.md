@@ -58,7 +58,6 @@ Pedidos rapidos de mercaderia desde un local hacia un deposito. El sistema sugie
 ## Componentes principales
 - `Encabezado`: Info de origen/destino
 - `BuscadorManual`: Busqueda de productos del deposito
-- `FiltrosDeposito`: Filtros por categoria
 - `TablaSugeridos`: Tabla de productos sugeridos (faltantes)
 - `PreparadosTable`: Tabla de items preparados para enviar
 - `ResumenPreparados`: Resumen con totales

@@ -2,21 +2,21 @@
   "_lea_esto": "Línea de base del hardcodeo. La sella scripts/hardcodeo.mjs --linea-base --sellar; sin --sellar el mismo comando solo la muestra. NO se edita a mano: si un número sube, se arregla el código o se decide subir la base a propósito y se dice por qué en el commit.",
   "_commit": "`commit` es el árbol que se ESCANEÓ, no la fecha en que se selló: pueden diferir. Cuando se corrige un falso positivo del contador, la base se REEXPRESA desde el árbol histórico —no desde main— para no perdonar la deuda que entró después.",
   "_inventario": "El trinquete compara el INVENTARIO, no los totales: una ocurrencia es archivo + categoría + texto, con cantidad. Sin número de línea, para que mover código no invente violaciones. Un alta en cualquier clave pone rojo aunque el total baje.",
-  "generada": "2026-12-01 00:52",
-  "commit": "75bee5954855345a3d1ce8c9382d2c769b9b2635",
+  "generada": "2026-12-02 16:30",
+  "commit": "592d0614ceb12e138d7d995d94a7a154e641b28c",
   "total": {
-    "color": 240,
-    "medida": 1284,
-    "modal": 33,
-    "crudo": 248,
-    "celda": 391,
+    "color": 229,
+    "medida": 1240,
+    "modal": 29,
+    "crudo": 247,
+    "celda": 376,
     "kit-pisado": 0,
     "tema-paralelo": 87
   },
   "porPantalla": {
     "(kit)": {
       "color": 32,
-      "medida": 52,
+      "medida": 48,
       "modal": 1,
       "crudo": 0,
       "celda": 0,
@@ -213,11 +213,11 @@
       "tema-paralelo": 0
     },
     "locales": {
-      "color": 3,
-      "medida": 3,
+      "color": 0,
+      "medida": 0,
       "modal": 0,
       "crudo": 0,
-      "celda": 7,
+      "celda": 5,
       "kit-pisado": 0,
       "tema-paralelo": 0
     },
@@ -276,20 +276,20 @@
       "tema-paralelo": 0
     },
     "pos-transferencias": {
-      "color": 4,
-      "medida": 111,
+      "color": 3,
+      "medida": 109,
       "modal": 0,
-      "crudo": 29,
+      "crudo": 28,
       "celda": 15,
       "kit-pisado": 0,
       "tema-paralelo": 0
     },
     "pos-ventas": {
-      "color": 37,
-      "medida": 137,
-      "modal": 17,
+      "color": 34,
+      "medida": 107,
+      "modal": 13,
       "crudo": 60,
-      "celda": 16,
+      "celda": 5,
       "kit-pisado": 0,
       "tema-paralelo": 86
     },
@@ -402,11 +402,11 @@
       "tema-paralelo": 0
     },
     "usuarios": {
-      "color": 6,
-      "medida": 5,
+      "color": 2,
+      "medida": 0,
       "modal": 0,
       "crudo": 0,
-      "celda": 7,
+      "celda": 5,
       "kit-pisado": 0,
       "tema-paralelo": 0
     },
@@ -1474,19 +1474,6 @@
         "text-[20px]": 1
       }
     },
-    "components/locales/SunmiTableLocales.jsx": {
-      "color": {
-        "bg-slate-": 2,
-        "text-slate-": 1
-      },
-      "medida": {
-        "text-[12px]": 2,
-        "text-[13px]": 1
-      },
-      "celda": {
-        "<td>": 2
-      }
-    },
     "components/notificaciones/CampanaNotificaciones.jsx": {
       "crudo": {
         "<button>": 7
@@ -1557,18 +1544,6 @@
         "text-[10px]": 1,
         "h-[2px]": 1,
         "text-[16px]": 1
-      }
-    },
-    "components/pos-transferencias/nueva/FiltrosDeposito.jsx": {
-      "medida": {
-        "text-[15px]": 1,
-        "h-[32px]": 1
-      },
-      "crudo": {
-        "<button>": 1
-      },
-      "color": {
-        "bg-gray-": 1
       }
     },
     "components/pos-transferencias/nueva/PreparadosTable.jsx": {
@@ -1703,19 +1678,6 @@
         "text-[10px]": 2
       }
     },
-    "components/pos-ventas/HistorialArqueos.jsx": {
-      "medida": {
-        "text-[11px]": 5,
-        "text-[14px]": 1,
-        "text-[12px]": 5,
-        "text-[13px]": 1,
-        "max-w-[200px]": 1,
-        "text-[10px]": 1
-      },
-      "celda": {
-        "<td>": 11
-      }
-    },
     "components/pos-ventas/HistorialDia.jsx": {
       "modal": {
         "fixed inset-0": 2
@@ -1740,31 +1702,6 @@
         "#1b4fa8": 1,
         "#8b5cf6": 1,
         "#5b21b6": 1
-      }
-    },
-    "components/pos-ventas/ModalAperturaTurno.jsx": {
-      "modal": {
-        "fixed inset-0": 1
-      },
-      "medida": {
-        "text-[12px]": 3,
-        "text-[11px]": 1
-      },
-      "color": {
-        "#f59e0b": 2
-      }
-    },
-    "components/pos-ventas/ModalArqueoCaja.jsx": {
-      "color": {
-        "bg-black/": 1
-      },
-      "modal": {
-        "fixed inset-0": 1
-      },
-      "medida": {
-        "max-h-[92vh]": 1,
-        "text-[12px]": 5,
-        "text-[11px]": 2
       }
     },
     "components/pos-ventas/ModalCajaMovimiento.jsx": {
@@ -1792,14 +1729,6 @@
       "medida": {
         "text-[10px]": 1,
         "text-[11px]": 1
-      }
-    },
-    "components/pos-ventas/ModalCierreTurno.jsx": {
-      "modal": {
-        "fixed inset-0": 2
-      },
-      "medida": {
-        "text-[12px]": 4
       }
     },
     "components/pos-ventas/ModalConfirmacion.jsx": {
@@ -2336,11 +2265,6 @@
         "<button>": 2
       }
     },
-    "components/sunmi/SunmiBadge.jsx": {
-      "medida": {
-        "text-[11px]": 1
-      }
-    },
     "components/sunmi/SunmiBadgeEstado.jsx": {
       "medida": {
         "py-[1px]": 1,
@@ -2373,11 +2297,6 @@
         "#e0e0e0": 1,
         "rgba(0,0,0,0.12)": 1,
         "#666": 1
-      }
-    },
-    "components/sunmi/SunmiEntityCard.jsx": {
-      "medida": {
-        "mt-[2px]": 1
       }
     },
     "components/sunmi/SunmiHeader.jsx": {
@@ -2445,12 +2364,6 @@
         "text-[15px]": 1,
         "text-[11.5px]": 1,
         "min-h-[30px]": 1
-      }
-    },
-    "components/sunmi/SunmiSection.jsx": {
-      "medida": {
-        "text-[13px]": 1,
-        "text-[11px]": 1
       }
     },
     "components/sunmi/SunmiSelect.jsx": {
@@ -2615,18 +2528,6 @@
     "components/usuarios/CeldaUsuario.jsx": {
       "color": {
         "text-slate-": 2
-      }
-    },
-    "components/usuarios/SunmiTableUsuarios.jsx": {
-      "color": {
-        "bg-slate-": 3,
-        "text-slate-": 1
-      },
-      "medida": {
-        "text-[12px]": 5
-      },
-      "celda": {
-        "<td>": 2
       }
     },
     "components/version/AvisoVersionNueva.jsx": {

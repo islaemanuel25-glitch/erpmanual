@@ -861,14 +861,10 @@ que hace falta para elegir una pieza y para dibujarla.
 - `SunmiHeader` — 34 / 34. Props: `title`, `color` (`amber` | `cyan`), `subtitle`,
   `children`. Cinta en degradado, `rounded-xl`, `px-4 py-2`, 13 px, bold,
   MAYÚSCULAS. El subtítulo va debajo de la cinta, 11 px.
-- `SunmiSection` — 0 / 0. Props: `title`, `description`, `children`, `footer`,
-  `noSeparator`, `className`. Título 13 px, descripción 11 px. **Sin consumidores.**
 - `SunmiSeparator` — 40 / 89. Props: `label`, `className`. 12 px, `my-2`
   negociado, línea de 1 px del borde del tema.
 - `SunmiRow` — 1 / 1. Props: `left`, `right`, `center`, `align`
   (`start` | `center` | `end`), `className`. `gap-3 py-1`.
-- `SunmiGrid` — 0 / 0. Props: `children`, `className`, `minWidth` (260),
-  `gap` (16). Grilla `auto-fill minmax`, en estilo inline. **Sin consumidores.**
 - `SunmiPar` — 1 / 2. Props: `arriba`, `abajo`, `className`, `classNameAbajo`,
   `title`, `titleAbajo`, resto. La línea de abajo es `text-xs2` +
   `sunmi-text-muted`, negociada.
@@ -898,8 +894,6 @@ que hace falta para elegir una pieza y para dibujarla.
 - `SunmiNavCard` — 4 / 3. Props: `icon`, `insignia`, `label`, `descripcion`,
   `estado`, `href`, `atenuado`, `className`. Redondel `size-12 rounded-xl`, título
   18 px, descripción 14 px. Sin `href` no dibuja la flecha.
-- `SunmiEntityCard` — 0 / 0. Props: `title`, `subtitle`, `color`, `icon`,
-  `actions`, `children`, `className`. **Sin consumidores.**
 
 **Campos**
 
@@ -961,9 +955,6 @@ que hace falta para elegir una pieza y para dibujarla.
   `seleccionada`. Tamaño de fila 12 px, en `TAMANO_DE_FILA`.
 - `SunmiTableEmpty` — 21 / 24. Props: `message` ("Sin datos disponibles"),
   `colSpan` (50). 12 px, itálica, `py-3`.
-- `SunmiTableMaster` — 0 / 0. Props: `columns`, `rows`, `actions`, `page`,
-  `totalPages`, `onPrev`, `onNext`, `pageSize`, `pageSizeOptions`,
-  `onChangePageSize`, `loading`, `emptyMessage`. **Sin consumidores.**
 - `SunmiPaginador` — 3 / 3. Props: `page`, `pageSize`, `totalPages`, `totalItems`,
   `onNext`, `onPrev`, `onGoToPage`, `onPageSizeChange`. Dos diseños, celular y
   escritorio, con `data-paginador` como asidero de captura. Los botones del celular
@@ -980,12 +971,6 @@ que hace falta para elegir una pieza y para dibujarla.
   (`amber` | `cyan` | `green` | `slate`). `px-1.5 py-[1px] rounded-md`, 10,5 px.
 - `SunmiBadgeEstado` — 10 / 10. Prop: `value`. Dice "Activo" / "Inactivo".
   `rounded-md`, 10,5 px.
-- `SunmiBadge` — 0 / 0. **Es un duplicado de `SunmiBadgeEstado` con otras medidas
-  —`rounded-full`, 11 px, `px-2 py-0.5`— y con la función exportada llamada
-  `SunmiBadgeEstado` adentro. Prop `estado` en vez de `value`. Sin consumidores:
-  candidato a borrar, no a usar.**
-- `SunmiEstadoCell` — 0 / 0. Prop: `value`. Centra un `SunmiBadgeEstado`.
-  **Sin consumidores.**
 - `SunmiLoader` — 66 / 72. Prop: `size` (20). Anillo que gira, `border-2`, en un
   `flex justify-center py-2`.
 - `SunmiToast` — 4 / 0. No es un componente con props: exporta `showSuccess`,
@@ -1011,7 +996,6 @@ que hace falta para elegir una pieza y para dibujarla.
   `auto-rows-fr`.
 - `SunmiListItem` — 4 / 19. Props: `label`, `description`, `left`, `right`,
   `onClick`, `clickable`, `className`. Label 13 px, descripción 11 px.
-- `SunmiList` — 0 / 0. Props: `children`, `className`. **Sin consumidores.**
 - `SunmiListCard` — 1 / 2, `SunmiListCardItem` — 1 / 2, `SunmiListCardRemove` —
   1 / 2. Trío de una sola pantalla. **`SunmiListCardItem` dibuja su separador con
   una clase ARMADA POR CONCATENACIÓN** a partir del borde del tema, así que el
@@ -1047,10 +1031,9 @@ que hace falta para elegir una pieza y para dibujarla.
 
 ### Lo que NO es del kit y conviene no confundir
 
-Con nombre Sunmi pero fuera de `components/sunmi/`, y son tablas de una pantalla:
-`components/locales/SunmiTableLocales.jsx`,
-`components/productos/SunmiTablaProductos.jsx` y
-`components/usuarios/SunmiTableUsuarios.jsx`.
+Con nombre Sunmi pero fuera de `components/sunmi/` queda una sola, y es la tabla
+de una pantalla: `components/productos/SunmiTablaProductos.jsx`. Las de Locales y
+Usuarios se borraron el 2026-12-02: no las importaba nadie.
 
 Compartido de verdad y fuera del kit hay uno solo: `components/auth/SinPermisos.jsx`,
 con 74 importadores —contados con `git grep -l` de su ruta—. El shell vive en
@@ -1072,9 +1055,10 @@ Es el caso de la regla 1 con nombre y apellido: **la misma cosa visual escrita
 cuatro veces.** Para la biblioteca de Figma va UNO, el del kit, y los otros tres
 se migran; dibujar los cuatro sería copiar la duplicación al diseño.
 
-**Siete piezas no tienen NINGÚN importador hoy**: `SunmiBadge`, `SunmiEntityCard`,
-`SunmiEstadoCell`, `SunmiGrid`, `SunmiList`, `SunmiSection` y `SunmiTableMaster`.
-Antes de llevarlas a Figma hay que decidir si existen o se borran: dibujar en la
-biblioteca una pieza que el repo no usa es prometer un componente que nadie
-mantiene. `SunmiRow` NO está en esa lista: tiene un importador,
+**Las siete piezas sin ningún importador se borraron el 2026-12-02**:
+`SunmiBadge`, `SunmiEntityCard`, `SunmiEstadoCell`, `SunmiGrid`, `SunmiList`,
+`SunmiSection` y `SunmiTableMaster`. Cada una se re-verificó con `git grep
+--untracked` antes de borrarla, y todo lo que hacían lo cubre otra pieza
+(docs/roadmap/kit-celular-relevamiento.md, sección 3). `SunmiRow` no estaba en
+esa lista: tiene un importador,
 `components/productos/actualizacion-precios/ActualizacionPreciosPage.jsx`.

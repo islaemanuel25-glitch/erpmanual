@@ -77,24 +77,6 @@ Layout de 3 columnas (left, center, right).
 ```
 Props: `left`, `right?`, `center?`, `align?` ("start"|"center"|"end"), `className?`
 
-### SunmiGrid
-Grid responsivo con auto-fill.
-```jsx
-<SunmiGrid minWidth={260} gap={16}>
-  {cards}
-</SunmiGrid>
-```
-Props: `children`, `className?`, `minWidth?` (260), `gap?` (16)
-
-### SunmiSection
-Seccion con titulo, descripcion y separador.
-```jsx
-<SunmiSection title="Datos" description="Completa los campos">
-  {fields}
-</SunmiSection>
-```
-Props: `title`, `description?`, `children`, `footer?`, `noSeparator?`, `className?`
-
 ### SunmiSeparator
 Linea horizontal con label opcional.
 ```jsx
@@ -209,20 +191,6 @@ Tabla con headers fijos y scroll horizontal.
 ```
 Props: `headers` (string[]), `children` (tr elements)
 
-### SunmiTableMaster
-Tabla completa con paginacion y acciones.
-```jsx
-<SunmiTableMaster
-  columns={[{id: "nombre", label: "Nombre"}]}
-  rows={data}
-  actions={[{icon: "edit", onClick: fn}]}
-  page={1} totalPages={5}
-  onPrev={fn} onNext={fn}
-  loading={false}
-/>
-```
-Props: `columns`, `rows`, `actions?`, `page`, `totalPages`, `onPrev`, `onNext`, `pageSize?`, `pageSizeOptions?`, `onChangePageSize?`, `loading?`, `emptyMessage?`
-
 ### SunmiTableRow
 Fila con hover y seleccion.
 ```jsx
@@ -243,9 +211,6 @@ Props: `message?`, `colSpan?`
 
 ## Componentes de Display
 
-### SunmiBadge
-Badge/etiqueta inline (importar de SunmiBadge.jsx).
-
 ### SunmiBadgeEstado
 Badge de estado activo/inactivo.
 ```jsx
@@ -253,13 +218,6 @@ Badge de estado activo/inactivo.
 <SunmiBadgeEstado value={false} /> // → "Inactivo" (rojo)
 ```
 Props: `estado` o `value` (boolean/string)
-
-### SunmiEstadoCell
-Celda centrada con badge de estado (wrapper de SunmiBadgeEstado).
-```jsx
-<SunmiEstadoCell value={row.activo} />
-```
-Props: `value`
 
 ### SunmiPill
 Pill/badge compacto.
@@ -286,13 +244,6 @@ Props: `size?` (20)
 
 ## Componentes de Lista
 
-### SunmiList
-Contenedor de lista con divisores.
-```jsx
-<SunmiList>{items}</SunmiList>
-```
-Props: `children`, `className?`
-
 ### SunmiListItem
 Item de lista con icono y accion.
 ```jsx
@@ -310,15 +261,6 @@ Lista tipo card con items removibles.
   </SunmiListCardItem>
 </SunmiListCard>
 ```
-
-### SunmiEntityCard
-Card de entidad con titulo, subtitulo, icono y acciones.
-```jsx
-<SunmiEntityCard title="Grupo Norte" subtitle="3 locales" icon={<Icon />} actions={<Button />}>
-  {content}
-</SunmiEntityCard>
-```
-Props: `title`, `subtitle?`, `color?`, `icon?`, `actions?`, `children`, `className?`
 
 ---
 
