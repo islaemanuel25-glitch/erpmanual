@@ -16,10 +16,14 @@
 //
 // ── QUÉ NEGOCIA ───────────────────────────────────────────────────────────
 //
-// El radio y el aire ceden ante los que declare la pantalla. El resto de las
-// props llega al `<span>` (por ejemplo `data-insignia`).
+// El radio, el aire y —desde el 2026-12-02— el tamaño de letra ceden ante los
+// que declare la pantalla. El de letra lo pidió la tarjeta de venta del celular
+// de Reportes (Figma uKqV9nKnR7pfzNfi6wTWbx, 170:448), con la etiqueta en 13 px:
+// sin ceder, el `text-sm2` propio quedaba al lado del pedido y ganaba el que la
+// hoja de estilos escribiera último. El resto de las props llega al `<span>`
+// (por ejemplo `data-insignia`).
 
-import { declaraRadio, paddingQueSobrevive } from "@/lib/sunmi/claseNegociada";
+import { declaraRadio, declaraTamanoDeLetra, paddingQueSobrevive } from "@/lib/sunmi/claseNegociada";
 
 /** Los tonos son los de estado del tema: el contorno es `border-current`. */
 export const TONOS_DE_INSIGNIA = Object.freeze({
@@ -37,7 +41,7 @@ export default function SunmiInsignia({ tono, children, className = "", ...props
         declaraRadio(className) ? "" : "rounded-lg",
         "border border-current",
         paddingQueSobrevive("px-2 py-0.5", className),
-        "text-sm2 font-semibold whitespace-nowrap",
+        declaraTamanoDeLetra(className) ? "font-semibold whitespace-nowrap" : "text-sm2 font-semibold whitespace-nowrap",
         color,
         className,
       ]
