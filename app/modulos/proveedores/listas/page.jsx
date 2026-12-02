@@ -34,7 +34,7 @@ import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
-import SunmiChipsFiltro, { CLAVE_TODAS } from "@/components/sunmi/SunmiChipsFiltro";
+import SunmiFiltroEstado from "@/components/sunmi/SunmiFiltroEstado";
 
 import { Paginacion, Vacio, ErrorRecuperable } from "@/components/proveedores/listas/PiezasListas";
 // LA MISMA confirmación que usa el resultado. Escribir acá una parecida dejaría
@@ -174,6 +174,9 @@ export function cancelarDeshace(item) {
   return Number(item?.productosActualizados ?? 0) > 0;
 }
 
+/** La clave de «Todas» en el filtro: en la URL de la API es «sin filtro». */
+const CLAVE_TODAS_LISTAS = "TODAS";
+
 const FILTROS = [
   { clave: "A_MEDIAS", texto: "A medias" },
   { clave: "TERMINADAS", texto: "Terminadas" },
@@ -308,11 +311,14 @@ export default function HistorialListasPage() {
   const aMedias = items.filter(quedoAMedias);
   const cerradas = items.filter((i) => !quedoAMedias(i));
 
-  const opciones = FILTROS.map((f) => ({
-    ...f,
-    texto:
-      f.clave === "A_MEDIAS" && conteo.aMedias > 0 ? `A medias ${conteo.aMedias}` : f.texto,
-  }));
+  // El filtro de estado estándar (el de Control de stock): «Todas» primero y
+  // cada estado con su número, que ya manda la API (2026-12-01). Antes eran
+  // chips en fila y solo «A medias» decía cuántas había.
+  const CANTIDAD = { A_MEDIAS: conteo.aMedias, TERMINADAS: conteo.terminadas, CANCELADAS: conteo.canceladas };
+  const opciones = [
+    { clave: CLAVE_TODAS_LISTAS, texto: "Todas", cantidad: conteo.todas ?? (conteo.aMedias + conteo.terminadas + conteo.canceladas) },
+    ...FILTROS.map((f) => ({ ...f, cantidad: CANTIDAD[f.clave] ?? 0 })),
+  ];
 
   return (
     <Marco>
@@ -332,14 +338,14 @@ export default function HistorialListasPage() {
         className="min-h-toque"
       />
 
-      <SunmiChipsFiltro
+      <SunmiFiltroEstado
         opciones={opciones}
-        valor={filtro}
+        valor={filtro ?? CLAVE_TODAS_LISTAS}
         onCambiar={(v) => {
-          setFiltro(v === CLAVE_TODAS ? null : v);
+          setFiltro(v === CLAVE_TODAS_LISTAS ? null : v);
           setPage(1);
         }}
-        textoTodas="Todas"
+        ariaLabel="Filtrar listas por estado"
       />
 
       {cargando && (
