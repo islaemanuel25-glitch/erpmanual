@@ -6,7 +6,7 @@ import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import {
   buildDetalleUrl,
   parseReturnParams,
-  contextoReconstruible,
+  serializeReturnParams,
 } from "@/lib/reportes-ventas/returnParams";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
@@ -62,14 +62,26 @@ export default function ReportesVentasPage() {
   const { perfil } = useUser();
   const { loading: loadingCtx, contexto, needsContexto } = useContextoActivo();
 
+  // ── EL ESTADO DE LA PANTALLA VIVE EN SU URL (2026-12-02) ─────────────────
+  //
+  // Período, forma de pago, pestaña y página. Antes vivían solo en memoria: al
+  // volver de "Ver venta" con el atrás del celular, la URL de acá no tenía nada
+  // y la pantalla arrancaba vacía. Ahora se escriben en la URL a medida que
+  // cambian (ver el efecto de más abajo) y se leen UNA vez, al montar: el atrás
+  // vuelve a esa URL y el botón «Volver a ventas» arma la misma desde el
+  // detalle, así que los dos llegan al mismo lugar. El mecanismo es el de
+  // siempre —`returnParams`—, con el chip del período agregado.
+  const [retorno] = useState(() => parseReturnParams(searchParams));
+
   // Filtros
   // El período: el selector de fechas de Tesorería, arrancando en la semana en
-  // curso (Emanuel, 2026-11-30). Antes: Desde / Hasta en el día de hoy. Sigue
-  // generando el reporte solo con «Generar Reporte», como antes.
+  // curso (Emanuel, 2026-11-30), o en el que traiga la URL. El reporte se carga
+  // solo al entrar y cada vez que cambia el período o la forma de pago.
   const desdeMd = useDesdeMd();
-  const { periodo, selector, fijarRango } = usePeriodoEnPantalla();
+  const { periodo, selector, estado: estadoPeriodo } = usePeriodoEnPantalla({ retorno });
   const { desde: fechaDesde, hasta: fechaHasta } = periodo.rango;
-  const [formaPago, setFormaPago] = useState("");
+  const [formaPago, setFormaPago] = useState(retorno.formaPago ?? "");
+  const localId = retorno.localId ?? contexto?.localId ?? null;
 
   // Datos
   const [reporte, setReporte] = useState(null);
@@ -77,17 +89,25 @@ export default function ReportesVentasPage() {
   const [errorMsg, setErrorMsg] = useState("");
 
   // Vista del período: "venta" (venta por venta) | "cliente" (agrupada por cliente)
-  const [vista, setVista] = useState("venta");
+  const [vista, setVista] = useState(retorno.tab ?? "venta");
 
   // Listado venta por venta
   const LIMIT_VENTAS = 50;
   const [listado, setListado] = useState(null);
   const [paginacion, setPaginacion] = useState(null);
-  const [pageVentas, setPageVentas] = useState(1);
+  const [pageVentas, setPageVentas] = useState(retorno.page ?? 1);
   const [loadingListado, setLoadingListado] = useState(false);
-  // Filtros usados en el último "Generar Reporte". La paginación los usa para
-  // no desincronizarse del resumen si el usuario cambia inputs sin re-generar.
+  // Filtros de la última carga. La paginación los usa para no desincronizarse
+  // del resumen.
   const [filtrosVigentes, setFiltrosVigentes] = useState(null);
+
+  // Cada carga lleva un número. Una respuesta que llega cuando ya se pidió otra
+  // se descarta: si alguien toca dos períodos seguidos, se ve el último que
+  // pidió, nunca uno viejo que llegó tarde.
+  const pedidoRef = useRef(0);
+  // La página con la que se vuelve: la de la URL, solo en la primera carga. Un
+  // período o una forma de pago nuevos arrancan en la página 1.
+  const paginaDeRetornoRef = useRef(retorno.tab === "cliente" ? 1 : (retorno.page ?? 1));
 
   // ── ACÁ HUBO UN INTERRUPTOR "VER TAMBIÉN LAS INTERNAS". SE SACÓ ───────────
   //
@@ -101,32 +121,50 @@ export default function ReportesVentasPage() {
   // la pregunta correcta no es "cómo la muestro en el listado comercial" sino
   // "qué le falta al módulo de Transferencias".
 
-  // Hidratación desde el contexto de retorno (UNA sola vez). Reconstruye el reporte
-  // automáticamente cuando los params son válidos; sin params, flujo manual normal.
-  // No escribe la URL (evita loops estado↔URL).
-  const hidratadoRef = useRef(false);
+  // ── EL REPORTE SE CARGA SOLO (2026-12-02) ────────────────────────────────
+  //
+  // Al entrar, y cada vez que cambia el período (chips, ‹ ›, Otro) o la forma
+  // de pago. Antes había que tocar «Generar reporte» y, hasta tocarlo, la
+  // pantalla mostraba "Seleccioná las fechas y generá el reporte". Espera al
+  // contexto activo porque de ahí sale el local cuando la URL no lo trae.
   useEffect(() => {
-    if (hidratadoRef.current) return;
-    if (loadingCtx) return; // esperar a que el contexto (localId) esté resuelto
-    hidratadoRef.current = true;
-    const ctx = parseReturnParams(searchParams);
-    if (contextoReconstruible(ctx)) {
-      cargarReporte({
-        fechaDesde: ctx.fechaDesde,
-        fechaHasta: ctx.fechaHasta,
-        formaPago: ctx.formaPago ?? "",
-        vista: ctx.tab ?? "venta",
-        page: ctx.tab === "cliente" ? 1 : (ctx.page ?? 1),
-        localId: ctx.localId ?? contexto?.localId ?? null,
-      });
-    }
+    if (loadingCtx || !fechaDesde || !fechaHasta) return;
+    const page = paginaDeRetornoRef.current;
+    paginaDeRetornoRef.current = 1;
+    cargarReporte(page);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadingCtx, searchParams]);
+  }, [loadingCtx, fechaDesde, fechaHasta, formaPago, localId]);
 
-  // Restauración de scroll ACOTADA: solo si venimos de "Ver venta" (hay marca), la
-  // tab coincide, y ya terminó de cargar el listado. Se limpia tras restaurar.
+  // Escribe el estado en la URL, sin navegar: `replaceState` no agrega una
+  // entrada al historial (el atrás sigue yendo a donde iba) y Next lo sincroniza
+  // con `useSearchParams`. Es lo que lee la pantalla al volver.
   useEffect(() => {
-    if (loadingListado) return;
+    const qs = serializeReturnParams({
+      tab: vista,
+      page: pageVentas,
+      fechaDesde,
+      fechaHasta,
+      localId,
+      formaPago,
+      unidad: estadoPeriodo.unidad,
+      desp: estadoPeriodo.desplazamiento,
+    });
+    const url = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
+    if (url !== `${window.location.pathname}${window.location.search}`) {
+      window.history.replaceState(null, "", url);
+    }
+  }, [vista, pageVentas, fechaDesde, fechaHasta, localId, formaPago, estadoPeriodo.unidad, estadoPeriodo.desplazamiento]);
+
+  // Restauración de scroll ACOTADA: solo si venimos de "Ver venta" (hay marca) y
+  // la pestaña coincide. Se espera a que haya QUÉ mostrar —el listado en "Por
+  // venta", el reporte en "Por cliente"— y recién ahí se consume la marca. Antes
+  // se consumía al montar, con la lista todavía vacía: el scroll no tenía a
+  // dónde ir y la marca se tiraba (2026-12-02). Como la lista puede terminar de
+  // dibujarse un poco después, se reintenta cuadro a cuadro hasta que alcance el
+  // alto, con un tope de unos dos segundos.
+  useEffect(() => {
+    const hayQueMostrar = vista === "venta" ? listado !== null && !loadingListado : reporte !== null && !loading;
+    if (!hayQueMostrar) return;
     let raw = null;
     try { raw = sessionStorage.getItem(SCROLL_KEY); } catch {}
     if (!raw) return;
@@ -135,14 +173,19 @@ export default function ReportesVentasPage() {
     try { sessionStorage.removeItem(SCROLL_KEY); } catch {}
     if (!saved || saved.tab !== vista) return;
     const y = Number(saved.y) || 0;
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const el = getVentasScrollEl();
-        if (el) el.scrollTop = y;
-      })
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadingListado, listado]);
+    let intentos = 0;
+    const llevar = () => {
+      const el = getVentasScrollEl();
+      if (!el) return;
+      if (el.scrollHeight - el.clientHeight >= y || intentos >= 120) {
+        el.scrollTop = y;
+        return;
+      }
+      intentos += 1;
+      requestAnimationFrame(llevar);
+    };
+    requestAnimationFrame(llevar);
+  }, [vista, listado, loadingListado, reporte, loading]);
 
   // Navega a la página "Ver venta" con el contexto actual del listado, guardando
   // scroll + venta seleccionada para restaurar al volver. `tab` permite marcar el
@@ -160,13 +203,17 @@ export default function ReportesVentasPage() {
       page: pageVentas,
       fechaDesde,
       fechaHasta,
-      localId: contexto?.localId ?? null,
+      localId,
       formaPago,
+      unidad: estadoPeriodo.unidad,
+      desp: estadoPeriodo.desplazamiento,
     };
     router.push(buildDetalleUrl(ventaId, ctx));
   };
 
-  const cargarListado = async (page, filtrosOverride) => {
+  // `n` es el número de la carga a la que pertenece este pedido: el del reporte
+  // cuando lo llama `cargarReporte`, uno nuevo cuando lo llama la paginación.
+  const cargarListado = async (page, filtrosOverride, n = ++pedidoRef.current) => {
     const filtros = filtrosOverride || filtrosVigentes;
     if (!filtros) return;
 
@@ -185,6 +232,7 @@ export default function ReportesVentasPage() {
         credentials: "include",
       });
       const data = await res.json();
+      if (n !== pedidoRef.current) return; // llegó tarde: ya se pidió otra cosa
       if (data.ok) {
         setListado(data.ventas || []);
         setPaginacion(data.paginacion || null);
@@ -193,31 +241,18 @@ export default function ReportesVentasPage() {
     } catch (error) {
       console.error("Error listado ventas:", error);
     } finally {
-      setLoadingListado(false);
+      if (n === pedidoRef.current) setLoadingListado(false);
     }
   };
 
-  // Sin argumentos usa el ESTADO (botón "Generar Reporte"). Con `over` (hidratación
-  // desde query params de retorno) usa esos valores, sincroniza los inputs/tab
-  // visibles y carga la PÁGINA exacta — reconstruyendo el reporte tal como estaba.
-  const cargarReporte = async (over = null) => {
-    const fd = over?.fechaDesde ?? fechaDesde;
-    const fh = over?.fechaHasta ?? fechaHasta;
-    const fp = over?.formaPago ?? formaPago;
-    const lid = over?.localId ?? contexto?.localId ?? null;
-    const pg = over?.page ?? 1;
-
-    if (!fd || !fh) {
-      setErrorMsg("Selecciona las fechas");
-      return;
-    }
-
-    if (over) {
-      // Volviendo del detalle, el selector queda en «Otro» con el rango exacto.
-      if (over.fechaDesde != null && over.fechaHasta != null) fijarRango(over.fechaDesde, over.fechaHasta);
-      if (over.formaPago != null) setFormaPago(over.formaPago);
-      if (over.vista != null) setVista(over.vista);
-    }
+  // Carga el reporte con el período y la forma de pago de la pantalla, y la
+  // página `pg` del listado (la de la URL al volver del detalle, si no la 1).
+  const cargarReporte = async (pg = 1) => {
+    const n = ++pedidoRef.current;
+    const fd = fechaDesde;
+    const fh = fechaHasta;
+    const fp = formaPago;
+    const lid = localId;
 
     setErrorMsg("");
     setLoading(true);
@@ -244,6 +279,7 @@ export default function ReportesVentasPage() {
       });
 
       const data = await res.json();
+      if (n !== pedidoRef.current) return; // llegó tarde: ya se pidió otra cosa
 
       if (!data.ok) {
         setErrorMsg(data.error || "Error generando reporte");
@@ -251,13 +287,15 @@ export default function ReportesVentasPage() {
       }
 
       setReporte(data);
-      // Carga la PÁGINA solicitada (pg) del listado venta-por-venta.
-      cargarListado(pg, filtros);
+      // Carga la PÁGINA solicitada (pg) del listado venta-por-venta, como parte
+      // de esta misma carga.
+      cargarListado(pg, filtros, n);
     } catch (error) {
+      if (n !== pedidoRef.current) return;
       console.error("Error:", error);
       setErrorMsg("Error de conexion al generar reporte");
     } finally {
-      setLoading(false);
+      if (n === pedidoRef.current) setLoading(false);
     }
   };
 
@@ -298,17 +336,6 @@ export default function ReportesVentasPage() {
               <option value="debito">Debito</option>
               <option value="credito">Credito</option>
             </SunmiSelectAdv>
-          </div>
-
-          <div className="col-span-2 lg:col-span-1">
-            <SunmiButton
-              color="amber"
-              onClick={() => cargarReporte()}
-              disabled={loading}
-              className="w-full font-semibold"
-            >
-              {loading ? "Cargando…" : "Generar reporte"}
-            </SunmiButton>
           </div>
         </div>
 
@@ -588,15 +615,6 @@ export default function ReportesVentasPage() {
             </section>
           )}
         </>
-      )}
-
-      {/* Sin datos */}
-      {!reporte && !loading && (
-        <SunmiCard className="p-3">
-          <div className="text-center py-12 sunmi-text-muted">
-            Seleccioná las fechas y generá el reporte
-          </div>
-        </SunmiCard>
       )}
     </div>
   );
