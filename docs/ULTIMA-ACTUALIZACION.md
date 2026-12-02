@@ -1,8 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-02 17:12
+**Fecha:** 2026-12-02 17:48
 
 ## Módulos modificados recientemente
+
+### reportes-ventas
+- feat: Reportes de ventas en el celular usa las piezas del kit, feat: título de sección y tarjeta de números pasan al kit
+- Archivos: 1 nuevos, 3 modificados (4 total)
 
 ### stock
 - feat: campo de fecha suelto y navegador de período pasan al kit, feat: el kit suma insignia, botón ancho, cifra grande y encabezado de detalle
@@ -15,10 +19,6 @@
 ### proveedores
 - feat: el kit suma el estado vacío para listas (SunmiVacio), feat: el historial de Listas de proveedor usa el filtro de estado estándar, con el número de cada estado — SIN VERIFICAR EN PANTALLA
 - Archivos: 1 modificados (1 total)
-
-### reportes-ventas
-- feat: título de sección y tarjeta de números pasan al kit
-- Archivos: 2 modificados (2 total)
 
 ### locales
 - refactor: se borran las siete piezas del kit sin uso y siete archivos muertos
@@ -42,6 +42,7 @@
 
 
 ## Archivos nuevos desde última sincronización
+- components/reportes-ventas/celularConPiezasDelKit.test.mjs
 - components/productos/formProductoCelular.test.mjs
 
 ## Acción recomendada
