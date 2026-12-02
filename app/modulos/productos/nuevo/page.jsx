@@ -9,10 +9,22 @@ import SunmiBackButton from "@/components/sunmi/SunmiBackButton";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import FormProducto from "@/components/productos/FormProducto";
 import useContextoActivo from "@/hooks/useContextoActivo";
+import { useAccionDePagina, useTituloDePagina } from "@/app/context/AccionDePaginaContext";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 
 export default function NuevoProductoPage() {
   const router = useRouter();
   const { loading: loadingCtx, contexto, needsContexto } = useContextoActivo();
+
+  // ── EL CELULAR (2026-12-02, Figma 130:565) ──────────────────────────────
+  // Debajo de `md` no va la cinta: el título lo pone el shell y el Volver va en
+  // su slot, afuera del `<main>` que scrollea. De `md` para arriba, nada de esto
+  // se registra y la pantalla queda como era. `useDesdeMd` es `null` hasta saber
+  // el ancho, y hasta entonces no se monta ninguna de las dos.
+  const desdeMd = useDesdeMd();
+  const celular = desdeMd === false;
+  useTituloDePagina(celular ? "Nuevo producto" : null);
+  useAccionDePagina(() => (celular ? <SunmiBackButton href="/modulos/productos" /> : null), [celular]);
 
   const localId = contexto?.localId || 0;
 
@@ -101,6 +113,28 @@ export default function NuevoProductoPage() {
 
   if (loadingCtx) return null;
   if (needsContexto) { router.push("/inicio"); return null; }
+  if (desdeMd === null) return null;
+
+  if (celular) {
+    return (
+      <div className="sunmi-bg w-full min-h-full px-4 pt-1">
+        {loadingCat ? (
+          <SunmiLoader />
+        ) : (
+          <FormProducto
+            initialData={null}
+            catalogos={catalogos}
+            onSubmit={handleSubmit}
+            onCancel={handleCancel}
+            submitLabel="Crear producto"
+            enableVoiceInputs={true}
+            onCatalogoCreado={handleCatalogoCreado}
+            formaCelular
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="sunmi-bg w-full min-h-full p-2">
