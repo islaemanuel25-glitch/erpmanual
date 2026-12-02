@@ -1,6 +1,6 @@
 # Modulo: Usuarios
 
-**Última actualización:** 2026-10-19 04:27
+**Última actualización:** 2026-12-02 17:02
 
 ## Ubicacion
 - UI: `app/modulos/usuarios/page.jsx`
@@ -75,6 +75,7 @@ model Usuario {
 - Password se hashea con bcrypt antes de guardar
 
 ## Cambios recientes
+- 2026-12-02: refactor: se borran las siete piezas del kit sin uso y siete archivos muertos
 - 2026-10-19: feat: la sesión de la cuenta no vence por reloj; la valida el servidor en cada pedido
 - 2026-08-13: refactor(kit): ModalOperador y ModalUsuario usan SunmiModalLayout
 - 2026-07-26: feat(ui): adaptar menu y pantallas a roles locales

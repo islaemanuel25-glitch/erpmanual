@@ -1,6 +1,6 @@
 # Modulo: Stock Locales
 
-**Última actualización:** 2026-11-11 15:20
+**Última actualización:** 2026-12-02 17:02
 
 ## Ubicacion
 - UI: `app/modulos/stock_locales/page.jsx`
@@ -498,6 +498,8 @@ la API del Stock Diario y no se tocó; hay que confirmarlo ejerciéndolo antes d
 corregirlo.
 
 ## Cambios recientes
+- 2026-12-02: feat: campo de fecha suelto y navegador de período pasan al kit
+- 2026-12-02: feat: el kit suma insignia, botón ancho, cifra grande y encabezado de detalle
 - 2026-11-11: refactor: las 8 cuentas de unidades que quedaban a mano piden a la pieza única — SIN VERIFICAR en pantalla
 - 2026-11-05: feat: regla única de unidades, tanda 6 — stock divide con la pieza y el conversor de cantidades entra a ella
 - 2026-11-04: feat: tercer nivel de empaque, tanda 8 — el suelto como un resultado más del POS

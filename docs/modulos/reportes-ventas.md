@@ -1,6 +1,6 @@
 # Módulo: Reportes de Ventas
 
-**Última actualización:** 2026-11-30 22:19
+**Última actualización:** 2026-12-02 17:02
 **Archivos principales:** `app/modulos/reportes-ventas/*`, `components/reportes-ventas/*`, `app/api/reportes-ventas/*`, `lib/reportes-ventas/*`
 
 ## Descripción
@@ -110,6 +110,7 @@ Flujo migrado a páginas reales y desplegado en producción. El detalle muestra 
 - El descriptor `deposito` devuelve `modo: null` para líneas legacy sin `cantidadStock`; evaluar si vale reconstruirlo o dejarlo neutro de forma definitiva
 
 ## Cambios recientes
+- 2026-12-02: feat: título de sección y tarjeta de números pasan al kit
 - 2026-11-30: feat: Reportes de ventas usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
 - 2026-10-20: feat: control de stock — la parte de arriba de recibir transferencia, y nada se guarda solo (pantalla SIN VERIFICAR en navegador)
 - 2026-10-10: fix(ventas): anular una venta con su turno cerrado, con el ajuste en ese turno
