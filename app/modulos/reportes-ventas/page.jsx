@@ -23,7 +23,31 @@ import useContextoActivo from "@/hooks/useContextoActivo";
 import SinPermisos from "@/components/auth/SinPermisos";
 import SunmiTituloSeccion from "@/components/sunmi/SunmiTituloSeccion";
 import SunmiTarjetaMetrica from "@/components/sunmi/SunmiTarjetaMetrica";
-import SunmiInsignia from "@/components/sunmi/SunmiInsignia";
+import SunmiChipsFiltro from "@/components/sunmi/SunmiChipsFiltro";
+import SunmiPaginador from "@/components/sunmi/SunmiPaginador";
+import SunmiSelectorDeOpciones from "@/components/sunmi/SunmiSelectorDeOpciones";
+import SunmiVacio from "@/components/sunmi/SunmiVacio";
+import {
+  ResumenCelular,
+  DesgloseCelular,
+  TarjetaVentaCelular,
+  ProductosCelular,
+} from "@/components/reportes-ventas/ReporteVentasCelular";
+
+// Las dos vistas de la lista, para el segmentado del celular. En la
+// computadora siguen siendo los dos botones de siempre.
+const VISTAS = Object.freeze([
+  { clave: "venta", texto: "Por venta" },
+  { clave: "cliente", texto: "Por cliente" },
+]);
+
+// Cómo arma el servidor los productos más vendidos: `/api/reportes-ventas/
+// general` los ordena por `totalVenta` de mayor a menor y se queda con 20.
+const ORDEN_DE_PRODUCTOS = "ordenados por total vendido";
+
+// "efectivo" → "Efectivo": el nombre de una forma de pago como lo escribe la
+// tabla de computadora (que usa `capitalize` sobre la misma clave).
+const nombreDeForma = (clave) => (clave ? clave.charAt(0).toUpperCase() + clave.slice(1) : "");
 
 function formatPrecio(n) {
   return Number(n).toLocaleString("es-AR", {
@@ -83,6 +107,22 @@ export default function ReportesVentasPage() {
   const [formaPago, setFormaPago] = useState(retorno.formaPago ?? "");
   const localId = retorno.localId ?? contexto?.localId ?? null;
 
+  // ── EL CELULAR (debajo de md) TIENE SU PROPIO DIBUJO (2026-12-02) ─────────
+  //
+  // El rediseño aprobado en Figma (ver `components/reportes-ventas/
+  // ReporteVentasCelular.jsx`). La computadora dibuja exactamente lo de antes:
+  // se elige en el código y no con clases `md:hidden`, para que su HTML no
+  // cambie ni en un nodo escondido. `desdeMd` arranca sin saber (null) y se
+  // resuelve antes de que la página tenga usuario para dibujar.
+  const celular = desdeMd === false;
+  // En el celular el reporte es SIEMPRE de todas las formas de pago: el
+  // desplegable no está y lo reemplazan los chips, que filtran solo la lista.
+  const formaDelReporte = celular ? "" : formaPago;
+  // El chip de forma de pago de la lista del celular. `null` = todas.
+  const [formaLista, setFormaLista] = useState(retorno.formaLista ?? null);
+  // Cuántas ventas tiene la lista sin chip: el número del chip "Todas".
+  const [totalDeTodas, setTotalDeTodas] = useState(null);
+
   // Datos
   const [reporte, setReporte] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -108,6 +148,9 @@ export default function ReportesVentasPage() {
   // La página con la que se vuelve: la de la URL, solo en la primera carga. Un
   // período o una forma de pago nuevos arrancan en la página 1.
   const paginaDeRetornoRef = useRef(retorno.tab === "cliente" ? 1 : (retorno.page ?? 1));
+  // El chip de la URL vale solo para la primera carga, como la página: un
+  // período nuevo vuelve a "Todas", porque sus formas de pago pueden ser otras.
+  const primeraCargaRef = useRef(true);
 
   // ── ACÁ HUBO UN INTERRUPTOR "VER TAMBIÉN LAS INTERNAS". SE SACÓ ───────────
   //
@@ -128,12 +171,15 @@ export default function ReportesVentasPage() {
   // pantalla mostraba "Seleccioná las fechas y generá el reporte". Espera al
   // contexto activo porque de ahí sale el local cuando la URL no lo trae.
   useEffect(() => {
-    if (loadingCtx || !fechaDesde || !fechaHasta) return;
+    if (loadingCtx || desdeMd === null || !fechaDesde || !fechaHasta) return;
     const page = paginaDeRetornoRef.current;
     paginaDeRetornoRef.current = 1;
-    cargarReporte(page);
+    const chip = primeraCargaRef.current ? formaLista : null;
+    if (!primeraCargaRef.current && formaLista) setFormaLista(null);
+    primeraCargaRef.current = false;
+    cargarReporte(page, chip);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadingCtx, fechaDesde, fechaHasta, formaPago, localId]);
+  }, [loadingCtx, desdeMd, fechaDesde, fechaHasta, formaDelReporte, localId]);
 
   // Escribe el estado en la URL, sin navegar: `replaceState` no agrega una
   // entrada al historial (el atrás sigue yendo a donde iba) y Next lo sincroniza
@@ -148,12 +194,13 @@ export default function ReportesVentasPage() {
       formaPago,
       unidad: estadoPeriodo.unidad,
       desp: estadoPeriodo.desplazamiento,
+      formaLista,
     });
     const url = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
     if (url !== `${window.location.pathname}${window.location.search}`) {
       window.history.replaceState(null, "", url);
     }
-  }, [vista, pageVentas, fechaDesde, fechaHasta, localId, formaPago, estadoPeriodo.unidad, estadoPeriodo.desplazamiento]);
+  }, [vista, pageVentas, fechaDesde, fechaHasta, localId, formaPago, estadoPeriodo.unidad, estadoPeriodo.desplazamiento, formaLista]);
 
   // Restauración de scroll ACOTADA: solo si venimos de "Ver venta" (hay marca) y
   // la pestaña coincide. Se espera a que haya QUÉ mostrar —el listado en "Por
@@ -207,8 +254,19 @@ export default function ReportesVentasPage() {
       formaPago,
       unidad: estadoPeriodo.unidad,
       desp: estadoPeriodo.desplazamiento,
+      formaLista,
     };
     router.push(buildDetalleUrl(ventaId, ctx));
+  };
+
+  // Los filtros de la LISTA: en el celular, los del reporte con el chip como
+  // forma de pago; en la computadora, los del reporte tal cual.
+  const filtrosDeLaLista = (base, chip) => (celular && base ? { ...base, formaPago: chip || "" } : base);
+
+  // Tocar un chip filtra solo la lista, desde la página 1, por el servidor.
+  const elegirFormaLista = (clave) => {
+    setFormaLista(clave);
+    cargarListado(1, filtrosDeLaLista(filtrosVigentes, clave));
   };
 
   // `n` es el número de la carga a la que pertenece este pedido: el del reporte
@@ -237,6 +295,7 @@ export default function ReportesVentasPage() {
         setListado(data.ventas || []);
         setPaginacion(data.paginacion || null);
         setPageVentas(page);
+        if (!filtros.formaPago) setTotalDeTodas(data.paginacion?.total ?? null);
       }
     } catch (error) {
       console.error("Error listado ventas:", error);
@@ -247,11 +306,12 @@ export default function ReportesVentasPage() {
 
   // Carga el reporte con el período y la forma de pago de la pantalla, y la
   // página `pg` del listado (la de la URL al volver del detalle, si no la 1).
-  const cargarReporte = async (pg = 1) => {
+  // `chip` es la forma de pago de la lista en el celular.
+  const cargarReporte = async (pg = 1, chip = null) => {
     const n = ++pedidoRef.current;
     const fd = fechaDesde;
     const fh = fechaHasta;
-    const fp = formaPago;
+    const fp = formaDelReporte;
     const lid = localId;
 
     setErrorMsg("");
@@ -289,7 +349,7 @@ export default function ReportesVentasPage() {
       setReporte(data);
       // Carga la PÁGINA solicitada (pg) del listado venta-por-venta, como parte
       // de esta misma carga.
-      cargarListado(pg, filtros, n);
+      cargarListado(pg, filtrosDeLaLista(filtros, chip), n);
     } catch (error) {
       if (n !== pedidoRef.current) return;
       console.error("Error:", error);
@@ -323,6 +383,8 @@ export default function ReportesVentasPage() {
             <SelectorDePeriodo {...selector} tamano={desdeMd ? "compacto" : "normal"} />
           </div>
 
+          {/* En el celular no va: lo reemplazan los chips de la lista. */}
+          {!celular && (
           <div className="col-span-2 lg:col-span-1 relative">
             <label className="text-[11px] sunmi-text-muted mb-1 block">Forma de pago</label>
             <SunmiSelectAdv
@@ -337,6 +399,7 @@ export default function ReportesVentasPage() {
               <option value="credito">Credito</option>
             </SunmiSelectAdv>
           </div>
+          )}
         </div>
 
         {errorMsg && (
@@ -353,8 +416,89 @@ export default function ReportesVentasPage() {
         </div>
       )}
 
-      {/* Reporte */}
-      {reporte && !loading && (
+      {/* Reporte, en el celular: el rediseño de Figma (2026-12-02). */}
+      {reporte && !loading && celular && (
+        <>
+          <ResumenCelular resumen={r} subtitulo={periodo.titulo} />
+
+          {reporte.desglosePago && reporte.desglosePago.length > 0 && (
+            <DesgloseCelular desglose={reporte.desglosePago} totalBruto={r.totalBruto} />
+          )}
+
+          <section className="space-y-2" data-seccion="ventas">
+            <div className="flex items-center justify-between gap-2">
+              <SunmiTituloSeccion
+                title="Ventas del período"
+                subtitle={paginacion ? `${paginacion.total} venta${paginacion.total === 1 ? "" : "s"}` : null}
+              />
+              <SunmiSelectorDeOpciones
+                opciones={VISTAS}
+                valor={vista}
+                onCambiar={setVista}
+                etiqueta="Ver las ventas"
+                tamano="compacto"
+              />
+            </div>
+
+            {vista === "cliente" && (
+              <SunmiCard>
+                <ReporteVentasPorCliente filtros={filtrosVigentes} onVerTicket={(id) => irADetalle(id, "cliente")} />
+              </SunmiCard>
+            )}
+
+            {vista === "venta" && (
+              <>
+                {/* Los chips filtran SOLO la lista: el resumen y el desglose de
+                    arriba son siempre de todas las formas de pago. */}
+                <SunmiChipsFiltro
+                  opciones={(reporte.desglosePago || []).map((item) => ({
+                    clave: item.formaPago,
+                    texto: `${nombreDeForma(item.formaPago)} · ${item.cantidad}`,
+                  }))}
+                  valor={formaLista}
+                  onCambiar={elegirFormaLista}
+                  textoTodas={`Todas · ${totalDeTodas ?? r.cantidadVentas}`}
+                />
+
+                {loadingListado && (
+                  <div className="text-center py-8"><SunmiLoader /></div>
+                )}
+
+                {!loadingListado && listado && listado.length === 0 && (
+                  <SunmiVacio titulo={formaLista ? "No hay ventas con esa forma de pago en el período" : "No hay ventas en el período seleccionado"} />
+                )}
+
+                {!loadingListado && listado && listado.length > 0 && (
+                  <div className="space-y-2">
+                    {listado.map((v) => (
+                      <TarjetaVentaCelular key={v.id} venta={v} onVer={irADetalle} />
+                    ))}
+                  </div>
+                )}
+
+                {paginacion && paginacion.totalPaginas > 1 && (
+                  <SunmiPaginador
+                    page={pageVentas}
+                    pageSize={LIMIT_VENTAS}
+                    totalPages={paginacion.totalPaginas}
+                    totalItems={paginacion.total}
+                    onPrev={() => cargarListado(pageVentas - 1, filtrosDeLaLista(filtrosVigentes, formaLista))}
+                    onNext={() => cargarListado(pageVentas + 1, filtrosDeLaLista(filtrosVigentes, formaLista))}
+                    onGoToPage={(n) => cargarListado(n, filtrosDeLaLista(filtrosVigentes, formaLista))}
+                  />
+                )}
+              </>
+            )}
+          </section>
+
+          {reporte.topProductos && reporte.topProductos.length > 0 && (
+            <ProductosCelular productos={reporte.topProductos} orden={ORDEN_DE_PRODUCTOS} />
+          )}
+        </>
+      )}
+
+      {/* Reporte, en la computadora: el de siempre. */}
+      {reporte && !loading && !celular && (
         <>
           {/* 2 · Resumen financiero — grilla de cards */}
           <section className="space-y-2">
@@ -453,43 +597,9 @@ export default function ReportesVentasPage() {
 
                 {!loadingListado && listado && listado.length > 0 && (
                   <>
-                    {/* Mobile: cards (cliente + total protagonistas) */}
-                    <div className="md:hidden space-y-2">
-                      {listado.map((v) => {
-                        const esFiado = v.estado === "fiado";
-                        return (
-                          <div key={v.id} className="sunmi-surface-soft sunmi-border rounded-lg p-3 space-y-1.5">
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0 font-semibold sunmi-text-strong text-base2 leading-tight truncate">
-                                {v.cliente?.nombre || "Consumidor final"}
-                              </div>
-                              <div className="font-mono font-bold text-lg2 sunmi-text-strong whitespace-nowrap tabular-nums">
-                                {money(v.total)}
-                              </div>
-                            </div>
-                            <div className="text-sm2 sunmi-text-muted">
-                              Ticket #{v.numero ?? v.id} · {formatFechaHoraAR(v.fecha)}
-                            </div>
-                            <div className="text-[12px] sunmi-text-muted truncate">
-                              {v.local?.nombre || "—"} · {v.vendedor?.nombre || "—"} · {v.items} ítem{v.items === 1 ? "" : "s"}
-                            </div>
-                            {/* Las etiquetas de estado de la tarjeta son las del kit
-                                (`SunmiInsignia`) desde el 2026-12-02. La tabla de
-                                computadora sigue con sus píldoras: esta migración
-                                es solo de lo que se ve debajo de md. */}
-                            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                              <SunmiInsignia tono={esFiado ? "warning" : "success"}>{esFiado ? "Pendiente" : "Cobrado"}</SunmiInsignia>
-                              <span className="text-[12px] sunmi-text-muted capitalize">{v.formaPago}</span>
-                              {v.anulada && <SunmiInsignia tono="danger">⛔ Anulada</SunmiInsignia>}
-                              {v.corregida && <SunmiInsignia tono="warning">✎ Corregida{v.version ? ` · v${v.version}` : ""}</SunmiInsignia>}
-                            </div>
-                            <SunmiButton color="amber" size="sm" onClick={() => irADetalle(v.id)} className="w-full mt-1">
-                              Ver venta
-                            </SunmiButton>
-                          </div>
-                        );
-                      })}
-                    </div>
+                    {/* La tarjeta de venta del celular que vivía acá, escondida
+                        con `md:hidden`, se fue el 2026-12-02: el celular ya no
+                        pasa por esta rama (ver `TarjetaVentaCelular`). */}
 
                     {/* Desktop: tabla */}
                     <div className="hidden md:block overflow-x-auto">

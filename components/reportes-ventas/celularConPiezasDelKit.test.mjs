@@ -25,6 +25,7 @@ import fs from "node:fs";
 import { contarArchivo, sinComentariosJsx } from "../../lib/hardcodeo/contador.mjs";
 
 const LISTADO = "app/modulos/reportes-ventas/page.jsx";
+const CELULAR = "components/reportes-ventas/ReporteVentasCelular.jsx";
 const DETALLE = "components/reportes-ventas/VentaDetalleAdmin.jsx";
 const LINEA_DEL_EDITOR = "components/reportes-ventas/LineaEditableCard.jsx";
 
@@ -46,9 +47,19 @@ function medidasConToken(ruta, zona = null) {
   );
 }
 
-test("la tarjeta de venta del listado no escribe a mano ninguna medida que tenga token", () => {
-  const zona = zonaDelCelular(fs.readFileSync(LISTADO, "utf8"), LISTADO);
-  assert.deepEqual(medidasConToken(LISTADO, zona).map((h) => `${h.linea}: ${h.que} → ${h.reemplazo}`), []);
+// ── EL LISTADO, DESDE EL REDISEÑO DEL CELULAR (2026-12-02) ─────────────────
+//
+// La tarjeta de venta del celular ya no vive en un `md:hidden` de la página: la
+// página dibuja `ReporteVentasCelular` debajo de md y la computadora no pasa por
+// ahí. Por eso estos dos candados miran ahora ese archivo, ENTERO —todo él es
+// del celular—, y comprueban además que la página lo use solo en esa rama.
+
+test("las secciones del celular del listado no escriben a mano ninguna medida que tenga token", () => {
+  const pagina = sinComentariosJsx(fs.readFileSync(LISTADO, "utf8"));
+  assert.match(pagina, /reporte && !loading && celular && \(/, "la página dejó de tener la rama del celular");
+  assert.match(pagina, /<TarjetaVentaCelular\b/, "la página dejó de dibujar la tarjeta de venta del celular");
+  assert.ok(!/className="md:hidden/.test(pagina), "volvió una zona md:hidden a la página: el celular no se dibuja escondido adentro de la computadora");
+  assert.deepEqual(medidasConToken(CELULAR).map((h) => `${h.linea}: ${h.que} → ${h.reemplazo}`), []);
 });
 
 test("la tarjeta de ítem del detalle no escribe a mano ninguna medida que tenga token", () => {
@@ -65,14 +76,15 @@ test("la tarjeta de línea del editor (entera, solo se dibuja en el celular) tam
 });
 
 test("la tarjeta de venta dibuja sus estados con SunmiInsignia, no con píldoras a mano", () => {
-  const texto = fs.readFileSync(LISTADO, "utf8");
-  const zona = zonaDelCelular(texto, LISTADO);
-  const codigo = sinComentariosJsx(texto.split("\n").slice(zona.desde - 1, zona.hasta).join("\n")).replace(/\/\/[^\n]*/g, "");
-  assert.equal((codigo.match(/<SunmiInsignia\b/g) || []).length, 3, "Cobrado/Pendiente, Anulada y Corregida");
-  assert.match(codigo, /tono=\{esFiado \? "warning" : "success"\}/);
-  assert.match(codigo, /tono="danger">⛔ Anulada/);
+  const texto = fs.readFileSync(CELULAR, "utf8");
+  const codigo = sinComentariosJsx(texto).replace(/\/\/[^\n]*/g, "");
+  const tarjeta = codigo.slice(codigo.indexOf("export function TarjetaVentaCelular"), codigo.indexOf("export function margenDeProducto"));
+  assert.ok(tarjeta.length > 0, "no se encontró la tarjeta de venta del celular");
+  assert.equal((tarjeta.match(/<SunmiInsignia\b/g) || []).length, 3, "Cobrado/Pendiente, Anulada y Corregida");
+  assert.match(tarjeta, /tono=\{esFiado \? "warning" : "success"\}/);
+  assert.match(tarjeta, /tono="danger"[^>]*>⛔ Anulada/);
   for (const vieja of ["<EstadoBadge", "<AnuladaBadge", "<CorregidaBadge"]) {
-    assert.ok(!codigo.includes(vieja), `la tarjeta del celular volvió a ${vieja}`);
+    assert.ok(!tarjeta.includes(vieja), `la tarjeta del celular volvió a ${vieja}`);
   }
   assert.match(texto, /import SunmiInsignia from "@\/components\/sunmi\/SunmiInsignia"/);
 });

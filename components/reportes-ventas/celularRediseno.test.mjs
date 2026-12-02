@@ -1,0 +1,310 @@
+// Candados del rediseño del celular de Reportes de ventas (Figma
+// uKqV9nKnR7pfzNfi6wTWbx, frames 160:448, 165:448, 170:448 y 183:454;
+// 2026-12-02).
+//
+// Monta la página REAL en jsdom, en ancho de celular (360) y en computadora
+// (1366). El servidor es simulado y las respuestas tienen la forma que arman
+// las rutas: `general` con el resumen en texto de dos decimales y el desglose y
+// los productos en números (`resumirVentas`, `desglosarPorMedio`, el mapa de
+// productos), `listado` con `estado` "cobrado" | "fiado" y `paginacion`.
+//
+// Afirma, en el celular:
+//   - las seis tarjetas del resumen, con su signo y su explicación;
+//   - el desglose como una tarjeta por forma de pago, sin tabla;
+//   - la hora destacada en cada venta, en hora argentina;
+//   - los chips de forma de pago, que filtran SOLO la lista y se conservan al
+//     volver de una venta;
+//   - el paginado del kit en vez de los dos botones;
+//   - los productos en renglones, sin tabla, con los cortes de margen de hoy.
+// Y en la computadora, que todo eso NO aparece y sigue lo de siempre.
+//
+//   node --import ./scripts/alias-loader.mjs --test components/reportes-ventas/celularRediseno.test.mjs
+
+import { test, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/modulos/reportes-ventas", pretendToBeVisual: true });
+for (const clave of ["window", "document", "HTMLElement", "HTMLInputElement", "Node", "Event", "MouseEvent", "KeyboardEvent", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "localStorage", "sessionStorage", "MutationObserver"]) {
+  Object.defineProperty(globalThis, clave, { value: clave === "window" ? dom.window : dom.window[clave], configurable: true, writable: true });
+}
+Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true, writable: true });
+let ancho = 360;
+dom.window.matchMedia = (q) => {
+  const px = /min-width:\s*(\d+)px/.exec(String(q));
+  return { get matches() { return px ? ancho >= Number(px[1]) : false; }, media: q, addEventListener() {}, removeEventListener() {} };
+};
+globalThis.matchMedia = dom.window.matchMedia;
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const React = (await import("react")).default;
+const { act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { default: Pagina } = await import("@/app/modulos/reportes-ventas/page.jsx");
+const { UserProvider } = await import("@/app/context/UserContext.jsx");
+const { SearchParamsContext, PathParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime.js");
+const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime.js");
+const { buildVolverUrl } = await import("@/lib/reportes-ventas/returnParams.js");
+const { horaAR, fechaCortaAR } = await import("@/lib/fechas/formatearFechaHora.js");
+
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+const asentar = async (veces = 20) => {
+  for (let i = 0; i < veces; i++) await act(async () => { await esperar(15); });
+};
+
+const ME = { ok: true, user: { id: 1, nombre: "Admin", email: "a@a", rolId: 1, rolNombre: "ADMIN", permisos: ["*"] } };
+const CONTEXTO = { ok: true, localId: 2, nombre: "Local 1", esDeposito: false, grupoId: 1 };
+const venta = (id, extra = {}) => ({
+  id, numero: 46880 + id, fecha: "2026-12-02T20:05:00.000Z", total: "9200.00", formaPago: "mercadopago", estado: "cobrado",
+  cliente: null, vendedor: { id: 1, nombre: "Casiano casas" }, local: { id: 2, nombre: "Minimarket casiano" },
+  items: 4, corregida: false, version: 0, anulada: false, ...extra,
+});
+const GENERAL = {
+  ok: true,
+  resumen: { cantidadVentas: 1374, totalBruto: "7341200.00", totalDescuentos: "0.00", totalComisiones: "176862.00", totalNeto: "7164338.00", totalCostos: "6782535.09", gananciaNeta: "381802.91", estadoFinanciero: null },
+  desglosePago: [
+    { formaPago: "efectivo", cantidad: 1009, total: 4902700, comision: 0, neto: 4902700 },
+    { formaPago: "mercadopago", cantidad: 394, total: 2596200, comision: 181734, neto: 2414466 },
+  ],
+  topProductos: [
+    { nombre: "Carga de colectivo", cantidad: 36, totalVenta: 108000, totalCosto: 104400, ganancia: 3600 },
+    { nombre: "pollo trozado", cantidad: 50.8, totalVenta: 254000, totalCosto: 177800, ganancia: 76200 },
+    { nombre: "COCA COLA 2L", cantidad: 38, totalVenta: 125400, totalCosto: 95000, ganancia: 30400 },
+  ],
+};
+
+let pedidos = [];
+function servidor() {
+  globalThis.fetch = async (url) => {
+    const u = new URL(url, "http://localhost");
+    const params = Object.fromEntries(u.searchParams);
+    let cuerpo;
+    if (u.pathname === "/api/me") cuerpo = ME;
+    else if (u.pathname === "/api/contexto-activo/get") cuerpo = CONTEXTO;
+    else {
+      if (u.pathname.startsWith("/api/reportes-ventas")) pedidos.push({ ruta: u.pathname.replace("/api/reportes-ventas/", ""), ...params });
+      await esperar(20);
+      if (u.pathname.endsWith("/general")) cuerpo = GENERAL;
+      else if (u.pathname.endsWith("/listado")) {
+        const filtradas = params.formaPago === "efectivo";
+        cuerpo = {
+          ok: true,
+          ventas: filtradas ? [venta(9, { formaPago: "efectivo" })] : [venta(3), venta(2, { estado: "fiado", corregida: true, version: 2 }), venta(1, { anulada: true })],
+          paginacion: { page: Number(params.page), limit: 50, total: filtradas ? 1009 : 1403, totalPaginas: filtradas ? 21 : 29 },
+        };
+      } else cuerpo = { ok: true, clientes: [], totales: null };
+    }
+    return { ok: true, status: 200, json: async () => cuerpo };
+  };
+}
+
+let raiz = null;
+let empujadas = [];
+async function montar({ px = 360, busqueda = "" } = {}) {
+  ancho = px;
+  pedidos = [];
+  dom.reconfigure({ url: `http://localhost/modulos/reportes-ventas${busqueda}` });
+  document.body.innerHTML = "<main></main>";
+  empujadas = [];
+  const router = { push: (u) => empujadas.push(u), replace() {}, back() {}, prefetch() {}, refresh() {} };
+  raiz = createRoot(document.querySelector("main"));
+  await act(async () => {
+    raiz.render(
+      React.createElement(AppRouterContext.Provider, { value: router },
+        React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams(busqueda) },
+          React.createElement(PathParamsContext.Provider, { value: {} },
+            React.createElement(UserProvider, null, React.createElement(Pagina))))),
+    );
+  });
+  await asentar();
+}
+afterEach(async () => {
+  if (raiz) await act(async () => raiz.unmount());
+  raiz = null;
+  try { sessionStorage.clear(); } catch {}
+});
+
+const texto = (el) => (el?.textContent || "").replace(/\s+/g, " ").trim();
+const seccion = (nombre) => document.querySelector(`[data-seccion="${nombre}"]`);
+const botones = () => [...document.querySelectorAll("button")];
+const boton = (t) => botones().find((b) => texto(b) === t);
+const tocar = async (el) => {
+  await act(async () => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true })));
+  await asentar();
+};
+const money = (n) => `$ ${Number(n).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+servidor();
+
+// ── RESUMEN ─────────────────────────────────────────────────────────────────
+
+test("resumen: seis tarjetas de a dos, con signo y explicación, y el costo de la ruta", async () => {
+  await montar();
+  const s = seccion("resumen");
+  assert.ok(s, "no está la sección del resumen");
+  const tarjetas = [...s.querySelectorAll(".grid > div")];
+  assert.equal(tarjetas.length, 6, "tienen que ser seis tarjetas");
+  const esperado = [
+    ["Ventas", null, "tickets cobrados en el período", "1374"],
+    ["Total bruto", null, "lo que vendiste, antes de descontar nada", money(7341200)],
+    ["Comisiones", "−", "lo que se quedan Mercado Pago y las tarjetas", money(176862)],
+    ["Neto recibido", "=", "lo que te entró de verdad", money(7164338)],
+    ["Costo de mercadería", "−", "lo que te costó lo que vendiste", money(6782535.09)],
+    ["Ganancia neta", "=", "lo que te queda limpio", money(381802.91)],
+  ];
+  esperado.forEach(([rotulo, signo, explicacion, valor], i) => {
+    const t = texto(tarjetas[i]);
+    assert.ok(t.includes(rotulo), `tarjeta ${i + 1}: falta «${rotulo}»`);
+    assert.ok(t.includes(explicacion), `${rotulo}: falta la explicación`);
+    assert.ok(t.includes(valor), `${rotulo}: el importe no es el de la ruta (${t})`);
+    const conSigno = [...tarjetas[i].querySelectorAll("span")].find((e) => e.getAttribute("aria-hidden") === "true");
+    assert.equal(conSigno ? texto(conSigno) : null, signo, `${rotulo}: el signo`);
+  });
+  assert.ok(tarjetas[5].className.includes("sunmi-state-success"), "la ganancia va resaltada");
+  assert.ok(texto(s).includes("Semana en curso"), "el subtítulo es el período");
+});
+
+// ── DESGLOSE ────────────────────────────────────────────────────────────────
+
+test("desglose: una tarjeta por forma de pago, sin tabla, con su parte de lo vendido", async () => {
+  await montar();
+  const s = seccion("desglose");
+  assert.ok(s, "no está la sección del desglose");
+  assert.equal(s.querySelectorAll("table").length, 0, "volvió la tabla");
+  const efectivo = texto(s.querySelector('[data-forma-pago="efectivo"]'));
+  const mp = texto(s.querySelector('[data-forma-pago="mercadopago"]'));
+  // 4.902.700 / 7.341.200 = 66,8 % → 67; 2.596.200 / 7.341.200 = 35,4 % → 35.
+  for (const [t, ventas, bruto, parte, comision, neto] of [
+    [efectivo, "1009 ventas", money(4902700), "67 % de lo vendido", "sin comisión", money(4902700)],
+    [mp, "394 ventas", money(2596200), "35 % de lo vendido", money(181734), money(2414466)],
+  ]) {
+    for (const parteDelTexto of [ventas, bruto, parte, "− Comisión", comision, "= Neto recibido", neto]) {
+      assert.ok(t.includes(parteDelTexto), `falta «${parteDelTexto}» en «${t}»`);
+    }
+  }
+  assert.equal(s.querySelectorAll('[role="progressbar"]').length, 2, "cada tarjeta lleva su barra");
+});
+
+// ── VENTAS ──────────────────────────────────────────────────────────────────
+
+test("ventas: la hora en grande y el día, en hora argentina, y el ticket a la derecha", async () => {
+  await montar();
+  const tarjeta = document.querySelector("[data-venta]");
+  assert.ok(tarjeta, "no hay tarjetas de venta");
+  const hora = tarjeta.querySelector("[data-hora]");
+  // 20:05 UTC son las 17:05 en Argentina.
+  assert.equal(texto(hora), "17:05");
+  assert.equal(texto(hora), horaAR("2026-12-02T20:05:00.000Z"));
+  assert.ok(hora.className.includes("sunmi-text-accent") && hora.className.includes("text-base2"), "la hora va destacada en el color de acento");
+  assert.ok(texto(tarjeta).includes(fechaCortaAR("2026-12-02T20:05:00.000Z")), "falta el día abreviado");
+  assert.equal(fechaCortaAR("2026-12-02T20:05:00.000Z"), "mié 2 de dic");
+  assert.ok(texto(tarjeta).includes("Ticket #46883"));
+  // El total en la letra normal, no la monoespaciada.
+  assert.ok(![...tarjeta.querySelectorAll("*")].some((e) => (e.className || "").includes("font-mono")), "el total volvió a la monoespaciada");
+  // Corregida y Anulada siguen apareciendo.
+  assert.ok(texto(document.querySelector('[data-venta="2"]')).includes("Corregida · v2"));
+  assert.ok(texto(document.querySelector('[data-venta="1"]')).includes("Anulada"));
+  // Sin la tarjeta que envolvía la lista: las ventas no están adentro de una tarjeta del kit.
+  assert.ok(!tarjeta.closest(".backdrop-blur-sm"), "la lista volvió a ir adentro de una tarjeta");
+});
+
+test("ventas: sin el desplegable de forma de pago, el reporte es siempre de todas", async () => {
+  // Aunque la URL traiga la forma de pago de la computadora.
+  await montar({ busqueda: "?formaPago=efectivo" });
+  assert.ok(!texto(document.body).includes("Forma de pago"), "volvió el desplegable");
+  assert.equal(pedidos.find((p) => p.ruta === "general").formaPago, undefined, "el resumen del celular se filtró");
+});
+
+test("chips: «Todas · N» y una por forma, filtran SOLO la lista por el servidor", async () => {
+  await montar();
+  assert.ok(boton("Todas · 1403"), "falta «Todas · N» con el total de la lista");
+  assert.ok(boton("Efectivo · 1009") && boton("Mercadopago · 394"), "faltan los chips con las cantidades del desglose");
+  pedidos = [];
+  await tocar(boton("Efectivo · 1009"));
+  assert.deepEqual(pedidos.map((p) => p.ruta), ["listado"], "el chip no tiene que volver a pedir el resumen");
+  assert.equal(pedidos[0].formaPago, "efectivo");
+  assert.equal(pedidos[0].page, "1");
+  assert.equal(document.querySelectorAll("[data-venta]").length, 1, "la lista no se filtró");
+  assert.equal(boton("Efectivo · 1009").getAttribute("aria-pressed"), "true");
+  assert.ok(texto(seccion("resumen")).includes(money(7341200)), "el resumen tiene que seguir siendo de todas");
+});
+
+test("chips: el elegido se conserva al volver de una venta, por los dos caminos", async () => {
+  await montar();
+  await tocar(boton("Efectivo · 1009"));
+  await tocar(boton("Ver venta"));
+  const urlDelListado = window.location.search;
+  const urlDelDetalle = empujadas.at(-1);
+  assert.equal(new URLSearchParams(urlDelListado).get("formaLista"), "efectivo", "el chip no quedó en la URL del listado");
+  assert.match(urlDelDetalle, /formaLista=efectivo/, "el chip no viajó al detalle");
+  for (const [camino, busqueda] of [
+    ["atrás del celular", urlDelListado],
+    ["Volver a ventas", buildVolverUrl(new URL(urlDelDetalle, "http://localhost").searchParams).replace("/modulos/reportes-ventas", "")],
+  ]) {
+    await act(async () => raiz.unmount());
+    await montar({ busqueda });
+    assert.equal(pedidos.find((p) => p.ruta === "listado").formaPago, "efectivo", `${camino}: la lista volvió sin el chip`);
+    assert.equal(pedidos.find((p) => p.ruta === "general").formaPago, undefined, `${camino}: el resumen se filtró`);
+    assert.equal(boton("Efectivo · 1009").getAttribute("aria-pressed"), "true", `${camino}: el chip no quedó elegido`);
+  }
+});
+
+test("chips: un período nuevo vuelve a «Todas»", async () => {
+  await montar({ busqueda: "?formaLista=efectivo" });
+  await tocar(boton("Mes"));
+  assert.equal(pedidos.at(-1).ruta, "listado");
+  assert.equal(pedidos.at(-1).formaPago, undefined, "el chip de otro período quedó filtrando");
+  assert.equal(boton("Todas · 1403").getAttribute("aria-pressed"), "true");
+});
+
+// ── PAGINADO ────────────────────────────────────────────────────────────────
+
+test("paginado: el del kit, que pide la página siguiente con el chip puesto", async () => {
+  await montar();
+  assert.ok(document.querySelector("[data-paginador]"), "no está el paginador del kit");
+  assert.ok(!boton("Anterior") && !boton("Siguiente"), "volvieron los dos botones");
+  assert.ok(texto(document.querySelector("[data-paginador]")).includes("Página 1 de 29"));
+  await tocar(boton("Efectivo · 1009"));
+  pedidos = [];
+  await tocar(botones().find((b) => b.getAttribute("aria-label") === "Página siguiente"));
+  assert.equal(pedidos[0].ruta, "listado");
+  assert.equal(pedidos[0].page, "2");
+  assert.equal(pedidos[0].formaPago, "efectivo", "al pasar de página se perdió el chip");
+});
+
+// ── PRODUCTOS ───────────────────────────────────────────────────────────────
+
+test("productos: renglones sin tabla, ordenados por total vendido, con los cortes de margen de hoy", async () => {
+  await montar();
+  const s = seccion("productos");
+  assert.ok(s, "no está la sección de productos");
+  assert.equal(s.querySelectorAll("table").length, 0, "volvió la tabla");
+  assert.ok(texto(s).includes("ordenados por total vendido"), "falta el orden en el subtítulo");
+  const renglones = [...s.querySelectorAll("[data-producto]")];
+  assert.equal(renglones.length, 3);
+  const partesDelPrimero = [...renglones[0].querySelector("div").children].map(texto);
+  assert.deepEqual(partesDelPrimero, ["1.", "Carga de colectivo", money(108000)], "puesto, nombre y total vendido");
+  assert.ok(texto(renglones[1]).includes("Cant. 50,8 · Costo $ 177.800,00"));
+  // 3,3 % rojo; 30,0 % NO pasa de 30 (mismo corte que la tabla): ámbar; 24,2 % ámbar.
+  const margen = (r) => [...r.querySelectorAll("span")].find((e) => texto(e).startsWith("Margen"));
+  assert.equal(texto(margen(renglones[0])), "Margen 3,3 %");
+  assert.ok(margen(renglones[0]).className.includes("sunmi-text-danger"));
+  assert.equal(texto(margen(renglones[1])), "Margen 30,0 %");
+  assert.ok(margen(renglones[1]).className.includes("sunmi-text-warning"));
+  assert.ok(margen(renglones[2]).className.includes("sunmi-text-warning"));
+  const ganancia = [...renglones[0].querySelectorAll("span")].find((e) => texto(e).startsWith("Ganancia"));
+  assert.ok(ganancia.className.includes("sunmi-text-success"), "la ganancia va en verde");
+});
+
+// ── COMPUTADORA ─────────────────────────────────────────────────────────────
+
+test("computadora: nada del celular, y siguen las tablas, el desplegable y los dos botones", async () => {
+  await montar({ px: 1366 });
+  for (const s of ["resumen", "desglose", "ventas", "productos"]) {
+    assert.ok(!seccion(s), `la sección del celular «${s}» apareció en la computadora`);
+  }
+  assert.ok(!document.querySelector("[data-paginador]"), "el paginador del kit apareció en la computadora");
+  assert.ok(document.querySelectorAll("table").length >= 3, "faltan las tablas de la computadora");
+  assert.ok(texto(document.body).includes("Forma de pago"), "falta el desplegable");
+  assert.ok(boton("Anterior") && boton("Siguiente"), "faltan los dos botones del paginado");
+  assert.ok(!texto(document.body).includes("Costo de mercadería"), "la sexta tarjeta apareció en la computadora");
+});

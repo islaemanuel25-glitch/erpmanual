@@ -26,7 +26,16 @@ for (const clave of ["window", "document", "HTMLElement", "HTMLInputElement", "N
   Object.defineProperty(globalThis, clave, { value: clave === "window" ? dom.window : dom.window[clave], configurable: true, writable: true });
 }
 Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true, writable: true });
-dom.window.matchMedia = (q) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} });
+// ANCHO DE COMPUTADORA desde el 2026-12-02. Estos candados manejan el
+// desplegable de forma de pago, que desde el rediseño del celular existe solo de
+// md para arriba (en el celular lo reemplazan los chips de la lista). Lo que
+// afirman —carga sola, respuesta vieja, volver al mismo lugar— es el mismo
+// mecanismo en los dos anchos; el volver del celular, con su chip, lo cubre
+// `components/reportes-ventas/celularRediseno.test.mjs`.
+dom.window.matchMedia = (q) => {
+  const px = /min-width:\s*(\d+)px/.exec(String(q));
+  return { matches: px ? 1366 >= Number(px[1]) : false, media: q, addEventListener() {}, removeEventListener() {} };
+};
 globalThis.matchMedia = dom.window.matchMedia;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -103,7 +112,10 @@ async function montar(busqueda = "") {
   // scroll "llegaba" aunque la lista todavía estuviera vacía, y la contraprueba
   // de la restauración vieja —la que consumía la marca al montar— daba verde.
   let y = 0;
-  const alto = () => 200 + 300 * [...main.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Ver venta").length;
+  // 600 px por cada "Ver venta" a la vista. Eran 300 cuando cada venta tenía dos
+  // botones —la tarjeta escondida del celular y la fila de la tabla—; desde el
+  // 2026-12-02 la computadora tiene uno solo por venta.
+  const alto = () => 200 + 600 * [...main.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Ver venta").length;
   Object.defineProperty(main, "scrollHeight", { get: alto, configurable: true });
   Object.defineProperty(main, "clientHeight", { value: 600, configurable: true });
   Object.defineProperty(main, "scrollTop", { get: () => y, set: (v) => { y = Math.max(0, Math.min(v, alto() - 600)); }, configurable: true });
