@@ -1,5 +1,20 @@
 # Changelog
 
+## [2026-12-02] - Actualización: proveedores, transferencias, reportes-ventas, pos-ventas, auditoria
+
+### Modificado
+- **finanzas**: feat: Gastos y Pagos a proveedores usan el filtro de estado estándar, con el número de cada estado — SIN VERIFICAR EN PANTALLA
+- **proveedores**: feat: el historial de Listas de proveedor usa el filtro de estado estándar, con el número de cada estado — SIN VERIFICAR EN PANTALLA
+- **transferencias**: feat: Recibir transferencia en tablet usa el filtro de estado estándar, con su número — SIN VERIFICAR EN PANTALLA
+- **transferencias**: fix: «Otro» en la Cuenta de transferencias rechaza con 400 un día que no existe
+- **transferencias**: feat: «Otro» funciona en la Cuenta de transferencias, y Finanzas vuelve a ofrecer «Ver transferencias» con un rango elegido — SIN VERIFICAR EN PANTALLA NI CONTRA LA BASE
+- **transferencias**: feat: la lista de Transferencias en la compu usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
+- **reportes-ventas**: feat: Reportes de ventas usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
+- **pos-ventas**: feat: Balances usa el selector de fechas de Tesorería, también para el período a comparar — SIN VERIFICAR EN PANTALLA
+- **pos-ventas**: feat: Auditoría de productos usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
+- **auditoria**: feat: la Bitácora usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
+
+
 ## [2026-12-01] - Actualización: transferencias, reportes-ventas, pos-ventas, auditoria
 
 ### Modificado
