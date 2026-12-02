@@ -87,8 +87,8 @@ no decide el orden dentro del atributo sino el de la hoja de estilos — poner l
 dos es dejar que gane cualquiera. Cuando esto se escribió eran 16 de 19 los que
 concatenaban, y por eso un ancho escrito en la pantalla no se aplicaba;
 `SunmiInput` era el único que lo hacía bien, y el porqué sigue estando en
-`lib/sunmi/claseAncho.js`. **El número de hoy —14 que negocian contra 19 que
-concatenan, sobre los 33 que aceptan `className`— está medido, con qué se contó,
+`lib/sunmi/claseAncho.js`. **El número de hoy —23 que negocian contra 16 que
+concatenan, sobre los 39 que aceptan `className`— está medido, con qué se contó,
 en la sección del kit al final de este archivo.** El corolario no cambió: la
 pieza negocia.
 
@@ -733,11 +733,14 @@ que hacían `TRUNCATE` de todas las tablas protegidos solamente por que la palab
 
 ## El kit Sunmi
 
-Relevado el 2026-09-19 sobre `9eb66e3`. **Enumerado con
+Relevado el 2026-09-19 sobre `9eb66e3` y **recontado el 2026-12-02** sobre la
+tanda 1 del plan "un único sistema de componentes en el celular". **Enumerado con
 `git ls-files --cached --others --exclude-standard 'components/sunmi/*.jsx'`**, que
 es el mismo universo que usa `lib/sunmi/propsDelKit.test.mjs` para decidir qué es
 "del kit": `components/sunmi/` y un nombre que empieza en mayúscula. Con esa
-definición son **56 archivos**. `readdirSync` no sirve acá: la regla 10 de este
+definición son **66 archivos**: los 56 de septiembre, menos los siete borrados
+el 2026-12-02, más ocho que entraron entre medio sin anotarse acá y nueve que
+entraron el 2026-12-02. `readdirSync` no sirve acá: la regla 10 de este
 archivo tiene el caso.
 
 ### Las tres reglas
@@ -782,11 +785,19 @@ explícitas: usar la pieza que ya existe, o subir la base a propósito diciendo 
 qué en el commit. El trinquete compara el INVENTARIO —archivo, categoría, texto y
 cantidad—, no los totales, así que mover una ocurrencia de lugar también se ve.
 
-Las siete categorías, con el número medido hoy —`--linea-base`, delta cero contra
-la base sellada en `266cbe1`—: colores fijos 284; clases del tema paralelo del POS
-87; modales armados a mano 34; componentes del kit que pisan la clase recibida 0;
-elementos crudos con reemplazo en el kit 283; celdas de tabla escritas a mano 430;
-medidas mágicas 1625.
+Las siete categorías, con el número medido el 2026-12-02 —`--linea-base`, delta
+cero contra la base sellada en `38d6e5a`—: colores fijos 229; clases del tema
+paralelo del POS 87; modales armados a mano 29; componentes del kit que pisan la
+clase recibida 0; elementos crudos con reemplazo en el kit 247; celdas de tabla
+escritas a mano 376; medidas mágicas 1236.
+
+**Y desde el 2026-12-02 hay un segundo control encima del trinquete**: una
+pantalla de `app/modulos/` no puede SUMAR deuda visual, salvo que esté en la
+lista de páginas especiales, `lib/layout/paginasEspeciales.js`, cada una con su
+motivo escrito (el POS, la vista previa del ticket, el login, el PIN del
+operario, elegir local y los pendientes a proveedor en el celular). Lo que ya
+estaba no frena; frena lo nuevo. Candado en `scripts/paginasEspeciales.test.mjs`,
+con su contraprueba.
 
 El camino corto para una pantalla concreta —qué tiene hardcodeado y con qué pieza
 se reemplaza— es el skill `/revisar-pantalla`.
@@ -805,11 +816,21 @@ nunca. Si un tamaño nuevo entra a `tailwind.config.js`, entra el mismo día a
 `ESCALA` en `claseNegociada.js`, o el kit no lo reconoce como tamaño y la pieza
 vuelve a poner el suyo.
 
-Medido hoy con `git grep` sobre los 56: **33 aceptan `className`. De esos, 14
-negocian y 19 todavía concatenan.** Los que negocian: `SunmiButton`,
-`SunmiBackButton` —por delegar en él—, `SunmiCard`, `SunmiPanel`, `SunmiInput`,
-`SunmiTextarea`, `SunmiSeparator`, `SunmiTable`, `SunmiTableRow`, `SunmiPar`,
-`SunmiSelectAdv`, `SunmiSelectorUnidad`, `SunmiModalLayout` y `SunmiProductoCard`.
+Medido el 2026-12-02 con `git grep` sobre los 66, leyendo la firma de cada uno:
+**39 aceptan `className`. De esos, 23 negocian y 16 todavía concatenan.** Los que
+negocian: `SunmiButton`, `SunmiBackButton` —por delegar en él—, `SunmiCard`,
+`SunmiPanel`, `SunmiInput`, `SunmiTextarea`, `SunmiSeparator`, `SunmiTable`,
+`SunmiTableRow`, `SunmiPar`, `SunmiSelectAdv`, `SunmiSelectorUnidad`,
+`SunmiModalLayout`, `SunmiProductoCard`, y los nueve que entraron el 2026-12-02:
+`SunmiTituloSeccion`, `SunmiTarjetaMetrica`, `SunmiInsignia`, `SunmiBotonAncho`,
+`SunmiEncabezadoDetalle`, `SunmiCifraGrande`, `SunmiVacio`, `SunmiCampoFecha`
+—por delegar en `SunmiInput`— y `SunmiNavegadorDePeriodo`. Los nueve tienen
+candado de que ceden, con contraprueba:
+`lib/sunmi/piezasDelRelevamientoNegocian.test.mjs`. Los que concatenan:
+`SunmiAccionRapida`, `SunmiActionCard`, `SunmiAviso`, `SunmiButtonIcon`,
+`SunmiCampoBusquedaVoz`, `SunmiChipsFiltro`, `SunmiDateRangePicker`,
+`SunmiFiltroEstado`, `SunmiLinkButton`, `SunmiListCard`, `SunmiListCardItem`,
+`SunmiListItem`, `SunmiNavCard`, `SunmiPageSizer`, `SunmiRow` y `SunmiSelect`.
 
 ### Los tokens, que son lo que se dibuja en Figma
 
@@ -850,60 +871,90 @@ que hace falta para elegir una pieza y para dibujarla.
 
 **Estructura y superficie**
 
-- `SunmiCard` — 135 / 275. Props: `children`, `className`, resto reenviado.
+- `SunmiCard` — 142 / 265. Props: `children`, `className`, resto reenviado.
   Tarjeta `rounded-xl`, `shadow-md`, `backdrop-blur-sm`, padding `p-6`. Negocia
   tarjeta, sombra, difuminado y padding.
-- `SunmiPanel` — 10 / 35. Props: `children`, `className`, `noPadding`, `elevado`.
+- `SunmiPanel` — 10 / 34. Props: `children`, `className`, `noPadding`, `elevado`.
   `rounded-2xl`, padding `px-4 py-4`. `elevado` agrega `sunmi-elevado` y cede ante
   un `outline` de la pantalla. Marca `data-sunmi-panel` para el arnés.
-- `SunmiCardHeader` — 11 / 9. Props: `title`, `subtitle`, `children`. Título 15 px
+- `SunmiCardHeader` — 11 / 10. Props: `title`, `subtitle`, `children`. Título 15 px
   semibold; subtítulo 11 px. `mb-3 px-1`.
-- `SunmiHeader` — 34 / 34. Props: `title`, `color` (`amber` | `cyan`), `subtitle`,
+- `SunmiHeader` — 31 / 29. Props: `title`, `color` (`amber` | `cyan`), `subtitle`,
   `children`. Cinta en degradado, `rounded-xl`, `px-4 py-2`, 13 px, bold,
   MAYÚSCULAS. El subtítulo va debajo de la cinta, 11 px.
-- `SunmiSeparator` — 40 / 89. Props: `label`, `className`. 12 px, `my-2`
+- `SunmiSeparator` — 45 / 99. Props: `label`, `className`. 12 px, `my-2`
   negociado, línea de 1 px del borde del tema.
 - `SunmiRow` — 1 / 1. Props: `left`, `right`, `center`, `align`
   (`start` | `center` | `end`), `className`. `gap-3 py-1`.
-- `SunmiPar` — 1 / 2. Props: `arriba`, `abajo`, `className`, `classNameAbajo`,
+- `SunmiPar` — 2 / 3. Props: `arriba`, `abajo`, `className`, `classNameAbajo`,
   `title`, `titleAbajo`, resto. La línea de abajo es `text-xs2` +
   `sunmi-text-muted`, negociada.
+- `SunmiTituloSeccion` — 8 / 15. Props: `title`, `subtitle`, `className`. Título
+  `text-sm` bold, subtítulo 11 px. Era `SectionHead`, escrito igual en cuatro
+  lugares (Reportes de ventas, Transferencias, `VentaDetalleAdmin`,
+  `detallePresentacion`). **No es `SunmiCardHeader`**: aquél es 15 px semibold con
+  margen propio.
+- `SunmiEncabezadoDetalle` — 4 / 9. Props: `titulo`, `local`, `contexto`,
+  `onVolver`, `etiqueta`, `className`. `<header>` con la flecha de volver de
+  44 px, título 17 px y el local a la derecha. Sale de Tesorería.
+- `SunmiPantallaDeTrabajo` — 10 / 10. Props: `contexto`, `buscador`, `filtros`,
+  `categoria`, `idCategoria`, `rotuloCategoria`, `antesDeLista`, `lista`,
+  `despuesDeLista`, `pieDePantalla`, `despuesDelPie`. El armado de una pantalla
+  de recorrer una lista decidiendo cosa por cosa (recibir una transferencia, un
+  pedido a proveedor): pone las cajas, la pantalla pone el contenido. Exporta
+  `ROTULO_CATEGORIA` y `SELECTOR_NAV_INFERIOR`.
 
 **Acción**
 
-- `SunmiButton` — 188 / 606. Props: `color`, `children`, `className`, resto.
+- `SunmiButton` — 242 / 733. Props: `color`, `children`, `className`, resto.
   **Colores válidos, enumerados en el archivo: `cyan`, `amber`, `red`, `slate`,
   `primary`, `secondary`, `warning`, `ghost`.** Un color desconocido cae en
   `slate`, que es visible: antes se quedaba sin fondo y parecía texto suelto.
   `amber` y `primary` pintan el mismo token, así que pedir `amber` para
   distinguirse de `primary` no distingue nada; `ghost` es la ausencia de relleno.
-- `SunmiButtonIcon` — 7 / 16. Props: `icon`, `color` (`amber` | `red` | `slate`),
+- `SunmiButtonIcon` — 8 / 17. Props: `icon`, `color` (`amber` | `red` | `slate`),
   `size` (16), `onClick`, `className`, resto. `p-1 rounded`. **Los tres colores son
   fijos de Tailwind, no tokens**: se ven igual en los catorce temas. Anotado en el
   roadmap, fase 3.
-- `SunmiBackButton` — 40 / 48. Props: `href`, `onVolver`, `texto` ("Volver"),
+- `SunmiBackButton` — 60 / 75. Props: `href`, `onVolver`, `texto` ("Volver"),
   `className`. Delega en `SunmiButton` color `slate` con flecha de 15 px. **Va en
   el slot del shell con `useAccionDePagina`** —`lib/layout/accionDePagina.js`, 21
   pantallas—, que vive afuera del `<main>` que scrollea; dibujado adentro del
   contenido se va de pantalla al bajar.
-- `SunmiLinkButton` — 4 / 4. Props: `children`, `className`, `type`, resto.
+- `SunmiLinkButton` — 24 / 33. Props: `children`, `className`, `type`, resto.
   `text-xs`, `sunmi-text-accent`, subrayado. Sin fondo, borde, radio ni padding: el
   margen exterior es del consumidor. Foco nativo a propósito.
-- `SunmiActionCard` — 3 / 3. Props: `children`, `className`, `type`, resto.
+- `SunmiActionCard` — 9 / 9. Props: `children`, `className`, `type`, resto.
   `<button>` de ancho completo, `sunmi-card-surface`, `rounded-lg p-3`.
-- `SunmiNavCard` — 4 / 3. Props: `icon`, `insignia`, `label`, `descripcion`,
+- `SunmiNavCard` — 5 / 4. Props: `icon`, `insignia`, `label`, `descripcion`,
   `estado`, `href`, `atenuado`, `className`. Redondel `size-12 rounded-xl`, título
   18 px, descripción 14 px. Sin `href` no dibuja la flecha.
+- `SunmiBotonAncho` — 8 / 18. Props: `tipo` (`primario` | `secundario` |
+  `peligro` | `fantasma`), `children`, `className`, resto. Delega en
+  `SunmiButton`: ancho completo, `min-h-toque`, `rounded-xl`, 14 px semibold.
+  Exporta `TIPOS_DE_BOTON_ANCHO`. Era `BotonTesoreria`; lo usan Tesorería,
+  Sueldos y Control de stock.
+- `SunmiAccionRapida` — 11 / 9. Props: `children`, `className`, resto. Un
+  `SunmiButton` con contorno de acento, arriba a la derecha de una tarjeta.
+  Exporta `CLASE_ACCION_RAPIDA` y `TEXTO_COINCIDE` ("✓ Coincide").
+- `SunmiHojaDeConfirmacion` — 9 / 13. Props: `titulo`, `puntos`,
+  `textoConfirmar`, `textoTrabajando`, `colorConfirmar` (`cyan`), `trabajando`,
+  `textoVolver` ("Volver"), `onConfirmar`, `onVolver`, y una segunda forma de
+  confirmar opcional (`textoAlternativa`). Antes de una acción que escribe: qué
+  va a pasar, renglón por renglón, y dos botones grandes.
+- `SunmiOpcionElegible` — 3 / 3. Props: `titulo`, `subtitulo`, `elegida`,
+  `onElegir`, `disabled`. Una opción de una pregunta de una sola respuesta:
+  círculo, título y subtítulo, `role="radio"`.
 
 **Campos**
 
-- `SunmiInput` — 105 / 247. Props: `className` y todo lo del `<input>`, con `ref`.
+- `SunmiInput` — 112 / 247. Props: `className` y todo lo del `<input>`, con `ref`.
   Clase `sunmi-input`; `w-full` solo si la pantalla no declaró ancho. **Es el que
   inauguró la negociación.**
-- `SunmiTextarea` — 1 / 1. Igual que el anterior, sobre `<textarea>`.
+- `SunmiTextarea` — 6 / 6. Igual que el anterior, sobre `<textarea>`.
 - `SunmiSelect` — 1 / 3. Props: `className`, `children`, resto. `<select>` nativo
   con flecha. **No se usa en pantallas nuevas: va `SunmiSelectAdv`.**
-- `SunmiSelectAdv` — 53 / 98. Props: `value`, `onChange`, `children`,
+- `SunmiSelectAdv` — 64 / 107. Props: `value`, `onChange`, `children`,
   `placeholder` ("Seleccionar..."), `className`, `multiple`, `searchable`,
   `onClose`, resto. Las opciones son `SunmiSelectOption` —`value`, `children`,
   `encabezado`—; al buscar, los encabezados se sacan.
@@ -912,29 +963,47 @@ que hace falta para elegir una pieza y para dibujarla.
   ("+ Nuevo"), `tituloModal`, `campos`, `onCrear`, `disabled`, `searchable`,
   `puedeCrear`. Con `puedeCrear` en false se oculta el "+ Nuevo"; el backend igual
   exige admin.
-- `SunmiCampoCantidad` — 2 / 3. Props: `valor`, `onCambiar`, `etiqueta`, `minimo`
+- `SunmiCampoCantidad` — 11 / 16. Props: `valor`, `onCambiar`, `etiqueta`, `minimo`
   (0), `maximo`, `paso` (1), `decimales` (0), `normalizaAlSalir`, `difiere`,
   `tipo`, `conMarco`, `claseMarco`, `claseInput`, `tamano`
   (`normal` = 9×9 / `compacto` = 7×7). Con decimales o paso fraccionario acepta
   coma y usa `parseFloat`; sin ellos `parseInt`.
-- `SunmiSelectorUnidad` — 2 / 2. Props: `valor`, `onCambiar`, `rotulo`
+- `SunmiSelectorUnidad` — 1 / 1. Props: `valor`, `onCambiar`, `rotulo`
   ("Ver precios por"), `nota`, `opciones`, `className`. Exporta `UNIDAD`
   (`pack` | `un`) y `OPCIONES_PRECIO`. El radio lo pone el envoltorio, no los
   botones: `SunmiButton` cede las ocho esquinas y un token de un lado repone
   cuatro.
-- `SunmiCampoBusquedaVoz` — 5 / 5. Props: `value`, `onChange`, `onVoz`,
+- `SunmiCampoBusquedaVoz` — 15 / 17. Props: `value`, `onChange`, `onVoz`,
   `inputRef`, `placeholder`, `id`, `ariaLabel`, `onKeyDown`, `autoFocus`,
   `className`, `onEscuchandoChange`, `avisoDeEstado`. Exporta `soportaVoz()`,
   `IDIOMA_VOZ` (`es-AR`) y `TEXTO_ESCUCHANDO`.
-- `SunmiToggle` — 12 / 14. Props: `value`, `onChange`, `label`, `disabled`. Track
+- `SunmiToggle` — 14 / 16. Props: `value`, `onChange`, `label`, `disabled`. Track
   8×4, thumb 4×4, texto 12 px. **Guarda estado propio con `useState`**, así que un
   `value` que cambie de afuera no lo mueve.
-- `SunmiToggleEstado` — 7 / 10. Props: `value`, `onChange`. Track 10×5, thumb 5×5.
+- `SunmiToggleEstado` — 8 / 11. Props: `value`, `onChange`. Track 10×5, thumb 5×5.
   Dice "Habilitado" / "Inactivo".
-- `SunmiDateRangePicker` — 1 / 1. Props: `valueDesde`, `valueHasta`,
+- `SunmiDateRangePicker` — 2 / 2. Props: `valueDesde`, `valueHasta`,
   `onChangeDesde`, `onChangeHasta`, `onApply`, `placeholder`, `maxDate`,
   `className`. Calendario propio, semana de lunes a domingo.
-- `SunmiEscanerCodigoBarra` — 2 / 1. Props: `abierto`, `onCerrar`, `onCodigo`,
+- `SunmiCampoFecha` — 2 / 3. Las props de `SunmiInput`, con `ref`; pone
+  `type="date"` y delega. Un día suelto con el calendario del navegador —salió
+  de Nuevo gasto—. **No es para elegir un período**: eso es `SelectorDePeriodo`,
+  y las pantallas que salieron del calendario viejo tienen prohibido volver por
+  acá (`components/periodo/usePeriodoEnPantalla.test.mjs`).
+- `SunmiCampoHora` — 1 / 4. Props: `value` ("HH:MM"), `onChange`, `etiqueta`,
+  `vaciable`. Dos ruedas del kit en vez del reloj del navegador. Exporta
+  `RuedasDeHora`, `SIN_HORA` y las funciones de partes de hora.
+- `SunmiSelectorDeOpciones` — 5 / 5. Props: `opciones` (`clave`, `texto`),
+  `valor`, `onCambiar`, `etiqueta`, `deshabilitadas`, `tamano` (`normal` |
+  `compacto`). Pocas opciones fijas repartiéndose el ancho, una siempre elegida.
+  Exporta `TAMANO_COMPACTO`.
+- `SunmiNavegadorDePeriodo` — 3 / 2. Props: `titulo`, `subtitulo`,
+  `puedeAvanzar`, `puedeRetroceder`, `onAtras`, `onAdelante`, `tamano`
+  (`normal` | `compacto`), `className`. "‹ período ›": no sabe de calendario, las
+  flechas las decide el servidor. Se mudó de `components/transferencias` el
+  2026-12-02. El selector de período completo **sigue afuera**, en
+  `components/periodo/SelectorDePeriodo.jsx`, porque sabe de Día / Semana / Mes.
+- `SunmiEscanerCodigoBarra` — 4 / 2. Props: `abierto`, `onCerrar`, `onCodigo`,
   `onSinCamara`, `titulo`, `ayuda`. Exporta `hayEscanerDisponible()`,
   `FORMATOS_CODIGO`, `MOTIVO_SIN_CAMARA` y `MENSAJES_SIN_CAMARA`. El texto de ayuda
   es neutral a propósito: la pieza no sabe qué se escanea.
@@ -949,52 +1018,76 @@ que hace falta para elegir una pieza y para dibujarla.
   `tonoFila`, `filaExpandible`, `onClickFila`, `filaSeleccionada`, `pie`,
   `stickyHeader`, `maxHeightClass` (`max-h-[70dvh]`), `scrollId`, `altoLibre`,
   `className`.
-- `SunmiTableRow` — 26 / 36. Props: `children`, `selected`, `onClick`,
+- `SunmiTableRow` — 22 / 32. Props: `children`, `selected`, `onClick`,
   `className`, `tono`, `intensidad` (`ambiente`). Los tonos son las clases
   `sunmi-fila-*`: `ok`, `atencion`, `alerta`, `apagado`, `fuerte`, `ambiente`,
   `seleccionada`. Tamaño de fila 12 px, en `TAMANO_DE_FILA`.
-- `SunmiTableEmpty` — 21 / 24. Props: `message` ("Sin datos disponibles"),
+- `SunmiTableEmpty` — 19 / 22. Props: `message` ("Sin datos disponibles"),
   `colSpan` (50). 12 px, itálica, `py-3`.
-- `SunmiPaginador` — 3 / 3. Props: `page`, `pageSize`, `totalPages`, `totalItems`,
+- `SunmiPaginador` — 6 / 6. Props: `page`, `pageSize`, `totalPages`, `totalItems`,
   `onNext`, `onPrev`, `onGoToPage`, `onPageSizeChange`. Dos diseños, celular y
   escritorio, con `data-paginador` como asidero de captura. Los botones del celular
   son 44×44 escritos en px.
-- `SunmiPageSizer` — 4 / 4. Props: `value` (25), `onChange`, `options`
+- `SunmiPageSizer` — 3 / 2. Props: `value` (25), `onChange`, `options`
   (25/50/100), `label` ("Mostrar"), `className`.
 
 **Estado y aviso**
 
-- `SunmiAviso` — 13 / 11. Props: `icon`, `titulo`, `children`, `tono`
+- `SunmiAviso` — 48 / 76. Props: `icon`, `titulo`, `children`, `tono`
   (`neutral` | `success` | `danger` | `warning`), `className`. `rounded-2xl p-4`,
   redondel `size-10`, texto 14 px.
-- `SunmiPill` — 17 / 45. Props: `children`, `color`
+- `SunmiPill` — 33 / 70. Props: `children`, `color`
   (`amber` | `cyan` | `green` | `slate`). `px-1.5 py-[1px] rounded-md`, 10,5 px.
-- `SunmiBadgeEstado` — 10 / 10. Prop: `value`. Dice "Activo" / "Inactivo".
+- `SunmiBadgeEstado` — 11 / 11. Prop: `value`. Dice "Activo" / "Inactivo".
   `rounded-md`, 10,5 px.
-- `SunmiLoader` — 66 / 72. Prop: `size` (20). Anillo que gira, `border-2`, en un
+- `SunmiLoader` — 99 / 114. Prop: `size` (20). Anillo que gira, `border-2`, en un
   `flex justify-center py-2`.
-- `SunmiToast` — 4 / 0. No es un componente con props: exporta `showSuccess`,
+- `SunmiToast` — 13 / 0. No es un componente con props: exporta `showSuccess`,
   `showError`, `showWarning`, `showInfo` y el `SunmiToaster` que va en el shell.
   **El `SunmiToaster` tiene los colores y el radio escritos fijos, no en tokens.**
-- `SunmiSolapas` — 1 / 1. Props: `opciones` (`valor`, `texto`), `valor`,
+- `SunmiSolapas` — 4 / 4. Props: `opciones` (`valor`, `texto`), `valor`,
   `onCambiar`, `etiqueta`. `role="tablist"`, solapa `py-1.5`, `text-sm3`.
-- `SunmiChipsFiltro` — 3 / 3. Props: `opciones` (`clave`, `texto`, `cantidad`),
+- `SunmiChipsFiltro` — 2 / 2. Props: `opciones` (`clave`, `texto`, `cantidad`),
   `valor`, `onCambiar`, `rotulo`, `textoTodas` ("Todas"), `className`. Exporta
   `CLAVE_TODAS`. Scrollea en horizontal y los chips no se encogen.
-- `SunmiFiltroEstado` — 1 / 1. Props: `opciones`, `valor`, `onCambiar`, `rotulo`,
+- `SunmiFiltroEstado` — 17 / 19. Props: `opciones`, `valor`, `onCambiar`, `rotulo`,
   `ariaLabel`, `className`. Grilla de 3, 4 o 5 columnas según cuántas opciones.
+- `SunmiInsignia` — 2 / 1. Props: `tono` (`warning` | `success` | `danger` |
+  `muted`), `children`, `className`, resto. Etiqueta con borde del color del
+  texto y un punto adelante, `rounded-lg`, 11 px semibold. Exporta
+  `TONOS_DE_INSIGNIA`. Sale de Tesorería (`InsigniaDeEstado` la usa por dentro,
+  por eso tiene USOS bajo).
+- `SunmiVacio` — 2 / 1. Props: `titulo`, `detalle`, `accion`, `className`. El
+  estado vacío para listas y tarjetas —`SunmiTableEmpty` solo sirve dentro de
+  una tabla—: `SunmiCard` centrada, título en negrita y detalle debajo. Salió de
+  Listas de proveedor; el relevamiento contó 57 archivos que lo escriben a mano.
+- `SunmiTarjetaMetrica` — 3 / 10. Props: `icon`, `label`, `value`, `tone`
+  (`neutral` | `link` | `accent` | `warning` | `success`), `highlight`,
+  `className`. La tarjeta de números: ícono en un cuadrado y el valor; en el
+  celular el ícono va arriba para que un importe grande no se corte. Era
+  `MetricCard`, igual en Reportes de ventas y Transferencias.
+- `SunmiCifraGrande` — 5 / 4. Props: `rotulo`, `valor`, `color`, `accesorio`,
+  `className`. El número protagonista, 28 px. Exporta también
+  `SunmiTarjetaCifra` —`children`, `franja`, `className`—, la tarjeta que lo
+  contiene, con la franja de acento arriba. Salen de Tesorería.
+- `SunmiBarraDeAvance` — 3 / 3. Prop: `pct`. Cuánto de un total ya está hecho.
+  **Es copia de `BarraDeAvance` de `components/tesoreria/PiezasTesoreria.jsx`**,
+  y lo dice su encabezado; las dos siguen vivas.
+- `SunmiBarraDeProgreso` — 1 / 1. Props: `hechos`, `total`, `etiqueta`.
+  `role="progressbar"`, alto 1,5. Salió de "Revisar de a uno" de las listas de
+  proveedor.
 
 **Listas**
 
-- `SunmiProductoCard` — 4 / 4. Props: `nombre`, `empresa`, `codigoBarra`,
+- `SunmiProductoCard` — 6 / 4. Props: `nombre`, `empresa`, `codigoBarra`,
   `codigoInterno`, `valor`, `marca`, `aviso`, `acciones`, `ancla`, `destacado`,
   `className`. Exporta además `BloqueValorTarjeta`, `RotuloBloqueValor`,
   `NumeroBloqueValor`, `MiniaturaProductoTarjeta`, `AccionTarjeta` y
   `PieDeCodigosTarjeta`. `aviso` y `marca` son RANURAS: la pieza sabe dibujarlas,
   no sabe cuándo corresponden.
-- `SunmiListaProductoCards` — 3 / 3. Solo `children`. Grilla de una columna con
+- `SunmiListaProductoCards` — 6 / 10. Solo `children`. Grilla de una columna con
   `auto-rows-fr`.
-- `SunmiListItem` — 4 / 19. Props: `label`, `description`, `left`, `right`,
+- `SunmiListItem` — 5 / 20. Props: `label`, `description`, `left`, `right`,
   `onClick`, `clickable`, `className`. Label 13 px, descripción 11 px.
 - `SunmiListCard` — 1 / 2, `SunmiListCardItem` — 1 / 2, `SunmiListCardRemove` —
   1 / 2. Trío de una sola pantalla. **`SunmiListCardItem` dibuja su separador con
@@ -1009,7 +1102,7 @@ que hace falta para elegir una pieza y para dibujarla.
 
 **Modal**
 
-- `SunmiModalLayout` — 39 / 43. Props: `open`, `title`, `subtitle`, `color`,
+- `SunmiModalLayout` — 68 / 76. Props: `open`, `title`, `subtitle`, `color`,
   `onClose`, `children`, `footer`, `maxWidth` (`max-w-xl`), `showCloseButton`,
   `destructivo`, `forma`, `z`, `espacioCuerpo`, `espacioPie` (`mt-3`), `alto`
   (`max-h-[90vh]`). **Formas: `centrado`, `hoja`, `cajon`, `hoja-o-centrado`.**
