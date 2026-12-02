@@ -2,11 +2,11 @@
   "_lea_esto": "Línea de base del hardcodeo. La sella scripts/hardcodeo.mjs --linea-base --sellar; sin --sellar el mismo comando solo la muestra. NO se edita a mano: si un número sube, se arregla el código o se decide subir la base a propósito y se dice por qué en el commit.",
   "_commit": "`commit` es el árbol que se ESCANEÓ, no la fecha en que se selló: pueden diferir. Cuando se corrige un falso positivo del contador, la base se REEXPRESA desde el árbol histórico —no desde main— para no perdonar la deuda que entró después.",
   "_inventario": "El trinquete compara el INVENTARIO, no los totales: una ocurrencia es archivo + categoría + texto, con cantidad. Sin número de línea, para que mover código no invente violaciones. Un alta en cualquier clave pone rojo aunque el total baje.",
-  "generada": "2026-12-02 16:30",
-  "commit": "592d0614ceb12e138d7d995d94a7a154e641b28c",
+  "generada": "2026-12-02 17:00",
+  "commit": "38d6e5a05022011f31e99ffde13de00f605b6a09",
   "total": {
     "color": 229,
-    "medida": 1240,
+    "medida": 1236,
     "modal": 29,
     "crudo": 247,
     "celda": 376,
@@ -16,7 +16,7 @@
   "porPantalla": {
     "(kit)": {
       "color": 32,
-      "medida": 48,
+      "medida": 50,
       "modal": 1,
       "crudo": 0,
       "celda": 0,
@@ -322,7 +322,7 @@
     },
     "reportes-ventas": {
       "color": 0,
-      "medida": 145,
+      "medida": 142,
       "modal": 0,
       "crudo": 12,
       "celda": 34,
@@ -385,7 +385,7 @@
     },
     "transferencias": {
       "color": 0,
-      "medida": 65,
+      "medida": 62,
       "modal": 0,
       "crudo": 7,
       "celda": 29,
@@ -936,7 +936,7 @@
     },
     "app/modulos/reportes-ventas/page.jsx": {
       "medida": {
-        "text-[11px]": 9,
+        "text-[11px]": 7,
         "text-[15px]": 1,
         "text-[17px]": 1,
         "text-[12px]": 2,
@@ -966,7 +966,7 @@
     },
     "app/modulos/transferencias/page.jsx": {
       "medida": {
-        "text-[11px]": 6,
+        "text-[11px]": 4,
         "text-[12px]": 2,
         "text-[14px]": 1,
         "text-[15px]": 1,
@@ -2173,7 +2173,7 @@
     "components/reportes-ventas/VentaDetalleAdmin.jsx": {
       "medida": {
         "text-[10px]": 4,
-        "text-[11px]": 9,
+        "text-[11px]": 8,
         "text-[12px]": 2,
         "text-[14px]": 1,
         "text-[15px]": 1,
@@ -2417,6 +2417,16 @@
         "text-[12px]": 1
       }
     },
+    "components/sunmi/SunmiTarjetaMetrica.jsx": {
+      "medida": {
+        "text-[11px]": 1
+      }
+    },
+    "components/sunmi/SunmiTituloSeccion.jsx": {
+      "medida": {
+        "text-[11px]": 1
+      }
+    },
     "components/sunmi/SunmiToast.jsx": {
       "color": {
         "#1e293b": 1,
@@ -2522,7 +2532,7 @@
     },
     "components/transferencias/detallePresentacion.jsx": {
       "medida": {
-        "text-[11px]": 3
+        "text-[11px]": 2
       }
     },
     "components/usuarios/CeldaUsuario.jsx": {
