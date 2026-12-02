@@ -29,7 +29,11 @@ const COLOR_DEL_TONO = Object.freeze({
   success: "sunmi-text-success",
 });
 
-export default function SunmiTarjetaMetrica({ icon: Icon, label, value, tone = "neutral", highlight = false, className = "" }) {
+export default function SunmiTarjetaMetrica({ icon, label, value, tone = "neutral", highlight = false, className = "" }) {
+  // Se renombra acá y no en la firma para que `icon` aparezca en el cuerpo: el
+  // candado del kit que busca props declarados y no usados lo lee así
+  // (lib/sunmi/propsDelKit.test.mjs). Mismo patrón que SunmiAviso y SunmiNavCard.
+  const Icon = icon;
   const toneColor = COLOR_DEL_TONO[tone] || "sunmi-text-strong";
   const box = highlight ? "sunmi-state-success" : "sunmi-surface sunmi-border";
   const raiz = className
