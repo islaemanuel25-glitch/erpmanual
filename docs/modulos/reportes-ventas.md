@@ -1,6 +1,6 @@
 # Módulo: Reportes de Ventas
 
-**Última actualización:** 2026-12-02 18:48
+**Última actualización:** 2026-12-02 20:45
 **Archivos principales:** `app/modulos/reportes-ventas/*`, `components/reportes-ventas/*`, `app/api/reportes-ventas/*`, `lib/reportes-ventas/*`
 
 ## Descripción
@@ -27,6 +27,18 @@ Todo el flujo son **páginas navegables reales**: no hay modales grandes ni over
   - **Por cliente**: acordeón por cliente con total acumulado, tickets, unidades y última compra; al expandir muestra el desglose de pagos y el sublistado de tickets
 - Productos más vendidos con margen coloreado por tramo
 - Badges de estado (Cobrado / Pendiente) y de venta corregida con su versión
+
+### Listado en el celular (debajo de md, desde el 2026-12-02)
+Rediseño aprobado en Figma (`uKqV9nKnR7pfzNfi6wTWbx`, página "Reportes de ventas"), en `components/reportes-ventas/ReporteVentasCelular.jsx`. La página elige en el código qué dibuja: de md para arriba, exactamente lo de la computadora; abajo, estas secciones. *(verificado en código y en `components/reportes-ventas/celularRediseno.test.mjs`)*
+- Sin el desplegable de forma de pago: el reporte del celular es siempre de todas las formas.
+- Resumen: seis `SunmiTarjetaMetrica` de a dos, con signo y explicación —ventas, total bruto, − comisiones, = neto recibido, − costo de mercadería (`totalCostos` de la ruta general), = ganancia neta—.
+- Desglose: una tarjeta por forma de pago con su parte de lo vendido (total de la forma sobre el total bruto, redondeado).
+- Ventas: cada venta es una tarjeta con la hora y el día (`horaAR`, `fechaCortaAR`) adelante; arriba de la lista, `SunmiChipsFiltro` con las formas del desglose, que filtran SOLO la lista por el servidor y viajan en la URL (`formaLista`). Paginado con `SunmiPaginador`.
+- Productos más vendidos en renglones, con los cortes de margen de la tabla (30 y 15). La ruta los ordena por total vendido.
+
+El listado filtra por forma de pago con la misma regla que el resumen (`condicionDeMedio`: una venta con al menos un pago de ese medio), desde el 2026-12-02; antes comparaba la columna `formaPago` y una venta mixta no aparecía bajo ninguno de sus medios. *(verificado en código, en `lib/reportes-ventas/condicionDeMedio.test.mjs` y contra Postgres local)*
+
+La ganancia neta del resumen es la suma de `Venta.gananciaNeta`. Al crear una venta se guarda como neto − costo; al corregirla, como subtotal − costo − comisión, que no descuenta el descuento: en una venta corregida con descuento, neto − costo no da la ganancia que se muestra. *(verificado en código: `app/api/pos-ventas/crear/route.js` y `app/api/pos-ventas/venta/[id]/corregir/route.js`)*
 
 ### Detalle "Ver venta" (`/modulos/reportes-ventas/[ventaId]`)
 - Franja de encabezado: "Volver a ventas", `Venta #N`, estado, badge de corregida y fecha/hora
@@ -110,6 +122,8 @@ Flujo migrado a páginas reales y desplegado en producción. El detalle muestra 
 - El descriptor `deposito` devuelve `modo: null` para líneas legacy sin `cantidadStock`; evaluar si vale reconstruirlo o dejarlo neutro de forma definitiva
 
 ## Cambios recientes
+- 2026-12-02: feat: el celular de Reportes de ventas con el rediseño aprobado en Figma
+- 2026-12-02: fix: el listado de Reportes de ventas filtra por forma de pago como el resumen
 - 2026-12-02: feat: Reportes de ventas carga solo y al volver de una venta queda donde estaba
 - 2026-12-02: feat: el retorno de Reportes de ventas lleva el chip del período
 - 2026-12-02: fix: Reportes de ventas no repite el título "Ventas" en la tarjeta de filtros

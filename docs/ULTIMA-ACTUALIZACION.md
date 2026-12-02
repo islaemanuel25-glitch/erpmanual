@@ -1,12 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-02 18:48
+**Fecha:** 2026-12-02 20:45
 
 ## Módulos modificados recientemente
 
 ### reportes-ventas
-- feat: Reportes de ventas carga solo y al volver de una venta queda donde estaba, feat: el retorno de Reportes de ventas lleva el chip del período, fix: Reportes de ventas no repite el título "Ventas" en la tarjeta de filtros
-- Archivos: 2 nuevos, 5 modificados (7 total)
+- feat: el celular de Reportes de ventas con el rediseño aprobado en Figma, fix: el listado de Reportes de ventas filtra por forma de pago como el resumen, feat: Reportes de ventas carga solo y al volver de una venta queda donde estaba
+- Archivos: 5 nuevos, 7 modificados (12 total)
 
 ### stock
 - feat: campo de fecha suelto y navegador de período pasan al kit, feat: el kit suma insignia, botón ancho, cifra grande y encabezado de detalle
@@ -42,8 +42,11 @@
 
 
 ## Archivos nuevos desde última sincronización
+- components/reportes-ventas/ReporteVentasCelular.jsx
 - components/reportes-ventas/cargaSolaYVolver.test.mjs
 - components/reportes-ventas/celularConPiezasDelKit.test.mjs
+- components/reportes-ventas/celularRediseno.test.mjs
+- lib/reportes-ventas/condicionDeMedio.test.mjs
 - components/productos/formProductoCelular.test.mjs
 
 ## Acción recomendada
