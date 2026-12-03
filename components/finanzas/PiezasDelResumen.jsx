@@ -73,6 +73,10 @@ export function Renglon({
   // —alineado a la derecha— en vez de pisar al rótulo o salirse de la tarjeta.
   // Nunca se corta con puntos suspensivos. Sin la prop, igual que siempre.
   valorGrande = false,
+  // El resultado de una cuenta en renglones (los "=" de "Ver venta" en el
+  // celular, Figma uKqV9nKnR7pfzNfi6wTWbx, 205:471): el importe en 15 px y en
+  // negrita, al lado del rótulo. Sin la prop, igual que siempre.
+  valorDestacado = false,
 }) {
   const tono = atenuado ? "sunmi-text-muted" : "sunmi-text-strong";
   const claseRotulo = fuerte ? `text-sm3 font-semibold ${tono}` : `text-sm3 ${tono}`;
@@ -86,7 +90,9 @@ export function Renglon({
       </div>
     );
   }
-  const claseValor = `text-sm3 ${fuerte ? "font-semibold" : "font-medium"} tabular-nums ${colorValor || tono}`;
+  const claseValor = valorDestacado
+    ? `text-base2 font-bold tabular-nums ${colorValor || tono}`
+    : `text-sm3 ${fuerte ? "font-semibold" : "font-medium"} tabular-nums ${colorValor || tono}`;
   return (
     <div className="flex items-baseline justify-between gap-3">
       <div className="min-w-0">

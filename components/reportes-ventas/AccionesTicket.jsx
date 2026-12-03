@@ -74,10 +74,28 @@ function construirTicket(venta) {
   };
 }
 
-export default function AccionesTicket({ venta, onCorregido, onCorregirCompleta }) {
-  const c = venta?.correccion || {};
+// El título del botón "Corregir venta" deshabilitado: por qué no se puede.
+export function motivoCorregirDeshabilitado(c) {
+  return c.motivoCompletaDeshabilitada === "turno_cerrado_no_corregible"
+    ? "El turno original ya está cerrado"
+    : c.motivoCompletaDeshabilitada === "turno_en_cierre_no_corregible"
+      ? "El turno original ya tomó el corte de cierre"
+    : c.motivoCompletaDeshabilitada === "fuera_de_ventana"
+      ? "Pasó la ventana de 30 días"
+      : c.motivoCompletaDeshabilitada === "sin_permiso"
+        ? "No tenés permiso"
+        : c.motivoCompletaDeshabilitada === "flag_no_habilitado"
+          ? "Función en beta: no habilitada para tu usuario"
+          : "No disponible"
+  ;
+}
+
+// El estado y las acciones del ticket, sin dibujar nada. Lo usan esta tarjeta
+// (computadora) y `VentaDetalleCelular` (celular), así las dos hacen
+// exactamente lo mismo: un solo reimprimir, un solo PDF, un solo compartir.
+export function useAccionesTicket(venta) {
   const [msg, setMsg] = useState(null); // { tipo: "ok"|"error"|"info", texto }
-  const [panel, setPanel] = useState(null); // "simple" | "historial" | null
+  const [panel, setPanel] = useState(null); // "simple" | "historial" | "anular" | null
   const [busy, setBusy] = useState(false);
 
   const flash = (tipo, texto) => setMsg({ tipo, texto });
@@ -150,15 +168,14 @@ export default function AccionesTicket({ venta, onCorregido, onCorregirCompleta 
     }
   }
 
-  return (
-    <SunmiCard className="p-3">
-      {/* La cinta de anulada va PRIMERA y antes que la de corregida: es el hecho
-          que cambia cómo se lee todo lo demás de la pantalla. */}
-      <CintaVentaAnulada venta={venta} />
+  return { msg, setMsg, panel, setPanel, busy, setBusy, flash, reimprimir, generarPDF, compartir };
+}
 
-      {/* Estado de corrección + datos de la última corrección aplicada.
-          En desktop los metadatos van en una fila; en móvil se apilan. */}
-      {c.corregida && (
+// La marca de venta corregida con su versión y los datos de la última
+// corrección. La misma en la computadora y en el celular.
+export function MarcaCorregida({ c }) {
+  if (!c?.corregida) return null;
+  return (
         <div className="mb-3 sunmi-state-warning rounded-lg px-3 py-2 text-[12px]">
           <div className="flex items-center gap-x-4 gap-y-1 flex-wrap">
             <span className="px-2 py-0.5 rounded-full sunmi-text-accent font-medium whitespace-nowrap">
@@ -187,7 +204,91 @@ export default function AccionesTicket({ venta, onCorregido, onCorregirCompleta 
             )}
           </div>
         </div>
-      )}
+  );
+}
+
+// Los avisos que deja una acción y el de la ventana de corrección vencida.
+export function AvisoVentanaVencida({ c }) {
+  if (!(!c.puedeCorregirSimple && !c.dentroDeVentana && c.diasTranscurridos != null)) return null;
+  return (
+        <div className="mt-2 text-[11px] sunmi-text-muted">
+          Corrección no disponible: pasaron {c.diasTranscurridos} días (límite 30).
+        </div>
+  );
+}
+
+export function MensajeDeAccion({ msg }) {
+  if (!msg) return null;
+  return (
+        <div
+          className={`mt-2 text-[12px] rounded px-2 py-1.5 ${
+            msg.tipo === "error"
+              ? "sunmi-state-danger sunmi-text-danger"
+              : msg.tipo === "ok"
+                ? "sunmi-state-success sunmi-text-success"
+                : "sunmi-surface sunmi-text-muted"
+          }`}
+        >
+          {msg.texto}
+        </div>
+  );
+}
+
+// El panel abierto, si es el pedido (`cual`): corrección simple, anular o
+// historial. La computadora los pone los tres juntos; el celular pone el de
+// anular al final, junto a su botón.
+export function PanelDeAccion({ acciones, venta, onCorregido, cual }) {
+  const { panel, setPanel, busy, setBusy, flash } = acciones;
+  if (panel !== cual) return null;
+  if (cual === "simple") {
+    return (
+        <FormularioCorreccionSimple
+          venta={venta}
+          busy={busy}
+          setBusy={setBusy}
+          onCancel={() => setPanel(null)}
+          onSaved={(info) => {
+            setPanel(null);
+            flash("ok", "Corrección aplicada.");
+            onCorregido && onCorregido(info);
+          }}
+          onError={(texto) => flash("error", texto)}
+        />
+    );
+  }
+  if (cual === "anular") {
+    return (
+        <PanelAnularVenta
+          venta={venta}
+          onCerrar={() => setPanel(null)}
+          onAnulada={(info) => {
+            setPanel(null);
+            flash("ok", "Venta anulada.");
+            // Se recarga por el mismo camino que una corrección: la pantalla
+            // vuelve a pedir el detalle y aparece la cinta.
+            onCorregido && onCorregido(info);
+          }}
+        />
+    );
+  }
+  if (cual === "historial") return <HistorialCorrecciones ventaId={venta.id} />;
+  return null;
+}
+
+export default function AccionesTicket({ venta, onCorregido, onCorregirCompleta }) {
+  const c = venta?.correccion || {};
+  const acciones = useAccionesTicket(venta);
+  const { msg, setMsg, panel, setPanel, reimprimir, generarPDF, compartir } = acciones;
+
+  return (
+    <SunmiCard className="p-3">
+      {/* La cinta de anulada va PRIMERA y antes que la de corregida: es el hecho
+          que cambia cómo se lee todo lo demás de la pantalla. */}
+      <CintaVentaAnulada venta={venta} />
+
+      {/* Estado de corrección + datos de la última corrección aplicada.
+          En desktop los metadatos van en una fila; en móvil se apilan. */}
+      <MarcaCorregida c={c} />
 
       <div className="flex flex-wrap gap-2">
         <SunmiButton color="slate" onClick={reimprimir} className="text-sm">
@@ -224,19 +325,7 @@ export default function AccionesTicket({ venta, onCorregido, onCorregirCompleta 
           <SunmiButton
             color="slate"
             disabled
-            title={
-              c.motivoCompletaDeshabilitada === "turno_cerrado_no_corregible"
-                ? "El turno original ya está cerrado"
-                : c.motivoCompletaDeshabilitada === "turno_en_cierre_no_corregible"
-                  ? "El turno original ya tomó el corte de cierre"
-                : c.motivoCompletaDeshabilitada === "fuera_de_ventana"
-                  ? "Pasó la ventana de 30 días"
-                  : c.motivoCompletaDeshabilitada === "sin_permiso"
-                    ? "No tenés permiso"
-                    : c.motivoCompletaDeshabilitada === "flag_no_habilitado"
-                      ? "Función en beta: no habilitada para tu usuario"
-                      : "No disponible"
-            }
+            title={motivoCorregirDeshabilitado(c)}
             className="text-sm opacity-50 cursor-not-allowed"
           >
             🧾 Corregir venta
@@ -268,56 +357,13 @@ export default function AccionesTicket({ venta, onCorregido, onCorregirCompleta 
       </div>
 
       {/* Aviso de ventana vencida (solo si tiene permiso pero está fuera de plazo) */}
-      {!c.puedeCorregirSimple && !c.dentroDeVentana && c.diasTranscurridos != null && (
-        <div className="mt-2 text-[11px] sunmi-text-muted">
-          Corrección no disponible: pasaron {c.diasTranscurridos} días (límite 30).
-        </div>
-      )}
+      <AvisoVentanaVencida c={c} />
 
-      {msg && (
-        <div
-          className={`mt-2 text-[12px] rounded px-2 py-1.5 ${
-            msg.tipo === "error"
-              ? "sunmi-state-danger sunmi-text-danger"
-              : msg.tipo === "ok"
-                ? "sunmi-state-success sunmi-text-success"
-                : "sunmi-surface sunmi-text-muted"
-          }`}
-        >
-          {msg.texto}
-        </div>
-      )}
+      <MensajeDeAccion msg={msg} />
 
-      {panel === "simple" && (
-        <FormularioCorreccionSimple
-          venta={venta}
-          busy={busy}
-          setBusy={setBusy}
-          onCancel={() => setPanel(null)}
-          onSaved={(info) => {
-            setPanel(null);
-            flash("ok", "Corrección aplicada.");
-            onCorregido && onCorregido(info);
-          }}
-          onError={(texto) => flash("error", texto)}
-        />
-      )}
-
-      {panel === "anular" && (
-        <PanelAnularVenta
-          venta={venta}
-          onCerrar={() => setPanel(null)}
-          onAnulada={(info) => {
-            setPanel(null);
-            flash("ok", "Venta anulada.");
-            // Se recarga por el mismo camino que una corrección: la pantalla
-            // vuelve a pedir el detalle y aparece la cinta.
-            onCorregido && onCorregido(info);
-          }}
-        />
-      )}
-
-      {panel === "historial" && <HistorialCorrecciones ventaId={venta.id} />}
+      <PanelDeAccion acciones={acciones} venta={venta} onCorregido={onCorregido} cual="simple" />
+      <PanelDeAccion acciones={acciones} venta={venta} onCorregido={onCorregido} cual="anular" />
+      <PanelDeAccion acciones={acciones} venta={venta} onCorregido={onCorregido} cual="historial" />
     </SunmiCard>
   );
 }

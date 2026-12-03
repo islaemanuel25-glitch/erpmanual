@@ -8,6 +8,7 @@ import { enBetaCorreccionCompleta } from "@/lib/pos-ventas/correccionBeta";
 import { estadoTurnoCorreccion } from "@/lib/pos-ventas/correccionCompletaServer";
 import { veredictoAnulacionVentaComun } from "@/lib/pos-ventas/reversionVenta";
 import { descriptorDeposito } from "@/lib/reportes-ventas/modoLineaDeposito";
+import { cuentaDeUnaVenta } from "@/lib/reportes-ventas/cuentaDeUnaVenta";
 
 const num = (v) => (v == null ? 0 : Number(v));
 
@@ -56,6 +57,8 @@ export async function GET(req, { params }) {
         gananciaNeta: true,
         formaPago: true,
         esFiado: true,
+        // La cuenta del celular (`cuentaDeUnaVenta`): el recargo que se cobró.
+        recargoPagoImporte: true,
         // Corrección de ventas (flags/versionado + campos descriptivos).
         version: true,
         corregida: true,
@@ -154,10 +157,17 @@ export async function GET(req, { params }) {
       totales.gananciaNeta = num(venta.gananciaNeta).toFixed(2);
     }
 
+    // La cuenta en renglones del celular, con los números que la venta aporta al
+    // resumen del reporte (`lib/reportes-ventas/cuentaDeUnaVenta.js`). El costo,
+    // la ganancia y la de cada línea solo con permiso de ver costos.
+    const cuentaCompleta = cuentaDeUnaVenta(venta);
+    const { costo, ganancia, lineas: lineasDeLaCuenta, ...cuentaSinCostos } = cuentaCompleta;
+    const cuenta = verCostos ? { ...cuentaSinCostos, costo, ganancia } : cuentaSinCostos;
+
     // ¿La venta ocurrió en un depósito? Pack / Unidad suelta solo aplica ahí.
     const ventaEnDeposito = venta.local?.es_deposito === true;
 
-    const detalles = venta.detalles.map((d) => {
+    const detalles = venta.detalles.map((d, i) => {
       const subtotalLinea = num(d.subtotal);
       const base = {
         id: d.id,
@@ -188,6 +198,10 @@ export async function GET(req, { params }) {
         base.tipoPrecioAplicado = d.tipoPrecioAplicado || null;
         base.margenAplicado =
           d.margenAplicado != null ? num(d.margenAplicado).toFixed(2) : null;
+        // La ganancia real de la línea, la del reporte: con su parte del
+        // descuento, del recargo y de la comisión.
+        base.gananciaReal = lineasDeLaCuenta[i].ganancia;
+        base.margenReal = lineasDeLaCuenta[i].margen;
       }
       return base;
     });
@@ -331,6 +345,7 @@ export async function GET(req, { params }) {
             }
           : null,
         totales,
+        cuenta,
         detalles,
         pagos,
         pagoDividido: dividido,

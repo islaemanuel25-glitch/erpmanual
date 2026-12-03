@@ -1,0 +1,756 @@
+{
+  "efectivo": {
+    "ok": true,
+    "permisos": {
+      "verCostos": true
+    },
+    "venta": {
+      "id": 10523,
+      "numero": 1,
+      "fecha": "2026-12-03T10:48:32.349Z",
+      "formaPago": "efectivo",
+      "esFiado": false,
+      "estado": "cobrado",
+      "cliente": null,
+      "vendedor": {
+        "id": 22,
+        "nombre": "Casiano"
+      },
+      "local": {
+        "id": 35,
+        "nombre": "ci-vervta-local",
+        "esDeposito": false
+      },
+      "totales": {
+        "subtotal": "14100.00",
+        "descuento": "0.00",
+        "total": "14100.00",
+        "comisionBancaria": "0.00",
+        "netoRecibido": "14100.00",
+        "comisionPendiente": false,
+        "costoTotal": "12596.00",
+        "gananciaBruta": "1504.00",
+        "gananciaNeta": "1504.00"
+      },
+      "cuenta": {
+        "subtotal": 14100,
+        "descuento": 0,
+        "recargo": 0,
+        "total": 14100,
+        "comision": 0,
+        "neto": 14100,
+        "costo": 12596,
+        "ganancia": 1504
+      },
+      "detalles": [
+        {
+          "id": 22900,
+          "nombre": "Chester 20 común",
+          "cantidad": 2,
+          "precio": "5300.00",
+          "subtotal": "10600.00",
+          "deposito": {
+            "esDeposito": false,
+            "modo": null,
+            "factorPack": 1,
+            "cantidadStock": "2.000",
+            "unidadMedida": "unidad",
+            "modoVentaDeposito": "PESO",
+            "modoEnvio": null
+          },
+          "esServicio": false,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "recargoServicioImporte": null,
+          "precioCosto": "4998.00",
+          "ganancia": "604.00",
+          "margen": "5.7",
+          "tipoPrecioAplicado": "PRECIO_VENTA",
+          "margenAplicado": null,
+          "gananciaReal": 604,
+          "margenReal": 5.69811320754717
+        },
+        {
+          "id": 22901,
+          "nombre": "Coca-Cola 2,25 L",
+          "cantidad": 1,
+          "precio": "3500.00",
+          "subtotal": "3500.00",
+          "deposito": {
+            "esDeposito": false,
+            "modo": null,
+            "factorPack": 1,
+            "cantidadStock": "1.000",
+            "unidadMedida": "unidad",
+            "modoVentaDeposito": "PESO",
+            "modoEnvio": null
+          },
+          "esServicio": false,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "recargoServicioImporte": null,
+          "precioCosto": "2600.00",
+          "ganancia": "900.00",
+          "margen": "25.7",
+          "tipoPrecioAplicado": "PRECIO_VENTA",
+          "margenAplicado": null,
+          "gananciaReal": 900,
+          "margenReal": 25.71428571428571
+        }
+      ],
+      "pagos": [
+        {
+          "medio": "EFECTIVO",
+          "label": "Efectivo",
+          "monto": "14100.00"
+        }
+      ],
+      "pagoDividido": false,
+      "correccion": {
+        "version": 0,
+        "corregida": false,
+        "ultimaCorreccion": null,
+        "observaciones": null,
+        "referenciaInterna": null,
+        "diasTranscurridos": 0,
+        "diasRestantes": 30,
+        "dentroDeVentana": true,
+        "puedeCorregirSimple": true,
+        "puedeCorregirCompleta": true,
+        "motivoCompletaDeshabilitada": null,
+        "turnoAbierto": true,
+        "puedeCorregirTurnoCerrado": true
+      },
+      "anulacion": {
+        "anulada": false,
+        "fecha": null,
+        "usuario": null,
+        "motivo": null,
+        "transferenciaId": null,
+        "puedeAnular": true
+      }
+    }
+  },
+  "credito": {
+    "ok": true,
+    "permisos": {
+      "verCostos": true
+    },
+    "venta": {
+      "id": 10524,
+      "numero": 2,
+      "fecha": "2026-12-03T10:48:32.416Z",
+      "formaPago": "credito",
+      "esFiado": false,
+      "estado": "cobrado",
+      "cliente": null,
+      "vendedor": {
+        "id": 22,
+        "nombre": "Casiano"
+      },
+      "local": {
+        "id": 35,
+        "nombre": "ci-vervta-local",
+        "esDeposito": false
+      },
+      "totales": {
+        "subtotal": "6600.00",
+        "descuento": "0.00",
+        "total": "7260.00",
+        "comisionBancaria": "435.60",
+        "netoRecibido": "6824.40",
+        "comisionPendiente": false,
+        "costoTotal": "4400.00",
+        "gananciaBruta": "2200.00",
+        "gananciaNeta": "2424.40"
+      },
+      "cuenta": {
+        "subtotal": 6600,
+        "descuento": 0,
+        "recargo": 660,
+        "total": 7260,
+        "comision": 435.6,
+        "neto": 6824.4,
+        "costo": 4400,
+        "ganancia": 2424.4
+      },
+      "detalles": [
+        {
+          "id": 22902,
+          "nombre": "Yerba 1 kg",
+          "cantidad": 1,
+          "precio": "4200.00",
+          "subtotal": "4200.00",
+          "deposito": {
+            "esDeposito": false,
+            "modo": null,
+            "factorPack": 1,
+            "cantidadStock": "1.000",
+            "unidadMedida": "unidad",
+            "modoVentaDeposito": "PESO",
+            "modoEnvio": null
+          },
+          "esServicio": false,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "recargoServicioImporte": null,
+          "precioCosto": "3000.00",
+          "ganancia": "1200.00",
+          "margen": "28.6",
+          "tipoPrecioAplicado": "PRECIO_VENTA",
+          "margenAplicado": null,
+          "gananciaReal": 1342.8,
+          "margenReal": 29.06493506493507
+        },
+        {
+          "id": 22903,
+          "nombre": "Galletitas",
+          "cantidad": 2,
+          "precio": "1200.00",
+          "subtotal": "2400.00",
+          "deposito": {
+            "esDeposito": false,
+            "modo": null,
+            "factorPack": 1,
+            "cantidadStock": "2.000",
+            "unidadMedida": "unidad",
+            "modoVentaDeposito": "PESO",
+            "modoEnvio": null
+          },
+          "esServicio": false,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "recargoServicioImporte": null,
+          "precioCosto": "700.00",
+          "ganancia": "1000.00",
+          "margen": "41.7",
+          "tipoPrecioAplicado": "PRECIO_VENTA",
+          "margenAplicado": null,
+          "gananciaReal": 1081.6,
+          "margenReal": 40.96969696969697
+        }
+      ],
+      "pagos": [
+        {
+          "medio": "CREDITO",
+          "label": "Crédito",
+          "monto": "7260.00"
+        }
+      ],
+      "pagoDividido": false,
+      "correccion": {
+        "version": 0,
+        "corregida": false,
+        "ultimaCorreccion": null,
+        "observaciones": null,
+        "referenciaInterna": null,
+        "diasTranscurridos": 0,
+        "diasRestantes": 30,
+        "dentroDeVentana": true,
+        "puedeCorregirSimple": true,
+        "puedeCorregirCompleta": true,
+        "motivoCompletaDeshabilitada": null,
+        "turnoAbierto": true,
+        "puedeCorregirTurnoCerrado": true
+      },
+      "anulacion": {
+        "anulada": false,
+        "fecha": null,
+        "usuario": null,
+        "motivo": null,
+        "transferenciaId": null,
+        "puedeAnular": true
+      }
+    }
+  },
+  "descuento": {
+    "ok": true,
+    "permisos": {
+      "verCostos": true
+    },
+    "venta": {
+      "id": 10525,
+      "numero": 3,
+      "fecha": "2026-12-03T10:48:32.478Z",
+      "formaPago": "efectivo",
+      "esFiado": false,
+      "estado": "cobrado",
+      "cliente": null,
+      "vendedor": {
+        "id": 22,
+        "nombre": "Casiano"
+      },
+      "local": {
+        "id": 35,
+        "nombre": "ci-vervta-local",
+        "esDeposito": false
+      },
+      "totales": {
+        "subtotal": "9500.00",
+        "descuento": "500.00",
+        "total": "9000.00",
+        "comisionBancaria": "0.00",
+        "netoRecibido": "9000.00",
+        "comisionPendiente": false,
+        "costoTotal": "7998.00",
+        "gananciaBruta": "1002.00",
+        "gananciaNeta": "1002.00"
+      },
+      "cuenta": {
+        "subtotal": 9500,
+        "descuento": 500,
+        "recargo": 0,
+        "total": 9000,
+        "comision": 0,
+        "neto": 9000,
+        "costo": 7998,
+        "ganancia": 1002
+      },
+      "detalles": [
+        {
+          "id": 22904,
+          "nombre": "Chester 20 común",
+          "cantidad": 1,
+          "precio": "5300.00",
+          "subtotal": "5300.00",
+          "deposito": {
+            "esDeposito": false,
+            "modo": null,
+            "factorPack": 1,
+            "cantidadStock": "1.000",
+            "unidadMedida": "unidad",
+            "modoVentaDeposito": "PESO",
+            "modoEnvio": null
+          },
+          "esServicio": false,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "recargoServicioImporte": null,
+          "precioCosto": "4998.00",
+          "ganancia": "302.00",
+          "margen": "5.7",
+          "tipoPrecioAplicado": "PRECIO_VENTA",
+          "margenAplicado": null,
+          "gananciaReal": 23.05,
+          "margenReal": 0.4591194968553487
+        },
+        {
+          "id": 22905,
+          "nombre": "Yerba 1 kg",
+          "cantidad": 1,
+          "precio": "4200.00",
+          "subtotal": "4200.00",
+          "deposito": {
+            "esDeposito": false,
+            "modo": null,
+            "factorPack": 1,
+            "cantidadStock": "1.000",
+            "unidadMedida": "unidad",
+            "modoVentaDeposito": "PESO",
+            "modoEnvio": null
+          },
+          "esServicio": false,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "recargoServicioImporte": null,
+          "precioCosto": "3000.00",
+          "ganancia": "1200.00",
+          "margen": "28.6",
+          "tipoPrecioAplicado": "PRECIO_VENTA",
+          "margenAplicado": null,
+          "gananciaReal": 978.95,
+          "margenReal": 24.6031746031746
+        }
+      ],
+      "pagos": [
+        {
+          "medio": "EFECTIVO",
+          "label": "Efectivo",
+          "monto": "9000.00"
+        }
+      ],
+      "pagoDividido": false,
+      "correccion": {
+        "version": 0,
+        "corregida": false,
+        "ultimaCorreccion": null,
+        "observaciones": null,
+        "referenciaInterna": null,
+        "diasTranscurridos": 0,
+        "diasRestantes": 30,
+        "dentroDeVentana": true,
+        "puedeCorregirSimple": true,
+        "puedeCorregirCompleta": true,
+        "motivoCompletaDeshabilitada": null,
+        "turnoAbierto": true,
+        "puedeCorregirTurnoCerrado": true
+      },
+      "anulacion": {
+        "anulada": false,
+        "fecha": null,
+        "usuario": null,
+        "motivo": null,
+        "transferenciaId": null,
+        "puedeAnular": true
+      }
+    }
+  },
+  "corregida": {
+    "ok": true,
+    "permisos": {
+      "verCostos": true
+    },
+    "venta": {
+      "id": 10526,
+      "numero": 4,
+      "fecha": "2026-12-03T10:48:32.538Z",
+      "formaPago": "mercadopago",
+      "esFiado": false,
+      "estado": "cobrado",
+      "cliente": null,
+      "vendedor": {
+        "id": 22,
+        "nombre": "Casiano"
+      },
+      "local": {
+        "id": 35,
+        "nombre": "ci-vervta-local",
+        "esDeposito": false
+      },
+      "totales": {
+        "subtotal": "4700.00",
+        "descuento": "0.00",
+        "total": "4700.00",
+        "comisionBancaria": "188.00",
+        "netoRecibido": "4512.00",
+        "comisionPendiente": false,
+        "costoTotal": "3300.00",
+        "gananciaBruta": "1400.00",
+        "gananciaNeta": "1212.00"
+      },
+      "cuenta": {
+        "subtotal": 4700,
+        "descuento": 0,
+        "recargo": 0,
+        "total": 4700,
+        "comision": 188,
+        "neto": 4512,
+        "costo": 3300,
+        "ganancia": 1212
+      },
+      "detalles": [
+        {
+          "id": 22909,
+          "nombre": "Coca-Cola 2,25 L",
+          "cantidad": 1,
+          "precio": "3500.00",
+          "subtotal": "3500.00",
+          "deposito": {
+            "esDeposito": false,
+            "modo": null,
+            "factorPack": 1,
+            "cantidadStock": "1.000",
+            "unidadMedida": "unidad",
+            "modoVentaDeposito": "PESO",
+            "modoEnvio": null
+          },
+          "esServicio": false,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "recargoServicioImporte": null,
+          "precioCosto": "2600.00",
+          "ganancia": "900.00",
+          "margen": "25.7",
+          "tipoPrecioAplicado": "PRECIO_VENTA",
+          "margenAplicado": null,
+          "gananciaReal": 760,
+          "margenReal": 21.714285714285715
+        },
+        {
+          "id": 22910,
+          "nombre": "Galletitas",
+          "cantidad": 1,
+          "precio": "1200.00",
+          "subtotal": "1200.00",
+          "deposito": {
+            "esDeposito": false,
+            "modo": null,
+            "factorPack": 1,
+            "cantidadStock": "1.000",
+            "unidadMedida": "unidad",
+            "modoVentaDeposito": "PESO",
+            "modoEnvio": null
+          },
+          "esServicio": false,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "recargoServicioImporte": null,
+          "precioCosto": "700.00",
+          "ganancia": "500.00",
+          "margen": "41.7",
+          "tipoPrecioAplicado": "PRECIO_VENTA",
+          "margenAplicado": null,
+          "gananciaReal": 452,
+          "margenReal": 37.666666666666664
+        }
+      ],
+      "pagos": [
+        {
+          "medio": "MERCADOPAGO",
+          "label": "Mercado Pago",
+          "monto": "4700.00"
+        }
+      ],
+      "pagoDividido": false,
+      "correccion": {
+        "version": 1,
+        "corregida": true,
+        "ultimaCorreccion": {
+          "id": 13,
+          "tipo": "COMPLETA",
+          "motivo": "se cobró una de más",
+          "fecha": "2026-12-03T10:48:32.674Z",
+          "usuario": "Casiano",
+          "versionAntes": 0,
+          "versionDespues": 1
+        },
+        "observaciones": null,
+        "referenciaInterna": null,
+        "diasTranscurridos": 0,
+        "diasRestantes": 30,
+        "dentroDeVentana": true,
+        "puedeCorregirSimple": true,
+        "puedeCorregirCompleta": true,
+        "motivoCompletaDeshabilitada": null,
+        "turnoAbierto": true,
+        "puedeCorregirTurnoCerrado": true
+      },
+      "anulacion": {
+        "anulada": false,
+        "fecha": null,
+        "usuario": null,
+        "motivo": null,
+        "transferenciaId": null,
+        "puedeAnular": true
+      }
+    }
+  },
+  "anulada": {
+    "ok": true,
+    "permisos": {
+      "verCostos": true
+    },
+    "venta": {
+      "id": 10527,
+      "numero": 5,
+      "fecha": "2026-12-03T10:48:32.586Z",
+      "formaPago": "efectivo",
+      "esFiado": false,
+      "estado": "cobrado",
+      "cliente": null,
+      "vendedor": {
+        "id": 22,
+        "nombre": "Casiano"
+      },
+      "local": {
+        "id": 35,
+        "nombre": "ci-vervta-local",
+        "esDeposito": false
+      },
+      "totales": {
+        "subtotal": "1200.00",
+        "descuento": "0.00",
+        "total": "1200.00",
+        "comisionBancaria": "0.00",
+        "netoRecibido": "1200.00",
+        "comisionPendiente": false,
+        "costoTotal": "700.00",
+        "gananciaBruta": "500.00",
+        "gananciaNeta": "500.00"
+      },
+      "cuenta": {
+        "subtotal": 1200,
+        "descuento": 0,
+        "recargo": 0,
+        "total": 1200,
+        "comision": 0,
+        "neto": 1200,
+        "costo": 700,
+        "ganancia": 500
+      },
+      "detalles": [
+        {
+          "id": 22907,
+          "nombre": "Galletitas",
+          "cantidad": 1,
+          "precio": "1200.00",
+          "subtotal": "1200.00",
+          "deposito": {
+            "esDeposito": false,
+            "modo": null,
+            "factorPack": 1,
+            "cantidadStock": "1.000",
+            "unidadMedida": "unidad",
+            "modoVentaDeposito": "PESO",
+            "modoEnvio": null
+          },
+          "esServicio": false,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "recargoServicioImporte": null,
+          "precioCosto": "700.00",
+          "ganancia": "500.00",
+          "margen": "41.7",
+          "tipoPrecioAplicado": "PRECIO_VENTA",
+          "margenAplicado": null,
+          "gananciaReal": 500,
+          "margenReal": 41.66666666666667
+        }
+      ],
+      "pagos": [
+        {
+          "medio": "EFECTIVO",
+          "label": "Efectivo",
+          "monto": "1200.00"
+        }
+      ],
+      "pagoDividido": false,
+      "correccion": {
+        "version": 1,
+        "corregida": false,
+        "ultimaCorreccion": null,
+        "observaciones": null,
+        "referenciaInterna": null,
+        "diasTranscurridos": 0,
+        "diasRestantes": 30,
+        "dentroDeVentana": true,
+        "puedeCorregirSimple": true,
+        "puedeCorregirCompleta": true,
+        "motivoCompletaDeshabilitada": null,
+        "turnoAbierto": true,
+        "puedeCorregirTurnoCerrado": true
+      },
+      "anulacion": {
+        "anulada": true,
+        "fecha": "2026-12-03T10:48:32.709Z",
+        "usuario": "Casiano",
+        "motivo": "el cliente se arrepintió",
+        "transferenciaId": null,
+        "puedeAnular": false
+      }
+    }
+  },
+  "simplecredito": {
+    "ok": true,
+    "permisos": {
+      "verCostos": true
+    },
+    "venta": {
+      "id": 10528,
+      "numero": 6,
+      "fecha": "2026-12-03T10:48:32.628Z",
+      "formaPago": "credito",
+      "esFiado": false,
+      "estado": "cobrado",
+      "cliente": null,
+      "vendedor": {
+        "id": 22,
+        "nombre": "Casiano"
+      },
+      "local": {
+        "id": 35,
+        "nombre": "ci-vervta-local",
+        "esDeposito": false
+      },
+      "totales": {
+        "subtotal": "5300.00",
+        "descuento": "0.00",
+        "total": "5830.00",
+        "comisionBancaria": "349.80",
+        "netoRecibido": "5480.20",
+        "comisionPendiente": false,
+        "costoTotal": "4998.00",
+        "gananciaBruta": "302.00",
+        "gananciaNeta": "482.20"
+      },
+      "cuenta": {
+        "subtotal": 5300,
+        "descuento": 0,
+        "recargo": 530,
+        "total": 5830,
+        "comision": 349.8,
+        "neto": 5480.2,
+        "costo": 4998,
+        "ganancia": 482.2
+      },
+      "detalles": [
+        {
+          "id": 22908,
+          "nombre": "Chester 20 común",
+          "cantidad": 1,
+          "precio": "5300.00",
+          "subtotal": "5300.00",
+          "deposito": {
+            "esDeposito": false,
+            "modo": null,
+            "factorPack": 1,
+            "cantidadStock": "1.000",
+            "unidadMedida": "unidad",
+            "modoVentaDeposito": "PESO",
+            "modoEnvio": null
+          },
+          "esServicio": false,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "recargoServicioImporte": null,
+          "precioCosto": "4998.00",
+          "ganancia": "302.00",
+          "margen": "5.7",
+          "tipoPrecioAplicado": "PRECIO_VENTA",
+          "margenAplicado": null,
+          "gananciaReal": 482.2,
+          "margenReal": 8.27101200686106
+        }
+      ],
+      "pagos": [
+        {
+          "medio": "CREDITO",
+          "label": "Crédito",
+          "monto": "5830.00"
+        }
+      ],
+      "pagoDividido": false,
+      "correccion": {
+        "version": 1,
+        "corregida": true,
+        "ultimaCorreccion": {
+          "id": 15,
+          "tipo": "SIMPLE",
+          "motivo": "nota",
+          "fecha": "2026-12-03T10:48:32.728Z",
+          "usuario": "Casiano",
+          "versionAntes": 0,
+          "versionDespues": 1
+        },
+        "observaciones": "una nota",
+        "referenciaInterna": null,
+        "diasTranscurridos": 0,
+        "diasRestantes": 30,
+        "dentroDeVentana": true,
+        "puedeCorregirSimple": true,
+        "puedeCorregirCompleta": true,
+        "motivoCompletaDeshabilitada": null,
+        "turnoAbierto": true,
+        "puedeCorregirTurnoCerrado": true
+      },
+      "anulacion": {
+        "anulada": false,
+        "fecha": null,
+        "usuario": null,
+        "motivo": null,
+        "transferenciaId": null,
+        "puedeAnular": true
+      }
+    }
+  }
+}

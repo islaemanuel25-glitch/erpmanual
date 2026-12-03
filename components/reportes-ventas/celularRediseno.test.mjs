@@ -757,7 +757,19 @@ test("volver: el detalle y la corrección completa dejan el aviso de venta modif
   const corregir = sinComentarios(await readFile("app/modulos/reportes-ventas/[ventaId]/corregir/page.jsx", "utf8"));
   // `onCorregido` es por donde terminan la corrección simple y la anulación
   // (`AccionesTicket`); `alCorregir`, la corrección completa.
-  assert.match(detalle, /onCorregido=\{\(\) => \{[^}]*marcarVentaModificada\(ventaId\)/, "el detalle no avisa al corregir o anular");
+  //
+  // Desde el 2026-12-03 la página tiene dos ramas —la computadora y el celular
+  // (`VentaDetalleCelular`)— y las dos usan la MISMA función: se afirma que la
+  // función avisa y que las dos ramas se la pasan a quien corrige y anula. Y
+  // que el detalle del celular se la pasa a los dos paneles, el de corrección
+  // simple y el de anular.
+  assert.match(detalle, /const onCorregido = \(\) => \{[^}]*marcarVentaModificada\(ventaId\)/, "el detalle no avisa al corregir o anular");
+  assert.match(detalle, /<AccionesTicket[^>]*onCorregido=\{onCorregido\}/, "la computadora no le pasa el aviso a las acciones");
+  assert.match(detalle, /<VentaDetalleCelular[^>]*onCorregido=\{onCorregido\}/, "el celular no le pasa el aviso al detalle");
+  const celular = sinComentarios(await readFile("components/reportes-ventas/VentaDetalleCelular.jsx", "utf8"));
+  for (const cual of ["simple", "anular"]) {
+    assert.match(celular, new RegExp(`<PanelDeAccion[^>]*onCorregido=\\{onCorregido\\}[^>]*cual="${cual}"`), `el panel ${cual} del celular no avisa`);
+  }
   assert.match(corregir, /const alCorregir = useCallback\(\(\) => \{[^}]*marcarVentaModificada\(ventaId\)/, "la corrección completa no avisa");
 });
 

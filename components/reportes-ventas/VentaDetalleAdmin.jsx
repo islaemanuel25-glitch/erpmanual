@@ -15,7 +15,9 @@ import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import { comisionEsExacta, TEXTO_PENDIENTE } from "@/lib/pos-ventas/comisionPendiente";
 
 
-const FORMA_PAGO_LABEL = {
+// Lo exportado lo reusa también el detalle del celular (`VentaDetalleCelular`):
+// un solo rótulo por forma de pago, un solo formato de importe.
+export const FORMA_PAGO_LABEL = {
   efectivo: "Efectivo",
   mercadopago: "MercadoPago",
   digital: "Digital",
@@ -35,7 +37,7 @@ const TIPO_PRECIO_LABEL = {
   OVERRIDE_PRODUCTO: "Precio propio",
 };
 
-function fmtMoneda(n) {
+export function fmtMoneda(n) {
   if (n == null) return "—";
   return `$ ${Number(n).toLocaleString("es-AR", {
     minimumFractionDigits: 2,
@@ -43,7 +45,7 @@ function fmtMoneda(n) {
   })}`;
 }
 
-function fmtCantidad(n) {
+export function fmtCantidad(n) {
   const num = Number(n);
   if (!isFinite(num)) return "0";
   if (Number.isInteger(num)) return num.toLocaleString("es-AR");
@@ -64,14 +66,14 @@ function unidadFisica(dep) {
 }
 
 // Escala del precio/costo de la línea: en PACK el importe es por bulto.
-function escalaPrecio(dep) {
+export function escalaPrecio(dep) {
   if (dep?.modo === "PACK") return "por pack";
   if (dep?.modo === "PIEZA") return "por pieza";
   if (dep?.modo === "UNIDAD") return "por unidad";
   return null;
 }
 
-function BadgeModo({ dep }) {
+export function BadgeModo({ dep }) {
   if (!dep?.modo) return null;
   const esPack = dep.modo === "PACK";
   return (
@@ -87,7 +89,7 @@ function BadgeModo({ dep }) {
 }
 
 // "1 pack = N unidades" — solo cuando la línea es un pack real.
-function TextoFactor({ dep }) {
+export function TextoFactor({ dep }) {
   if (dep?.modo !== "PACK" || !(dep.factorPack > 1)) return null;
   return (
     <span className="text-[11px] sunmi-text-muted whitespace-nowrap">
@@ -430,7 +432,7 @@ export default function VentaDetalleAdmin({ venta, permisos }) {
 
 // ── Badges de línea ──────────────────────────────────────────────────────────
 
-function BadgeServicio() {
+export function BadgeServicio() {
   return (
     <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium sunmi-surface-soft sunmi-text-link whitespace-nowrap">
       Servicio
@@ -438,7 +440,7 @@ function BadgeServicio() {
   );
 }
 
-function BadgeTipoPrecio({ tipo }) {
+export function BadgeTipoPrecio({ tipo }) {
   const label = TIPO_PRECIO_LABEL[tipo];
   if (!label) return null;
   return (

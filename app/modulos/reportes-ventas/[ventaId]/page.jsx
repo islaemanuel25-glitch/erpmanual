@@ -14,10 +14,14 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { buildVolverUrl, buildCorregirUrl, parseReturnParams } from "@/lib/reportes-ventas/returnParams";
 import { marcarVentaModificada } from "@/lib/reportes-ventas/memoriaDelReporte";
 import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
+import { useAccionDePagina, useTituloDePagina } from "@/app/context/AccionDePaginaContext";
 import SunmiButton from "@/components/sunmi/SunmiButton";
+import SunmiBackButton from "@/components/sunmi/SunmiBackButton";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import AccionesTicket from "@/components/reportes-ventas/AccionesTicket";
 import VentaDetalleAdmin from "@/components/reportes-ventas/VentaDetalleAdmin";
+import VentaDetalleCelular from "@/components/reportes-ventas/VentaDetalleCelular";
 
 const FALLBACK_VENTAS = "/modulos/reportes-ventas";
 
@@ -105,6 +109,75 @@ export default function VerVentaPage() {
   const tituloVenta = venta ? `Venta #${venta.numero ?? venta.id}` : "Ver venta";
 
   const c = venta?.correccion || {};
+
+  // Debajo de md, el diseño del celular (Figma uKqV9nKnR7pfzNfi6wTWbx, 201:462 y
+  // 205:471): el título "Venta #N" y el volver van en la fila del shell, que no
+  // scrollea con el contenido, como en las demás pantallas. Se registran SOLO
+  // en el celular: en la computadora el slot queda vacío y el título lo sigue
+  // poniendo la ruta. Mientras el ancho no se sabe (`null`), se dibuja la
+  // computadora, como hasta hoy.
+  const celular = useDesdeMd() === false;
+  useTituloDePagina(celular && venta ? tituloVenta : null);
+  useAccionDePagina(
+    () => (celular ? <SunmiBackButton onVolver={volver} /> : null),
+    [celular, volver],
+  );
+
+  const onCorregido = () => {
+    // Corrección simple o anulación: al volver, la lista tiene que
+    // pedir de nuevo (en segundo plano). Ver memoriaDelReporte.js.
+    marcarVentaModificada(ventaId);
+    cargarDetalle();
+  };
+
+  if (celular) {
+    return (
+      <div className="sunmi-bg w-full min-h-full p-2 lg:p-3">
+        <div className="w-full space-y-3">
+          {loading && venta && <div className="text-sm2 sunmi-text-muted">Actualizando…</div>}
+
+          {loading && !venta && (
+            <div className="text-center py-10">
+              <SunmiLoader />
+            </div>
+          )}
+
+          {/* Los mismos errores; el volver ya está en la fila del shell. */}
+          {!venta && error && (
+            <div className="space-y-3">
+              {error.status === 404 ? (
+                <div className="sunmi-state-warning sunmi-text-accent rounded-lg p-4 text-sm">
+                  Venta no encontrada o sin acceso.
+                </div>
+              ) : error.status === 403 ? (
+                <div className="sunmi-state-danger sunmi-text-danger rounded-lg p-4 text-sm">
+                  Acceso denegado.
+                </div>
+              ) : (
+                <div className="sunmi-state-danger sunmi-text-danger rounded-lg p-4 text-sm">
+                  {error.msg || "Ocurrió un error al cargar la venta."}
+                </div>
+              )}
+              {error.status !== 404 && error.status !== 403 && (
+                <SunmiButton color="amber" onClick={cargarDetalle} className="text-sm">
+                  Reintentar
+                </SunmiButton>
+              )}
+            </div>
+          )}
+
+          {venta && (
+            <VentaDetalleCelular
+              venta={venta}
+              permisos={permisos}
+              onCorregido={onCorregido}
+              onCorregirCompleta={() => router.push(corregirUrl)}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     // Mismo patrón de contenedor que POS Ventas y el listado de reportes:
@@ -194,12 +267,7 @@ export default function VerVentaPage() {
           <>
             <AccionesTicket
               venta={venta}
-              onCorregido={() => {
-                // Corrección simple o anulación: al volver, la lista tiene que
-                // pedir de nuevo (en segundo plano). Ver memoriaDelReporte.js.
-                marcarVentaModificada(ventaId);
-                cargarDetalle();
-              }}
+              onCorregido={onCorregido}
               onCorregirCompleta={() => router.push(corregirUrl)}
             />
             <VentaDetalleAdmin venta={venta} permisos={permisos} />
