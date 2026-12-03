@@ -77,6 +77,9 @@ const GENERAL = {
   // Hasta el 2026-12-02 iban a mano y en un orden que el servidor nunca manda
   // (Carga primero con $108.000 por encima de pollo con $254.000).
   ...productosDeLaRuta(),
+  // Hay al menos una venta a un cliente con nombre (Ana Gómez, la de
+  // `por-cliente`): la pantalla ofrece «Por cliente».
+  hayClientes: true,
 };
 
 function productosDeLaRuta() {
@@ -114,6 +117,12 @@ let pedidos = [];
 // ya volvió anulada (lo que pasa después de anularla desde su detalle).
 let demora = 20;
 let venta2Anulada = false;
+// Si el período tiene ventas a clientes con nombre (lo que el reporte dice en
+// `hayClientes`), según los parámetros del pedido.
+let conClientes = () => true;
+// Lo que se le pisa a la tarjeta abierta para el caso de un cliente con más
+// tickets de los que viajan (la ruta manda los 100 más recientes).
+let tarjetaRecortada = {};
 function servidor() {
   globalThis.fetch = async (url) => {
     const u = new URL(url, "http://localhost");
@@ -124,7 +133,7 @@ function servidor() {
     else {
       if (u.pathname.startsWith("/api/reportes-ventas")) pedidos.push({ ruta: u.pathname.replace("/api/reportes-ventas/", ""), ...params });
       await esperar(demora);
-      if (u.pathname.endsWith("/general")) cuerpo = GENERAL;
+      if (u.pathname.endsWith("/general")) cuerpo = { ...GENERAL, hayClientes: conClientes(params) };
       else if (u.pathname.endsWith("/listado")) {
         const filtradas = params.formaPago === "efectivo";
         cuerpo = {
@@ -132,16 +141,25 @@ function servidor() {
           ventas: filtradas ? [venta(9, { formaPago: "efectivo" })] : [venta(3), venta(2, { estado: "fiado", corregida: true, version: 2, anulada: venta2Anulada }), venta(1, { anulada: true })],
           paginacion: { page: Number(params.page), limit: 50, total: filtradas ? 1009 : 1403, totalPaginas: filtradas ? 21 : 29 },
         };
-      } else {
-        // `por-cliente`, con la forma que arma su ruta (ya pasada por JSON):
-        // un cliente con un ticket, para poder abrirlo desde el acordeón.
+      } else if (params.cliente) {
+        // `por-cliente` con `cliente`: la tarjeta abierta, con la forma que
+        // arma `tarjetaDeCliente` (ya pasada por JSON).
         cuerpo = {
-          ok: true, orden: params.orden, truncado: false,
-          clientes: [{
-            clienteId: 5, nombre: "Ana Gómez", documento: null, tickets: 1, totalAcumulado: "9200.00", unidadesTotales: 4,
-            ultimaCompra: "2026-12-02T20:05:00.000Z", pagos: [{ medio: "MERCADOPAGO", label: "Mercado Pago", monto: "9200.00" }],
+          ok: true,
+          cliente: {
+            clienteId: 5, tickets: 1, unidadesTotales: 4,
+            pagos: [{ medio: "MERCADOPAGO", label: "Mercado Pago", monto: "9200.00" }],
             ventas: [{ id: 3, numero: 46883, fecha: "2026-12-02T20:05:00.000Z", total: "9200.00", estado: "cobrado", formaPago: "mercadopago" }],
-          }],
+            ticketsMostrados: 1,
+            ...tarjetaRecortada,
+          },
+        };
+      } else {
+        // `por-cliente`, la lista: solo los totales por cliente (el `groupBy`
+        // de la ruta), sin tickets.
+        cuerpo = {
+          ok: true, orden: params.orden,
+          clientes: [{ clienteId: 5, nombre: "Ana Gómez", documento: null, tickets: 1, totalAcumulado: "9200.00", ultimaCompra: "2026-12-02T20:05:00.000Z" }],
           totales: { clientes: 1, tickets: 1, total: "9200.00" },
         };
       }
@@ -176,6 +194,8 @@ afterEach(async () => {
   try { sessionStorage.clear(); } catch {}
   demora = 20;
   venta2Anulada = false;
+  conClientes = () => true;
+  tarjetaRecortada = {};
 });
 
 // El `sessionStorage` tal como lo dejó «Ver venta», para volver por más de un
@@ -667,6 +687,67 @@ test("volver a «Por cliente»: tampoco pide, y si la venta se modificó recarga
   assert.equal(pedidos.filter((p) => p.ruta === "por-cliente").length, 1, "la vista por cliente pidió dos veces");
   assert.equal(cargas.vio(), false, "mostró el indicador de carga");
   assert.ok(texto(document.body).includes("Ana Gómez"));
+});
+
+// ── «POR CLIENTE» SOLO CON CLIENTES (2026-12-03) ───────────────────────────
+//
+// Hoy se vende solo a consumidor final: la vista por cliente sería un único
+// grupo con todos los tickets. El selector aparece solo si el reporte dice que
+// en el período hubo al menos una venta a un cliente con nombre.
+
+for (const [donde, px] of [["celular", 360], ["computadora", 1366]]) {
+  test(`por cliente (${donde}): sin ventas a clientes no hay selector, y la lista es por venta`, async () => {
+    conClientes = () => false;
+    await montar({ px, busqueda: "?tab=cliente" });
+    assert.ok(!boton("Por cliente") && !boton("Por venta"), "dibujó el selector sin clientes en el período");
+    assert.ok(!pedidos.some((p) => p.ruta === "por-cliente"), "pidió la vista por cliente igual");
+    assert.ok(pedidos.some((p) => p.ruta === "listado"), "no pidió la lista por venta");
+    assert.ok(!texto(document.body).includes("Ana Gómez"));
+    assert.notEqual(new URLSearchParams(window.location.search).get("tab"), "cliente", "la URL quedó en «Por cliente»");
+  });
+
+  test(`por cliente (${donde}): estando ahí, un período sin clientes vuelve solo a «Por venta»`, async () => {
+    await montar({ px });
+    const primero = pedidos.find((p) => p.ruta === "general");
+    conClientes = (p) => p.fechaDesde === primero.fechaDesde && p.fechaHasta === primero.fechaHasta;
+    await tocar(boton("Por cliente"));
+    assert.ok(texto(document.body).includes("Ana Gómez"), "no mostró la vista por cliente");
+    pedidos = [];
+    await tocar(boton("Mes"));
+    assert.ok(!boton("Por cliente"), "el selector quedó en un período sin clientes");
+    assert.ok(!texto(document.body).includes("Ana Gómez"), "siguió en «Por cliente»");
+    assert.ok(pedidos.some((p) => p.ruta === "listado"), "no pidió la lista por venta del período nuevo");
+    assert.notEqual(new URLSearchParams(window.location.search).get("tab"), "cliente");
+  });
+}
+
+test("por cliente: los tickets se piden recién al abrir la tarjeta, y una sola vez", async () => {
+  await montar();
+  await tocar(boton("Por cliente"));
+  assert.deepEqual(pedidos.filter((p) => p.ruta === "por-cliente").map((p) => p.cliente), [undefined], "la lista pidió tickets");
+  assert.ok(!document.querySelector("[data-tarjeta-cliente]"));
+  const cabecera = () => botones().find((b) => texto(b).includes("Ana Gómez"));
+  await tocar(cabecera());
+  const deTarjeta = () => pedidos.filter((p) => p.ruta === "por-cliente" && p.cliente);
+  assert.deepEqual(deTarjeta().map((p) => p.cliente), ["5"], "abrir la tarjeta no pidió sus tickets");
+  assert.equal(deTarjeta()[0].fechaDesde, pedidos[0].fechaDesde, "la tarjeta pidió otro período");
+  const tarjeta = texto(document.querySelector('[data-tarjeta-cliente="c:5"]'));
+  assert.ok(tarjeta.includes("#46883") && tarjeta.includes("Mercado Pago") && tarjeta.includes("4 u"), "la tarjeta no mostró lo que mandó la ruta");
+  assert.ok(!document.querySelector("[data-tickets-recortados]"), "avisó un recorte que no hubo");
+  // Cerrar y volver a abrir no vuelve a pedir.
+  await tocar(cabecera());
+  await tocar(cabecera());
+  assert.equal(deTarjeta().length, 1, "volver a abrir la tarjeta pidió de nuevo");
+});
+
+test("por cliente: si viajan menos tickets de los que tiene, la tarjeta lo dice", async () => {
+  tarjetaRecortada = { tickets: 3120, ticketsMostrados: 1 };
+  await montar();
+  await tocar(boton("Por cliente"));
+  await tocar(botones().find((b) => texto(b).includes("Ana Gómez")));
+  const aviso = document.querySelector("[data-tickets-recortados]");
+  assert.ok(aviso, "no avisó que se muestran solo los más recientes");
+  assert.equal(texto(aviso), "Se muestran los 1 más recientes de 3120.");
 });
 
 test("volver: el detalle y la corrección completa dejan el aviso de venta modificada al terminar bien", async () => {

@@ -73,10 +73,14 @@ async function run() {
 
   ok("Ana: 2 tickets", anaG.tickets === 2);
   ok("Ana: total 1500", Number(anaG.totalAcumulado) === 1500);
-  ok("Ana: unidades 3", Number(anaG.unidadesTotales) === 3);
-  const efe = anaG.pagos.find((p) => p.medio === "EFECTIVO"); const deb = anaG.pagos.find((p) => p.medio === "DEBITO");
+  // Desde el 2026-12-03 la lista trae solo totales; unidades, pagos y tickets
+  // se piden al abrir la tarjeta (`cliente=<id>`).
+  ok("la lista no trae tickets", anaG.ventas === undefined);
+  const tAna = (await get(`/api/reportes-ventas/por-cliente?${q}&cliente=${S.ana}`, ck)).j?.cliente;
+  ok("Ana: unidades 3", Number(tAna?.unidadesTotales) === 3);
+  const efe = tAna?.pagos.find((p) => p.medio === "EFECTIVO"); const deb = tAna?.pagos.find((p) => p.medio === "DEBITO");
   ok("Ana: desglose pagos EFECTIVO 1000 + DEBITO 500", Number(efe?.monto) === 1000 && Number(deb?.monto) === 500);
-  ok("Ana: acordeón con 2 ventas originales", Array.isArray(anaG.ventas) && anaG.ventas.length === 2);
+  ok("Ana: acordeón con 2 ventas originales", Array.isArray(tAna?.ventas) && tAna.ventas.length === 2 && tAna.ticketsMostrados === 2);
   ok("Consumidor final: 2 tickets, total 150", cfG.tickets === 2 && Number(cfG.totalAcumulado) === 150);
 
   // 2) orden total_desc correcto: Beto(3000) > Ana(1500) > Ana2(200) > CF(150)

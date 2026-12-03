@@ -68,6 +68,9 @@ const general = (cantidadVentas) => ({
   resumen: { cantidadVentas, totalBruto: "1000.00", totalDescuentos: "0.00", totalComisiones: "0.00", totalNeto: "1000.00", totalCostos: "500.00", gananciaNeta: "500.00", estadoFinanciero: null },
   desglosePago: [],
   topProductos: [],
+  // Las ventas del listado de abajo tienen cliente con nombre: hay pestaña
+  // «Por cliente».
+  hayClientes: true,
 });
 
 /**
@@ -93,7 +96,7 @@ function servidor(responder = null) {
       if (!cuerpo) {
         if (u.pathname.endsWith("/general")) cuerpo = general(7);
         else if (u.pathname.endsWith("/listado")) cuerpo = { ok: true, ventas: [venta(1), venta(2), venta(3)], paginacion: { page: Number(params.page), limit: 50, total: 120, totalPaginas: 3 } };
-        else cuerpo = { ok: true, clientes: [], totales: null };
+        else cuerpo = { ok: true, orden: params.orden, clientes: [], totales: { clientes: 0, tickets: 0, total: "0.00" } };
       }
     }
     return { ok: true, status: 200, json: async () => cuerpo };

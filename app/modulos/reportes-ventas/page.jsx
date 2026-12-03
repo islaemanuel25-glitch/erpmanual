@@ -262,6 +262,13 @@ export default function ReportesVentasPage() {
     }
   }, [vista, pageVentas, fechaDesde, fechaHasta, localId, formaPago, estadoPeriodo.unidad, estadoPeriodo.desplazamiento, formaLista, ordenProductos]);
 
+  // En un período sin ventas a clientes con nombre no hay "Por cliente": si se
+  // estaba ahí, se vuelve solo a "Por venta" (y la URL con él). Se mira recién
+  // con el reporte cargado: mientras carga no se sabe.
+  useEffect(() => {
+    if (reporte && reporte.hayClientes !== true && vista === "cliente") setVista("venta");
+  }, [reporte, vista]);
+
   // Restauración de scroll ACOTADA: solo si venimos de "Ver venta" (hay marca) y
   // la pestaña coincide. Se espera a que haya QUÉ mostrar —el listado en "Por
   // venta", el reporte en "Por cliente"— y recién ahí se consume la marca. Antes
@@ -457,6 +464,11 @@ export default function ReportesVentasPage() {
   if (!esAdminR && !permisosR.includes("reportes.ver")) return <SinPermisos />;
 
   const r = reporte?.resumen;
+  // "Por cliente" se ofrece solo si en el período hay ventas a clientes con
+  // nombre (lo dice el reporte). Si no, la lista es por venta aunque la URL
+  // diga otra cosa; el efecto de arriba deja también el estado en "venta".
+  const conClientes = reporte?.hayClientes === true;
+  const verPorCliente = vista === "cliente" && conClientes;
 
   return (
     // Mismo patrón de contenedor que POS Ventas: ancho completo del área útil y
@@ -521,16 +533,18 @@ export default function ReportesVentasPage() {
                 title="Ventas del período"
                 subtitle={paginacion ? `${paginacion.total} venta${paginacion.total === 1 ? "" : "s"}` : null}
               />
-              <SunmiSelectorDeOpciones
-                opciones={VISTAS}
-                valor={vista}
-                onCambiar={setVista}
-                etiqueta="Ver las ventas"
-                tamano="compacto"
-              />
+              {conClientes && (
+                <SunmiSelectorDeOpciones
+                  opciones={VISTAS}
+                  valor={vista}
+                  onCambiar={setVista}
+                  etiqueta="Ver las ventas"
+                  tamano="compacto"
+                />
+              )}
             </div>
 
-            {vista === "cliente" && (
+            {verPorCliente && (
               <SunmiCard>
                 <ReporteVentasPorCliente
                   filtros={filtrosVigentes}
@@ -542,7 +556,7 @@ export default function ReportesVentasPage() {
               </SunmiCard>
             )}
 
-            {vista === "venta" && (
+            {!verPorCliente && (
               <>
                 {/* Los chips filtran SOLO la lista: el resumen y el desglose de
                     arriba son siempre de todas las formas de pago. */}
@@ -660,7 +674,8 @@ export default function ReportesVentasPage() {
                 title="Ventas del período"
                 subtitle={paginacion ? `${paginacion.total} venta${paginacion.total === 1 ? "" : "s"}` : null}
               />
-              {/* Tabs segmentadas con estado activo claro */}
+              {/* Tabs segmentadas con estado activo claro. Solo si hay clientes. */}
+              {conClientes && (
               <div className="inline-flex p-0.5 rounded-lg sunmi-surface-soft sunmi-border shrink-0">
                 <button
                   type="button"
@@ -677,10 +692,11 @@ export default function ReportesVentasPage() {
                   Por cliente
                 </button>
               </div>
+              )}
             </div>
 
             <SunmiCard>
-              {vista === "cliente" && (
+              {verPorCliente && (
                 <ReporteVentasPorCliente
                   filtros={filtrosVigentes}
                   onVerTicket={(id) => irADetalle(id, "cliente")}
@@ -690,7 +706,7 @@ export default function ReportesVentasPage() {
                 />
               )}
 
-              {vista === "venta" && (<>
+              {!verPorCliente && (<>
                 {loadingListado && (
                   <div className="text-center py-8"><SunmiLoader /></div>
                 )}

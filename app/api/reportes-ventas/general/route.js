@@ -115,6 +115,9 @@ export async function GET(req) {
         // Lo que explica una pérdida: `porQuePerdio.js` dice qué lee de cada uno.
         fecha: true,
         recargoPagoMedio: true,
+        // Si alguna se le vendió a un cliente con nombre: decide si la
+        // pantalla ofrece la vista "Por cliente".
+        clienteId: true,
         detalles: {
           select: {
             nombre: true,
@@ -184,6 +187,10 @@ export async function GET(req) {
         estadoFinanciero,
       },
       desglosePago: desglosarPorMedio(ventas),
+      // La vista "Por cliente" solo sirve si hay al menos una venta a un
+      // cliente que no sea consumidor final (2026-12-03): con todo a
+      // consumidor final es un solo grupo con todos los tickets.
+      hayClientes: ventas.some((v) => v.clienteId != null),
       topProductos,
       productosPorOrden,
     });
