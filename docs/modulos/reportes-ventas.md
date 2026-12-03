@@ -24,7 +24,7 @@ Todo el flujo son **páginas navegables reales**: no hay modales grandes ni over
 - Desglose por forma de pago (tabla)
 - Ventas del período con dos vistas en tabs segmentadas:
   - **Por venta**: tabla en desktop (cliente protagonista y ticket como referencia secundaria, local + cajero, ítems, forma de pago, estado, total) y cards en móvil. Paginación de 50
-  - **Por cliente**: acordeón por cliente con total acumulado, tickets, unidades y última compra; al expandir muestra el desglose de pagos y el sublistado de tickets
+  - **Por cliente**: acordeón por cliente con total acumulado, tickets y última compra; al expandir pide y muestra las unidades, el desglose de pagos y los tickets. Ver "La vista Por cliente" más abajo.
 - Productos más vendidos con margen coloreado por tramo
 - Badges de estado (Cobrado / Pendiente) y de venta corregida con su versión
 
@@ -82,6 +82,13 @@ La ganancia neta del resumen es la suma de `Venta.gananciaNeta`. Al crear una ve
 - Cambiar de período, de chip o de página pide como siempre.
 - **Cuánto pesa cada pedido** (2026-12-03, Postgres local, un día de caja sembrado por `pos-ventas/crear`, 60 productos y 12 debajo del costo; script `erpazul-fixtures-dev/reportes-medir-pedidos.mjs`): con 600 ventas, `general` 91 ms de mediana, `listado` 7 ms, `por-cliente` 23 ms; con 4.000 ventas, `general` 560 ms, `listado` 10 ms, `por-cliente` 171 ms y 474 KB de respuesta. El peso de `general` es la consulta que trae todas las ventas del período con sus líneas (488 ms de los 560); la del Libro de Costos son 4,5 ms. `general` crece con el período: es la que hay que achicar si hace falta. *(verificado ejecutando)*
 
+### La vista "Por cliente" (2026-12-03)
+- **Solo aparece si hay clientes.** El selector "Por venta / Por cliente" se dibuja únicamente si en el período hubo al menos una venta a un cliente con nombre (`clienteId` no nulo). El dato viaja en el reporte que ya se pide, `general`, como `hayClientes`: no hay pedido extra. Sin clientes queda la lista por venta, y si se estaba en "Por cliente" y se cambia a un período sin clientes, se vuelve solo a "Por venta" (y la URL con él). Celular y computadora. *(verificado en `celularRediseno.test.mjs` y contra Postgres)*
+- **Hasta el 2026-12-03 cortaba en 5000 ventas sin avisar.** La ruta `por-cliente` traía las ventas con `take: 5000` (`MAX_VENTAS`) y las agrupaba en JS; devolvía `truncado`, pero la pantalla no lo leía. Con 11.396 ventas mostraba "5000 tickets" y un total parcial. Además filtraba la forma de pago por la columna `formaPago`, no por los pagos como el resumen.
+- **Ahora cuenta y suma todas.** Las ventas son las mismas que las del resumen (`whereVentasDelPeriodo`), los totales por cliente se calculan en la base (`groupBy` por `clienteId`) sin tope, y el total de la vista es el total bruto del resumen para el mismo período y la misma forma de pago. *(verificado contra Postgres con 5.200 ventas sembradas por la caja: 5.200 tickets y el mismo total que el resumen, también filtrando por efectivo y por débito; con el tope de 5000 puesto a propósito, el arnés da rojo)*
+- **Los tickets se piden al abrir la tarjeta**, con `?cliente=<id>` (o `cf` para consumidor final): unidades y pagos de todas sus ventas del período, y sus 100 tickets más recientes (`LIMITE_TICKETS`). Si tiene más, la tarjeta lo dice ("Se muestran los 100 más recientes de N"). Lo pedido queda guardado mientras no cambien los filtros. Medido con 5.200 ventas: la lista 18 a 22 ms, la tarjeta de consumidor final (5.070 tickets) 170 a 180 ms. *(verificado ejecutando; script `erpazul-fixtures-dev/reportes-por-cliente.mjs`)*
+- El rediseño de la vista (Figma, frame `197:456`) queda pendiente en [docs/roadmap/README.md](../roadmap/README.md).
+
 ## Comprobante de venta (PDF y Compartir)
 
 El detalle de ventas reutiliza el **generador compartido de comprobantes ubicado en `lib/pos-ventas`**: `generarTicketPDF.js` (las acciones PDF y Compartir entran las dos por ahí, así que el archivo descargado y el compartido son el mismo documento) y `presentacionLinea.js` (etiqueta de presentación y formato de cantidad). La implementación — flujo medir → planificar → dibujar, paginación, columnas, presentaciones Pack xN / Caja xN / Kg / Pieza / Unidad / Servicio, regla contra la página huérfana de totales y encabezado — está documentada en [pos-ventas.md](pos-ventas.md), no se duplica acá.
@@ -114,9 +121,9 @@ En **Corregir venta** la tabla de líneas muestra sus 9 columnas (producto con e
 ## APIs
 
 ### Endpoints
-- `GET /api/reportes-ventas/general` — resumen, desglose por forma de pago y top productos
+- `GET /api/reportes-ventas/general` — resumen, desglose por forma de pago, top productos y `hayClientes` (si hubo ventas a clientes con nombre)
 - `GET /api/reportes-ventas/listado` — listado paginado venta por venta
-- `GET /api/reportes-ventas/por-cliente` — ventas agrupadas por cliente
+- `GET /api/reportes-ventas/por-cliente` — totales por cliente del período, calculados en la base; con `cliente=<id|cf>`, la tarjeta de un cliente (unidades, pagos y sus 100 tickets más recientes)
 - `GET /api/reportes-ventas/detalle/[id]` — detalle completo de una venta, con flags de corrección y el descriptor `deposito` por línea
 
 ### Consume

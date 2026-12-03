@@ -28,6 +28,15 @@ Relevado sobre `d20afa98e9edece663fb3dda694d3c99783ab788` — 2026-08-10.
   [rediseno-transferencias-movil.md](rediseno-transferencias-movil.md). Incluye una
   migración **commiteada y aplicada solo en la base de pruebas**:
   `20260913120000_acuerdo_deposito_local`.
+- **Rediseño de la vista "Por cliente" de Reportes de ventas**, para cuando haya
+  clientes con cuenta. Diseño en Figma, archivo `uKqV9nKnR7pfzNfi6wTWbx`,
+  **frame `197:456`**. Decidido por Emanuel el 2026-12-03 que NO se hace todavía:
+  hoy vende solo a consumidor final, así que la vista sería un único grupo con
+  todos los tickets, y por eso la pestaña se oculta en los períodos sin ventas a
+  clientes con nombre. Lo que ya está y el rediseño puede usar: los totales por
+  cliente salen de la base (`groupBy`) sin tope, y los tickets de un cliente se
+  piden al abrir su tarjeta (`?cliente=<id|cf>`, los 100 más recientes y cuántos
+  son). *(documentado; el frame no se abrió en esta tanda)*
 - **Limpiar las columnas muertas de `ImportacionListaFila`.** El propio schema
   dice que `unidadesConfirmadas` y `factorConfirmado` "se eliminan en una
   migración de limpieza" (`prisma/schema.prisma:2490-2493`).
