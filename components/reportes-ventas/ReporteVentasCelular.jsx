@@ -20,8 +20,8 @@
 // Ningún número. Todo lo que se muestra llega del servidor tal cual —el resumen
 // y el desglose de `/api/reportes-ventas/general`, la lista de
 // `/api/reportes-ventas/listado`—, y lo único que se calcula acá es la parte de
-// lo vendido de cada forma de pago (su total sobre el total bruto) y el margen
-// de cada producto, con la misma fórmula que la tabla de computadora.
+// lo vendido de cada forma de pago (su total sobre el total bruto). El margen
+// de cada producto también llega hecho (2026-12-02).
 
 import { Banknote, CreditCard, Package, Scissors, ShoppingCart, Smartphone, TrendingUp, Wallet } from "lucide-react";
 
@@ -35,7 +35,10 @@ import SunmiBarraDeProgreso from "@/components/sunmi/SunmiBarraDeProgreso";
 import SunmiSeparator from "@/components/sunmi/SunmiSeparator";
 import SunmiInsignia from "@/components/sunmi/SunmiInsignia";
 import SunmiButton from "@/components/sunmi/SunmiButton";
+import SunmiChipsFiltro from "@/components/sunmi/SunmiChipsFiltro";
+import SunmiVacio from "@/components/sunmi/SunmiVacio";
 import { fechaCortaAR, horaAR } from "@/lib/fechas/formatearFechaHora";
+import { ORDEN_PRODUCTOS } from "@/lib/reportes-ventas/rentabilidadProductos";
 
 const money = (n) =>
   `$ ${Number(n).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -181,11 +184,46 @@ export function TarjetaVentaCelular({ venta: v, onVer }) {
   );
 }
 
-// ── 6 · PRODUCTOS MÁS VENDIDOS ──────────────────────────────────────────────
+// ── 6 · PRODUCTOS ───────────────────────────────────────────────────────────
 
-/** El margen de un producto, con la misma fórmula que la tabla de computadora. */
+/**
+ * El margen de un producto: el que manda el servidor, ganancia sobre lo cobrado
+ * (`lib/reportes-ventas/rentabilidadProductos.js`). Es el mismo número que la
+ * tabla de computadora. Sin nada cobrado, cero.
+ */
 export function margenDeProducto(item) {
-  return item.totalVenta > 0 ? (item.ganancia / item.totalVenta) * 100 : 0;
+  return item.margen != null ? item.margen : 0;
+}
+
+/** Los tres chips del selector, con el texto del frame 183:454. */
+export const CHIPS_DE_PRODUCTOS = Object.freeze([
+  { clave: ORDEN_PRODUCTOS.VENDIDOS, texto: "Más vendidos" },
+  { clave: ORDEN_PRODUCTOS.MENOS_MARGEN, texto: "Menos margen" },
+  { clave: ORDEN_PRODUCTOS.MAS_MARGEN, texto: "Más margen" },
+]);
+
+/**
+ * Qué se está viendo y cómo está ordenado. El de más vendidos es el del frame;
+ * los de margen dicen además a quiénes dejan afuera.
+ */
+export const SUBTITULOS_DE_PRODUCTOS = Object.freeze({
+  [ORDEN_PRODUCTOS.VENDIDOS]: "los 20 que más vendiste en plata, de mayor a menor",
+  [ORDEN_PRODUCTOS.MENOS_MARGEN]:
+    "los 20 con menos margen, de menor a mayor: primero los que dejan pérdida. No cuenta los vendidos en una sola venta",
+  [ORDEN_PRODUCTOS.MAS_MARGEN]:
+    "los 20 con más margen, de mayor a menor. No cuenta los vendidos en una sola venta",
+});
+
+/**
+ * El renglón de abajo del nombre: cantidad y costo como siempre, y lo que la
+ * venta guarda entera y le tocó a este producto, solo cuando no es cero.
+ */
+export function detalleDeProducto(item) {
+  const partes = [`Cant. ${formatCantidad(item.cantidad)}`, `Costo ${money(item.totalCosto)}`];
+  if (Number(item.descuento) > 0) partes.push(`Descuento ${money(item.descuento)}`);
+  if (Number(item.recargo) > 0) partes.push(`Recargo ${money(item.recargo)}`);
+  if (Number(item.comision) > 0) partes.push(`Comisión ${money(item.comision)}`);
+  return partes.join(" · ");
 }
 
 /** El color del margen: los mismos cortes que la tabla de computadora (30 y 15). */
@@ -197,13 +235,19 @@ export function colorDelMargen(margenUnDecimal) {
 
 /**
  * Renglones en vez de tabla: puesto, nombre y total vendido; debajo cantidad y
- * costo; y la ganancia con el margen. Frame 183:454. `orden` es el subtítulo
- * ("ordenados por …"), que dice cómo la arma el servidor.
+ * costo (y descuento, recargo y comisión si los hubo); y la ganancia con el
+ * margen. Frame 183:454. Las tres listas las arma el servidor
+ * (`productosPorOrden`); acá solo se elige cuál mostrar.
  */
-export function ProductosCelular({ productos = [], orden }) {
+export function ProductosCelular({ listas = {}, orden = ORDEN_PRODUCTOS.VENDIDOS, onCambiarOrden }) {
+  const productos = listas[orden] || [];
   return (
     <section className="space-y-2" data-seccion="productos">
-      <SunmiTituloSeccion title="Productos más vendidos" subtitle={orden} />
+      <SunmiTituloSeccion title="Productos" subtitle={SUBTITULOS_DE_PRODUCTOS[orden]} />
+      <SunmiChipsFiltro opciones={CHIPS_DE_PRODUCTOS} valor={orden} onCambiar={onCambiarOrden} textoTodas={null} />
+      {productos.length === 0 ? (
+        <SunmiVacio titulo="No hay productos vendidos en más de una venta en el período" />
+      ) : (
       <div className={`${CAJA} flex flex-col`}>
         {productos.map((item, idx) => {
           // El corte se aplica al margen redondeado a un decimal, como la tabla
@@ -216,11 +260,12 @@ export function ProductosCelular({ productos = [], orden }) {
                 <span className="flex-1 min-w-0 font-semibold sunmi-text-strong">{item.nombre}</span>
                 <span className="shrink-0 font-bold sunmi-text-strong tabular-nums">{money(item.totalVenta)}</span>
               </div>
-              <div className="pl-6 text-sm2 sunmi-text-muted">
-                Cant. {formatCantidad(item.cantidad)} · Costo {money(item.totalCosto)}
-              </div>
+              <div className="pl-6 text-sm2 sunmi-text-muted">{detalleDeProducto(item)}</div>
               <div className="pl-6 flex items-start gap-2 text-sm3 font-semibold">
-                <span className="flex-1 min-w-0 sunmi-text-success">Ganancia {money(item.ganancia)}</span>
+                {/* Una venta a pérdida no puede verse en verde. */}
+                <span className={`flex-1 min-w-0 ${Number(item.ganancia) < 0 ? "sunmi-text-danger" : "sunmi-text-success"}`}>
+                  Ganancia {money(item.ganancia)}
+                </span>
                 <span className={`shrink-0 ${colorDelMargen(margen)}`}>
                   Margen {margen.toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %
                 </span>
@@ -229,6 +274,7 @@ export function ProductosCelular({ productos = [], orden }) {
           );
         })}
       </div>
+      )}
     </section>
   );
 }

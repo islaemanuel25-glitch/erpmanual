@@ -27,6 +27,7 @@ import SunmiChipsFiltro from "@/components/sunmi/SunmiChipsFiltro";
 import SunmiPaginador from "@/components/sunmi/SunmiPaginador";
 import SunmiSelectorDeOpciones from "@/components/sunmi/SunmiSelectorDeOpciones";
 import SunmiVacio from "@/components/sunmi/SunmiVacio";
+import { ORDEN_PRODUCTOS } from "@/lib/reportes-ventas/rentabilidadProductos";
 import {
   ResumenCelular,
   DesgloseCelular,
@@ -41,9 +42,6 @@ const VISTAS = Object.freeze([
   { clave: "cliente", texto: "Por cliente" },
 ]);
 
-// Cómo arma el servidor los productos más vendidos: `/api/reportes-ventas/
-// general` los ordena por `totalVenta` de mayor a menor y se queda con 20.
-const ORDEN_DE_PRODUCTOS = "ordenados por total vendido";
 
 // "efectivo" → "Efectivo": el nombre de una forma de pago como lo escribe la
 // tabla de computadora (que usa `capitalize` sobre la misma clave).
@@ -120,6 +118,9 @@ export default function ReportesVentasPage() {
   const formaDelReporte = celular ? "" : formaPago;
   // El chip de forma de pago de la lista del celular. `null` = todas.
   const [formaLista, setFormaLista] = useState(retorno.formaLista ?? null);
+  // El chip de la sección de productos del celular. Se conserva al volver de
+  // una venta, como el resto del estado.
+  const [ordenProductos, setOrdenProductos] = useState(retorno.productos ?? ORDEN_PRODUCTOS.VENDIDOS);
   // Cuántas ventas tiene la lista sin chip: el número del chip "Todas".
   const [totalDeTodas, setTotalDeTodas] = useState(null);
 
@@ -195,12 +196,13 @@ export default function ReportesVentasPage() {
       unidad: estadoPeriodo.unidad,
       desp: estadoPeriodo.desplazamiento,
       formaLista,
+      productos: ordenProductos,
     });
     const url = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
     if (url !== `${window.location.pathname}${window.location.search}`) {
       window.history.replaceState(null, "", url);
     }
-  }, [vista, pageVentas, fechaDesde, fechaHasta, localId, formaPago, estadoPeriodo.unidad, estadoPeriodo.desplazamiento, formaLista]);
+  }, [vista, pageVentas, fechaDesde, fechaHasta, localId, formaPago, estadoPeriodo.unidad, estadoPeriodo.desplazamiento, formaLista, ordenProductos]);
 
   // Restauración de scroll ACOTADA: solo si venimos de "Ver venta" (hay marca) y
   // la pestaña coincide. Se espera a que haya QUÉ mostrar —el listado en "Por
@@ -255,6 +257,7 @@ export default function ReportesVentasPage() {
       unidad: estadoPeriodo.unidad,
       desp: estadoPeriodo.desplazamiento,
       formaLista,
+      productos: ordenProductos,
     };
     router.push(buildDetalleUrl(ventaId, ctx));
   };
@@ -492,7 +495,11 @@ export default function ReportesVentasPage() {
           </section>
 
           {reporte.topProductos && reporte.topProductos.length > 0 && (
-            <ProductosCelular productos={reporte.topProductos} orden={ORDEN_DE_PRODUCTOS} />
+            <ProductosCelular
+              listas={reporte.productosPorOrden || { [ORDEN_PRODUCTOS.VENDIDOS]: reporte.topProductos }}
+              orden={ordenProductos}
+              onCambiarOrden={setOrdenProductos}
+            />
           )}
         </>
       )}
@@ -700,10 +707,10 @@ export default function ReportesVentasPage() {
                     ]}
                   >
                     {reporte.topProductos.map((item, idx) => {
-                      const margen =
-                        item.totalVenta > 0
-                          ? ((item.ganancia / item.totalVenta) * 100).toFixed(1)
-                          : "0.0";
+                      // El margen real lo calcula el servidor (ganancia sobre lo
+                      // cobrado, con descuento, recargo y comisión): el mismo
+                      // número que el celular. Ver rentabilidadProductos.js.
+                      const margen = item.margen != null ? item.margen.toFixed(1) : "0.0";
                       return (
                         <tr key={idx} className="sunmi-row-hover transition-colors border-t sunmi-divider">
                           <td className="px-3 py-2.5 font-medium truncate max-w-[220px]">{item.nombre}</td>

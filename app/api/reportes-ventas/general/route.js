@@ -12,6 +12,11 @@ import {
   resumirVentas,
   desglosarPorMedio,
 } from "@/lib/reportes-ventas/resumenVentas";
+import {
+  rentabilidadPorProducto,
+  listasDeProductos,
+  ORDEN_PRODUCTOS,
+} from "@/lib/reportes-ventas/rentabilidadProductos";
 
 export async function GET(req) {
   try {
@@ -98,6 +103,10 @@ export async function GET(req) {
       }),
       select: {
         ...SELECT_RESUMEN_VENTA,
+        // Lo que la venta guarda entera y se reparte entre sus productos:
+        // `rentabilidadProductos.js` explica por qué y cómo.
+        recargoPagoImporte: true,
+        corregida: true,
         detalles: {
           select: {
             nombre: true,
@@ -106,6 +115,7 @@ export async function GET(req) {
             subtotal: true,
             precioCosto: true,
             ganancia: true,
+            esServicio: true,
           },
         },
       },
@@ -123,32 +133,11 @@ export async function GET(req) {
       estadoFinanciero,
     } = resumirVentas(ventas);
 
-    // Top productos
-    const productosMap = {};
-    ventas.forEach((v) => {
-      v.detalles.forEach((d) => {
-        if (!productosMap[d.nombre]) {
-          productosMap[d.nombre] = {
-            nombre: d.nombre,
-            cantidad: 0,
-            totalVenta: 0,
-            totalCosto: 0,
-            ganancia: 0,
-          };
-        }
-        // Prisma serializa Decimal como string: convertir antes de operar
-        // para evitar concatenación tipo "0" + "1.510" → "01.510".
-        const cantidad = Number(d.cantidad);
-        productosMap[d.nombre].cantidad += cantidad;
-        productosMap[d.nombre].totalVenta += Number(d.subtotal);
-        productosMap[d.nombre].totalCosto += Number(d.precioCosto) * cantidad;
-        productosMap[d.nombre].ganancia += Number(d.ganancia);
-      });
-    });
-
-    const topProductos = Object.values(productosMap)
-      .sort((a, b) => b.totalVenta - a.totalVenta)
-      .slice(0, 20);
+    // Productos: la ganancia real de cada uno (con su parte del descuento, del
+    // recargo y de la comisión) y las tres listas del selector del celular.
+    // `topProductos` es la de más vendidos, la que muestra la computadora.
+    const productosPorOrden = listasDeProductos(rentabilidadPorProducto(ventas));
+    const topProductos = productosPorOrden[ORDEN_PRODUCTOS.VENDIDOS];
 
     return NextResponse.json({
       ok: true,
@@ -167,6 +156,7 @@ export async function GET(req) {
       },
       desglosePago: desglosarPorMedio(ventas),
       topProductos,
+      productosPorOrden,
     });
   } catch (error) {
     console.error("Error generando reporte:", error);

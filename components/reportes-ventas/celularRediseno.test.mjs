@@ -15,7 +15,10 @@
 //   - los chips de forma de pago, que filtran SOLO la lista y se conservan al
 //     volver de una venta;
 //   - el paginado del kit en vez de los dos botones;
-//   - los productos en renglones, sin tabla, con los cortes de margen de hoy.
+//   - los productos en renglones, sin tabla, con los cortes de margen de hoy;
+//   - el selector de productos (más vendidos, menos margen, más margen), con
+//     la regla de una sola venta, el recargo y la comisión en el renglón, y el
+//     chip conservado al volver de una venta.
 // Y en la computadora, que todo eso NO aparece y sigue lo de siempre.
 //
 //   node --import ./scripts/alias-loader.mjs --test components/reportes-ventas/celularRediseno.test.mjs
@@ -46,6 +49,7 @@ const { SearchParamsContext, PathParamsContext } = await import("next/dist/share
 const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime.js");
 const { buildVolverUrl } = await import("@/lib/reportes-ventas/returnParams.js");
 const { horaAR, fechaCortaAR } = await import("@/lib/fechas/formatearFechaHora.js");
+const { rentabilidadPorProducto, listasDeProductos, ORDEN_PRODUCTOS } = await import("@/lib/reportes-ventas/rentabilidadProductos.js");
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const asentar = async (veces = 20) => {
@@ -66,12 +70,35 @@ const GENERAL = {
     { formaPago: "efectivo", cantidad: 1009, total: 4902700, comision: 0, neto: 4902700 },
     { formaPago: "mercadopago", cantidad: 394, total: 2596200, comision: 181734, neto: 2414466 },
   ],
-  topProductos: [
-    { nombre: "Carga de colectivo", cantidad: 36, totalVenta: 108000, totalCosto: 104400, ganancia: 3600 },
-    { nombre: "pollo trozado", cantidad: 50.8, totalVenta: 254000, totalCosto: 177800, ganancia: 76200 },
-    { nombre: "COCA COLA 2L", cantidad: 38, totalVenta: 125400, totalCosto: 95000, ganancia: 30400 },
-  ],
+  // Los productos NO se escriben a mano: salen de la función real de la ruta
+  // sobre ventas con la forma del `select` de Prisma (decimales en texto).
+  // Hasta el 2026-12-02 iban a mano y en un orden que el servidor nunca manda
+  // (Carga primero con $108.000 por encima de pollo con $254.000).
+  ...productosDeLaRuta(),
 };
+
+function productosDeLaRuta() {
+  const v = (id, lineas, extra = {}) => ({
+    id, descuento: "0.00", comisionBancaria: "0.00", recargoPagoImporte: null, corregida: false, ...extra,
+    detalles: lineas.map(([nombre, cantidad, precio, costo]) => ({
+      nombre, cantidad: String(cantidad), subtotal: (cantidad * precio).toFixed(2), precioCosto: costo.toFixed(2), esServicio: false,
+    })),
+  });
+  const ventas = [
+    v(1, [["Carga de colectivo", 18, 3000, 2900], ["pollo trozado", 25.4, 5000, 3500]]),
+    v(2, [["Carga de colectivo", 18, 3000, 2900], ["COCA COLA 2L", 19, 3300, 2500]]),
+    v(3, [["pollo trozado", 25.4, 5000, 3500], ["COCA COLA 2L", 19, 3300, 2500]]),
+    // Vendido en UNA sola venta, con el mejor margen: no puede entrar en las
+    // listas de margen.
+    v(4, [["Queso de una sola venta", 1, 90000, 50000]]),
+    // A pérdida, en dos ventas: crédito con recargo y comisión, y otra con
+    // comisión sola.
+    v(5, [["Pan a pérdida", 10, 1000, 1100]], { recargoPagoImporte: "500.00", comisionBancaria: "300.00" }),
+    v(6, [["Pan a pérdida", 10, 1000, 1100]], { comisionBancaria: "200.00" }),
+  ];
+  const productosPorOrden = listasDeProductos(rentabilidadPorProducto(ventas));
+  return { productosPorOrden, topProductos: productosPorOrden[ORDEN_PRODUCTOS.VENDIDOS] };
+}
 
 let pedidos = [];
 function servidor() {
@@ -327,26 +354,78 @@ test("paginado: el del kit, que pide la página siguiente con el chip puesto", a
 
 // ── PRODUCTOS ───────────────────────────────────────────────────────────────
 
+const renglonesDeProductos = () => [...seccion("productos").querySelectorAll("[data-producto]")];
+const nombresDeProductos = () => renglonesDeProductos().map((r) => texto(r.querySelector("div").children[1]));
+const margenDe = (r) => [...r.querySelectorAll("span")].find((e) => texto(e).startsWith("Margen"));
+const gananciaDe = (r) => [...r.querySelectorAll("span")].find((e) => texto(e).startsWith("Ganancia"));
+
 test("productos: renglones sin tabla, ordenados por total vendido, con los cortes de margen de hoy", async () => {
   await montar();
   const s = seccion("productos");
   assert.ok(s, "no está la sección de productos");
   assert.equal(s.querySelectorAll("table").length, 0, "volvió la tabla");
-  assert.ok(texto(s).includes("ordenados por total vendido"), "falta el orden en el subtítulo");
-  const renglones = [...s.querySelectorAll("[data-producto]")];
-  assert.equal(renglones.length, 3);
+  assert.equal(texto(s.querySelector("h2")), "Productos");
+  assert.ok(texto(s).includes("los 20 que más vendiste en plata, de mayor a menor"), "falta el subtítulo de más vendidos");
+  const renglones = renglonesDeProductos();
+  assert.equal(renglones.length, 5);
   const partesDelPrimero = [...renglones[0].querySelector("div").children].map(texto);
-  assert.deepEqual(partesDelPrimero, ["1.", "Carga de colectivo", money(108000)], "puesto, nombre y total vendido");
-  assert.ok(texto(renglones[1]).includes("Cant. 50,8 · Costo $ 177.800,00"));
-  // 3,3 % rojo; 30,0 % NO pasa de 30 (mismo corte que la tabla): ámbar; 24,2 % ámbar.
-  const margen = (r) => [...r.querySelectorAll("span")].find((e) => texto(e).startsWith("Margen"));
-  assert.equal(texto(margen(renglones[0])), "Margen 3,3 %");
-  assert.ok(margen(renglones[0]).className.includes("sunmi-text-danger"));
-  assert.equal(texto(margen(renglones[1])), "Margen 30,0 %");
-  assert.ok(margen(renglones[1]).className.includes("sunmi-text-warning"));
-  assert.ok(margen(renglones[2]).className.includes("sunmi-text-warning"));
-  const ganancia = [...renglones[0].querySelectorAll("span")].find((e) => texto(e).startsWith("Ganancia"));
-  assert.ok(ganancia.className.includes("sunmi-text-success"), "la ganancia va en verde");
+  assert.deepEqual(partesDelPrimero, ["1.", "pollo trozado", money(254000)], "puesto, nombre y total vendido");
+  assert.deepEqual(nombresDeProductos(), ["pollo trozado", "COCA COLA 2L", "Carga de colectivo", "Queso de una sola venta", "Pan a pérdida"]);
+  assert.ok(texto(renglones[0]).includes("Cant. 50,8 · Costo $ 177.800,00"));
+  // 30,0 % NO pasa de 30 (mismo corte que la tabla): ámbar; 24,2 % ámbar; 3,3 % rojo.
+  assert.equal(texto(margenDe(renglones[0])), "Margen 30,0 %");
+  assert.ok(margenDe(renglones[0]).className.includes("sunmi-text-warning"));
+  assert.ok(margenDe(renglones[1]).className.includes("sunmi-text-warning"));
+  assert.equal(texto(margenDe(renglones[2])), "Margen 3,3 %");
+  assert.ok(margenDe(renglones[2]).className.includes("sunmi-text-danger"));
+  assert.ok(gananciaDe(renglones[0]).className.includes("sunmi-text-success"), "la ganancia va en verde");
+});
+
+test("productos: recargo y comisión en el renglón solo cuando no son cero, y la pérdida en rojo", async () => {
+  await montar();
+  const [pollo, , , , pan] = renglonesDeProductos();
+  assert.ok(!/Recargo|Comisión|Descuento/.test(texto(pollo)), `un cero apareció en el renglón: ${texto(pollo)}`);
+  // Pan: venta 20.000, recargo 500, comisión 300 + 200, costo 22.000.
+  assert.ok(texto(pan).includes("Cant. 20 · Costo $ 22.000,00 · Recargo $ 500,00 · Comisión $ 500,00"), texto(pan));
+  assert.equal(texto(gananciaDe(pan)), `Ganancia ${money(-2000)}`);
+  assert.ok(gananciaDe(pan).className.includes("sunmi-text-danger"), "una pérdida en verde");
+  assert.equal(texto(margenDe(pan)), "Margen -9,8 %");
+});
+
+test("productos: tres chips, y cada uno muestra su lista con su orden y su subtítulo", async () => {
+  await montar();
+  assert.ok(boton("Más vendidos") && boton("Menos margen") && boton("Más margen"), "faltan los chips");
+  assert.ok(!boton("Todas"), "el selector no lleva «Todas»");
+  assert.equal(boton("Más vendidos").getAttribute("aria-pressed"), "true", "entra en más vendidos");
+  pedidos = [];
+  await tocar(boton("Menos margen"));
+  assert.deepEqual(pedidos, [], "elegir un chip no tiene que volver a pedir nada");
+  assert.equal(boton("Menos margen").getAttribute("aria-pressed"), "true");
+  // La pérdida primero, después de menor a mayor. Sin el de una sola venta.
+  assert.deepEqual(nombresDeProductos(), ["Pan a pérdida", "Carga de colectivo", "COCA COLA 2L", "pollo trozado"]);
+  assert.ok(texto(seccion("productos")).includes("primero los que dejan pérdida. No cuenta los vendidos en una sola venta"));
+  await tocar(boton("Más margen"));
+  assert.deepEqual(nombresDeProductos(), ["pollo trozado", "COCA COLA 2L", "Carga de colectivo", "Pan a pérdida"]);
+  assert.ok(texto(seccion("productos")).includes("los 20 con más margen, de mayor a menor. No cuenta los vendidos en una sola venta"));
+});
+
+test("productos: el chip elegido se conserva al volver de una venta, por los dos caminos", async () => {
+  await montar();
+  await tocar(boton("Menos margen"));
+  await tocar(boton("Ver venta"));
+  const urlDelListado = window.location.search;
+  const urlDelDetalle = empujadas.at(-1);
+  assert.equal(new URLSearchParams(urlDelListado).get("productos"), "menos-margen", "el chip no quedó en la URL del listado");
+  assert.match(urlDelDetalle, /productos=menos-margen/, "el chip no viajó al detalle");
+  for (const [camino, busqueda] of [
+    ["atrás del celular", urlDelListado],
+    ["Volver a ventas", buildVolverUrl(new URL(urlDelDetalle, "http://localhost").searchParams).replace("/modulos/reportes-ventas", "")],
+  ]) {
+    await act(async () => raiz.unmount());
+    await montar({ busqueda });
+    assert.equal(boton("Menos margen").getAttribute("aria-pressed"), "true", `${camino}: el chip no quedó elegido`);
+    assert.equal(nombresDeProductos()[0], "Pan a pérdida", `${camino}: volvió con otra lista`);
+  }
 });
 
 // ── COMPUTADORA ─────────────────────────────────────────────────────────────
