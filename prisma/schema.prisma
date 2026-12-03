@@ -6767,3 +6767,105 @@ model MedioCobroModalidadLocal {
   @@index([medioCobroLocalId])
   @@index([medioCobroLocalId, activo, orden])
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SERVIDOR MCP Y SU OAUTH (lib/mcp/)
+//
+// Cuatro tablas nuevas y ninguna existente tocada: el usuario se guarda como
+// `usuarioId` sin relación de Prisma, porque declararla obligaría a agregar el
+// campo inverso en `Usuario`. Quién es el usuario y si sigue activo se mira en
+// cada llamada, contra la base.
+//
+// Ningún token ni secreto se guarda en claro: se guarda su SHA-256. Son valores
+// aleatorios de 256 bits, así que el hash no se puede invertir por fuerza bruta.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Un cliente OAuth registrado por registro dinámico (RFC 7591): la cuenta de
+/// ChatGPT o de Claude de cada usuario registra el suyo al conectarse.
+model McpClienteOauth {
+  id                  Int      @id @default(autoincrement())
+  /// El `client_id` público que se le devolvió.
+  clientId            String   @unique
+  /// SHA-256 del `client_secret`, solo si el cliente pidió autenticarse con uno.
+  secretoHash         String?
+  nombre              String
+  /// Las `redirect_uri` registradas. Se comparan EXACTAS, carácter por carácter.
+  redirectUris        String[]
+  /// `none`, `client_secret_post` o `client_secret_basic`.
+  metodoAutenticacion String
+  creadoEn            DateTime @default(now())
+
+  codigos McpCodigoOauth[]
+  tokens  McpTokenOauth[]
+}
+
+/// Un código de autorización. Se usa una sola vez y vence a los 60 segundos.
+model McpCodigoOauth {
+  id          Int       @id @default(autoincrement())
+  codigoHash  String    @unique
+  clienteId   Int
+  usuarioId   Int
+  redirectUri String
+  /// El `code_challenge` de PKCE (S256 obligatorio).
+  desafioPkce String
+  recurso     String
+  alcance     String
+  venceEn     DateTime
+  /// Cuándo se canjeó. Un código con fecha acá ya no sirve.
+  usadoEn     DateTime?
+  creadoEn    DateTime  @default(now())
+
+  cliente McpClienteOauth @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+}
+
+/// Un token de acceso (1 h) o de refresco (30 días, rota en cada uso).
+///
+/// `familia` agrupa todos los tokens que nacieron de UNA autorización: revocar
+/// uno revoca la familia, y presentar un refresco ya rotado —señal de que lo
+/// robaron— también. `concedidoEn` es el instante de esa autorización y se
+/// compara contra `Usuario.sesionInvalidadaEn`: cambiar la contraseña corta el
+/// acceso del chat igual que corta la sesión del navegador.
+model McpTokenOauth {
+  id          Int       @id @default(autoincrement())
+  tokenHash   String    @unique
+  /// `ACCESO` o `REFRESCO`.
+  tipo        String
+  clienteId   Int
+  usuarioId   Int
+  familia     String
+  /// La audiencia: el recurso para el que se emitió.
+  recurso     String
+  alcance     String
+  concedidoEn DateTime
+  venceEn     DateTime
+  revocadoEn  DateTime?
+  /// Para un refresco: cuándo se rotó. Volver a presentarlo revoca la familia.
+  usadoEn     DateTime?
+  creadoEn    DateTime  @default(now())
+
+  cliente McpClienteOauth @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@index([familia])
+}
+
+/// Cada llamada a una herramienta del MCP: quién, cuál, con qué y cómo salió.
+model McpLlamada {
+  id          Int      @id @default(autoincrement())
+  usuarioId   Int
+  clienteId   Int?
+  herramienta String
+  /// Los argumentos RESUMIDOS: textos recortados y sin nada que no sea un dato
+  /// de la consulta.
+  argumentos  Json?
+  ok          Boolean
+  /// El motivo, cuando no salió bien.
+  error       String?
+  duracionMs  Int?
+  creadoEn    DateTime @default(now())
+
+  @@index([usuarioId, creadoEn])
+  @@index([herramienta, creadoEn])
+}

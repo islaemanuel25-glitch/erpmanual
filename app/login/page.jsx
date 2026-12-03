@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useUser } from "@/app/context/UserContext";
 import { useLayoutSettings } from "@/app/context/LayoutSettingsContext";
 import { getDefaultRoute } from "@/lib/getDefaultRoute";
+import { destinoTrasLogin } from "@/lib/mcp/volverTrasLogin";
 
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiInput from "@/components/sunmi/SunmiInput";
@@ -38,7 +39,9 @@ export default function LoginPage() {
         setError(data.error || "Error al iniciar sesión.");
       } else {
         await refrescar();
-        window.location.href = getDefaultRoute(menuMode);
+        // Desde la conexión de un chat (MCP) se vuelve a la autorización; si
+        // no, a la portada como siempre. Ver lib/mcp/volverTrasLogin.js.
+        window.location.href = destinoTrasLogin(window.location.search) ?? getDefaultRoute(menuMode);
       }
     } catch (err) {
       console.error(err);

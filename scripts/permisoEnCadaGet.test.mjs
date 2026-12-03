@@ -169,6 +169,19 @@ const SIN_PERMISO_A_PROPOSITO = new Map([
    "DECIDIDA: sin permiso de ruta. El filtro va POR NOTIFICACIÓN, en " +
    "permisoRequerido, y está ejercido. Pendiente: las filas anteriores al " +
    "2026-07-26 lo tienen en NULL y necesitan una migración de datos."],
+
+  // ── EL SERVIDOR MCP Y SU OAUTH (2026-12-04) ────────────────────────────────
+  //
+  // No usan la cookie de sesión para dar datos: el MCP se autentica con el token
+  // Bearer y la autorización es el paso de login de OAuth. Los datos los da cada
+  // herramienta corriendo la ruta del ERP equivalente, que pide su permiso.
+  ["mcp",
+   "El GET no da datos: con token válido contesta 405 (servidor sin sesiones). " +
+   "Se autentica con el token Bearer del OAuth del ERP, y cada herramienta corre " +
+   "la ruta del ERP equivalente, con su mismo chequeo de permiso."],
+  ["oauth/authorize",
+   "Es el paso de autorización de OAuth: valida el pedido del chat y manda al " +
+   "login o a la pantalla de consentimiento. No devuelve ningún dato del ERP."],
 ]);
 
 const nombreDeRuta = (rel) =>

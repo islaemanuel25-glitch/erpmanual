@@ -17,7 +17,14 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **114 migraciones**, la última
-`20261203200000_costo_de_cada_llamada`. No falta ninguna.
+`20261203200000_costo_de_cada_llamada`. Falta una, y vive en la rama `mcp-erp`,
+todavía no en `main`:
+
+- `20261203230000_mcp_oauth` —de esquema, solo aditiva: cuatro tablas nuevas
+  (`McpClienteOauth`, `McpCodigoOauth`, `McpTokenOauth`, `McpLlamada`) con sus
+  índices y dos claves foráneas entre ellas. No toca ninguna tabla existente,
+  sin `UPDATE`, `DROP` ni `ALTER COLUMN`. Es del servidor MCP (DEC-0014), que
+  queda apagado mientras no se ponga `MCP_HABILITADO=1`.
 
 ---
 
