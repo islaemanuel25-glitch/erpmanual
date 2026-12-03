@@ -1,8 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-03 13:29
+**Fecha:** 2026-12-03 23:36
 
 ## Módulos modificados recientemente
+
+### transferencias
+- feat: servidor MCP de solo lectura con OAuth propio, apagado por defecto, feat: ninguna llamada a Gemini sale sin registrarse, y cada una guarda su costo, fix: declarar la migración de las ventas corregidas en los censos y en pendientes
+- Archivos: 1 modificados (1 total)
 
 ### pos-ventas
 - fix: corregir venta deja elegir la modalidad como la caja, fix: corregir venta guarda la venta con la misma cuenta que la caja
@@ -11,10 +15,6 @@
 ### reportes-ventas
 - fix: corregir venta deja elegir la modalidad como la caja, fix: corregir venta guarda la venta con la misma cuenta que la caja, fix: Ver venta en el celular centra los botones y no corta la forma de pago
 - Archivos: 15 nuevos, 15 modificados (30 total)
-
-### transferencias
-- fix: declarar la migración de las ventas corregidas en los censos y en pendientes
-- Archivos: 1 modificados (1 total)
 
 
 ## Archivos nuevos desde última sincronización
