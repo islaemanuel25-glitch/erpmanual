@@ -1,25 +1,28 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-03 12:48
+**Fecha:** 2026-12-03 13:29
 
 ## Módulos modificados recientemente
+
+### pos-ventas
+- fix: corregir venta deja elegir la modalidad como la caja, fix: corregir venta guarda la venta con la misma cuenta que la caja
+- Archivos: 2 nuevos, 5 modificados (7 total)
+
+### reportes-ventas
+- fix: corregir venta deja elegir la modalidad como la caja, fix: corregir venta guarda la venta con la misma cuenta que la caja, fix: Ver venta en el celular centra los botones y no corta la forma de pago
+- Archivos: 15 nuevos, 15 modificados (30 total)
 
 ### transferencias
 - fix: declarar la migración de las ventas corregidas en los censos y en pendientes
 - Archivos: 1 modificados (1 total)
 
-### pos-ventas
-- fix: corregir venta guarda la venta con la misma cuenta que la caja
-- Archivos: 1 nuevos, 4 modificados (5 total)
-
-### reportes-ventas
-- fix: corregir venta guarda la venta con la misma cuenta que la caja, fix: Ver venta en el celular centra los botones y no corta la forma de pago, feat: "Ver venta" en el celular, con el diseño aprobado en Figma
-- Archivos: 13 nuevos, 15 modificados (28 total)
-
 
 ## Archivos nuevos desde última sincronización
 - lib/pos-ventas/cuentaDeLaVentaCorregida.test.mjs
+- lib/pos-ventas/formaDePagoCorreccion.js
 - components/reportes-ventas/editorCorreccion.fixture.json
+- components/reportes-ventas/editorCorreccionModalidad.fixture.json
+- components/reportes-ventas/editorCorreccionModalidad.test.mjs
 - components/reportes-ventas/editorCorreccionCuenta.test.mjs
 - lib/reportes-ventas/cuentaDeUnaVenta.js
 - lib/reportes-ventas/rentabilidadProductos.js
