@@ -58,6 +58,7 @@ import { razonarRenglonesDudosos } from "@/lib/compras-proveedor/comprobante/raz
 import {
   estadoDeLaFalla,
   identidadDelComprobante,
+  lecturaSinRenglonesLeidos,
   MOTIVO_LECTURA,
 } from "@/lib/compras-proveedor/comprobante/lector/contrato";
 // El MISMO contador que usa el importador: la cuota es una sola.
@@ -492,7 +493,10 @@ export async function POST(req, { params }) {
       const quedoCorta = (r) => r?.ok === true && renglonesQueFaltan(r.lectura) !== null;
 
       let reintento = null;
-      if (!escalada.llamo && quedoCorta(resultado)) {
+      // Una lectura que volvió sin renglones ya la releyó la cadena, con su
+      // tope de tres llamadas (`TOPE_DE_LLAMADAS_SIN_RENGLONES`, DYSSA #893):
+      // pedirle otra vez acá serían tres más.
+      if (!escalada.llamo && quedoCorta(resultado) && !lecturaSinRenglonesLeidos(resultado.lectura)) {
         console.log(
           `[comprobante ${comprobante.id}] transcribió ${cuantasTrajo(resultado)} de ` +
             `${resultado.lectura?.lineasEnElPapel} renglones: se le pide otra vez`
