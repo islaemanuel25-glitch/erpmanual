@@ -1,11 +1,11 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-03 10:59
+**Fecha:** 2026-12-03 12:10
 
 ## Módulos modificados recientemente
 
 ### reportes-ventas
-- feat: "Ver venta" en el celular, con el diseño aprobado en Figma, fix: el recargo de una venta corregida por la vía simple vuelve a contar, fix: reportes por cliente cuenta todas las ventas y aparece solo con clientes
+- fix: Ver venta en el celular centra los botones y no corta la forma de pago, feat: "Ver venta" en el celular, con el diseño aprobado en Figma, fix: el recargo de una venta corregida por la vía simple vuelve a contar
 - Archivos: 11 nuevos, 14 modificados (25 total)
 
 

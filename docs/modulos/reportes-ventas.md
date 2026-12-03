@@ -1,6 +1,6 @@
 # Módulo: Reportes de Ventas
 
-**Última actualización:** 2026-12-03 10:59
+**Última actualización:** 2026-12-03 12:10
 **Archivos principales:** `app/modulos/reportes-ventas/*`, `components/reportes-ventas/*`, `app/api/reportes-ventas/*`, `lib/reportes-ventas/*`
 
 ## Descripción
@@ -160,6 +160,7 @@ Flujo migrado a páginas reales y desplegado en producción. El detalle muestra 
 - El descriptor `deposito` devuelve `modo: null` para líneas legacy sin `cantidadStock`; evaluar si vale reconstruirlo o dejarlo neutro de forma definitiva
 
 ## Cambios recientes
+- 2026-12-03: fix: Ver venta en el celular centra los botones y no corta la forma de pago
 - 2026-12-03: feat: "Ver venta" en el celular, con el diseño aprobado en Figma
 - 2026-12-03: fix: el recargo de una venta corregida por la vía simple vuelve a contar
 - 2026-12-03: fix: reportes por cliente cuenta todas las ventas y aparece solo con clientes
