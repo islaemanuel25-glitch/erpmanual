@@ -177,6 +177,54 @@ test("celular: las acciones van sin emojis", async () => {
   assert.deepEqual(textos, ["Reimprimir", "PDF", "Compartir", "Historial", "Corrección simple", "Corregir venta", "Anular venta"]);
 });
 
+// ── El texto de los botones, centrado (2026-12-03, visto en producción) ──
+//
+// `SunmiButton` no fija el justificado a propósito —`styles/sunmi.css`: el
+// default de flex es `flex-start` y así no se movió ningún botón que ya
+// alineaba a la izquierda—, así que en un ancho repartido el texto quedaba a
+// la izquierda. Lo pide la pantalla, como `SunmiBotonAncho`.
+
+test("celular: todos los botones de acciones centran su texto", async () => {
+  const { main } = await montar("efectivo");
+  const botones = [...main.querySelectorAll("[data-acciones] button, [data-anular] button")];
+  assert.equal(botones.length, 7);
+  for (const b of botones) {
+    const clases = b.className.split(/\s+/);
+    assert.ok(clases.includes("justify-center"), `«${b.textContent}» no centra`);
+    assert.ok(!clases.some((c) => /^justify-(start|end|between)$/.test(c)), `«${b.textContent}» pide otro justificado`);
+  }
+});
+
+test("celular: Reimprimir, PDF, Compartir e Historial van de a dos por fila", async () => {
+  // En cuatro columnas, a 360 px "Reimprimir" no entraba con margen.
+  const { main } = await montar("efectivo");
+  const fila = [...main.querySelectorAll("[data-acciones] button")].find((b) => b.textContent === "Reimprimir").parentElement;
+  assert.ok(fila.className.split(/\s+/).includes("grid-cols-2"), fila.className);
+  assert.deepEqual([...fila.children].map((b) => b.textContent), ["Reimprimir", "PDF", "Compartir", "Historial"]);
+});
+
+// ── La forma de pago, entera ─────────────────────────────────────────────
+
+test("celular: la forma de pago va entera, en su renglón debajo del cliente", async () => {
+  const { FORMA_PAGO_LABEL } = await import("@/components/reportes-ventas/VentaDetalleAdmin.jsx");
+  const masLarga = Object.values(FORMA_PAGO_LABEL).reduce((a, b) => (b.length > a.length ? b : a));
+  // La venta corregida del fixture se cobró con Mercado Pago, el nombre más
+  // largo que puede mostrar el ERP: es el caso que se cortaba.
+  const { main } = await montar("corregida");
+  const forma = main.querySelector("[data-cabecera] [data-forma-pago]");
+  assert.equal(texto(forma), masLarga);
+  // Nada entre ella y la cabecera la puede cortar con puntos suspensivos.
+  const cabecera = main.querySelector("[data-cabecera]");
+  for (let el = forma; el && el !== cabecera; el = el.parentElement) {
+    const clases = el.className.split(/\s+/);
+    assert.ok(!clases.some((c) => ["truncate", "text-ellipsis", "overflow-hidden", "whitespace-nowrap", "line-clamp-1"].includes(c)), `corta: ${el.className}`);
+  }
+  // Su propio renglón, debajo del cliente.
+  const cliente = main.querySelector("[data-cabecera] [data-cliente]");
+  assert.equal(cliente.nextElementSibling === forma, true, "no va debajo del cliente");
+  assert.equal(texto(cliente).includes(masLarga), false, "va pegada al cliente");
+});
+
 // ── Descuento y recargo, solo si hubo ────────────────────────────────────
 
 test("celular: descuento y recargo aparecen solo si hubo", async () => {

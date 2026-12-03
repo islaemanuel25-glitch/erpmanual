@@ -80,10 +80,15 @@ function Cabecera({ venta }) {
           {esFiado ? "Pendiente" : "Cobrado"}
         </SunmiInsignia>
       </div>
+      {/* El cliente puede cortarse; la forma de pago NO: va en su propio
+          renglón debajo del cliente, entera. Al lado del total no entraba
+          ("Consumidor final · MercadoPago" quedaba con puntos suspensivos a
+          360 px), y siempre abajo es un dibujo que no depende del largo. */}
       <div className="flex items-center gap-2">
-        <span className="flex-1 min-w-0 text-sm3 sunmi-text-muted truncate">
-          {venta.cliente?.nombre || "Consumidor final"} · {forma}
-        </span>
+        <div className="flex-1 min-w-0 text-sm3 sunmi-text-muted">
+          <div className="truncate" data-cliente>{venta.cliente?.nombre || "Consumidor final"}</div>
+          <div className="break-words" data-forma-pago>{forma}</div>
+        </div>
         <span className="shrink-0 text-xl2 font-bold sunmi-text-strong tabular-nums" data-total>
           {fmtMoneda(venta.totales?.total)}
         </span>
@@ -95,12 +100,18 @@ function Cabecera({ venta }) {
 function Acciones({ venta, acciones, onCorregido, onCorregirCompleta }) {
   const c = venta.correccion || {};
   const { msg, setMsg, panel, setPanel, reimprimir, generarPDF, compartir } = acciones;
-  // Reparten el ancho: cuatro en 360 px no entran con el aire de costado del
-  // botón, así que lo achican.
-  const enFila = "flex-1 min-w-0 px-1";
+  // Reparten el ancho y el texto va CENTRADO. `SunmiButton` no fija el
+  // justificado a propósito (styles/sunmi.css: los que alinean a la izquierda
+  // siguen igual), así que lo pide la pantalla, como `SunmiBotonAncho`.
+  //
+  // Las cuatro de arriba van en DOS FILAS DE DOS: en cuatro columnas, a 360 px
+  // quedan ~74 px de texto por botón y "Reimprimir" a 13 px los ocupa casi
+  // enteros. De a dos quedan ~140 px: entra con margen y el botón conserva su
+  // aire de costado.
+  const enFila = "flex-1 min-w-0 justify-center text-center";
   return (
     <section className="space-y-2" data-acciones>
-      <div className="flex gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <SunmiButton color="slate" onClick={reimprimir} className={enFila}>Reimprimir</SunmiButton>
         <SunmiButton color="slate" onClick={generarPDF} className={enFila}>PDF</SunmiButton>
         <SunmiButton color="slate" onClick={compartir} className={enFila}>Compartir</SunmiButton>
@@ -332,7 +343,7 @@ export default function VentaDetalleCelular({ venta, permisos, onCorregido, onCo
           <SunmiButton
             color="red"
             onClick={() => { acciones.setPanel(acciones.panel === "anular" ? null : "anular"); acciones.setMsg(null); }}
-            className="w-full"
+            className="w-full justify-center text-center"
           >
             Anular venta
           </SunmiButton>
