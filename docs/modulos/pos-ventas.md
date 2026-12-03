@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-02 17:02
+**Última actualización:** 2026-12-03 12:48
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-03: fix: corregir venta guarda la venta con la misma cuenta que la caja
 - 2026-12-02: refactor: se borran las siete piezas del kit sin uso y siete archivos muertos
 - 2026-11-30: feat: Balances usa el selector de fechas de Tesorería, también para el período a comparar — SIN VERIFICAR EN PANTALLA
 - 2026-11-30: feat: Auditoría de productos usa el selector de fechas de Tesorería y arranca en la semana — SIN VERIFICAR EN PANTALLA
