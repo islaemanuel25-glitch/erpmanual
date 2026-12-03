@@ -20,6 +20,8 @@ import {
 } from "@/lib/pos-ventas/correccionCompletaServer";
 import { modoDeLineaGuardada } from "@/lib/pos-ventas/lineaSuelta";
 import { recargosDelLocal } from "@/lib/ofertas/servidor";
+import { mediosDelLocal } from "@/lib/pos-ventas/mediosCobroServidor";
+import { getGrupoIdDeLocal } from "@/lib/grupos";
 
 const j =(b, s = 200) => NextResponse.json(b, { status: s });
 
@@ -123,9 +125,23 @@ export async function GET(req, { params }) {
         // Los recargos del local por forma de pago: con ellos la pantalla arma
         // el total corregido con la misma cuenta que la caja y que `corregir`.
         recargosPorMedio: await recargosDelLocal(prisma, venta.localId),
+        // LOS MEDIOS DE LA CAJA DE ESTE LOCAL, con sus modalidades: la misma
+        // función que usa la caja y que usa `corregir` para resolver lo que se
+        // manda. La pantalla ofrece estos botones y, si uno tiene modalidades,
+        // el selector de la caja; sin esto no podía elegir modalidad y el
+        // servidor rechazaba la corrección.
+        medios: await mediosDelLocal(prisma, { localId: venta.localId, grupoId: await getGrupoIdDeLocal(venta.localId) }),
         fecha: venta.fecha,
         antiguedadDias: Number.isFinite(ventana.diasTranscurridos) ? ventana.diasTranscurridos : null,
-        pagos: venta.pagos.map((p) => ({ medio: p.medio, monto: Number(p.monto), comisionPct: p.comisionPct != null ? Number(p.comisionPct) : null })),
+        // Con su identidad: "misma forma de pago, misma modalidad" necesita saber
+        // con qué botón y qué modalidad se cobró la venta original.
+        pagos: venta.pagos.map((p) => ({
+          medio: p.medio,
+          monto: Number(p.monto),
+          comisionPct: p.comisionPct != null ? Number(p.comisionPct) : null,
+          medioCobroLocalId: p.medioCobroLocalId ?? null,
+          modalidadId: p.modalidadId ?? null,
+        })),
         lineas,
       },
       turno: { turnoIdOriginal: turno.turnoId, turnoAbierto: turno.turnoAbierto },

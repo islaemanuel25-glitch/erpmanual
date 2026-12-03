@@ -1,0 +1,418 @@
+{
+  "misma_forma": {
+    "ok": true,
+    "venta": {
+      "id": 10611,
+      "numero": 1,
+      "version": 0,
+      "corregida": false,
+      "local": {
+        "id": 61,
+        "nombre": "ci-corrmod-local",
+        "esDeposito": false
+      },
+      "cliente": null,
+      "estado": "cobrado",
+      "esFiado": false,
+      "observaciones": null,
+      "referenciaInterna": null,
+      "total": 16215,
+      "descuento": 0,
+      "recargosPorMedio": {
+        "EFECTIVO": 0,
+        "DEBITO": 0,
+        "CREDITO": 10,
+        "MERCADOPAGO": 0
+      },
+      "medios": [
+        {
+          "id": 9,
+          "claveEdicion": "9",
+          "nombre": "Efectivo",
+          "activo": true,
+          "orden": 1,
+          "tipoContable": "EFECTIVO",
+          "procesador": null,
+          "recargoPct": 0,
+          "comisionPct": 0,
+          "comisionHeredada": false,
+          "comisionOrigen": "local",
+          "esDefault": false,
+          "modalidades": [],
+          "requiereModalidad": false
+        },
+        {
+          "id": 10,
+          "claveEdicion": "10",
+          "nombre": "Débito",
+          "activo": true,
+          "orden": 2,
+          "tipoContable": "DEBITO",
+          "procesador": "BANCO",
+          "recargoPct": 0,
+          "comisionPct": 2,
+          "comisionHeredada": true,
+          "comisionOrigen": "grupo",
+          "esDefault": false,
+          "modalidades": [],
+          "requiereModalidad": false
+        },
+        {
+          "id": 11,
+          "claveEdicion": "11",
+          "nombre": "Crédito",
+          "activo": true,
+          "orden": 3,
+          "tipoContable": "CREDITO",
+          "procesador": "BANCO",
+          "recargoPct": 10,
+          "comisionPct": 6,
+          "comisionHeredada": true,
+          "comisionOrigen": "grupo",
+          "esDefault": false,
+          "modalidades": [],
+          "requiereModalidad": false
+        },
+        {
+          "id": 12,
+          "claveEdicion": "12",
+          "nombre": "Mercado Pago",
+          "activo": true,
+          "orden": 4,
+          "tipoContable": "MERCADOPAGO",
+          "procesador": "MERCADOPAGO",
+          "recargoPct": 0,
+          "comisionPct": 4,
+          "comisionHeredada": true,
+          "comisionOrigen": "grupo",
+          "esDefault": false,
+          "modalidades": [
+            {
+              "id": 4,
+              "nombre": "Débito MP",
+              "activo": true,
+              "orden": 1,
+              "tipoContable": "DEBITO",
+              "recargoPct": 0,
+              "comisionPct": null,
+              "comisionOrigen": "sin-configurar"
+            },
+            {
+              "id": 5,
+              "nombre": "Crédito 3 cuotas",
+              "activo": true,
+              "orden": 2,
+              "tipoContable": "CREDITO",
+              "recargoPct": 15,
+              "comisionPct": null,
+              "comisionOrigen": "sin-configurar"
+            }
+          ],
+          "requiereModalidad": true
+        }
+      ],
+      "fecha": "2026-12-03T13:26:36.556Z",
+      "antiguedadDias": 0,
+      "pagos": [
+        {
+          "medio": "CREDITO",
+          "monto": 16215,
+          "comisionPct": null,
+          "medioCobroLocalId": 12,
+          "modalidadId": 5
+        }
+      ],
+      "lineas": [
+        {
+          "detalleId": 23155,
+          "productoBaseId": 327,
+          "productoLocalId": 722,
+          "nombre": "Chester 20 común",
+          "cantidad": 2,
+          "precio": 5300,
+          "precioCosto": 4998,
+          "subtotal": 10600,
+          "esServicio": false,
+          "esCombo": false,
+          "esFiambrePieza": false,
+          "unidad": "unidad",
+          "modoVentaLinea": null,
+          "baseStock": {
+            "modoVentaDeposito": "PESO",
+            "pesoReferenciaKg": 0,
+            "factorPack": 1,
+            "modo_envio": null,
+            "unidad_medida": "unidad",
+            "sueltos_por_unidad": null
+          },
+          "cantidadStock": 2,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "componentes": [],
+          "reconstruccion": {
+            "estado": "congelado",
+            "reconstruccion": "CONGELADO"
+          },
+          "legacyAmbiguo": false,
+          "legacyMotivo": null
+        },
+        {
+          "detalleId": 23156,
+          "productoBaseId": 328,
+          "productoLocalId": 724,
+          "nombre": "Coca-Cola 2,25 L",
+          "cantidad": 1,
+          "precio": 3500,
+          "precioCosto": 2600,
+          "subtotal": 3500,
+          "esServicio": false,
+          "esCombo": false,
+          "esFiambrePieza": false,
+          "unidad": "unidad",
+          "modoVentaLinea": null,
+          "baseStock": {
+            "modoVentaDeposito": "PESO",
+            "pesoReferenciaKg": 0,
+            "factorPack": 1,
+            "modo_envio": null,
+            "unidad_medida": "unidad",
+            "sueltos_por_unidad": null
+          },
+          "cantidadStock": 1,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "componentes": [],
+          "reconstruccion": {
+            "estado": "congelado",
+            "reconstruccion": "CONGELADO"
+          },
+          "legacyAmbiguo": false,
+          "legacyMotivo": null
+        }
+      ]
+    },
+    "turno": {
+      "turnoIdOriginal": 31,
+      "turnoAbierto": true
+    },
+    "correccion": {
+      "puedeCorregirCompleta": true,
+      "motivoBloqueo": null,
+      "mensajeBloqueo": null,
+      "dentroDeVentana": true,
+      "hayLineasLegacyAmbiguas": false
+    },
+    "permisos": {
+      "corregirCompleta": true,
+      "editarPrecioManual": true
+    }
+  },
+  "a_modalidades": {
+    "ok": true,
+    "venta": {
+      "id": 10612,
+      "numero": 2,
+      "version": 0,
+      "corregida": false,
+      "local": {
+        "id": 61,
+        "nombre": "ci-corrmod-local",
+        "esDeposito": false
+      },
+      "cliente": null,
+      "estado": "cobrado",
+      "esFiado": false,
+      "observaciones": null,
+      "referenciaInterna": null,
+      "total": 7700,
+      "descuento": 0,
+      "recargosPorMedio": {
+        "EFECTIVO": 0,
+        "DEBITO": 0,
+        "CREDITO": 10,
+        "MERCADOPAGO": 0
+      },
+      "medios": [
+        {
+          "id": 9,
+          "claveEdicion": "9",
+          "nombre": "Efectivo",
+          "activo": true,
+          "orden": 1,
+          "tipoContable": "EFECTIVO",
+          "procesador": null,
+          "recargoPct": 0,
+          "comisionPct": 0,
+          "comisionHeredada": false,
+          "comisionOrigen": "local",
+          "esDefault": false,
+          "modalidades": [],
+          "requiereModalidad": false
+        },
+        {
+          "id": 10,
+          "claveEdicion": "10",
+          "nombre": "Débito",
+          "activo": true,
+          "orden": 2,
+          "tipoContable": "DEBITO",
+          "procesador": "BANCO",
+          "recargoPct": 0,
+          "comisionPct": 2,
+          "comisionHeredada": true,
+          "comisionOrigen": "grupo",
+          "esDefault": false,
+          "modalidades": [],
+          "requiereModalidad": false
+        },
+        {
+          "id": 11,
+          "claveEdicion": "11",
+          "nombre": "Crédito",
+          "activo": true,
+          "orden": 3,
+          "tipoContable": "CREDITO",
+          "procesador": "BANCO",
+          "recargoPct": 10,
+          "comisionPct": 6,
+          "comisionHeredada": true,
+          "comisionOrigen": "grupo",
+          "esDefault": false,
+          "modalidades": [],
+          "requiereModalidad": false
+        },
+        {
+          "id": 12,
+          "claveEdicion": "12",
+          "nombre": "Mercado Pago",
+          "activo": true,
+          "orden": 4,
+          "tipoContable": "MERCADOPAGO",
+          "procesador": "MERCADOPAGO",
+          "recargoPct": 0,
+          "comisionPct": 4,
+          "comisionHeredada": true,
+          "comisionOrigen": "grupo",
+          "esDefault": false,
+          "modalidades": [
+            {
+              "id": 4,
+              "nombre": "Débito MP",
+              "activo": true,
+              "orden": 1,
+              "tipoContable": "DEBITO",
+              "recargoPct": 0,
+              "comisionPct": null,
+              "comisionOrigen": "sin-configurar"
+            },
+            {
+              "id": 5,
+              "nombre": "Crédito 3 cuotas",
+              "activo": true,
+              "orden": 2,
+              "tipoContable": "CREDITO",
+              "recargoPct": 15,
+              "comisionPct": null,
+              "comisionOrigen": "sin-configurar"
+            }
+          ],
+          "requiereModalidad": true
+        }
+      ],
+      "fecha": "2026-12-03T13:26:36.652Z",
+      "antiguedadDias": 0,
+      "pagos": [
+        {
+          "medio": "EFECTIVO",
+          "monto": 7700,
+          "comisionPct": null,
+          "medioCobroLocalId": null,
+          "modalidadId": null
+        }
+      ],
+      "lineas": [
+        {
+          "detalleId": 23157,
+          "productoBaseId": 328,
+          "productoLocalId": 724,
+          "nombre": "Coca-Cola 2,25 L",
+          "cantidad": 1,
+          "precio": 3500,
+          "precioCosto": 2600,
+          "subtotal": 3500,
+          "esServicio": false,
+          "esCombo": false,
+          "esFiambrePieza": false,
+          "unidad": "unidad",
+          "modoVentaLinea": null,
+          "baseStock": {
+            "modoVentaDeposito": "PESO",
+            "pesoReferenciaKg": 0,
+            "factorPack": 1,
+            "modo_envio": null,
+            "unidad_medida": "unidad",
+            "sueltos_por_unidad": null
+          },
+          "cantidadStock": 1,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "componentes": [],
+          "reconstruccion": {
+            "estado": "congelado",
+            "reconstruccion": "CONGELADO"
+          },
+          "legacyAmbiguo": false,
+          "legacyMotivo": null
+        },
+        {
+          "detalleId": 23158,
+          "productoBaseId": 329,
+          "productoLocalId": 726,
+          "nombre": "Yerba 1 kg",
+          "cantidad": 1,
+          "precio": 4200,
+          "precioCosto": 3000,
+          "subtotal": 4200,
+          "esServicio": false,
+          "esCombo": false,
+          "esFiambrePieza": false,
+          "unidad": "unidad",
+          "modoVentaLinea": null,
+          "baseStock": {
+            "modoVentaDeposito": "PESO",
+            "pesoReferenciaKg": 0,
+            "factorPack": 1,
+            "modo_envio": null,
+            "unidad_medida": "unidad",
+            "sueltos_por_unidad": null
+          },
+          "cantidadStock": 1,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "componentes": [],
+          "reconstruccion": {
+            "estado": "congelado",
+            "reconstruccion": "CONGELADO"
+          },
+          "legacyAmbiguo": false,
+          "legacyMotivo": null
+        }
+      ]
+    },
+    "turno": {
+      "turnoIdOriginal": 31,
+      "turnoAbierto": true
+    },
+    "correccion": {
+      "puedeCorregirCompleta": true,
+      "motivoBloqueo": null,
+      "mensajeBloqueo": null,
+      "dentroDeVentana": true,
+      "hayLineasLegacyAmbiguas": false
+    },
+    "permisos": {
+      "corregirCompleta": true,
+      "editarPrecioManual": true
+    }
+  }
+}

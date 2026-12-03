@@ -31,12 +31,18 @@ import SunmiTableEmpty from "@/components/sunmi/SunmiTableEmpty";
 import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelectAdv";
 import LineaEditableCard from "@/components/reportes-ventas/LineaEditableCard";
 import {
-  aCent, desdeCent, totalCentDeLineas, crearPago, esFiado, normalizarAjustador,
+  aCent, desdeCent, totalCentDeLineas, esFiado, normalizarAjustador,
   recomputar, setMontoCent, setAjustador, agregarPago, quitarPago, cambiarMedio,
   payloadPagos, payloadValido,
 } from "@/lib/pos-ventas/pagosAjuste";
 import { recargoYTotal } from "@/lib/ofertas/motorVenta";
-import { condicionLegacy } from "@/lib/pos-ventas/modalidadesDeMedio";
+import { botonesDeCobro, opcionesDeModalidad } from "@/lib/pos-ventas/cobroPantalla";
+import {
+  botonDePago, claveDeFormaDePago, opcionesDeFormaDePago, modalidadDePago, pagoPideModalidad,
+  pagoInicialDeCorreccion, cambioDeFormaDePago, eleccionDeModalidad, condicionesDeLaCorreccion,
+} from "@/lib/pos-ventas/formaDePagoCorreccion";
+import SelectorModalidad from "@/components/pos-ventas/SelectorModalidad";
+import SunmiLinkButton from "@/components/sunmi/SunmiLinkButton";
 import {
   MODO_PACK, MODO_UNIDAD, permiteToggleDeposito, inferirModo,
   escalasDeLineaExistente, rescalarLinea, cantidadStockLinea, costoResoluble,
@@ -47,8 +53,8 @@ import { useAvisoAlSalir } from "@/hooks/useAvisoAlSalir";
 
 const money = (n) => `$ ${Number(n || 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtCant = (n) => { const x = Number(n); return Number.isInteger(x) ? String(x) : x.toLocaleString("es-AR", { maximumFractionDigits: 3 }); };
-const MEDIOS = ["EFECTIVO", "DEBITO", "CREDITO", "MERCADOPAGO", "FIADO"];
-const MEDIO_LABEL = { EFECTIVO: "Efectivo", DEBITO: "Débito", CREDITO: "Crédito", MERCADOPAGO: "Mercado Pago", FIADO: "Fiado" };
+/** El importe sin el signo, que `SelectorModalidad` pone adelante (es la pieza de la caja). */
+const importeSinSigno = (n) => Number(n || 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const ESTADO_BADGE = { cobrado: "sunmi-badge-success", fiado: "sunmi-badge-accent" };
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 /** El color de una diferencia: rojo si baja, acento si sube, apagado si no cambia. */
@@ -141,7 +147,8 @@ export default function EditorVentaCorreccion({ ventaId, onVolver, onCorregido }
           };
         }));
         setClienteSel(d.venta.cliente ? { id: d.venta.cliente.id, nombre: d.venta.cliente.nombre } : null);
-        setPagos(normalizarAjustador((d.venta.pagos || []).map((p) => crearPago(String(p.medio).toUpperCase(), aCent(num(p.monto)), false))));
+        const botonesIniciales = botonesDeCobro(d.venta.medios);
+        setPagos(normalizarAjustador((d.venta.pagos || []).map((p) => pagoInicialDeCorreccion(p, botonesIniciales))));
       })
       .catch(() => { if (vivo) setError("Error de conexión."); })
       .finally(() => { if (vivo) setCargando(false); });
@@ -161,16 +168,21 @@ export default function EditorVentaCorreccion({ ventaId, onVolver, onCorregido }
   // (2026-12-03): el descuento de la venta se conserva, y el recargo lo impone
   // la forma de pago de los pagos corregidos sobre lo que queda después del
   // descuento (`recargoYTotal`, el paso de la caja). Cuentan los pagos que se
-  // van a mandar: los que tienen importe y el "Saldo automático".
+  // van a mandar: los que tienen importe y el "Saldo automático". La condición
+  // de cada pago sale de `resolverTenders` sobre los medios de la caja del
+  // local, igual que en el servidor: con modalidad, el recargo es el de ella.
   const descuentoVenta = num(data?.venta?.descuento);
-  const cuentaNueva = useMemo(() => {
-    const recargosPorMedio = data?.venta?.recargosPorMedio || {};
-    const condiciones = normalizarAjustador(pagos)
-      .filter((p) => p.ajusta || p.montoCent > 0)
-      .map((p) => condicionLegacy(p.medio, { recargosPorMedio }));
-    const base = desdeCent(totalCentDeLineas(lineas, aCent(descuentoVenta)));
-    return { base, ...recargoYTotal(base, condiciones) };
-  }, [lineas, pagos, descuentoVenta, data]);
+  const mediosDelLocal = data?.venta?.medios;
+  const botones = useMemo(() => botonesDeCobro(mediosDelLocal), [mediosDelLocal]);
+  const contextoCobro = useMemo(
+    () => ({ medios: mediosDelLocal || [], botones, recargosPorMedio: data?.venta?.recargosPorMedio || {} }),
+    [mediosDelLocal, botones, data]
+  );
+  const baseCorregida = desdeCent(totalCentDeLineas(lineas, aCent(descuentoVenta)));
+  const cuentaNueva = useMemo(
+    () => ({ base: baseCorregida, ...recargoYTotal(baseCorregida, condicionesDeLaCorreccion(pagos, contextoCobro)) }),
+    [baseCorregida, pagos, contextoCobro]
+  );
   const totalCent = aCent(cuentaNueva.total);
   const total = desdeCent(totalCent);
   const sumSubOrig = activas.reduce((a, l) => a + num(l.precioOriginal) * num(l.cantidadOriginal), 0);
@@ -191,7 +203,11 @@ export default function EditorVentaCorreccion({ ventaId, onVolver, onCorregido }
   const agregadasSinCosto = lineas.filter((l) => !l.removed && l.origenDetalleId == null && !l.esServicio && l.costoResoluble === false);
   // La UI impide pagos != total; este guard defensivo evita enviar un estado inválido.
   const pagosOk = payloadValido(pagosCalc.pagos, totalCent) && !pagosCalc.negativo;
-  const puedeRevisar = activas.length > 0 && ambiguasSinResolver.length === 0 && pagosOk && agregadasSinCosto.length === 0;
+  // Un pago cuya forma tiene modalidades en el local y no tiene una elegida →
+  // bloquea Revisar (y por lo tanto Guardar): el servidor no sabría qué recargo
+  // cobrar y la caja tampoco cobra sin elegir.
+  const pagosSinModalidad = pagosCalc.pagos.filter((p) => p.montoCent > 0 && pagoPideModalidad(p, botones));
+  const puedeRevisar = activas.length > 0 && ambiguasSinResolver.length === 0 && pagosOk && agregadasSinCosto.length === 0 && pagosSinModalidad.length === 0;
 
   const setLinea = (key, patch) => setLineas((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
@@ -345,16 +361,33 @@ export default function EditorVentaCorreccion({ ventaId, onVolver, onCorregido }
   };
   const onPagoAjustar = (id) => setPagos(setAjustador(pagosCalc.pagos, id));
   const onPagoQuitar = (id) => setPagos(quitarPago(pagosCalc.pagos, id));
+  const pagosOriginales = data?.venta?.pagos || [];
   const onPagoAgregar = () => {
-    const usados = new Set(pagos.map((p) => p.medio));
-    const medio = MEDIOS.find((m) => m !== "FIADO" && !usados.has(m)) || "EFECTIVO";
-    setPagos(agregarPago(pagosCalc.pagos, medio));
+    // El primer botón de la caja que todavía no está en uso; el pago nuevo
+    // arranca en 0, y con la forma elegida pasa por la misma regla que un cambio.
+    const usadas = new Set(pagos.map((p) => claveDeFormaDePago(p, botones)));
+    const libre = botones.find((b) => !usadas.has(b.clave)) || botones[0];
+    const lista = agregarPago(pagosCalc.pagos, libre?.tipoContable || "EFECTIVO");
+    const nuevo = lista[lista.length - 1];
+    if (!libre || !nuevo) return setPagos(lista);
+    const { medio, identidad } = cambioDeFormaDePago(libre.clave, botones, pagosOriginales);
+    setPagos(cambiarMedio(lista, nuevo.id, medio, totalCent, identidad));
   };
-  const onPagoMedio = (id, medio) => {
+  const onPagoMedio = (id, clave) => {
+    const { medio, identidad } = cambioDeFormaDePago(clave, botones, pagosOriginales);
     if (medio === "FIADO" && pagos.length > 1) {
       if (!window.confirm("FIADO debe ser el único medio de pago. Se reemplazará la distribución actual por FIADO = total corregido. ¿Continuar?")) return;
     }
-    setPagos(cambiarMedio(pagosCalc.pagos, id, medio, totalCent));
+    setPagos(cambiarMedio(pagosCalc.pagos, id, medio, totalCent, identidad));
+  };
+  const onPagoModalidad = (id, opcion) =>
+    setPagos(pagosCalc.pagos.map((p) => (p.id === id ? eleccionDeModalidad(p, opcion, botones) : p)));
+  const onPagoCambiarModalidad = (id) =>
+    setPagos(pagosCalc.pagos.map((p) => (p.id === id ? { ...p, modalidadId: null } : p)));
+  /** El total de la venta corregida si ESTE pago se cobra con esa modalidad. */
+  const totalConModalidad = (id, opcion) => {
+    const hipotesis = pagosCalc.pagos.map((p) => (p.id === id ? eleccionDeModalidad(p, opcion, botones) : p));
+    return recargoYTotal(baseCorregida, condicionesDeLaCorreccion(hipotesis, contextoCobro)).total;
   };
 
   async function buscarCliente(q) {
@@ -781,13 +814,17 @@ export default function EditorVentaCorreccion({ ventaId, onVolver, onCorregido }
                     const esAj = p.id === pagosCalc.ajustadorId;
                     const varios = pagosCalc.pagos.length > 1;
                     const esFiadoRow = p.medio === "FIADO";
+                    const boton = botonDePago(p, botones);
+                    const modalidad = modalidadDePago(p, botones);
+                    const pideModalidad = pagoPideModalidad(p, botones);
                     return (
-                      <div key={p.id} className="flex flex-wrap items-end gap-3">
+                      <div key={p.id} className="flex flex-col gap-2" data-pago-correccion>
+                      <div className="flex flex-wrap items-end gap-3">
                         <div className="flex flex-col gap-1">
                           <span className="text-[11px] sunmi-text-muted">Medio</span>
                           <div className="w-40">
-                            <SunmiSelectAdv value={p.medio} onChange={(v) => onPagoMedio(p.id, v)}>
-                              {MEDIOS.map((m) => <SunmiSelectOption key={m} value={m}>{MEDIO_LABEL[m]}</SunmiSelectOption>)}
+                            <SunmiSelectAdv value={claveDeFormaDePago(p, botones)} onChange={(v) => onPagoMedio(p.id, v)}>
+                              {opcionesDeFormaDePago(botones, pagosCalc.pagos).map((o) => <SunmiSelectOption key={o.clave} value={o.clave}>{o.texto}</SunmiSelectOption>)}
                             </SunmiSelectAdv>
                           </div>
                         </div>
@@ -810,6 +847,25 @@ export default function EditorVentaCorreccion({ ventaId, onVolver, onCorregido }
                           )}
                           <SunmiButton color="red" type="button" disabled={pagosCalc.pagos.length === 1} onClick={() => onPagoQuitar(p.id)}>Quitar</SunmiButton>
                         </div>
+                      </div>
+                      {/* LA MODALIDAD, con el selector de la caja tal cual. */}
+                      {modalidad && boton?.abreSelector && (
+                        <p className="text-sm sunmi-text-muted" data-modalidad-elegida>
+                          {boton.nombre}: <span className="font-semibold sunmi-text-strong">{modalidad.nombre}</span>{" "}
+                          <SunmiLinkButton onClick={() => onPagoCambiarModalidad(p.id)}>Cambiar</SunmiLinkButton>
+                        </p>
+                      )}
+                      {pideModalidad && (
+                        <div className="flex flex-col gap-2" data-elegir-modalidad>
+                          <p className="text-sm sunmi-text-warning">Elegí con qué modalidad de {boton?.nombre} se cobra.</p>
+                          <SelectorModalidad
+                            opciones={opcionesDeModalidad(boton)}
+                            totalDe={(clave) => totalConModalidad(p.id, opcionesDeModalidad(boton).find((o) => o.clave === clave))}
+                            onElegir={(opcion) => onPagoModalidad(p.id, opcion)}
+                            formatearImporte={importeSinSigno}
+                          />
+                        </div>
+                      )}
                       </div>
                     );
                   })}

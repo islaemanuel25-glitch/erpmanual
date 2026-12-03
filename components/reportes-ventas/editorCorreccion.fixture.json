@@ -2,12 +2,12 @@
   "desc_rec": {
     "ok": true,
     "venta": {
-      "id": 10590,
+      "id": 10616,
       "numero": 3,
       "version": 0,
       "corregida": false,
       "local": {
-        "id": 49,
+        "id": 63,
         "nombre": "ci-corrimp-local",
         "esDeposito": false
       },
@@ -24,20 +24,88 @@
         "CREDITO": 10,
         "MERCADOPAGO": 0
       },
-      "fecha": "2026-12-03T12:37:43.345Z",
+      "medios": [
+        {
+          "id": null,
+          "claveEdicion": "defecto:EFECTIVO",
+          "nombre": "Efectivo",
+          "activo": true,
+          "orden": 1,
+          "tipoContable": "EFECTIVO",
+          "procesador": null,
+          "recargoPct": 0,
+          "comisionPct": 0,
+          "comisionHeredada": false,
+          "comisionOrigen": "local",
+          "esDefault": true,
+          "modalidades": [],
+          "requiereModalidad": false
+        },
+        {
+          "id": null,
+          "claveEdicion": "defecto:DEBITO",
+          "nombre": "Débito",
+          "activo": true,
+          "orden": 2,
+          "tipoContable": "DEBITO",
+          "procesador": "BANCO",
+          "recargoPct": 0,
+          "comisionPct": 2,
+          "comisionHeredada": true,
+          "comisionOrigen": "grupo",
+          "esDefault": true,
+          "modalidades": [],
+          "requiereModalidad": false
+        },
+        {
+          "id": null,
+          "claveEdicion": "defecto:CREDITO",
+          "nombre": "Crédito",
+          "activo": true,
+          "orden": 3,
+          "tipoContable": "CREDITO",
+          "procesador": "BANCO",
+          "recargoPct": 10,
+          "comisionPct": 6,
+          "comisionHeredada": true,
+          "comisionOrigen": "grupo",
+          "esDefault": true,
+          "modalidades": [],
+          "requiereModalidad": false
+        },
+        {
+          "id": null,
+          "claveEdicion": "defecto:MERCADOPAGO",
+          "nombre": "Mercado Pago",
+          "activo": true,
+          "orden": 4,
+          "tipoContable": "MERCADOPAGO",
+          "procesador": "MERCADOPAGO",
+          "recargoPct": 0,
+          "comisionPct": 4,
+          "comisionHeredada": true,
+          "comisionOrigen": "grupo",
+          "esDefault": true,
+          "modalidades": [],
+          "requiereModalidad": false
+        }
+      ],
+      "fecha": "2026-12-03T13:28:43.928Z",
       "antiguedadDias": 0,
       "pagos": [
         {
           "medio": "CREDITO",
           "monto": 9130,
-          "comisionPct": 6
+          "comisionPct": 6,
+          "medioCobroLocalId": null,
+          "modalidadId": null
         }
       ],
       "lineas": [
         {
-          "detalleId": 23087,
-          "productoBaseId": 307,
-          "productoLocalId": 682,
+          "detalleId": 23171,
+          "productoBaseId": 330,
+          "productoLocalId": 728,
           "nombre": "Chester 20 común",
           "cantidad": 1,
           "precio": 5300,
@@ -68,9 +136,9 @@
           "legacyMotivo": null
         },
         {
-          "detalleId": 23088,
-          "productoBaseId": 308,
-          "productoLocalId": 684,
+          "detalleId": 23172,
+          "productoBaseId": 331,
+          "productoLocalId": 730,
           "nombre": "Coca-Cola 2,25 L",
           "cantidad": 1,
           "precio": 3500,
@@ -103,7 +171,7 @@
       ]
     },
     "turno": {
-      "turnoIdOriginal": 25,
+      "turnoIdOriginal": 32,
       "turnoAbierto": true
     },
     "correccion": {
@@ -121,12 +189,12 @@
   "control_simple": {
     "ok": true,
     "venta": {
-      "id": 10593,
+      "id": 10619,
       "numero": 6,
       "version": 0,
       "corregida": false,
       "local": {
-        "id": 49,
+        "id": 63,
         "nombre": "ci-corrimp-local",
         "esDeposito": false
       },
@@ -143,20 +211,88 @@
         "CREDITO": 10,
         "MERCADOPAGO": 0
       },
-      "fecha": "2026-12-03T12:37:43.551Z",
+      "medios": [
+        {
+          "id": null,
+          "claveEdicion": "defecto:EFECTIVO",
+          "nombre": "Efectivo",
+          "activo": true,
+          "orden": 1,
+          "tipoContable": "EFECTIVO",
+          "procesador": null,
+          "recargoPct": 0,
+          "comisionPct": 0,
+          "comisionHeredada": false,
+          "comisionOrigen": "local",
+          "esDefault": true,
+          "modalidades": [],
+          "requiereModalidad": false
+        },
+        {
+          "id": null,
+          "claveEdicion": "defecto:DEBITO",
+          "nombre": "Débito",
+          "activo": true,
+          "orden": 2,
+          "tipoContable": "DEBITO",
+          "procesador": "BANCO",
+          "recargoPct": 0,
+          "comisionPct": 2,
+          "comisionHeredada": true,
+          "comisionOrigen": "grupo",
+          "esDefault": true,
+          "modalidades": [],
+          "requiereModalidad": false
+        },
+        {
+          "id": null,
+          "claveEdicion": "defecto:CREDITO",
+          "nombre": "Crédito",
+          "activo": true,
+          "orden": 3,
+          "tipoContable": "CREDITO",
+          "procesador": "BANCO",
+          "recargoPct": 10,
+          "comisionPct": 6,
+          "comisionHeredada": true,
+          "comisionOrigen": "grupo",
+          "esDefault": true,
+          "modalidades": [],
+          "requiereModalidad": false
+        },
+        {
+          "id": null,
+          "claveEdicion": "defecto:MERCADOPAGO",
+          "nombre": "Mercado Pago",
+          "activo": true,
+          "orden": 4,
+          "tipoContable": "MERCADOPAGO",
+          "procesador": "MERCADOPAGO",
+          "recargoPct": 0,
+          "comisionPct": 4,
+          "comisionHeredada": true,
+          "comisionOrigen": "grupo",
+          "esDefault": true,
+          "modalidades": [],
+          "requiereModalidad": false
+        }
+      ],
+      "fecha": "2026-12-03T13:28:44.105Z",
       "antiguedadDias": 0,
       "pagos": [
         {
           "medio": "EFECTIVO",
           "monto": 7000,
-          "comisionPct": null
+          "comisionPct": null,
+          "medioCobroLocalId": null,
+          "modalidadId": null
         }
       ],
       "lineas": [
         {
-          "detalleId": 23093,
-          "productoBaseId": 308,
-          "productoLocalId": 684,
+          "detalleId": 23177,
+          "productoBaseId": 331,
+          "productoLocalId": 730,
           "nombre": "Coca-Cola 2,25 L",
           "cantidad": 2,
           "precio": 3500,
@@ -189,7 +325,7 @@
       ]
     },
     "turno": {
-      "turnoIdOriginal": 25,
+      "turnoIdOriginal": 32,
       "turnoAbierto": true
     },
     "correccion": {
