@@ -29,6 +29,18 @@ import SunmiSelectorDeOpciones from "@/components/sunmi/SunmiSelectorDeOpciones"
 import SunmiVacio from "@/components/sunmi/SunmiVacio";
 import { ORDEN_PRODUCTOS } from "@/lib/reportes-ventas/rentabilidadProductos";
 import {
+  filtrosDeLaMemoria,
+  mismosFiltros,
+  guardarMemoria,
+  leerMemoria,
+  olvidarMemoria,
+  guardarVisitada,
+  leerVisitada,
+  olvidarVisitada,
+  leerVentaModificada,
+  olvidarVentaModificada,
+} from "@/lib/reportes-ventas/memoriaDelReporte";
+import {
   ResumenCelular,
   DesgloseCelular,
   TarjetaVentaCelular,
@@ -95,6 +107,28 @@ export default function ReportesVentasPage() {
   // siempre —`returnParams`—, con el chip del período agregado.
   const [retorno] = useState(() => parseReturnParams(searchParams));
 
+  // ── AL VOLVER DE UNA VENTA, LO QUE YA HABÍA (2026-12-03) ─────────────────
+  //
+  // Si la URL trae los mismos filtros con que se guardó la memoria al tocar
+  // «Ver venta», y no pasaron `VIGENCIA_MEMORIA_MS`, la pantalla arranca con
+  // esos datos y no pide nada (`lib/reportes-ventas/memoriaDelReporte.js`).
+  // Se leen acá, en el inicializador, para que el primer dibujo ya los tenga:
+  // ni un cuadro con el indicador de carga. El local de la URL es el que
+  // decidió los datos: el botón y el atrás lo llevan siempre.
+  const paginaDeLaUrl = retorno.tab === "cliente" ? 1 : (retorno.page ?? 1);
+  const filtrosDeLaUrl = { ...retorno, pagina: paginaDeLaUrl };
+  const [memoria] = useState(() => leerMemoria(filtrosDeLaMemoria(filtrosDeLaUrl)));
+  // Una corrección o una anulación hecha mientras la venta estaba abierta.
+  const [ventaModificada] = useState(() => leerVentaModificada());
+  // La venta que se abrió, para marcarla en la lista hasta que se abra otra o
+  // se cambie de período o de forma de pago.
+  const [visitada, setVisitada] = useState(() => leerVisitada(filtrosDeLaUrl));
+  // La memoria y el aviso de modificada se usan UNA vez: leídos, se borran.
+  useEffect(() => {
+    olvidarMemoria();
+    olvidarVentaModificada();
+  }, []);
+
   // Filtros
   // El período: el selector de fechas de Tesorería, arrancando en la semana en
   // curso (Emanuel, 2026-11-30), o en el que traiga la URL. El reporte se carga
@@ -122,10 +156,10 @@ export default function ReportesVentasPage() {
   // una venta, como el resto del estado.
   const [ordenProductos, setOrdenProductos] = useState(retorno.productos ?? ORDEN_PRODUCTOS.VENDIDOS);
   // Cuántas ventas tiene la lista sin chip: el número del chip "Todas".
-  const [totalDeTodas, setTotalDeTodas] = useState(null);
+  const [totalDeTodas, setTotalDeTodas] = useState(memoria?.totalDeTodas ?? null);
 
   // Datos
-  const [reporte, setReporte] = useState(null);
+  const [reporte, setReporte] = useState(memoria?.reporte ?? null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -134,13 +168,13 @@ export default function ReportesVentasPage() {
 
   // Listado venta por venta
   const LIMIT_VENTAS = 50;
-  const [listado, setListado] = useState(null);
-  const [paginacion, setPaginacion] = useState(null);
-  const [pageVentas, setPageVentas] = useState(retorno.page ?? 1);
+  const [listado, setListado] = useState(memoria?.listado ?? null);
+  const [paginacion, setPaginacion] = useState(memoria?.paginacion ?? null);
+  const [pageVentas, setPageVentas] = useState(memoria?.pageVentas ?? retorno.page ?? 1);
   const [loadingListado, setLoadingListado] = useState(false);
   // Filtros de la última carga. La paginación los usa para no desincronizarse
   // del resumen.
-  const [filtrosVigentes, setFiltrosVigentes] = useState(null);
+  const [filtrosVigentes, setFiltrosVigentes] = useState(memoria?.filtrosVigentes ?? null);
 
   // Cada carga lleva un número. Una respuesta que llega cuando ya se pidió otra
   // se descarta: si alguien toca dos períodos seguidos, se ve el último que
@@ -152,6 +186,14 @@ export default function ReportesVentasPage() {
   // El chip de la URL vale solo para la primera carga, como la página: un
   // período nuevo vuelve a "Todas", porque sus formas de pago pueden ser otras.
   const primeraCargaRef = useRef(true);
+  // La vista por cliente: lo que muestra ahora (para guardarlo al abrir una
+  // venta) y lo que tiene que mostrar al volver (solo la primera vez).
+  const porClienteRef = useRef(null);
+  const porClienteInicialRef = useRef(memoria?.porCliente ?? null);
+  const alCargarPorCliente = (datos) => {
+    porClienteRef.current = datos;
+    porClienteInicialRef.current = null;
+  };
 
   // ── ACÁ HUBO UN INTERRUPTOR "VER TAMBIÉN LAS INTERNAS". SE SACÓ ───────────
   //
@@ -173,11 +215,27 @@ export default function ReportesVentasPage() {
   // contexto activo porque de ahí sale el local cuando la URL no lo trae.
   useEffect(() => {
     if (loadingCtx || desdeMd === null || !fechaDesde || !fechaHasta) return;
+    const primera = primeraCargaRef.current;
     const page = paginaDeRetornoRef.current;
     paginaDeRetornoRef.current = 1;
-    const chip = primeraCargaRef.current ? formaLista : null;
-    if (!primeraCargaRef.current && formaLista) setFormaLista(null);
+    const chip = primera ? formaLista : null;
+    if (!primera && formaLista) setFormaLista(null);
     primeraCargaRef.current = false;
+    // Otro período u otra forma de pago: la venta que se había abierto deja de
+    // estar marcada.
+    if (!primera) {
+      setVisitada(null);
+      olvidarVisitada();
+    }
+    // Al volver de una venta con la memoria de estos mismos filtros, no se pide
+    // nada. Se compara contra lo que la pantalla pediría AHORA (el local del
+    // contexto, la forma del reporte en este ancho), no solo contra la URL. Si
+    // la venta se corrigió o se anuló, se pide igual, pero en segundo plano.
+    const filtrosAhora = { fechaDesde, fechaHasta, formaPago: formaDelReporte, localId };
+    if (primera && memoria && memoria.celular === celular && mismosFiltros(memoria.filtrosVigentes, filtrosAhora)) {
+      if (ventaModificada != null) cargarReporte(page, chip, { enSegundoPlano: true });
+      return;
+    }
     cargarReporte(page, chip);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadingCtx, desdeMd, fechaDesde, fechaHasta, formaDelReporte, localId]);
@@ -247,6 +305,20 @@ export default function ReportesVentasPage() {
         JSON.stringify({ y: el ? el.scrollTop : 0, ventaId, tab })
       );
     } catch {}
+    // Lo que hay en pantalla, para mostrarlo tal cual al volver. Solo si hay
+    // una carga terminada: una a medio llegar no es algo que valga recordar.
+    const filtrosAlSalir = { fechaDesde, fechaHasta, localId, formaPago, formaLista, pagina: tab === "cliente" ? 1 : pageVentas };
+    if (reporte && listado && !loading && !loadingListado) {
+      guardarMemoria({
+        filtros: filtrosAlSalir,
+        datos: {
+          reporte, listado, paginacion, pageVentas, totalDeTodas, filtrosVigentes, celular,
+          // La de otro período no sirve: se guarda solo si es de estos filtros.
+          porCliente: mismosFiltros(porClienteRef.current?.filtros, filtrosVigentes) ? porClienteRef.current : null,
+        },
+      });
+    }
+    guardarVisitada({ ventaId, filtros: filtrosAlSalir });
     const ctx = {
       tab,
       page: pageVentas,
@@ -269,16 +341,20 @@ export default function ReportesVentasPage() {
   // Tocar un chip filtra solo la lista, desde la página 1, por el servidor.
   const elegirFormaLista = (clave) => {
     setFormaLista(clave);
+    setVisitada(null);
+    olvidarVisitada();
     cargarListado(1, filtrosDeLaLista(filtrosVigentes, clave));
   };
 
   // `n` es el número de la carga a la que pertenece este pedido: el del reporte
   // cuando lo llama `cargarReporte`, uno nuevo cuando lo llama la paginación.
-  const cargarListado = async (page, filtrosOverride, n = ++pedidoRef.current) => {
+  // `enSegundoPlano`: la recarga tras una corrección o anulación, que deja la
+  // lista que había hasta que llega la nueva (sin el indicador de carga).
+  const cargarListado = async (page, filtrosOverride, n = ++pedidoRef.current, { enSegundoPlano = false } = {}) => {
     const filtros = filtrosOverride || filtrosVigentes;
     if (!filtros) return;
 
-    setLoadingListado(true);
+    if (!enSegundoPlano) setLoadingListado(true);
     try {
       const params = new URLSearchParams({
         fechaDesde: filtros.fechaDesde,
@@ -310,7 +386,13 @@ export default function ReportesVentasPage() {
   // Carga el reporte con el período y la forma de pago de la pantalla, y la
   // página `pg` del listado (la de la URL al volver del detalle, si no la 1).
   // `chip` es la forma de pago de la lista en el celular.
-  const cargarReporte = async (pg = 1, chip = null) => {
+  //
+  // `enSegundoPlano` es la recarga al volver de una venta que se corrigió o se
+  // anuló: no vacía la pantalla, no muestra el indicador de carga y no toca la
+  // página ni los filtros vigentes (son los mismos; un objeto nuevo haría que
+  // la vista por cliente se recargue con su indicador). Lo nuevo reemplaza a
+  // lo viejo a medida que llega, y la posición queda donde estaba.
+  const cargarReporte = async (pg = 1, chip = null, { enSegundoPlano = false } = {}) => {
     const n = ++pedidoRef.current;
     const fd = fechaDesde;
     const fh = fechaHasta;
@@ -318,16 +400,18 @@ export default function ReportesVentasPage() {
     const lid = localId;
 
     setErrorMsg("");
-    setLoading(true);
-    setReporte(null);
-    setListado(null);
-    setPaginacion(null);
-    setPageVentas(pg);
+    if (!enSegundoPlano) {
+      setLoading(true);
+      setReporte(null);
+      setListado(null);
+      setPaginacion(null);
+      setPageVentas(pg);
+    }
 
     // Snapshot de filtros para que la paginación use estos valores aunque el
     // usuario cambie los inputs después.
     const filtros = { fechaDesde: fd, fechaHasta: fh, formaPago: fp, localId: lid };
-    setFiltrosVigentes(filtros);
+    if (!enSegundoPlano) setFiltrosVigentes(filtros);
 
     try {
       const params = new URLSearchParams({
@@ -352,7 +436,7 @@ export default function ReportesVentasPage() {
       setReporte(data);
       // Carga la PÁGINA solicitada (pg) del listado venta-por-venta, como parte
       // de esta misma carga.
-      cargarListado(pg, filtrosDeLaLista(filtros, chip), n);
+      cargarListado(pg, filtrosDeLaLista(filtros, chip), n, { enSegundoPlano });
     } catch (error) {
       if (n !== pedidoRef.current) return;
       console.error("Error:", error);
@@ -363,6 +447,9 @@ export default function ReportesVentasPage() {
   };
 
   if (!perfil || loadingCtx) return null;
+  // Con memoria, los datos están desde el primer dibujo: hasta saber el ancho
+  // no se dibuja nada, para no mostrar un cuadro de computadora en el celular.
+  if (memoria && desdeMd === null) return null;
   if (needsContexto) { router.push("/inicio"); return null; }
 
   const permisosR = perfil?.permisos || [];
@@ -445,7 +532,13 @@ export default function ReportesVentasPage() {
 
             {vista === "cliente" && (
               <SunmiCard>
-                <ReporteVentasPorCliente filtros={filtrosVigentes} onVerTicket={(id) => irADetalle(id, "cliente")} />
+                <ReporteVentasPorCliente
+                  filtros={filtrosVigentes}
+                  onVerTicket={(id) => irADetalle(id, "cliente")}
+                  memoria={porClienteInicialRef.current}
+                  refrescar={ventaModificada != null}
+                  onDatos={alCargarPorCliente}
+                />
               </SunmiCard>
             )}
 
@@ -474,7 +567,7 @@ export default function ReportesVentasPage() {
                 {!loadingListado && listado && listado.length > 0 && (
                   <div className="space-y-2">
                     {listado.map((v) => (
-                      <TarjetaVentaCelular key={v.id} venta={v} onVer={irADetalle} />
+                      <TarjetaVentaCelular key={v.id} venta={v} onVer={irADetalle} visitada={visitada != null && String(v.id) === String(visitada)} />
                     ))}
                   </div>
                 )}
@@ -588,7 +681,13 @@ export default function ReportesVentasPage() {
 
             <SunmiCard>
               {vista === "cliente" && (
-                <ReporteVentasPorCliente filtros={filtrosVigentes} onVerTicket={(id) => irADetalle(id, "cliente")} />
+                <ReporteVentasPorCliente
+                  filtros={filtrosVigentes}
+                  onVerTicket={(id) => irADetalle(id, "cliente")}
+                  memoria={porClienteInicialRef.current}
+                  refrescar={ventaModificada != null}
+                  onDatos={alCargarPorCliente}
+                />
               )}
 
               {vista === "venta" && (<>
@@ -624,8 +723,14 @@ export default function ReportesVentasPage() {
                       >
                         {listado.map((v) => {
                           const esFiado = v.estado === "fiado";
+                          // La venta que se abrió, con el tono de selección del kit.
+                          const esVisitada = visitada != null && String(v.id) === String(visitada);
                           return (
-                            <tr key={v.id} className="align-middle sunmi-row-hover transition-colors border-t sunmi-divider">
+                            <tr
+                              key={v.id}
+                              className={`align-middle sunmi-row-hover transition-colors border-t sunmi-divider${esVisitada ? " sunmi-fila-seleccionada" : ""}`}
+                              data-visitada={esVisitada ? "" : undefined}
+                            >
                               <td className="px-2.5 py-3 font-mono text-[11px] whitespace-nowrap sunmi-text-muted">
                                 {formatFechaHoraAR(v.fecha)}
                               </td>

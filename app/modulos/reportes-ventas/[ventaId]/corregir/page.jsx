@@ -11,6 +11,7 @@ import { useMemo, useCallback } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import EditorVentaCorreccion from "@/components/reportes-ventas/EditorVentaCorreccion";
 import { buildDetalleUrl, parseReturnParams } from "@/lib/reportes-ventas/returnParams";
+import { marcarVentaModificada } from "@/lib/reportes-ventas/memoriaDelReporte";
 
 export default function CorregirVentaPage() {
   const router = useRouter();
@@ -32,9 +33,12 @@ export default function CorregirVentaPage() {
 
   // Tras corregir: ir al detalle actualizado (conserva params; el detalle re-fetchea
   // en su montaje). No vuelve al listado ni abre ningún modal de detalle.
+  // La corrección completa también deja el aviso de venta modificada: al
+  // volver, la lista pide de nuevo en segundo plano (memoriaDelReporte.js).
   const alCorregir = useCallback(() => {
+    marcarVentaModificada(ventaId);
     router.push(detalleUrl);
-  }, [router, detalleUrl]);
+  }, [router, detalleUrl, ventaId]);
 
   return (
     // Mismo patrón de contenedor que POS Ventas, el listado y el detalle:

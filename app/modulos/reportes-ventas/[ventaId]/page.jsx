@@ -12,6 +12,7 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { buildVolverUrl, buildCorregirUrl, parseReturnParams } from "@/lib/reportes-ventas/returnParams";
+import { marcarVentaModificada } from "@/lib/reportes-ventas/memoriaDelReporte";
 import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
@@ -193,7 +194,12 @@ export default function VerVentaPage() {
           <>
             <AccionesTicket
               venta={venta}
-              onCorregido={() => cargarDetalle()}
+              onCorregido={() => {
+                // Corrección simple o anulación: al volver, la lista tiene que
+                // pedir de nuevo (en segundo plano). Ver memoriaDelReporte.js.
+                marcarVentaModificada(ventaId);
+                cargarDetalle();
+              }}
               onCorregirCompleta={() => router.push(corregirUrl)}
             />
             <VentaDetalleAdmin venta={venta} permisos={permisos} />

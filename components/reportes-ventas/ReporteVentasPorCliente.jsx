@@ -5,7 +5,8 @@
 // el sublistado de tickets con "Ver venta" (navega a la página de detalle).
 // NO fusiona tickets ni modifica ventas — solo presentación.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { mismosFiltros } from "@/lib/reportes-ventas/memoriaDelReporte";
 import { ChevronDown } from "lucide-react";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
@@ -28,19 +29,36 @@ const ORDENES = [
   { v: "nombre_asc", label: "Nombre A-Z" },
 ];
 
-export default function ReporteVentasPorCliente({ filtros, onVerTicket }) {
+// `memoria` es lo que esta vista mostraba al tocar «Ver venta» (la guarda
+// Reportes de ventas, ver `lib/reportes-ventas/memoriaDelReporte.js`). Si es de
+// los mismos filtros, se muestra sin pedir nada; con `refrescar` (la venta se
+// corrigió o se anuló) se pide igual, pero sin el indicador de carga, y lo
+// nuevo reemplaza a lo viejo al llegar. `onDatos` le avisa a la pantalla qué
+// se está mostrando, para que lo pueda guardar.
+export default function ReporteVentasPorCliente({ filtros, onVerTicket, memoria = null, refrescar = false, onDatos }) {
+  const sirve = memoria != null && mismosFiltros(memoria.filtros, filtros);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [clientes, setClientes] = useState(null);
-  const [totales, setTotales] = useState(null);
-  const [orden, setOrden] = useState("total_desc");
+  const [clientes, setClientes] = useState(sirve ? memoria.clientes : null);
+  const [totales, setTotales] = useState(sirve ? memoria.totales : null);
+  const [orden, setOrden] = useState(sirve ? memoria.orden : "total_desc");
   const [abierto, setAbierto] = useState(() => new Set()); // keys de tarjetas expandidas
+  // La primera carga con memoria: "saltar" no pide, "segundoPlano" pide sin
+  // vaciar. Después de esa, todas como siempre.
+  const primeraRef = useRef(sirve ? (refrescar ? "segundoPlano" : "saltar") : null);
 
   useEffect(() => {
     if (!filtros?.fechaDesde || !filtros?.fechaHasta) return;
+    const modo = primeraRef.current;
+    primeraRef.current = null;
+    if (modo === "saltar") {
+      onDatos?.(memoria);
+      return;
+    }
     let vivo = true;
     (async () => {
-      setLoading(true); setError("");
+      if (modo !== "segundoPlano") setLoading(true);
+      setError("");
       const params = new URLSearchParams({ fechaDesde: filtros.fechaDesde, fechaHasta: filtros.fechaHasta, orden });
       if (filtros.localId) params.set("localId", String(filtros.localId));
       if (filtros.formaPago) params.set("formaPago", filtros.formaPago);
@@ -48,7 +66,11 @@ export default function ReporteVentasPorCliente({ filtros, onVerTicket }) {
         const res = await fetch(`/api/reportes-ventas/por-cliente?${params}`, { credentials: "include" });
         const d = await res.json();
         if (!vivo) return;
-        if (d.ok) { setClientes(d.clientes || []); setTotales(d.totales || null); }
+        if (d.ok) {
+          setClientes(d.clientes || []);
+          setTotales(d.totales || null);
+          onDatos?.({ filtros, orden, clientes: d.clientes || [], totales: d.totales || null });
+        }
         else setError(d.error || "No se pudo cargar la vista por cliente.");
       } catch {
         if (vivo) setError("Error de conexión.");
@@ -57,6 +79,8 @@ export default function ReporteVentasPorCliente({ filtros, onVerTicket }) {
       }
     })();
     return () => { vivo = false; };
+    // `memoria` y `onDatos` se leen solo en la primera carga, a propósito.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtros, orden]);
 
   const toggle = (key) => setAbierto((s) => { const n = new Set(s); n.has(key) ? n.delete(key) : n.add(key); return n; });

@@ -150,11 +150,21 @@ export function DesgloseCelular({ desglose = [], totalBruto }) {
  * La tarjeta de una venta: arriba la hora en grande y el día, en el color de
  * acento y en hora argentina; después cliente y total, local · cajero · ítems,
  * y abajo los estados, la forma de pago y "Ver venta". Frame 170:448.
+ *
+ * `visitada` es la venta que se abrió y desde la que se volvió (2026-12-03):
+ * el tono de selección del kit —el de `sunmi-fila-seleccionada`— de fondo y
+ * de borde, en vez del borde del tema. Ningún color nuevo.
  */
-export function TarjetaVentaCelular({ venta: v, onVer }) {
+const CAJA_VISITADA = "sunmi-surface-soft sunmi-fila-seleccionada border border-[var(--table-row-hover)] rounded-xl";
+
+export function TarjetaVentaCelular({ venta: v, onVer, visitada = false }) {
   const esFiado = v.estado === "fiado";
   return (
-    <div className={`${CAJA} px-4 py-3.5 flex flex-col gap-1`} data-venta={v.id}>
+    <div
+      className={`${visitada ? CAJA_VISITADA : CAJA} px-4 py-3.5 flex flex-col gap-1`}
+      data-venta={v.id}
+      data-visitada={visitada ? "" : undefined}
+    >
       <div className="flex items-center gap-1.5">
         <span className="text-base2 font-bold sunmi-text-accent tabular-nums" data-hora>
           {horaAR(v.fecha, { vacio: "" })}

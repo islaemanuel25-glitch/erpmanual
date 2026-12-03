@@ -49,6 +49,7 @@ const { AppRouterContext } = await import("next/dist/shared/lib/app-router-conte
 const { buildVolverUrl } = await import("@/lib/reportes-ventas/returnParams.js");
 const { hoyArgentinaISO } = await import("@/lib/fechas/rangoArgentina.js");
 const { descripcionDelPeriodo } = await import("@/lib/transferencias/descripcionDelPeriodo.js");
+const { CLAVE_MEMORIA } = await import("@/lib/reportes-ventas/memoriaDelReporte.js");
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const asentar = async (veces = 30) => {
@@ -246,16 +247,42 @@ async function irYAbrirUnaVenta() {
   return { urlDelListado: window.location.search, urlDelDetalle: empujadas.at(-1) };
 }
 
-function comprobarQueVolvioIgual(main, rotulo) {
+// Hasta el 2026-12-03 esto afirmaba "al volver carga una vez". Desde que
+// «Ver venta» guarda lo que había (`memoriaDelReporte.js`), volver con la
+// memoria vigente NO carga: la pantalla aparece con lo de antes. Se afirman
+// los dos casos: con memoria, cero pedidos y el mismo lugar; sin ella (vencida
+// o de otros filtros), una carga con el período, la forma de pago y la página
+// de antes. El lugar de la lista vale para los dos.
+function comprobarQueVolvioIgual(main, rotulo, conMemoria) {
   const semanaAnterior = rango("SEMANA", -1);
-  const g = generales()[0];
-  const l = listados()[0];
-  assert.equal(generales().length, 1, `${rotulo}: al volver carga una vez`);
-  assert.deepEqual([g.fechaDesde, g.fechaHasta, g.formaPago], [semanaAnterior.desde, semanaAnterior.hasta, "efectivo"], `${rotulo}: cambió el período o la forma de pago`);
-  assert.equal(l.page, "2", `${rotulo}: volvió a otra página del listado`);
+  if (conMemoria) {
+    assert.equal(pedidos.length, 0, `${rotulo}: con memoria, volver no tiene que pedir nada`);
+    const p = new URLSearchParams(window.location.search);
+    assert.deepEqual([p.get("fechaDesde"), p.get("fechaHasta"), p.get("formaPago"), p.get("page")], [semanaAnterior.desde, semanaAnterior.hasta, "efectivo", "2"], `${rotulo}: volvió a otro período, forma de pago o página`);
+  } else {
+    const g = generales()[0];
+    const l = listados()[0];
+    assert.equal(generales().length, 1, `${rotulo}: sin memoria, al volver carga una vez`);
+    assert.deepEqual([g.fechaDesde, g.fechaHasta, g.formaPago], [semanaAnterior.desde, semanaAnterior.hasta, "efectivo"], `${rotulo}: cambió el período o la forma de pago`);
+    assert.equal(l.page, "2", `${rotulo}: volvió a otra página del listado`);
+  }
   assert.equal(boton("Semana").getAttribute("aria-pressed"), "true", `${rotulo}: el chip tiene que seguir en Semana, no en Otro`);
   assert.equal(boton("Otro").getAttribute("aria-pressed"), "false", `${rotulo}: quedó en Otro`);
   assert.equal(main.scrollTop, 1234, `${rotulo}: perdió el lugar de la lista`);
+}
+
+// El `sessionStorage` como lo dejó «Ver venta», para volver con memoria y sin ella.
+const copiarAlmacen = () => Object.fromEntries(Object.keys(sessionStorage).map((k) => [k, sessionStorage.getItem(k)]));
+async function volverConYSinMemoria(busqueda, rotulo) {
+  const almacen = copiarAlmacen();
+  for (const conMemoria of [true, false]) {
+    await act(async () => raiz.unmount());
+    sessionStorage.clear();
+    for (const [k, v] of Object.entries(almacen)) sessionStorage.setItem(k, v);
+    if (!conMemoria) sessionStorage.removeItem(CLAVE_MEMORIA);
+    const main = await montar(busqueda);
+    comprobarQueVolvioIgual(main, `${rotulo}, ${conMemoria ? "con memoria" : "sin memoria"}`, conMemoria);
+  }
 }
 
 test("3a. la URL del listado lleva el estado, así el atrás del celular vuelve al mismo lugar", async () => {
@@ -267,18 +294,14 @@ test("3a. la URL del listado lleva el estado, así el atrás del celular vuelve 
   assert.equal(p.get("page"), "2");
   assert.equal(p.get("tab"), "venta");
   // El atrás: el navegador vuelve a esa URL y la página se monta de nuevo.
-  await act(async () => raiz.unmount());
-  const main = await montar(urlDelListado);
-  comprobarQueVolvioIgual(main, "atrás del celular");
+  await volverConYSinMemoria(urlDelListado, "atrás del celular");
 });
 
 test("3b. «Volver a ventas» arma desde el detalle la misma URL y llega al mismo lugar", async () => {
   const { urlDelDetalle } = await irYAbrirUnaVenta();
   assert.match(urlDelDetalle, /^\/modulos\/reportes-ventas\/2\?/, "no navegó al detalle de la venta 2");
   const volver = buildVolverUrl(new URL(urlDelDetalle, "http://localhost").searchParams);
-  await act(async () => raiz.unmount());
-  const main = await montar(volver.replace("/modulos/reportes-ventas", ""));
-  comprobarQueVolvioIgual(main, "Volver a ventas");
+  await volverConYSinMemoria(volver.replace("/modulos/reportes-ventas", ""), "Volver a ventas");
 });
 
 test("3c. la pestaña Por cliente también vuelve", async () => {

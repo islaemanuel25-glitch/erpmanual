@@ -51,6 +51,7 @@ const { buildVolverUrl } = await import("@/lib/reportes-ventas/returnParams.js")
 const { horaAR, fechaCortaAR } = await import("@/lib/fechas/formatearFechaHora.js");
 const { rentabilidadPorProducto, listasDeProductos, ORDEN_PRODUCTOS } = await import("@/lib/reportes-ventas/rentabilidadProductos.js");
 const { explicarPerdidas } = await import("@/lib/reportes-ventas/porQuePerdio.js");
+const { CLAVE_MEMORIA, VIGENCIA_MEMORIA_MS, marcarVentaModificada } = await import("@/lib/reportes-ventas/memoriaDelReporte.js");
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const asentar = async (veces = 20) => {
@@ -109,6 +110,10 @@ function productosDeLaRuta() {
 }
 
 let pedidos = [];
+// Cuánto tarda el servidor simulado en contestar el reporte, y si la venta 2
+// ya volvió anulada (lo que pasa después de anularla desde su detalle).
+let demora = 20;
+let venta2Anulada = false;
 function servidor() {
   globalThis.fetch = async (url) => {
     const u = new URL(url, "http://localhost");
@@ -118,16 +123,28 @@ function servidor() {
     else if (u.pathname === "/api/contexto-activo/get") cuerpo = CONTEXTO;
     else {
       if (u.pathname.startsWith("/api/reportes-ventas")) pedidos.push({ ruta: u.pathname.replace("/api/reportes-ventas/", ""), ...params });
-      await esperar(20);
+      await esperar(demora);
       if (u.pathname.endsWith("/general")) cuerpo = GENERAL;
       else if (u.pathname.endsWith("/listado")) {
         const filtradas = params.formaPago === "efectivo";
         cuerpo = {
           ok: true,
-          ventas: filtradas ? [venta(9, { formaPago: "efectivo" })] : [venta(3), venta(2, { estado: "fiado", corregida: true, version: 2 }), venta(1, { anulada: true })],
+          ventas: filtradas ? [venta(9, { formaPago: "efectivo" })] : [venta(3), venta(2, { estado: "fiado", corregida: true, version: 2, anulada: venta2Anulada }), venta(1, { anulada: true })],
           paginacion: { page: Number(params.page), limit: 50, total: filtradas ? 1009 : 1403, totalPaginas: filtradas ? 21 : 29 },
         };
-      } else cuerpo = { ok: true, clientes: [], totales: null };
+      } else {
+        // `por-cliente`, con la forma que arma su ruta (ya pasada por JSON):
+        // un cliente con un ticket, para poder abrirlo desde el acordeón.
+        cuerpo = {
+          ok: true, orden: params.orden, truncado: false,
+          clientes: [{
+            clienteId: 5, nombre: "Ana Gómez", documento: null, tickets: 1, totalAcumulado: "9200.00", unidadesTotales: 4,
+            ultimaCompra: "2026-12-02T20:05:00.000Z", pagos: [{ medio: "MERCADOPAGO", label: "Mercado Pago", monto: "9200.00" }],
+            ventas: [{ id: 3, numero: 46883, fecha: "2026-12-02T20:05:00.000Z", total: "9200.00", estado: "cobrado", formaPago: "mercadopago" }],
+          }],
+          totales: { clientes: 1, tickets: 1, total: "9200.00" },
+        };
+      }
     }
     return { ok: true, status: 200, json: async () => cuerpo };
   };
@@ -157,7 +174,23 @@ afterEach(async () => {
   if (raiz) await act(async () => raiz.unmount());
   raiz = null;
   try { sessionStorage.clear(); } catch {}
+  demora = 20;
+  venta2Anulada = false;
 });
+
+// El `sessionStorage` tal como lo dejó «Ver venta», para volver por más de un
+// camino con la misma memoria (la pantalla la borra al usarla).
+const copiarAlmacen = () => Object.fromEntries(Object.keys(sessionStorage).map((k) => [k, sessionStorage.getItem(k)]));
+const reponerAlmacen = (copia) => {
+  sessionStorage.clear();
+  for (const [k, v] of Object.entries(copia)) sessionStorage.setItem(k, v);
+};
+// Los dos caminos de vuelta: la URL del listado (el atrás del celular) y la
+// que arma «Volver a ventas» desde el detalle.
+const caminosDeVuelta = (urlDelListado, urlDelDetalle) => [
+  ["atrás del celular", urlDelListado],
+  ["Volver a ventas", buildVolverUrl(new URL(urlDelDetalle, "http://localhost").searchParams).replace("/modulos/reportes-ventas", "")],
+];
 
 const texto = (el) => (el?.textContent || "").replace(/\s+/g, " ").trim();
 const seccion = (nombre) => document.querySelector(`[data-seccion="${nombre}"]`);
@@ -317,23 +350,35 @@ test("chips: «Todas · N» y una por forma, filtran SOLO la lista por el servid
   assert.ok(texto(seccion("resumen")).includes(money(7341200)), "el resumen tiene que seguir siendo de todas");
 });
 
-test("chips: el elegido se conserva al volver de una venta, por los dos caminos", async () => {
+// Hasta el 2026-12-03 este candado afirmaba el chip mirando lo que la vuelta
+// le PEDÍA al servidor. Desde que volver no pide nada (la memoria), se afirma
+// por los dos lados: con memoria, el chip elegido y la lista filtrada sin un
+// pedido; sin ella (vencida), lo que pide, que tiene que llevar el chip.
+test("chips: el elegido se conserva al volver de una venta, por los dos caminos, con memoria y sin ella", async () => {
   await montar();
   await tocar(boton("Efectivo · 1009"));
   await tocar(boton("Ver venta"));
   const urlDelListado = window.location.search;
   const urlDelDetalle = empujadas.at(-1);
+  const almacen = copiarAlmacen();
   assert.equal(new URLSearchParams(urlDelListado).get("formaLista"), "efectivo", "el chip no quedó en la URL del listado");
   assert.match(urlDelDetalle, /formaLista=efectivo/, "el chip no viajó al detalle");
-  for (const [camino, busqueda] of [
-    ["atrás del celular", urlDelListado],
-    ["Volver a ventas", buildVolverUrl(new URL(urlDelDetalle, "http://localhost").searchParams).replace("/modulos/reportes-ventas", "")],
-  ]) {
-    await act(async () => raiz.unmount());
-    await montar({ busqueda });
-    assert.equal(pedidos.find((p) => p.ruta === "listado").formaPago, "efectivo", `${camino}: la lista volvió sin el chip`);
-    assert.equal(pedidos.find((p) => p.ruta === "general").formaPago, undefined, `${camino}: el resumen se filtró`);
-    assert.equal(boton("Efectivo · 1009").getAttribute("aria-pressed"), "true", `${camino}: el chip no quedó elegido`);
+  for (const [camino, busqueda] of caminosDeVuelta(urlDelListado, urlDelDetalle)) {
+    for (const conMemoria of [true, false]) {
+      const caso = `${camino}, ${conMemoria ? "con memoria" : "sin memoria"}`;
+      await act(async () => raiz.unmount());
+      reponerAlmacen(almacen);
+      if (!conMemoria) sessionStorage.removeItem(CLAVE_MEMORIA);
+      await montar({ busqueda });
+      if (conMemoria) {
+        assert.deepEqual(pedidos, [], `${caso}: volvió a pedir`);
+      } else {
+        assert.equal(pedidos.find((p) => p.ruta === "listado").formaPago, "efectivo", `${caso}: la lista volvió sin el chip`);
+        assert.equal(pedidos.find((p) => p.ruta === "general").formaPago, undefined, `${caso}: el resumen se filtró`);
+      }
+      assert.equal(boton("Efectivo · 1009").getAttribute("aria-pressed"), "true", `${caso}: el chip no quedó elegido`);
+      assert.equal(document.querySelectorAll("[data-venta]").length, 1, `${caso}: la lista no quedó filtrada`);
+    }
   }
 });
 
@@ -460,6 +505,193 @@ test("productos: el chip elegido se conserva al volver de una venta, por los dos
     assert.equal(boton("Menos margen").getAttribute("aria-pressed"), "true", `${camino}: el chip no quedó elegido`);
     assert.equal(nombresDeProductos()[0], "Pan a pérdida", `${camino}: volvió con otra lista`);
   }
+});
+
+// ── VOLVER DE UNA VENTA (2026-12-03) ────────────────────────────────────────
+//
+// La venta abierta queda marcada con el tono de selección del kit, y la vuelta
+// muestra lo que había sin pedir nada (`memoriaDelReporte.js`), salvo que la
+// venta se haya corregido o anulado: ahí pide en segundo plano.
+
+const verVenta = async (id) => {
+  const tarjeta = document.querySelector(`[data-venta="${id}"]`);
+  await tocar([...tarjeta.querySelectorAll("button")].find((b) => texto(b) === "Ver venta"));
+};
+const marcadas = () => [...document.querySelectorAll("[data-visitada]")];
+// Si en algún momento del montaje apareció el indicador de carga del kit.
+function vigilarCargas() {
+  let vio = false;
+  const mirar = () => { if (document.querySelector(".animate-spin")) vio = true; };
+  const obs = new MutationObserver(mirar);
+  obs.observe(document.body, { childList: true, subtree: true, attributes: true });
+  return { vio: () => { mirar(); return vio; }, soltar: () => obs.disconnect() };
+}
+
+test("volver: la venta abierta queda marcada con el tono de selección del kit, por los dos caminos", async () => {
+  await montar();
+  assert.equal(marcadas().length, 0, "marcó una venta sin haber abierto ninguna");
+  await verVenta(2);
+  const almacen = copiarAlmacen();
+  for (const [camino, busqueda] of caminosDeVuelta(window.location.search, empujadas.at(-1))) {
+    for (const conMemoria of [true, false]) {
+      const caso = `${camino}, ${conMemoria ? "con memoria" : "sin memoria"}`;
+      await act(async () => raiz.unmount());
+      reponerAlmacen(almacen);
+      if (!conMemoria) sessionStorage.removeItem(CLAVE_MEMORIA);
+      await montar({ busqueda });
+      assert.deepEqual(marcadas().map((m) => m.getAttribute("data-venta")), ["2"], `${caso}: no quedó marcada la venta abierta, o quedó otra`);
+      const clases = marcadas()[0].className.split(/\s+/);
+      assert.ok(clases.includes("sunmi-fila-seleccionada"), `${caso}: falta el fondo de selección del kit`);
+      assert.ok(clases.includes("border-[var(--table-row-hover)]"), `${caso}: falta el borde con el mismo token`);
+      assert.ok(!clases.includes("sunmi-border"), `${caso}: el borde del tema pisaría el de la marca`);
+      for (const otra of document.querySelectorAll("[data-venta]:not([data-visitada])")) {
+        assert.ok(!otra.className.includes("sunmi-fila-seleccionada"), `${caso}: la venta ${otra.getAttribute("data-venta")} también quedó marcada`);
+        assert.ok(otra.className.split(/\s+/).includes("sunmi-border"), `${caso}: una venta sin marcar perdió su borde`);
+      }
+    }
+  }
+});
+
+test("volver: la marca pasa a la próxima venta abierta y se va al cambiar de forma de pago o de período", async () => {
+  await montar();
+  await verVenta(2);
+  await act(async () => raiz.unmount());
+  await montar({ busqueda: window.location.search });
+  await verVenta(3);
+  await act(async () => raiz.unmount());
+  await montar({ busqueda: window.location.search });
+  assert.deepEqual(marcadas().map((m) => m.getAttribute("data-venta")), ["3"], "la marca no pasó a la última venta abierta");
+  // Forma de pago: ida y vuelta a «Todas», para que la venta esté en la lista.
+  await tocar(boton("Efectivo · 1009"));
+  await tocar(boton("Todas · 1403"));
+  assert.equal(document.querySelectorAll("[data-venta]").length, 3);
+  assert.equal(marcadas().length, 0, "la marca sobrevivió a un cambio de forma de pago");
+  // Período: la misma lista vuelve del servidor, sin marca.
+  await verVenta(1);
+  await act(async () => raiz.unmount());
+  await montar({ busqueda: window.location.search });
+  assert.deepEqual(marcadas().map((m) => m.getAttribute("data-venta")), ["1"]);
+  await tocar(boton("Mes"));
+  assert.equal(document.querySelectorAll("[data-venta]").length, 3);
+  assert.equal(marcadas().length, 0, "la marca sobrevivió a un cambio de período");
+  assert.equal(sessionStorage.getItem("reportes-ventas:visitada"), null, "la marca quedó guardada para la próxima vuelta");
+});
+
+test("volver: al instante y sin un pedido a la red, con los mismos datos, página y chip de productos", async () => {
+  await montar();
+  await tocar(botones().find((b) => b.getAttribute("aria-label") === "Página siguiente"));
+  await tocar(boton("Menos margen"));
+  const antes = ["resumen", "desglose", "ventas", "productos"].map((s) => texto(seccion(s)));
+  await verVenta(3);
+  const url = window.location.search;
+  await act(async () => raiz.unmount());
+  const cargas = vigilarCargas();
+  await montar({ busqueda: url });
+  cargas.soltar();
+  assert.deepEqual(pedidos, [], "volver pidió a la red");
+  assert.equal(cargas.vio(), false, "mostró el indicador de carga");
+  assert.deepEqual(["resumen", "desglose", "ventas", "productos"].map((s) => texto(seccion(s))), antes, "volvió con otra pantalla");
+  assert.ok(texto(document.querySelector("[data-paginador]")).includes("Página 2 de 29"), "volvió a otra página");
+  assert.equal(sessionStorage.getItem(CLAVE_MEMORIA), null, "la memoria se usa una vez y se borra");
+});
+
+test("volver: la memoria vence a los cinco minutos y es de sus filtros; fuera de eso pide como antes", async () => {
+  await montar();
+  await verVenta(3);
+  const url = window.location.search;
+  const guardada = JSON.parse(sessionStorage.getItem(CLAVE_MEMORIA));
+  assert.ok(guardada, "«Ver venta» no guardó la memoria");
+  for (const [caso, edad, busqueda, pide] of [
+    ["recién guardada", 0, url, false],
+    ["a punto de vencer", VIGENCIA_MEMORIA_MS - 2000, url, false],
+    ["vencida", VIGENCIA_MEMORIA_MS + 1000, url, true],
+    ["de otra forma de pago", 0, `${url}&formaLista=efectivo`, true],
+  ]) {
+    await act(async () => raiz.unmount());
+    sessionStorage.setItem(CLAVE_MEMORIA, JSON.stringify({ ...guardada, guardadoEn: Date.now() - edad }));
+    await montar({ busqueda });
+    assert.equal(pedidos.some((p) => p.ruta === "general"), pide, `${caso}: ${pide ? "no pidió" : "pidió"} el reporte`);
+    assert.equal(pedidos.some((p) => p.ruta === "listado"), pide, `${caso}: ${pide ? "no pidió" : "pidió"} la lista`);
+  }
+});
+
+test("volver después de corregir o anular la venta: pide en segundo plano, sin vaciar la pantalla, y lo nuevo reemplaza a lo viejo", async () => {
+  await montar();
+  await verVenta(2);
+  const url = window.location.search;
+  // Lo que hace el detalle al anular (o corregir) bien: el candado de abajo
+  // afirma que lo llama.
+  marcarVentaModificada(2);
+  venta2Anulada = true;
+  demora = 600;
+  await act(async () => raiz.unmount());
+  const cargas = vigilarCargas();
+  await montar({ busqueda: url });
+  // Con el reporte todavía en camino.
+  assert.deepEqual(pedidos.map((p) => p.ruta), ["general"], "no salió a pedir el reporte");
+  assert.ok(seccion("resumen") && seccion("productos"), "vació la pantalla mientras recargaba");
+  assert.equal(document.querySelectorAll("[data-venta]").length, 3, "vació la lista mientras recargaba");
+  assert.ok(!texto(document.querySelector('[data-venta="2"]')).includes("Anulada"), "mostró lo nuevo antes de que llegue");
+  await asentar(120);
+  cargas.soltar();
+  assert.deepEqual(pedidos.map((p) => p.ruta), ["general", "listado"], "no recargó la lista");
+  assert.equal(pedidos[1].page, "1");
+  assert.ok(texto(document.querySelector('[data-venta="2"]')).includes("⛔ Anulada"), "lo nuevo no reemplazó a lo viejo");
+  assert.equal(cargas.vio(), false, "mostró el indicador de carga");
+  assert.deepEqual(marcadas().map((m) => m.getAttribute("data-venta")), ["2"], "la recarga perdió la marca");
+  assert.equal(sessionStorage.getItem("reportes-ventas:venta-modificada"), null, "el aviso quedó para la próxima vuelta");
+});
+
+test("volver a «Por cliente»: tampoco pide, y si la venta se modificó recarga en segundo plano", async () => {
+  await montar();
+  await tocar(boton("Por cliente"));
+  await tocar(botones().find((b) => texto(b).includes("Ver 1 ticket")));
+  await tocar(boton("Ver venta"));
+  const url = window.location.search;
+  const almacen = copiarAlmacen();
+  await act(async () => raiz.unmount());
+  await montar({ busqueda: url });
+  assert.deepEqual(pedidos, [], "volver a «Por cliente» pidió a la red");
+  assert.ok(texto(document.body).includes("Ana Gómez"), "volvió sin la lista de clientes");
+  // Ahora con la venta anulada mientras estaba abierta.
+  await act(async () => raiz.unmount());
+  reponerAlmacen(almacen);
+  marcarVentaModificada(3);
+  demora = 600;
+  const cargas = vigilarCargas();
+  await montar({ busqueda: url });
+  assert.deepEqual(pedidos.map((p) => p.ruta).sort(), ["general", "por-cliente"], "no salió a pedir");
+  assert.ok(texto(document.body).includes("Ana Gómez"), "vació la lista de clientes mientras recargaba");
+  await asentar(120);
+  cargas.soltar();
+  assert.equal(pedidos.filter((p) => p.ruta === "por-cliente").length, 1, "la vista por cliente pidió dos veces");
+  assert.equal(cargas.vio(), false, "mostró el indicador de carga");
+  assert.ok(texto(document.body).includes("Ana Gómez"));
+});
+
+test("volver: el detalle y la corrección completa dejan el aviso de venta modificada al terminar bien", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const sinComentarios = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+  const detalle = sinComentarios(await readFile("app/modulos/reportes-ventas/[ventaId]/page.jsx", "utf8"));
+  const corregir = sinComentarios(await readFile("app/modulos/reportes-ventas/[ventaId]/corregir/page.jsx", "utf8"));
+  // `onCorregido` es por donde terminan la corrección simple y la anulación
+  // (`AccionesTicket`); `alCorregir`, la corrección completa.
+  assert.match(detalle, /onCorregido=\{\(\) => \{[^}]*marcarVentaModificada\(ventaId\)/, "el detalle no avisa al corregir o anular");
+  assert.match(corregir, /const alCorregir = useCallback\(\(\) => \{[^}]*marcarVentaModificada\(ventaId\)/, "la corrección completa no avisa");
+});
+
+test("computadora: la fila de la venta abierta queda marcada, y volver no pide nada", async () => {
+  await montar({ px: 1366 });
+  const filas = () => [...document.querySelectorAll("tr")].filter((tr) => [...tr.querySelectorAll("button")].some((b) => texto(b) === "Ver venta"));
+  assert.equal(filas().length, 3);
+  await tocar([...filas()[1].querySelectorAll("button")].find((b) => texto(b) === "Ver venta"));
+  const url = window.location.search;
+  await act(async () => raiz.unmount());
+  await montar({ px: 1366, busqueda: url });
+  assert.deepEqual(pedidos, [], "volver pidió a la red");
+  assert.deepEqual(filas().map((tr) => tr.hasAttribute("data-visitada")), [false, true, false], "no quedó marcada la fila de la venta abierta");
+  assert.ok(filas()[1].className.split(/\s+/).includes("sunmi-fila-seleccionada"), "la fila no tiene el tono de selección del kit");
+  assert.ok(!filas()[0].className.includes("sunmi-fila-seleccionada") && !filas()[2].className.includes("sunmi-fila-seleccionada"));
 });
 
 // ── COMPUTADORA ─────────────────────────────────────────────────────────────
