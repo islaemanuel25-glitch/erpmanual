@@ -74,6 +74,11 @@ services:
       # siete días por diseño, y una foto de producto tiene que durar para
       # siempre. Compartir el volumen la pondría en ese reloj.
       FOTOS_PRODUCTOS_VOLUMEN_PATH: "${FOTOS_PRODUCTOS_VOLUMEN_PATH:-/vol/fotos-productos}"
+      # El servidor MCP de solo lectura (DEC-0014), prendido acá y no en
+      # `.env.prod`: los .env están protegidos y `environment:` le gana al
+      # `env_file`. Decisión de Emanuel del 2026-12-03. Sin "1", las rutas del
+      # MCP y del OAuth contestan 404.
+      MCP_HABILITADO: "1"
     volumes:
       - ./backups:/app/backups
       - erpazul_comprobantes:${COMPROBANTES_VOLUMEN_PATH:-/vol/comprobantes}
