@@ -194,10 +194,13 @@ test("MINERVA 250 ML × 12 (DYSSA, RENGLÓN 699): POR UNIDAD, SE ESCRIBE EL BULT
   const { fila, precio } = filaDe({ producto: MINERVA, renglon: R_MINERVA, unidadPedido: "BULTO" });
   assert.equal(precio.unidad.unidad, "POR_UNIDAD");
   assert.equal(precio.unidad.fiambrePorPieza, undefined, "un pack no pasa por la lectura del fiambre");
-  assert.ok(Math.abs(precio.precioAEscribir - 17799.96) < 0.01, "12 × $1.483,33");
+  // El renglón entero es el bulto: $17.800. Hasta el 2026-12-03 salía
+  // 12 × $1.483,33 = $17.799,96, con la unidad redondeada antes de multiplicar
+  // (DYSSA #893: el costo del bulto sale del renglón, redondeado una vez).
+  assert.equal(precio.precioAEscribir, 17800, "el renglón de 12 es un bulto de 12");
   const r = costoMaestroDeLaLectura({ filas: [fila], base: MINERVA, aceptado: () => true });
-  assert.ok(Math.abs(r.costoMaestro - 17799.96) < 0.01);
-  assert.match(textoDelCostoQueQueda(fila), /^Queda \$17\.799,96 \/ (pack|u)\./);
+  assert.equal(r.costoMaestro, 17800);
+  assert.match(textoDelCostoQueQueda(fila), /^Queda \$17\.800,00 \/ (pack|u)\./);
 });
 
 // ── 5. CUANDO NINGUNA GANA CLARA, SE PREGUNTA CON LOS NÚMEROS ──────────────
