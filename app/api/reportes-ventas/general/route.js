@@ -17,6 +17,11 @@ import {
   listasDeProductos,
   ORDEN_PRODUCTOS,
 } from "@/lib/reportes-ventas/rentabilidadProductos";
+import {
+  fichasAConsultar,
+  cadenasDesdeElLibro,
+  explicarPerdidas,
+} from "@/lib/reportes-ventas/porQuePerdio";
 
 export async function GET(req) {
   try {
@@ -107,6 +112,9 @@ export async function GET(req) {
         // `rentabilidadProductos.js` explica por qué y cómo.
         recargoPagoImporte: true,
         corregida: true,
+        // Lo que explica una pérdida: `porQuePerdio.js` dice qué lee de cada uno.
+        fecha: true,
+        recargoPagoMedio: true,
         detalles: {
           select: {
             nombre: true,
@@ -116,6 +124,10 @@ export async function GET(req) {
             precioCosto: true,
             ganancia: true,
             esServicio: true,
+            productoBaseId: true,
+            precioNormal: true,
+            ofertaId: true,
+            ofertaNombre: true,
           },
         },
       },
@@ -136,7 +148,24 @@ export async function GET(req) {
     // Productos: la ganancia real de cada uno (con su parte del descuento, del
     // recargo y de la comisión) y las tres listas del selector del celular.
     // `topProductos` es la de más vendidos, la que muestra la computadora.
-    const productosPorOrden = listasDeProductos(rentabilidadPorProducto(ventas));
+    // A los que dejaron pérdida se les agrega qué pasó y por qué. El Libro de
+    // Costos se consulta solo si hay líneas vendidas por debajo del costo, y
+    // solo por esas fichas (el índice `productoBaseId, instante, version`).
+    const productos = rentabilidadPorProducto(ventas);
+    const fichas = fichasAConsultar(ventas, productos);
+    const cadenas =
+      fichas.length > 0
+        ? cadenasDesdeElLibro(
+            await prisma.costoBaseVersion.findMany({
+              where: { productoBaseId: { in: fichas } },
+              select: { productoBaseId: true, version: true, tipo: true, instante: true, dia: true, precioCosto: true },
+            }),
+          )
+        : new Map();
+    const perdidas = explicarPerdidas(ventas, productos, cadenas);
+    const productosPorOrden = listasDeProductos(
+      productos.map((p) => (perdidas.has(p.nombre) ? { ...p, perdida: perdidas.get(p.nombre) } : p)),
+    );
     const topProductos = productosPorOrden[ORDEN_PRODUCTOS.VENDIDOS];
 
     return NextResponse.json({

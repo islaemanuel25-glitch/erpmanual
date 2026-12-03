@@ -270,6 +270,14 @@ export function ProductosCelular({ listas = {}, orden = ORDEN_PRODUCTOS.VENDIDOS
                   Margen {margen.toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %
                 </span>
               </div>
+              {/* Qué pasó y por qué, en los que dejaron pérdida. El texto lo arma
+                  el servidor (lib/reportes-ventas/porQuePerdio.js); acá solo se
+                  muestra. Figma uKqV9nKnR7pfzNfi6wTWbx, 191:456. */}
+              {item.perdida?.texto && (
+                <div className="rounded-lg px-2 py-1.5 text-sm2 leading-tight sunmi-state-danger-soft sunmi-text-danger" data-perdida>
+                  {item.perdida.texto}
+                </div>
+              )}
             </div>
           );
         })}

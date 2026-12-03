@@ -50,6 +50,7 @@ const { AppRouterContext } = await import("next/dist/shared/lib/app-router-conte
 const { buildVolverUrl } = await import("@/lib/reportes-ventas/returnParams.js");
 const { horaAR, fechaCortaAR } = await import("@/lib/fechas/formatearFechaHora.js");
 const { rentabilidadPorProducto, listasDeProductos, ORDEN_PRODUCTOS } = await import("@/lib/reportes-ventas/rentabilidadProductos.js");
+const { explicarPerdidas } = await import("@/lib/reportes-ventas/porQuePerdio.js");
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const asentar = async (veces = 20) => {
@@ -80,8 +81,11 @@ const GENERAL = {
 function productosDeLaRuta() {
   const v = (id, lineas, extra = {}) => ({
     id, descuento: "0.00", comisionBancaria: "0.00", recargoPagoImporte: null, corregida: false, ...extra,
-    detalles: lineas.map(([nombre, cantidad, precio, costo]) => ({
-      nombre, cantidad: String(cantidad), subtotal: (cantidad * precio).toFixed(2), precioCosto: costo.toFixed(2), esServicio: false,
+    detalles: lineas.map(([nombre, cantidad, precio, costo, oferta = null]) => ({
+      nombre, cantidad: String(cantidad), precio: precio.toFixed(2), subtotal: (cantidad * precio).toFixed(2), precioCosto: costo.toFixed(2), esServicio: false,
+      // Como la guarda la caja: `precio` es lo cobrado y `precioNormal` el de
+      // lista; sin oferta, los dos iguales.
+      precioNormal: (oferta?.lista ?? precio).toFixed(2), ofertaId: oferta ? 7 : null, ofertaNombre: oferta ? "Oferta efectivo" : null,
     })),
   });
   const ventas = [
@@ -92,11 +96,15 @@ function productosDeLaRuta() {
     // listas de margen.
     v(4, [["Queso de una sola venta", 1, 90000, 50000]]),
     // A pérdida, en dos ventas: crédito con recargo y comisión, y otra con
-    // comisión sola.
+    // comisión sola; la segunda, en oferta (de lista $ 1.300).
     v(5, [["Pan a pérdida", 10, 1000, 1100]], { recargoPagoImporte: "500.00", comisionBancaria: "300.00" }),
-    v(6, [["Pan a pérdida", 10, 1000, 1100]], { comisionBancaria: "200.00" }),
+    v(6, [["Pan a pérdida", 10, 1000, 1100, { lista: 1300 }]], { comisionBancaria: "200.00" }),
   ];
-  const productosPorOrden = listasDeProductos(rentabilidadPorProducto(ventas));
+  // Como la ruta: sin Libro de Costos que consultar (ninguna línea trae
+  // ubicación), las cadenas van vacías.
+  const productos = rentabilidadPorProducto(ventas);
+  const perdidas = explicarPerdidas(ventas, productos, new Map());
+  const productosPorOrden = listasDeProductos(productos.map((p) => (perdidas.has(p.nombre) ? { ...p, perdida: perdidas.get(p.nombre) } : p)));
   return { productosPorOrden, topProductos: productosPorOrden[ORDEN_PRODUCTOS.VENDIDOS] };
 }
 
@@ -409,6 +417,32 @@ test("productos: tres chips, y cada uno muestra su lista con su orden y su subt�
   assert.ok(texto(seccion("productos")).includes("los 20 con más margen, de mayor a menor. No cuenta los vendidos en una sola venta"));
 });
 
+test("productos: qué pasó y por qué, debajo del renglón con pérdida y en ningún otro, en las tres listas", async () => {
+  await montar();
+  const TEXTO = "Vendido debajo del costo (precio $ 1.000,00, costo $ 1.100,00): se vendió en oferta.";
+  for (const chip of ["Más vendidos", "Menos margen", "Más margen"]) {
+    await tocar(boton(chip));
+    const renglones = renglonesDeProductos();
+    const nombres = nombresDeProductos();
+    renglones.forEach((r, i) => {
+      const lineas = r.querySelectorAll("[data-perdida]");
+      if (nombres[i] !== "Pan a pérdida") {
+        assert.equal(lineas.length, 0, `${chip}: ${nombres[i]} no dejó pérdida y tiene línea`);
+        return;
+      }
+      assert.equal(lineas.length, 1, `${chip}: falta la línea de la pérdida`);
+      const [linea] = lineas;
+      assert.equal(texto(linea), TEXTO);
+      // Debajo del renglón: lo último que tiene.
+      assert.equal(r.lastElementChild, linea, `${chip}: la línea no va debajo de la ganancia`);
+      // Fondo rojo suave y texto rojo, con tokens del tema.
+      for (const clase of ["sunmi-state-danger-soft", "sunmi-text-danger", "text-sm2"]) {
+        assert.ok(linea.className.split(/\s+/).includes(clase), `${chip}: falta ${clase}`);
+      }
+    });
+  }
+});
+
 test("productos: el chip elegido se conserva al volver de una venta, por los dos caminos", async () => {
   await montar();
   await tocar(boton("Menos margen"));
@@ -440,4 +474,7 @@ test("computadora: nada del celular, y siguen las tablas, el desplegable y los d
   assert.ok(texto(document.body).includes("Forma de pago"), "falta el desplegable");
   assert.ok(boton("Anterior") && boton("Siguiente"), "faltan los dos botones del paginado");
   assert.ok(!texto(document.body).includes("Costo de mercadería"), "la sexta tarjeta apareció en la computadora");
+  // La explicación de la pérdida es solo del celular (2026-12-03).
+  assert.ok(!document.querySelector("[data-perdida]"), "la línea de la pérdida apareció en la computadora");
+  assert.ok(!texto(document.body).includes("Vendido debajo del costo"), "el texto de la pérdida apareció en la computadora");
 });
