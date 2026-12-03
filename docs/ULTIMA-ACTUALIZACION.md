@@ -1,21 +1,26 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-03 10:06
+**Fecha:** 2026-12-03 10:59
 
 ## Módulos modificados recientemente
 
 ### reportes-ventas
-- fix: reportes por cliente cuenta todas las ventas y aparece solo con clientes, feat: Reportes de ventas: la venta abierta queda marcada y volver no pide nada, feat(reportes-ventas): qué pasó y por qué en los productos con pérdida (celular)
-- Archivos: 6 nuevos, 11 modificados (17 total)
+- feat: "Ver venta" en el celular, con el diseño aprobado en Figma, fix: el recargo de una venta corregida por la vía simple vuelve a contar, fix: reportes por cliente cuenta todas las ventas y aparece solo con clientes
+- Archivos: 11 nuevos, 14 modificados (25 total)
 
 
 ## Archivos nuevos desde última sincronización
+- components/reportes-ventas/VentaDetalleCelular.jsx
+- components/reportes-ventas/verVentaCelular.test.mjs
+- components/reportes-ventas/verVentaReal.fixture.json
+- lib/reportes-ventas/cuentaDeUnaVenta.js
+- lib/reportes-ventas/cuentaDeUnaVenta.test.mjs
+- lib/reportes-ventas/rentabilidadProductos.js
+- lib/reportes-ventas/rentabilidadProductos.test.mjs
 - lib/reportes-ventas/memoriaDelReporte.js
 - lib/reportes-ventas/memoriaDelReporte.test.mjs
 - lib/reportes-ventas/porQuePerdio.js
 - lib/reportes-ventas/porQuePerdio.test.mjs
-- lib/reportes-ventas/rentabilidadProductos.js
-- lib/reportes-ventas/rentabilidadProductos.test.mjs
 
 ## Acción recomendada
 ✅ Subir archivos nuevos al Proyecto Claude en claude.ai
