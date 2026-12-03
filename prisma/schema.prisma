@@ -6314,6 +6314,14 @@ model LlamadaLector {
   tokensRazonamiento Int?
   tokensTotal        Int?
 
+  /// LOS TOKENS DE ENTRADA (`promptTokenCount`) Y LO QUE COSTÓ LA LLAMADA, en
+  /// millonésimas de dólar, con el precio de `lib/ia/precioDeGemini.js`.
+  /// Emanuel cargó saldo tres veces sin poder saber cuánto le cobraba cada
+  /// lectura (2026-12-03): desde ese día cada llamada guarda su costo. Vacío si
+  /// Google no informó el uso o el modelo no tiene precio cargado.
+  tokensEntrada Int?
+  costoMicroUsd Int?
+
   /// LO QUE CONTESTÓ EL MODELO, TAL CUAL: el texto del JSON que devolvió, antes
   /// de normalizarlo. Sin esto Secco #256 quedó sin diagnóstico: el modelo
   /// grande no cerró y no había forma de ver qué había puesto en cada campo sin

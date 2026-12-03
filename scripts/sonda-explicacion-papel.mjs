@@ -56,7 +56,7 @@ import { crearClientePrisma, LECTURA } from "./lib/clientePrisma.mjs";
 
 import { readFile } from "node:fs/promises";
 
-import { MODELO_POR_DEFECTO } from "@/lib/compras-proveedor/comprobante/lector/gemini";
+import { MODELO_POR_DEFECTO, consultarGemini } from "@/lib/compras-proveedor/comprobante/lector/gemini";
 // El tope y la ventana del día salen de donde ya viven. Lo único que se escribe
 // acá es el `count`, porque `usadasHoy` cuelga de `@/lib/prisma` y no carga.
 import { desdeCuandoSeCuenta, hayCuota, limiteDiario } from "@/lib/ia/limiteDiario";
@@ -73,8 +73,11 @@ const PEDIDO = Number(arg("pedido", "242"));
 /** Mandar la foto achicada, como la manda la recepción desde `18a4e401`. */
 const ACHICAR = process.argv.includes("--achicar");
 const CORRIDAS = Number(arg("corridas", "3"));
-const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const ESPERA_MAX_MS = 90_000;
+// Una sonda que llama de verdad, a propósito: el cargador de alias prohíbe la
+// red para las pruebas, y esto no es una prueba. Lo que no se saltea es el
+// registro: `consultarGemini` deja la fila o no llama.
+delete process.env.IA_PROHIBIR_RED;
 
 /**
  * LA EXPLICACIÓN DEL PROVEEDOR, TEXTUAL.
@@ -198,43 +201,26 @@ function cuentas(lectura) {
   };
 }
 
+// ── LA LLAMADA PASA POR LA MISMA PUERTA QUE LA APP (2026-12-03) ───────────
+//
+// Esta sonda llamaba a Google con su propio `fetch` y no dejaba rastro: no
+// contaba contra el tope ni quedaba en la bitácora. Regla de Emanuel de ese
+// día: ninguna lectura de prueba sale sin registrarse. Ahora va por
+// `consultarGemini`, que reserva la fila antes de salir y la cierra con sus
+// tokens y su costo; si desde acá no se puede escribir la bitácora, NO llama.
 async function unaCorrida({ bytes, mime, clave }) {
-  const cuerpo = {
-    contents: [
-      {
-        role: "user",
-        parts: [
-          { text: `${EXPLICACION_DEL_PROVEEDOR}\n\n${INSTRUCCION_FIJA}` },
-          { inline_data: { mime_type: mime, data: Buffer.from(bytes).toString("base64") } },
-        ],
-      },
-    ],
-    generationConfig: {
-      responseMimeType: "application/json",
-      responseSchema: ESQUEMA,
-      temperature: 0,
-    },
-  };
-
-  const t0 = Date.now();
-  const r = await fetch(`${BASE}/${MODELO_POR_DEFECTO}:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": clave },
-    body: JSON.stringify(cuerpo),
-    signal: AbortSignal.timeout(ESPERA_MAX_MS),
+  const r = await consultarGemini({
+    modelo: MODELO_POR_DEFECTO,
+    espera: ESPERA_MAX_MS,
+    texto: `${EXPLICACION_DEL_PROVEEDOR}\n\n${INSTRUCCION_FIJA}`,
+    archivos: [{ bytes, mime }],
+    esquema: ESQUEMA,
+    env: { ...process.env, GEMINI_API_KEY: clave },
+    fetchImpl: globalThis.fetch,
+    completa: () => true,
   });
-  const texto = await r.text();
-  const ms = Date.now() - t0;
-  if (!r.ok) return { ok: false, estado: r.status, detalle: texto.slice(0, 300), ms };
-
-  const json = JSON.parse(texto);
-  const salida = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-  return {
-    ok: true,
-    ms,
-    lectura: JSON.parse(salida),
-    uso: json?.usageMetadata || null,
-  };
+  if (!r.ok) return { ok: false, estado: r.motivo, detalle: r.detalle ?? null, ms: r.duracionMs ?? null };
+  return { ok: true, ms: r.duracionMs, lectura: r.cruda, uso: r.uso ?? null };
 }
 
 (async () => {

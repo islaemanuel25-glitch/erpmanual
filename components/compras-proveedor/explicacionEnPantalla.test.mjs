@@ -118,8 +118,9 @@ test("Y PROBAR NO ESCRIBE: LA RUTA LO GARANTIZA DEL LADO DEL SERVIDOR", () => {
     );
   }
   // Lo único que sí escribe es la bitácora de llamadas, y tiene que seguir
-  // haciéndolo: esa consulta gastó cuota igual que cualquier otra.
-  assert.match(worker, /llamadaLector\.createMany/);
+  // haciéndolo: esa consulta gastó cuota igual que cualquier otra. Desde el
+  // 2026-12-03 la fila la deja la llamada al salir y la ruta la completa.
+  assert.match(worker, /guardarEnLaBitacora\(prisma, intentos,/);
 });
 
 test("GUARDAR GUARDA SOLO LA EXPLICACIÓN", () => {

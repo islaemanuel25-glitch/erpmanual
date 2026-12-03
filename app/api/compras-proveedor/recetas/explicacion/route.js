@@ -59,7 +59,7 @@ import { hayCuota, limiteDiario, MOTIVO_LIMITE, TEXTO_LIMITE } from "@/lib/ia/li
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { ORIGEN_DE_LECTURA } from "@/lib/compras-proveedor/comprobante/origenDeLectura";
 import { VARIACION_POR_DEFECTO } from "@/lib/compras-proveedor/decisionDeCostoSugerida";
-import { medicionDeLaLlamada } from "@/lib/compras-proveedor/comprobante/lector/medicionDeLaLlamada";
+import { guardarEnLaBitacora } from "@/lib/compras-proveedor/comprobante/lector/medicionDeLaLlamada";
 import { armarInterpretes } from "@/lib/compras-proveedor/comprobante/lector/gemini";
 
 /**
@@ -536,20 +536,11 @@ async function leerElPapel({ papel, receta, proveedorId, grupoId, localId }) {
   try {
     const intentos = Array.isArray(resultado.intentos) ? resultado.intentos : [];
     if (intentos.length) {
-      await prisma.llamadaLector.createMany({
-        data: intentos.map((i) => ({
-          modelo: i.lector,
-          ok: i.ok === true,
-          motivo: i.ok ? null : i.motivo ?? null,
-          detalle: i.ok ? null : i.detalle ?? null,
-          comprobanteId: papel.id,
-          // Fijo y no declarado: probar la receta es lo único que esta ruta
-          // hace con el lector. Es el origen que explica las seis llamadas del
-          // comprobante 13 que no reescribieron ningún renglón.
-          origen: ORIGEN_DE_LECTURA.PRUEBA_DE_RECETA,
-          ...medicionDeLaLlamada(i),
-        })),
-      });
+      // Cada llamada ya dejó su fila al salir: se completa (`guardarEnLaBitacora`).
+      // El origen es fijo y no declarado: probar la receta es lo único que esta
+      // ruta hace con el lector. Es el que explica las seis llamadas del
+      // comprobante 13 que no reescribieron ningún renglón.
+      await guardarEnLaBitacora(prisma, intentos, { origen: ORIGEN_DE_LECTURA.PRUEBA_DE_RECETA, comprobanteId: papel.id });
     }
   } catch (e) {
     console.error("No se pudo registrar la llamada de la prueba:", e?.message);

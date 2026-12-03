@@ -36,7 +36,7 @@ import { renglonesQueFaltan, verificarLecturaInterpretada } from "@/lib/compras-
 import { identidadDelTexto, textoDelPdf } from "@/lib/compras-proveedor/comprobante/lector/textoDelPapel";
 import { esPdf, partirPdfEnHojas } from "@/lib/compras-proveedor/comprobante/hojasDelPdf";
 import { separarHojasDelPdf } from "@/lib/compras-proveedor/comprobante/separarHojasDelPdf";
-import { medicionDeLaLlamada } from "@/lib/compras-proveedor/comprobante/lector/medicionDeLaLlamada";
+import { guardarEnLaBitacora } from "@/lib/compras-proveedor/comprobante/lector/medicionDeLaLlamada";
 import { armarInterpretes, crearDetectorDeOrientacion } from "@/lib/compras-proveedor/comprobante/lector/gemini";
 import { orientarTodas } from "@/lib/compras-proveedor/comprobante/lector/orientacion";
 import { fechaLeidaONull } from "@/lib/compras-proveedor/comprobante/lector/recetaDelProveedor";
@@ -603,30 +603,16 @@ export async function POST(req, { params }) {
           // mirado: también gasta, y su `escalada` es "ORIENTACION".
           ...llamadasDeOrientacion,
         ];
+        // ── CADA LLAMADA YA DEJÓ SU FILA AL SALIR (2026-12-03) ──────────
+        //
+        // Con sus tokens y su costo. Acá se completa con QUIÉN LA PIDIÓ —sin
+        // eso no se puede contestar por qué un comprobante tiene diez
+        // lecturas—, el comprobante, por qué se escaló y lo que dijo el
+        // servicio tal cual: el 2026-09-21 hubo que volver a llamar a la API a
+        // mano para saber por qué no leía, porque el cuerpo del error se
+        // tiraba. Ver `guardarEnLaBitacora`.
         if (intentos.length) {
-          await prisma.llamadaLector.createMany({
-            data: intentos.map((i) => ({
-              modelo: i.lector,
-              ok: i.ok === true,
-              motivo: i.ok ? null : i.motivo ?? null,
-              // ── LO QUE DIJO EL SERVICIO, TAL CUAL ─────────────────────
-              //
-              // Sin esto, la bitácora contesta "SERVICIO_CAIDO" y nada más. El
-              // 2026-09-21 hubo que volver a llamar a la API a mano para poder
-              // contestar por qué no leía: la respuesta estaba en el cuerpo del
-              // error y se tiraba. Ahora queda guardada.
-              detalle: i.ok ? null : i.detalle ?? null,
-              // QUIÉN LA PIDIÓ. Sin esto no se puede contestar por qué un
-              // comprobante tiene diez lecturas, y hubo que deducirlo cruzando
-              // `intentosLectura` contra la cantidad de filas.
-              origen: origenPedido,
-              comprobanteId: comprobante.id,
-              escalada: i.escalada ?? null,
-              // Cuánto tardó, cuánto escribió y cuánto razonó: con esto se
-              // eligen las esperas y el techo de razonamiento con datos.
-              ...medicionDeLaLlamada(i),
-            })),
-          });
+          await guardarEnLaBitacora(prisma, intentos, { origen: origenPedido, comprobanteId: comprobante.id });
         }
       } catch (e) {
         console.error("No se pudo registrar la llamada al lector:", e?.message);
