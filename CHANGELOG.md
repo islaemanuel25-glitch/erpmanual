@@ -1,5 +1,35 @@
 # Changelog
 
+## [2026-12-03] - Actualización: reportes-ventas, stock, transferencias, proveedores, locales, pos-transferencias, pos-ventas, usuarios, productos
+
+### Modificado
+- **reportes-ventas**: feat: margen real por producto y selector de productos en el celular de Reportes
+- **reportes-ventas**: fix: el título de sección mide 15 px en el celular
+- **reportes-ventas**: fix: el resumen y el desglose del celular de Reportes, más chicos y con el signo pegado al rótulo
+- **reportes-ventas**: feat: el celular de Reportes de ventas con el rediseño aprobado en Figma
+- **reportes-ventas**: fix: el listado de Reportes de ventas filtra por forma de pago como el resumen
+- **reportes-ventas**: feat: Reportes de ventas carga solo y al volver de una venta queda donde estaba
+- **reportes-ventas**: feat: el retorno de Reportes de ventas lleva el chip del período
+- **reportes-ventas**: fix: Reportes de ventas no repite el título "Ventas" en la tarjeta de filtros
+- **reportes-ventas**: feat: Reportes de ventas en el celular usa las piezas del kit
+- **reportes-ventas**: feat: título de sección y tarjeta de números pasan al kit
+- **stock**: feat: campo de fecha suelto y navegador de período pasan al kit
+- **stock**: feat: el kit suma insignia, botón ancho, cifra grande y encabezado de detalle
+- **transferencias**: feat: campo de fecha suelto y navegador de período pasan al kit
+- **transferencias**: feat: título de sección y tarjeta de números pasan al kit
+- **transferencias**: feat: Recibir transferencia en tablet usa el filtro de estado estándar, con su número — SIN VERIFICAR EN PANTALLA
+- **proveedores**: feat: el kit suma el estado vacío para listas (SunmiVacio)
+- **proveedores**: feat: el historial de Listas de proveedor usa el filtro de estado estándar, con el número de cada estado — SIN VERIFICAR EN PANTALLA
+- **locales**: refactor: se borran las siete piezas del kit sin uso y siete archivos muertos
+- **pos-transferencias**: refactor: se borran las siete piezas del kit sin uso y siete archivos muertos
+- **pos-ventas**: refactor: se borran las siete piezas del kit sin uso y siete archivos muertos
+- **usuarios**: refactor: se borran las siete piezas del kit sin uso y siete archivos muertos
+- **productos**: Revert "feat(kit): SunmiSection plegable y la forma "bloque" de la foto del producto"
+- **productos**: Revert "feat: la ficha de producto (alta y edición) tiene su forma celular — SIN VERIFICAR EN PANTALLA"
+- **productos**: feat: la ficha de producto (alta y edición) tiene su forma celular — SIN VERIFICAR EN PANTALLA
+- **productos**: feat(kit): SunmiSection plegable y la forma "bloque" de la foto del producto
+
+
 ## [2026-12-02] - Actualización: proveedores, transferencias, reportes-ventas, pos-ventas, auditoria
 
 ### Modificado

@@ -1,12 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-02 21:41
+**Fecha:** 2026-12-03 00:01
 
 ## Módulos modificados recientemente
 
 ### reportes-ventas
-- fix: el título de sección mide 15 px en el celular, fix: el resumen y el desglose del celular de Reportes, más chicos y con el signo pegado al rótulo, feat: el celular de Reportes de ventas con el rediseño aprobado en Figma
-- Archivos: 5 nuevos, 7 modificados (12 total)
+- feat: margen real por producto y selector de productos en el celular de Reportes, fix: el título de sección mide 15 px en el celular, fix: el resumen y el desglose del celular de Reportes, más chicos y con el signo pegado al rótulo
+- Archivos: 7 nuevos, 8 modificados (15 total)
 
 ### stock
 - feat: campo de fecha suelto y navegador de período pasan al kit, feat: el kit suma insignia, botón ancho, cifra grande y encabezado de detalle
@@ -42,8 +42,10 @@
 
 
 ## Archivos nuevos desde última sincronización
-- components/reportes-ventas/celularRediseno.test.mjs
 - components/reportes-ventas/ReporteVentasCelular.jsx
+- components/reportes-ventas/celularRediseno.test.mjs
+- lib/reportes-ventas/rentabilidadProductos.js
+- lib/reportes-ventas/rentabilidadProductos.test.mjs
 - components/reportes-ventas/cargaSolaYVolver.test.mjs
 - components/reportes-ventas/celularConPiezasDelKit.test.mjs
 - lib/reportes-ventas/condicionDeMedio.test.mjs

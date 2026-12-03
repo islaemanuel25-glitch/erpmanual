@@ -1,6 +1,6 @@
 # Módulo: Reportes de Ventas
 
-**Última actualización:** 2026-12-02 21:41
+**Última actualización:** 2026-12-03 00:01
 **Archivos principales:** `app/modulos/reportes-ventas/*`, `components/reportes-ventas/*`, `app/api/reportes-ventas/*`, `lib/reportes-ventas/*`
 
 ## Descripción
@@ -33,9 +33,16 @@ Rediseño aprobado en Figma (`uKqV9nKnR7pfzNfi6wTWbx`, página "Reportes de vent
 - Sin el desplegable de forma de pago: el reporte del celular es siempre de todas las formas.
 - Resumen: seis `SunmiTarjetaMetrica` de a dos en `tamano="compacto"`, con el signo pegado al rótulo y su explicación —ventas, total bruto, − comisiones, = neto recibido, − costo de mercadería (`totalCostos` de la ruta general), = ganancia neta—. Rótulo de 13 px, importe de 17 px en un renglón (el más largo baja a 15 px a 360 px de ancho, medido), explicación de 11 px.
 - Desglose: una tarjeta por forma de pago con su parte de lo vendido (total de la forma sobre el total bruto, redondeado). Nombre a la altura del título de la sección, total de 15 px en un renglón, renglones de comisión y neto de 13 px.
-- El título de sección (`SunmiTituloSeccion`) mide 12,25 px en la pantalla —`text-sm` con la raíz de 14 px—, no los 15 px de Figma, así que los importes de 17 y 15 px quedan más grandes que él. *(medido en la página real el 2026-12-02)*
+- El título de sección (`SunmiTituloSeccion`) mide 15 px debajo de md, como en Figma, desde `cb47b12`; antes medía 12,25 px. *(verificado en código y en `lib/sunmi/tituloSeccionTamano.test.mjs`)*
 - Ventas: cada venta es una tarjeta con la hora y el día (`horaAR`, `fechaCortaAR`) adelante; arriba de la lista, `SunmiChipsFiltro` con las formas del desglose, que filtran SOLO la lista por el servidor y viajan en la URL (`formaLista`). Paginado con `SunmiPaginador`.
-- Productos más vendidos en renglones, con los cortes de margen de la tabla (30 y 15). La ruta los ordena por total vendido.
+- Productos en renglones, con los cortes de margen de la tabla (30 y 15) y tres chips (Figma 183:454): «Más vendidos» (los 20 de más total vendido), «Menos margen» y «Más margen». Las de margen salen de TODOS los productos del período, sin los vendidos en una sola venta, y muestran 20; con menos margen, la pérdida queda primero. Las tres listas las arma la ruta (`productosPorOrden`); el chip viaja en la URL (`productos`) y se conserva al volver de una venta. El renglón suma «Descuento», «Recargo» y «Comisión» solo cuando no son cero. *(verificado en código y en `celularRediseno.test.mjs`)*
+
+### Ganancia y margen por producto (desde el 2026-12-02)
+En `lib/reportes-ventas/rentabilidadProductos.js`, que usan la ruta general, la tabla de computadora y el celular. *(verificado en código, en `rentabilidadProductos.test.mjs` y contra Postgres local con ventas hechas por la ruta del POS)*
+- Lo cobrado por un producto = su línea − su parte del descuento + su parte del recargo; ganancia = lo cobrado − su parte de la comisión − su costo; margen = ganancia / lo cobrado.
+- Cómo lo guarda el ERP: la línea (`VentaDetalle.subtotal`) no trae ni descuento ni recargo; el descuento va en `Venta.descuento` y solo se aplica a la mercadería; el recargo va aparte en `Venta.recargoPagoImporte` (total = subtotal − descuento + recargo); la comisión se congela por pago en `VentaPago.comision`, y su suma en `Venta.comisionBancaria`. `VentaDetalle.comisionLinea` se prorratea contra el total con recargo y por eso no suma la comisión de la venta cuando hay recargo.
+- El descuento se reparte entre la mercadería y el recargo y la comisión entre todas las líneas, según lo que pesó cada una. Una mixta reparte su comisión total igual.
+- La suma de las ganancias por producto da la ganancia neta del resumen. Única diferencia: en una venta corregida con descuento falta el descuento (ver abajo). Corregir rearma el total sin recargo aunque `recargoPagoImporte` siga mostrando el de antes: el reporte lo cuenta como cero.
 
 El listado filtra por forma de pago con la misma regla que el resumen (`condicionDeMedio`: una venta con al menos un pago de ese medio), desde el 2026-12-02; antes comparaba la columna `formaPago` y una venta mixta no aparecía bajo ninguno de sus medios. *(verificado en código, en `lib/reportes-ventas/condicionDeMedio.test.mjs` y contra Postgres local)*
 
@@ -123,6 +130,7 @@ Flujo migrado a páginas reales y desplegado en producción. El detalle muestra 
 - El descriptor `deposito` devuelve `modo: null` para líneas legacy sin `cantidadStock`; evaluar si vale reconstruirlo o dejarlo neutro de forma definitiva
 
 ## Cambios recientes
+- 2026-12-03: feat: margen real por producto y selector de productos en el celular de Reportes
 - 2026-12-02: fix: el título de sección mide 15 px en el celular
 - 2026-12-02: fix: el resumen y el desglose del celular de Reportes, más chicos y con el signo pegado al rótulo
 - 2026-12-02: feat: el celular de Reportes de ventas con el rediseño aprobado en Figma
