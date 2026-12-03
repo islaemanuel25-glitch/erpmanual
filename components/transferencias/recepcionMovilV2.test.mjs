@@ -717,7 +717,11 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // Sube a 112 el 2026-11-11: `20261111120000_hoja_impresa`, una columna nula
   // en `ComprobanteProveedor` (en qué hoja dice estar el papel). No toca
   // transferencias.
-  assert.equal(migraciones.length, 112,"aparecio una migracion que nadie declaro aca");
+  // Sube a 113 el 2026-12-03: `20261203120000_importes_venta_corregida`, un
+  // paso de datos sobre el recargo y la ganancia de las ventas corregidas. No
+  // toca transferencias.
+  assert.equal(migraciones.length, 113,"aparecio una migracion que nadie declaro aca");
+  assert.ok(migraciones.includes("20261203120000_importes_venta_corregida"));
   assert.ok(migraciones.includes("20261111120000_hoja_impresa"));
   assert.ok(migraciones.includes("20261107180000_mortadela_paladini_vuelve_a_su_precio"));
   assert.ok(migraciones.includes("20261110120000_descuento_aplica_a"));
