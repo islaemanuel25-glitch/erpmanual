@@ -1,6 +1,6 @@
 # Módulo: Reportes de Ventas
 
-**Última actualización:** 2026-12-03 00:49
+**Última actualización:** 2026-12-03 03:06
 **Archivos principales:** `app/modulos/reportes-ventas/*`, `components/reportes-ventas/*`, `app/api/reportes-ventas/*`, `lib/reportes-ventas/*`
 
 ## Descripción
@@ -145,6 +145,7 @@ Flujo migrado a páginas reales y desplegado en producción. El detalle muestra 
 - El descriptor `deposito` devuelve `modo: null` para líneas legacy sin `cantidadStock`; evaluar si vale reconstruirlo o dejarlo neutro de forma definitiva
 
 ## Cambios recientes
+- 2026-12-03: feat: Reportes de ventas: la venta abierta queda marcada y volver no pide nada
 - 2026-12-03: feat(reportes-ventas): qué pasó y por qué en los productos con pérdida (celular)
 - 2026-12-03: feat: margen real por producto y selector de productos en el celular de Reportes
 - 2026-12-02: fix: el título de sección mide 15 px en el celular
