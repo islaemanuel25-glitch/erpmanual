@@ -23,6 +23,10 @@ import {
   mensajeBloqueoTurno,
 } from "@/lib/pos-ventas/correccionCompletaServer";
 import { normalizarMedio } from "@/lib/pos-ventas/pagos";
+import { mediosDelLocal } from "@/lib/pos-ventas/mediosCobroServidor";
+import { comisionesDeMedios } from "@/lib/pos-ventas/mediosCobro";
+import { resolverTenders } from "@/lib/pos-ventas/modalidadesDeMedio";
+import { recargosDelLocal } from "@/lib/ofertas/servidor";
 
 const j = (b, s = 200) => NextResponse.json(b, { status: s });
 
@@ -121,9 +125,21 @@ export async function POST(req, { params }) {
     // Pagos corregidos (normalizados).
     const pagosCorr = (Array.isArray(body.pagos) ? body.pagos : []).map((p) => ({ medio: normalizarMedio(p.medio) || p.medio, monto: Number(p.monto) }));
 
+    // La misma cuenta que va a guardar `corregir`, que es la de la caja: el
+    // descuento de la venta, y el recargo de la condición de cobro de los pagos
+    // corregidos (resuelta con `resolverTenders`, como en crear).
+    const mediosDelPos = await mediosDelLocal(prisma, { localId: venta.localId, grupoId });
+    const resolucion = resolverTenders({
+      medios: mediosDelPos,
+      pagos: Array.isArray(body.pagos) ? body.pagos : [],
+      recargosPorMedio: await recargosDelLocal(prisma, venta.localId),
+      comisionPctPorMedio: comisionesDeMedios(mediosDelPos),
+    });
+    if (!resolucion.ok) return j({ ok: false, code: resolucion.motivo, error: resolucion.error }, 409);
+
     const evalr = evaluarCorreccion({
       original: { detalles: detMotor, pagos: venta.pagos.map((p) => ({ medio: p.medio, monto: Number(p.monto) })), clienteId: venta.clienteId ?? null, total: Number(venta.total), esFiado: esVentaFiada(venta) },
-      corregido: { lineas: lineasCorregidas, pagos: pagosCorr, clienteId: clienteDespues, descuento: Number(body.descuento || 0) },
+      corregido: { lineas: lineasCorregidas, pagos: pagosCorr, clienteId: clienteDespues, descuento: Number(venta.descuento || 0), condiciones: resolucion.tenders },
       esDeposito, stockActual, allowNegative: allowNegativeStock === true,
     });
 

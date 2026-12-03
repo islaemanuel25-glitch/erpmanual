@@ -1,0 +1,207 @@
+{
+  "desc_rec": {
+    "ok": true,
+    "venta": {
+      "id": 10590,
+      "numero": 3,
+      "version": 0,
+      "corregida": false,
+      "local": {
+        "id": 49,
+        "nombre": "ci-corrimp-local",
+        "esDeposito": false
+      },
+      "cliente": null,
+      "estado": "cobrado",
+      "esFiado": false,
+      "observaciones": null,
+      "referenciaInterna": null,
+      "total": 9130,
+      "descuento": 500,
+      "recargosPorMedio": {
+        "EFECTIVO": 0,
+        "DEBITO": 0,
+        "CREDITO": 10,
+        "MERCADOPAGO": 0
+      },
+      "fecha": "2026-12-03T12:37:43.345Z",
+      "antiguedadDias": 0,
+      "pagos": [
+        {
+          "medio": "CREDITO",
+          "monto": 9130,
+          "comisionPct": 6
+        }
+      ],
+      "lineas": [
+        {
+          "detalleId": 23087,
+          "productoBaseId": 307,
+          "productoLocalId": 682,
+          "nombre": "Chester 20 común",
+          "cantidad": 1,
+          "precio": 5300,
+          "precioCosto": 4998,
+          "subtotal": 5300,
+          "esServicio": false,
+          "esCombo": false,
+          "esFiambrePieza": false,
+          "unidad": "unidad",
+          "modoVentaLinea": null,
+          "baseStock": {
+            "modoVentaDeposito": "PESO",
+            "pesoReferenciaKg": 0,
+            "factorPack": 1,
+            "modo_envio": null,
+            "unidad_medida": "unidad",
+            "sueltos_por_unidad": null
+          },
+          "cantidadStock": 1,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "componentes": [],
+          "reconstruccion": {
+            "estado": "congelado",
+            "reconstruccion": "CONGELADO"
+          },
+          "legacyAmbiguo": false,
+          "legacyMotivo": null
+        },
+        {
+          "detalleId": 23088,
+          "productoBaseId": 308,
+          "productoLocalId": 684,
+          "nombre": "Coca-Cola 2,25 L",
+          "cantidad": 1,
+          "precio": 3500,
+          "precioCosto": 2600,
+          "subtotal": 3500,
+          "esServicio": false,
+          "esCombo": false,
+          "esFiambrePieza": false,
+          "unidad": "unidad",
+          "modoVentaLinea": null,
+          "baseStock": {
+            "modoVentaDeposito": "PESO",
+            "pesoReferenciaKg": 0,
+            "factorPack": 1,
+            "modo_envio": null,
+            "unidad_medida": "unidad",
+            "sueltos_por_unidad": null
+          },
+          "cantidadStock": 1,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "componentes": [],
+          "reconstruccion": {
+            "estado": "congelado",
+            "reconstruccion": "CONGELADO"
+          },
+          "legacyAmbiguo": false,
+          "legacyMotivo": null
+        }
+      ]
+    },
+    "turno": {
+      "turnoIdOriginal": 25,
+      "turnoAbierto": true
+    },
+    "correccion": {
+      "puedeCorregirCompleta": true,
+      "motivoBloqueo": null,
+      "mensajeBloqueo": null,
+      "dentroDeVentana": true,
+      "hayLineasLegacyAmbiguas": false
+    },
+    "permisos": {
+      "corregirCompleta": true,
+      "editarPrecioManual": true
+    }
+  },
+  "control_simple": {
+    "ok": true,
+    "venta": {
+      "id": 10593,
+      "numero": 6,
+      "version": 0,
+      "corregida": false,
+      "local": {
+        "id": 49,
+        "nombre": "ci-corrimp-local",
+        "esDeposito": false
+      },
+      "cliente": null,
+      "estado": "cobrado",
+      "esFiado": false,
+      "observaciones": null,
+      "referenciaInterna": null,
+      "total": 7000,
+      "descuento": 0,
+      "recargosPorMedio": {
+        "EFECTIVO": 0,
+        "DEBITO": 0,
+        "CREDITO": 10,
+        "MERCADOPAGO": 0
+      },
+      "fecha": "2026-12-03T12:37:43.551Z",
+      "antiguedadDias": 0,
+      "pagos": [
+        {
+          "medio": "EFECTIVO",
+          "monto": 7000,
+          "comisionPct": null
+        }
+      ],
+      "lineas": [
+        {
+          "detalleId": 23093,
+          "productoBaseId": 308,
+          "productoLocalId": 684,
+          "nombre": "Coca-Cola 2,25 L",
+          "cantidad": 2,
+          "precio": 3500,
+          "precioCosto": 2600,
+          "subtotal": 7000,
+          "esServicio": false,
+          "esCombo": false,
+          "esFiambrePieza": false,
+          "unidad": "unidad",
+          "modoVentaLinea": null,
+          "baseStock": {
+            "modoVentaDeposito": "PESO",
+            "pesoReferenciaKg": 0,
+            "factorPack": 1,
+            "modo_envio": null,
+            "unidad_medida": "unidad",
+            "sueltos_por_unidad": null
+          },
+          "cantidadStock": 2,
+          "importeBaseServicio": null,
+          "recargoServicioPct": null,
+          "componentes": [],
+          "reconstruccion": {
+            "estado": "congelado",
+            "reconstruccion": "CONGELADO"
+          },
+          "legacyAmbiguo": false,
+          "legacyMotivo": null
+        }
+      ]
+    },
+    "turno": {
+      "turnoIdOriginal": 25,
+      "turnoAbierto": true
+    },
+    "correccion": {
+      "puedeCorregirCompleta": true,
+      "motivoBloqueo": null,
+      "mensajeBloqueo": null,
+      "dentroDeVentana": true,
+      "hayLineasLegacyAmbiguas": false
+    },
+    "permisos": {
+      "corregirCompleta": true,
+      "editarPrecioManual": true
+    }
+  }
+}

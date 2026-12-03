@@ -17,12 +17,14 @@ import { checkPerm } from "@/lib/authorize";
 import { getGrupoIdDeLocal } from "@/lib/grupos";
 import { getConfigLocalEfectiva } from "@/lib/config/local";
 import { validarMotivo, estadoVentanaCorreccion, esVentaFiada } from "@/lib/pos-ventas/correccion";
-import { evaluarCorreccion } from "@/lib/pos-ventas/motorCorreccion";
+import { evaluarCorreccion, cuentaDeLaVentaCorregida } from "@/lib/pos-ventas/motorCorreccion";
 import { planConsumoVenta } from "@/lib/combos/planConsumoVenta";
 import { preservarSubtotalOriginal } from "@/lib/pos-ventas/lineaPorImporte";
-import { normalizarYConsolidarPagos, aplicarComisiones, derivarCamposVenta, round2, MEDIOS_CON_COMISION } from "@/lib/pos-ventas/pagos";
+import { round2 } from "@/lib/pos-ventas/pagos";
 import { mediosDelLocal } from "@/lib/pos-ventas/mediosCobroServidor";
 import { comisionesDeMedios } from "@/lib/pos-ventas/mediosCobro";
+import { resolverTenders } from "@/lib/pos-ventas/modalidadesDeMedio";
+import { recargosDelLocal } from "@/lib/ofertas/servidor";
 import { enBetaCorreccionCompleta, COD_FLAG_OFF, MSG_FLAG_OFF } from "@/lib/pos-ventas/correccionBeta";
 import { bloqueoCorreccion } from "@/lib/ventas-internas/integracionVenta";
 import {
@@ -92,7 +94,6 @@ export async function POST(req, { params }) {
     const lineasEditor = Array.isArray(body.lineas) ? body.lineas : [];
     if (!lineasEditor.length) return j({ ok: false, error: "La venta corregida no tiene líneas.", code: "sin_lineas" }, 400);
     const clienteDespues = body.cliente && body.cliente.id != null ? Number(body.cliente.id) : (body.clienteId != null ? Number(body.clienteId) : null);
-    const descuento = round2(Number(body.descuento || 0));
 
     const resultado = await prisma.$transaction(async (tx) => {
       // Advisory lock por venta (se libera al terminar la tx).
@@ -129,50 +130,60 @@ export async function POST(req, { params }) {
       for (const l of lineasCorregidas) { if (l.tipo === "NORMAL") pls.add(l.productoLocalId); if (l.tipo === "COMBO") for (const c of l.componentes) pls.add(c.productoLocalId); }
       const stockActual = await lockStockActual(tx, localId, [...pls]);
 
-      // Totales + pagos server-authoritative.
-      const subtotalNuevo = round2(lineasComerciales.reduce((a, l) => a + Number(l.subtotal), 0));
-      const totalNuevo = round2(subtotalNuevo - descuento);
-      const consol = normalizarYConsolidarPagos(body.pagos, totalNuevo);
-      if (consol.error) { const e = new Error(consol.error); e.status = 400; e.code = "pagos_invalidos"; throw e; }
+      // ── LA VENTA CORREGIDA SE GUARDA CON LA MISMA CUENTA QUE LA CAJA ───────
+      //
+      // (2026-12-03) Antes esta ruta hacía su propia cuenta y tenía dos
+      // defectos que dejaban plata mal anotada:
+      //   · el descuento salía del cuerpo, y la pantalla no lo manda nunca: la
+      //     corrección BORRABA el descuento de la venta y el total subía al
+      //     subtotal entero;
+      //   · el total se armaba sin recargo, pero `recargoPagoPct`,
+      //     `recargoPagoImporte` y `totalAntesRecargo` conservaban los de la
+      //     venta original: dos datos que se contradecían.
+      // Ahora el descuento es el de la venta (la pantalla no lo edita), la
+      // condición de cobro de cada pago se resuelve con `resolverTenders` —la
+      // de la caja— y el resto de la cuenta es `cuentaDeLaVentaCorregida`, que
+      // arma el recargo, el total, la comisión y las ganancias con las piezas
+      // de `app/api/pos-ventas/crear/route.js`.
+      const descuento = round2(Number(venta.descuento || 0));
 
-      // LA MISMA RESOLUCIÓN QUE USA CREAR, Y NO UNA COPIA.
-      //
-      // Acá había una segunda implementación: leía `ConfiguracionGrupo` directo
-      // y aplicaba su propio `?? 7`. O sea que corregir IGNORABA la comisión
-      // propia del medio del local y podía darle a una venta corregida un
-      // porcentaje distinto del que le había dado el POS al cobrarla. Era un
-      // defecto preexistente, no de esta tanda, pero es exactamente la misma
-      // regla y por eso se unifica acá.
-      //
       // `mediosDelLocal` compone las tres fuentes —override del local, herencia
       // del grupo, sin configurar— y `comisionesDeMedios` deja fuera del mapa lo
-      // que no está configurado, para que `aplicarComisiones` lo marque como
-      // pendiente en vez de cobrarlo como 0.
-      let comisionPctPorMedio = {};
-      if (consol.pagos.some((p) => MEDIOS_CON_COMISION.includes(p.medio))) {
-        const mediosDelPos = await mediosDelLocal(tx, { localId, grupoId });
-        comisionPctPorMedio = comisionesDeMedios(mediosDelPos);
-      }
-      const pagosConComision = aplicarComisiones(consol.pagos, comisionPctPorMedio);
-      const derivado = derivarCamposVenta(pagosConComision);
+      // que no está configurado, para que la comisión quede pendiente en vez de
+      // cobrarse como 0. Igual que en crear.
+      const mediosDelPos = await mediosDelLocal(tx, { localId, grupoId });
+      const comisionPctPorMedio = comisionesDeMedios(mediosDelPos);
+      const recargosPorMedio = await recargosDelLocal(tx, localId);
+      const resolucion = resolverTenders({
+        medios: mediosDelPos,
+        pagos: Array.isArray(body.pagos) ? body.pagos : [],
+        recargosPorMedio,
+        comisionPctPorMedio,
+      });
+      if (!resolucion.ok) { const e = new Error(resolucion.error); e.status = 409; e.code = resolucion.motivo; throw e; }
+
+      const cuenta = cuentaDeLaVentaCorregida({ lineasComerciales, descuento, tenders: resolucion.tenders });
+      if (cuenta.error) { const e = new Error(cuenta.error); e.status = 400; e.code = cuenta.code; throw e; }
+      const subtotalNuevo = cuenta.subtotal;
+      const totalNuevo = cuenta.total;
+      const pagosConComision = cuenta.pagos;
+      const derivado = cuenta.derivado;
       const esFiadoDespues = derivado.esFiado;
       if (esFiadoDespues && !clienteDespues) { const e = new Error("Una venta fiada requiere cliente."); e.status = 400; e.code = "fiado_sin_cliente"; throw e; }
 
       // Motor: valida stock (bajo lock), legacy y calcula el delta neto.
       const evalr = evaluarCorreccion({
         original: { detalles: detMotor, pagos: venta.pagos.map((p) => ({ medio: p.medio, monto: Number(p.monto) })), clienteId: venta.clienteId ?? null, total: Number(venta.total), esFiado: esVentaFiada(venta) },
-        corregido: { lineas: lineasCorregidas, pagos: consol.pagos, clienteId: clienteDespues, descuento },
+        corregido: { lineas: lineasCorregidas, pagos: pagosConComision, clienteId: clienteDespues, descuento, condiciones: resolucion.tenders, bruto: subtotalNuevo },
         esDeposito, stockActual, allowNegative: allowNegativeStock === true,
       });
       if (evalr.bloqueos.length) { const e = new Error("Hay líneas cuyo consumo original no se puede reconstruir."); e.status = 409; e.code = "bloqueo_legacy"; e.bloqueos = evalr.bloqueos; throw e; }
       if (evalr.stockInsuficiente.length) { const e = new Error("Stock insuficiente para aplicar la corrección."); e.status = 409; e.code = "stock_insuficiente"; e.stock = evalr.stockInsuficiente; throw e; }
       if (evalr.sinCambios) { const e = new Error("No hay cambios para aplicar."); e.status = 400; e.code = "sin_cambios"; throw e; }
 
-      // Costos / ganancias.
-      const costoTotal = round2(lineasComerciales.reduce((a, l) => a + Number(l.costoLinea), 0));
+      // Costos / ganancias: los de `cuentaDeLaVentaCorregida`, como en crear.
+      const { costoTotal, gananciaBruta, gananciaNeta } = cuenta;
       const comisionBancaria = derivado.comisionBancaria;
-      const gananciaBruta = round2(subtotalNuevo - costoTotal);
-      const gananciaNeta = round2(gananciaBruta - comisionBancaria);
 
       // VentaCorreccion (fuente) — se crea primero para tener correccionId en los movimientos.
       // Registro de la reconstrucción del consumo histórico (auditoría explícita):
@@ -197,7 +208,7 @@ export async function POST(req, { params }) {
         ...snapshotVenta(venta, { detalles: venta.detalles, pagos: venta.pagos, cliente: venta.clienteId, total: Number(venta.total) }),
         reconstruccionLegacy: reconstruccionLegacy.length ? reconstruccionLegacy : undefined,
       };
-      const snapDespues = snapshotVenta(venta, { detalles: lineasComerciales.map((l) => ({ productoBaseId: l.productoBaseId, nombre: l.nombre, cantidad: l.cantidad, precio: l.precio, subtotal: l.subtotal })), pagos: consol.pagos, cliente: clienteDespues, total: totalNuevo });
+      const snapDespues = snapshotVenta(venta, { detalles: lineasComerciales.map((l) => ({ productoBaseId: l.productoBaseId, nombre: l.nombre, cantidad: l.cantidad, precio: l.precio, subtotal: l.subtotal })), pagos: pagosConComision.map((p) => ({ medio: p.medio, monto: p.monto })), cliente: clienteDespues, total: totalNuevo });
       const totalAnterior = round2(Number(venta.total));
       const diferencia = round2(totalNuevo - totalAnterior);
 
@@ -246,13 +257,31 @@ export async function POST(req, { params }) {
           await tx.ventaDetalleComponente.createMany({ data: l.componentesCongelables.map((c) => ({ ventaDetalleId: detalle.id, productoBaseId: c.productoBaseId, productoLocalId: c.productoLocalId, cantidad: c.cantidad, precioCosto: c.costoUnitario, sueltosPorUnidadCongelado: c.sueltosPorUnidadCongelado ?? null })) });
         }
       }
-      await tx.ventaPago.createMany({ data: pagosConComision.map((t) => ({ ventaId, medio: t.medio, monto: t.monto, comisionPct: t.comisionPct, comision: t.comision, neto: t.neto })) });
+      // Con la identidad congelada del cobro, como en crear.
+      await tx.ventaPago.createMany({
+        data: pagosConComision.map((t) => ({
+          ventaId, medio: t.medio, monto: t.monto, comisionPct: t.comisionPct, comision: t.comision, neto: t.neto,
+          medioCobroLocalId: t.medioCobroLocalId ?? null, medioNombre: t.medioNombre ?? null, procesador: t.procesador ?? null,
+          modalidadId: t.modalidadId ?? null, modalidadNombre: t.modalidadNombre ?? null,
+        })),
+      });
 
       // Header.
       await tx.venta.update({
         where: { id: ventaId },
         data: {
           clienteId: clienteDespues, subtotal: subtotalNuevo, descuento, total: totalNuevo,
+          // El recargo de la venta corregida, entero: si la forma de pago nueva
+          // no tiene recargo, todo queda en cero y en null (antes quedaba el
+          // de la venta original).
+          totalAntesRecargo: cuenta.totalAntesRecargo,
+          recargoPagoPct: cuenta.recargoPagoPct,
+          recargoPagoImporte: cuenta.recargoPagoImporte,
+          recargoPagoMedio: cuenta.recargoPagoMedio,
+          recargoPagoMedioCobroLocalId: cuenta.recargoPagoMedioCobroLocalId,
+          recargoPagoMedioNombre: cuenta.recargoPagoMedioNombre,
+          recargoPagoModalidadId: cuenta.recargoPagoModalidadId,
+          recargoPagoModalidadNombre: cuenta.recargoPagoModalidadNombre,
           comisionBancaria, comisionPct: derivado.comisionPct, netoRecibido: derivado.netoRecibido,
           // Se recalcula con la corrección: si la comisión sigue sin
           // configurarse, la venta corregida también queda pendiente.
@@ -290,6 +319,7 @@ export async function POST(req, { params }) {
           accion: "venta.corregir_completa", entidad: "Venta", entidadId: String(ventaId), entidadNombre: `Ticket #${venta.numero}`,
           cambios: [{ entidad: "Venta", nombre: `Ticket #${venta.numero}`, id: String(ventaId), motivo: vm.motivo, campos: [
             { campo: "total", label: "Total", antes: totalAnterior, despues: totalNuevo },
+            { campo: "recargoPagoImporte", label: "Recargo", antes: Number(venta.recargoPagoImporte || 0), despues: cuenta.recargoPagoImporte },
             { campo: "lineas", label: "Líneas", antes: `${evalr.clasificacion.preservadas + evalr.clasificacion.modificadas + evalr.clasificacion.eliminadas}`, despues: `${evalr.clasificacion.preservadas + evalr.clasificacion.modificadas + evalr.clasificacion.agregadas}` },
           ] }],
         },

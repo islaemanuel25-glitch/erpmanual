@@ -35,6 +35,8 @@ import {
   recomputar, setMontoCent, setAjustador, agregarPago, quitarPago, cambiarMedio,
   payloadPagos, payloadValido,
 } from "@/lib/pos-ventas/pagosAjuste";
+import { recargoYTotal } from "@/lib/ofertas/motorVenta";
+import { condicionLegacy } from "@/lib/pos-ventas/modalidadesDeMedio";
 import {
   MODO_PACK, MODO_UNIDAD, permiteToggleDeposito, inferirModo,
   escalasDeLineaExistente, rescalarLinea, cantidadStockLinea, costoResoluble,
@@ -152,8 +154,24 @@ export default function EditorVentaCorreccion({ ventaId, onVolver, onCorregido }
   const c = data?.correccion || {};
   const bloqueado = data && !c.puedeCorregirCompleta;
   const activas = lineas.filter((l) => !l.removed);
-  // Total corregido en CENTAVOS (fuente de verdad; redondeo por línea = backend).
-  const totalCent = useMemo(() => totalCentDeLineas(lineas), [lineas]);
+  // Subtotal corregido en CENTAVOS (fuente de verdad; redondeo por línea = backend).
+  const subtotalCent = useMemo(() => totalCentDeLineas(lineas), [lineas]);
+  const subtotal = desdeCent(subtotalCent);
+  // EL TOTAL CORREGIDO, CON LA MISMA CUENTA QUE LA CAJA Y QUE `corregir`
+  // (2026-12-03): el descuento de la venta se conserva, y el recargo lo impone
+  // la forma de pago de los pagos corregidos sobre lo que queda después del
+  // descuento (`recargoYTotal`, el paso de la caja). Cuentan los pagos que se
+  // van a mandar: los que tienen importe y el "Saldo automático".
+  const descuentoVenta = num(data?.venta?.descuento);
+  const cuentaNueva = useMemo(() => {
+    const recargosPorMedio = data?.venta?.recargosPorMedio || {};
+    const condiciones = normalizarAjustador(pagos)
+      .filter((p) => p.ajusta || p.montoCent > 0)
+      .map((p) => condicionLegacy(p.medio, { recargosPorMedio }));
+    const base = desdeCent(totalCentDeLineas(lineas, aCent(descuentoVenta)));
+    return { base, ...recargoYTotal(base, condiciones) };
+  }, [lineas, pagos, descuentoVenta, data]);
+  const totalCent = aCent(cuentaNueva.total);
   const total = desdeCent(totalCent);
   const sumSubOrig = activas.reduce((a, l) => a + num(l.precioOriginal) * num(l.cantidadOriginal), 0);
   const totalOriginalVenta = num(data?.venta?.total);
@@ -654,15 +672,15 @@ export default function EditorVentaCorreccion({ ventaId, onVolver, onCorregido }
                     pie={
                       activas.length > 0
                         ? {
-                            etiqueta: "TOTAL CORREGIDO",
+                            etiqueta: "SUBTOTAL CORREGIDO",
                             className: "px-3 py-2 text-sm",
                             valores: {
                               subOrig: <span className="tabular-nums sunmi-text-muted">{money(sumSubOrig)}</span>,
-                              subCorr: <span className="font-bold sunmi-text-accent">{money(total)}</span>,
+                              subCorr: <span className="font-bold sunmi-text-accent">{money(subtotal)}</span>,
                               diferencia: (
-                                <span className={`font-bold tabular-nums ${tonoDeDiferencia(total - sumSubOrig)}`}>
-                                  {total - sumSubOrig > 0 ? "+" : ""}
-                                  {money(total - sumSubOrig)}
+                                <span className={`font-bold tabular-nums ${tonoDeDiferencia(subtotal - sumSubOrig)}`}>
+                                  {subtotal - sumSubOrig > 0 ? "+" : ""}
+                                  {money(subtotal - sumSubOrig)}
                                 </span>
                               ),
                             },
@@ -687,8 +705,8 @@ export default function EditorVentaCorreccion({ ventaId, onVolver, onCorregido }
                   )}
                   {activas.length > 0 && (
                     <div className="flex items-center justify-between rounded-xl border sunmi-border p-3 sunmi-surface">
-                      <span className="text-sm font-semibold sunmi-text-strong">TOTAL CORREGIDO</span>
-                      <span className="text-base font-bold sunmi-text-accent">{money(total)}</span>
+                      <span className="text-sm font-semibold sunmi-text-strong">SUBTOTAL CORREGIDO</span>
+                      <span className="text-base font-bold sunmi-text-accent">{money(subtotal)}</span>
                     </div>
                   )}
                 </div>
@@ -821,6 +839,13 @@ export default function EditorVentaCorreccion({ ventaId, onVolver, onCorregido }
                     <p className={`font-bold tabular-nums ${difVsVenta < 0 ? "sunmi-text-danger" : difVsVenta > 0 ? "sunmi-text-accent" : "sunmi-text-muted"}`}>{difVsVenta > 0 ? "+" : ""}{money(difVsVenta)}</p>
                   </div>
                 </div>
+                {(descuentoVenta > 0 || cuentaNueva.recargoPagoImporte > 0) && (
+                  <p className="text-xs sunmi-text-muted mt-2 tabular-nums" data-cuenta-correccion>
+                    Subtotal {money(subtotal)}
+                    {descuentoVenta > 0 && <> − descuento {money(descuentoVenta)}</>}
+                    {cuentaNueva.recargoPagoImporte > 0 && <> + recargo {cuentaNueva.recargoPagoPct} % {money(cuentaNueva.recargoPagoImporte)}</>}
+                  </p>
+                )}
               </SunmiPanel>
 
               {error && <div className="text-[13px] sunmi-state-danger sunmi-text-danger rounded px-2 py-1.5 mb-4">{error}</div>}
@@ -952,6 +977,8 @@ function RevisionVentaCorreccion({ revision, venta, motivo, setMotivo, confirman
         <div className="text-[13px] font-semibold mb-2">Resumen económico</div>
         <div className="space-y-1 text-sm">
           <div className="flex justify-between"><span className="sunmi-text-muted">Total anterior</span><span className="tabular-nums">{money(t.totalAnterior)}</span></div>
+          {num(t.descuento) > 0 && <div className="flex justify-between"><span className="sunmi-text-muted">Descuento de la venta</span><span className="tabular-nums">− {money(t.descuento)}</span></div>}
+          {num(t.recargo) > 0 && <div className="flex justify-between"><span className="sunmi-text-muted">Recargo {t.recargoPct} %</span><span className="tabular-nums">+ {money(t.recargo)}</span></div>}
           <div className="flex justify-between"><span className="sunmi-text-muted">Total nuevo</span><span className="tabular-nums font-semibold">{money(t.totalNuevo)}</span></div>
           <div className="flex justify-between"><span className="sunmi-text-muted">Diferencia</span>
             <span className={`tabular-nums font-semibold ${dif < 0 ? "sunmi-text-danger" : dif > 0 ? "sunmi-text-accent" : ""}`}>{dif > 0 ? "+" : ""}{money(dif)}{dif < 0 ? " · a devolver" : dif > 0 ? " · a cobrar" : ""}</span></div>

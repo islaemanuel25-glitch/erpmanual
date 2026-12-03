@@ -19,6 +19,7 @@ import {
   COD_TURNO_CERRADO, mensajeBloqueoTurno,
 } from "@/lib/pos-ventas/correccionCompletaServer";
 import { modoDeLineaGuardada } from "@/lib/pos-ventas/lineaSuelta";
+import { recargosDelLocal } from "@/lib/ofertas/servidor";
 
 const j =(b, s = 200) => NextResponse.json(b, { status: s });
 
@@ -119,6 +120,9 @@ export async function GET(req, { params }) {
         referenciaInterna: venta.referenciaInterna ?? null,
         total: Number(venta.total),
         descuento: Number(venta.descuento || 0),
+        // Los recargos del local por forma de pago: con ellos la pantalla arma
+        // el total corregido con la misma cuenta que la caja y que `corregir`.
+        recargosPorMedio: await recargosDelLocal(prisma, venta.localId),
         fecha: venta.fecha,
         antiguedadDias: Number.isFinite(ventana.diasTranscurridos) ? ventana.diasTranscurridos : null,
         pagos: venta.pagos.map((p) => ({ medio: p.medio, monto: Number(p.monto), comisionPct: p.comisionPct != null ? Number(p.comisionPct) : null })),
