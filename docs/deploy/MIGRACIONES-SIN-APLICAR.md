@@ -16,22 +16,22 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **113 migraciones**, la última
-`20261203120000_importes_venta_corregida`. Falta una:
-
-- `20261203200000_costo_de_cada_llamada` —**de esquema, aditiva**: dos columnas
-  INTEGER nulas en `LlamadaLector`, `tokensEntrada` y `costoMicroUsd`, para que
-  cada llamada a Gemini guarde sus tokens de entrada y lo que costó. No rellena
-  nada: las filas viejas quedan en null. El clasificador la tiene que dar
-  aditiva; no hace falta autorización ni quinto chequeo del backup. Después de
-  aplicarla, comprobar en solo lectura que el cliente de la imagen nueva lee
-  las dos columnas (`SELECT "tokensEntrada", "costoMicroUsd" FROM
-  "LlamadaLector" LIMIT 1`) antes de dar por bueno el despliegue: la llamada
-  que no puede escribirlas pierde el costo en silencio.
+Producción está en **114 migraciones**, la última
+`20261203200000_costo_de_cada_llamada`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261203200000_costo_de_cada_llamada` —de esquema: dos columnas INTEGER nulas
+en `LlamadaLector`, `tokensEntrada` y `costoMicroUsd`, para que cada llamada a
+Gemini guarde sus tokens de entrada y lo que costó— se aplicó con el despliegue
+de `8d6e54c3` (2026-12-03 21:17 UTC), antes de levantar la imagen. El
+clasificador la dio aditiva y salió con 0, sin autorización manual. El
+contenedor informó las **114** del árbol e imprimió "Applying migration". En
+`_prisma_migrations` figura terminada, sin revertir y con 1 paso. Comprobado en
+solo lectura que el cliente de Prisma de la imagen nueva lee las dos columnas,
+con un campo inexistente como control, que falló.
 
 `20261203120000_importes_venta_corregida` —de datos: un `UPDATE` sobre `Venta`
 y un `INSERT` en `AuditoriaBitacora`, que dejan el recargo y la ganancia de las
