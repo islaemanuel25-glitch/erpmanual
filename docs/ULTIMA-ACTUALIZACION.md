@@ -1,12 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-03 03:06
+**Fecha:** 2026-12-03 10:06
 
 ## Módulos modificados recientemente
 
 ### reportes-ventas
-- feat: Reportes de ventas: la venta abierta queda marcada y volver no pide nada, feat(reportes-ventas): qué pasó y por qué en los productos con pérdida (celular), feat: margen real por producto y selector de productos en el celular de Reportes
-- Archivos: 6 nuevos, 10 modificados (16 total)
+- fix: reportes por cliente cuenta todas las ventas y aparece solo con clientes, feat: Reportes de ventas: la venta abierta queda marcada y volver no pide nada, feat(reportes-ventas): qué pasó y por qué en los productos con pérdida (celular)
+- Archivos: 6 nuevos, 11 modificados (17 total)
 
 
 ## Archivos nuevos desde última sincronización
