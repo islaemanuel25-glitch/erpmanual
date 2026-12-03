@@ -16,27 +16,27 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **112 migraciones**, la última
-`20261111120000_hoja_impresa`. Falta una:
-
-- `20261203120000_importes_venta_corregida` —**de datos** (un `UPDATE` sobre
-  `Venta` y un `INSERT` en `AuditoriaBitacora`): deja el recargo y la ganancia
-  de las ventas corregidas por la corrección completa con la cuenta de la caja.
-  El clasificador la va a marcar NO ADITIVA; la autoriza el pedido de Emanuel
-  del 2026-12-03 ("es plata mal anotada"), con `DEPLOY_MIGRACION_AUTORIZADA=1`.
-  **Antes de aplicarla, contar en producción cuántas ventas va a tocar** con
-  esta consulta, de solo lectura:
-
-  `SELECT count(*) FROM "Venta" v WHERE v.corregida AND v."anuladaEn" IS NULL AND EXISTS (SELECT 1 FROM "VentaCorreccion" c WHERE c."ventaId" = v.id AND c.tipo = 'COMPLETA') AND (v.descuento > 0 OR COALESCE(v."descuentoManual",0) > 0 OR COALESCE(v."descuentoAutomatico",0) > 0 OR COALESCE(v."descuentoPorPuntos",0) > 0 OR COALESCE(v."recargoPagoImporte",0) > 0 OR COALESCE(v."recargoPagoPct",0) > 0) AND (v."totalAntesRecargo" IS DISTINCT FROM v.total - GREATEST(0, ROUND(v.total - (v.subtotal - v.descuento), 2)) OR v."recargoPagoImporte" IS DISTINCT FROM GREATEST(0, ROUND(v.total - (v.subtotal - v.descuento), 2)) OR (GREATEST(0, ROUND(v.total - (v.subtotal - v.descuento), 2)) = 0 AND (v."recargoPagoPct" IS DISTINCT FROM 0 OR v."recargoPagoMedio" IS NOT NULL OR v."recargoPagoMedioCobroLocalId" IS NOT NULL OR v."recargoPagoMedioNombre" IS NOT NULL OR v."recargoPagoModalidadId" IS NOT NULL OR v."recargoPagoModalidadNombre" IS NOT NULL)) OR v."gananciaBruta" IS DISTINCT FROM (v.total - GREATEST(0, ROUND(v.total - (v.subtotal - v.descuento), 2))) - v."costoTotal" OR v."gananciaNeta" IS DISTINCT FROM v."netoRecibido" - v."costoTotal");`
-
-  Después de aplicarla, la misma consulta tiene que dar 0, y
-  `SELECT count(*) FROM "AuditoriaBitacora" WHERE accion = 'venta.migracion_importes_correccion'`
-  tiene que dar lo que dio la primera. En la base local tocó 5 de 10 ventas
-  sembradas con el código viejo, y una segunda pasada no cambió nada.
+Producción está en **113 migraciones**, la última
+`20261203120000_importes_venta_corregida`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261203120000_importes_venta_corregida` —de datos: un `UPDATE` sobre `Venta`
+y un `INSERT` en `AuditoriaBitacora`, que dejan el recargo y la ganancia de las
+ventas con corrección completa con la cuenta de la caja— se aplicó con el
+despliegue de `b2a564a6` (2026-12-03 13:40 UTC), antes de levantar la imagen. El
+clasificador la marcó NO ADITIVA por el `UPDATE` y se aplicó con
+`DEPLOY_MIGRACION_AUTORIZADA=1`, dada por el pedido de Emanuel del mismo día
+("es plata mal anotada"); quedó en la bitácora. **En producción no tocó ninguna
+venta**: antes de aplicarla, la consulta de conteo dio 0 sobre las 9 ventas con
+corrección completa, así que no hubo valor que buscar en el backup
+(`pre-b2a564a6_20261203-1339.sql.gz`). El contenedor informó las **113** del
+árbol e imprimió "Applying migration". Comprobada contra la base, en solo
+lectura: la misma consulta sigue en 0, la bitácora tiene 0 filas con
+`accion = 'venta.migracion_importes_correccion'`, y en `_prisma_migrations` la
+migración figura terminada, sin revertir y con 1 paso.
 
 `20261111120000_hoja_impresa` —de esquema: una columna TEXT nula `hojaImpresa`
 en `ComprobanteProveedor`, en qué hoja dice estar el papel (Mauro #590)— se
