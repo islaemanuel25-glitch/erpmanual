@@ -750,13 +750,13 @@ test("ventas: sin los parámetros nuevos, las rutas contestan lo mismo que antes
 
 const DE_ESCRITURA = [
   "actualizar_costos_masivo", "actualizar_precios_masivo", "cambiar_costo", "cambiar_precio_venta",
-  "crear_pedido_proveedor", "crear_producto", "editar_producto",
+  "crear_pedido_proveedor", "crear_producto", "editar_producto", "preparar_recepcion_factura",
 ];
 
-test("tools/list con un token de escritura: las de lectura y las siete de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las de lectura y las ocho de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
-  assert.equal(tools.length, 16);
+  assert.equal(tools.length, 17);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -1005,6 +1005,285 @@ test("las escrituras quedan en el registro de llamadas con sus argumentos y su r
   const f = filas.find((x) => x.ok);
   assert.equal(f.argumentos.precioCosto, 200);
   assert.ok(f.resultado?.cambios, "el resultado quedó guardado");
+});
+
+// ── LA RECEPCIÓN DE UNA FACTURA (preparar_recepcion_factura) ───────────────
+//
+// El #910 (2026-12-04): seis renglones de la factura de Mauro, con las fichas
+// de producción —pack, factor y costo—. El chat los cargó como pedido y el
+// total dio $31.708.400 contra $7.473.200 del papel. Acá entran como factura y
+// tienen que cerrar contra el papel, renglón por renglón.
+
+const M910 = await (async () => {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  const prov = await db.proveedor.create({ data: { nombre: `Mauro MCP ${SUFIJO}`, creadoEnLocalId: F.dep.id } });
+  const fichas = [
+    { clave: "dover", nombre: `Dover Rojo ${SUFIJO}`, factor: 10, costo: 8800, codigo: `MD${SUFIJO}1` },
+    { clave: "ocb", nombre: `OCB Negro ${SUFIJO}`, factor: 25, costo: 17400, codigo: `MD${SUFIJO}2` },
+    { clave: "zeus", nombre: `Papel Cellulosa Zeus ${SUFIJO}`, factor: 25, costo: 12500, codigo: `MD${SUFIJO}3` },
+    { clave: "milenio", nombre: `Milenio uva ${SUFIJO}`, factor: 10, costo: 18300, codigo: `MD${SUFIJO}4` },
+    { clave: "chester", nombre: `Chester 20 comun ${SUFIJO}`, factor: 10, costo: 49980, codigo: `MD${SUFIJO}5` },
+    // Sin código del proveedor: queda pendiente y se resuelve en la segunda llamada.
+    { clave: "pacha", nombre: `Tabaco Pacha Mama ${SUFIJO}`, factor: 5, costo: 29500, codigo: null },
+  ];
+  const productos = {};
+  for (const f of fichas) {
+    const base = await db.productoBase.create({
+      data: {
+        grupoId: grupoA.id, creadoEnLocalId: F.dep.id, nombre: f.nombre, precio_costo: f.costo, precio_venta: f.costo * 1.5,
+        unidad_medida: "pack", factor_pack: f.factor, modoCompraProveedor: "BULTO", proveedor_id: prov.id,
+      },
+    });
+    const pl = await db.productoLocal.create({ data: { localId: F.dep.id, baseId: base.id, precio_costo: f.costo, precio_venta: f.costo * 1.5 } });
+    await db.stockLocal.create({ data: { localId: F.dep.id, productoId: pl.id, cantidad: 4 } });
+    if (f.codigo) {
+      await db.productoCodigoProveedor.create({
+        data: { grupoId: grupoA.id, productoBaseId: base.id, proveedorId: prov.id, codigoInterno: f.codigo, descripcionProveedor: f.nombre.toUpperCase() },
+      });
+    }
+    productos[f.clave] = { ...f, baseId: base.id, plId: pl.id };
+  }
+  return { prov, productos };
+})();
+
+/** La factura del #910 como la estructura el chat: lo impreso, sin cuentas. */
+const factura910 = (extra = {}) => {
+  const p = M910.productos;
+  const renglones = [
+    { codigoProveedor: p.dover.codigo, descripcion: "DOVER ROJO X10", cantidad: 50, enQueViene: "bulto", unidadesPorBulto: 10, precioUnitario: 8700, subtotal: 435000 },
+    { codigoProveedor: p.ocb.codigo, descripcion: "OCB NEGRO X25", cantidad: 5, enQueViene: "bulto", precioUnitario: 17400, subtotal: 87000 },
+    { codigoProveedor: p.zeus.codigo, descripcion: "PAPEL CELLULOSA ZEUS", cantidad: 3, precioUnitario: 11500, subtotal: 34500 },
+    { codigoProveedor: p.milenio.codigo, descripcion: "MILENIO UVA", cantidad: 25, precioUnitario: 18000, subtotal: 450000 },
+    { codigoProveedor: p.chester.codigo, descripcion: "CHESTER 20 COMUN", cantidad: 50, enQueViene: "unidad", precioUnitario: 4650, subtotal: 232500 },
+    { descripcion: "TABACO PM 30G", cantidad: 30, precioUnitario: 6250, subtotal: 187500 },
+  ];
+  return {
+    proveedorId: M910.prov.id, tipo: "B", numero: `0003-${String(randomBytes(3).readUIntBE(0, 3)).padStart(8, "0").slice(-8)}`,
+    fecha: "2026-12-03", total: 1426500, renglones, localId: F.dep.id, ...extra,
+  };
+};
+
+/** Lo que una recepción PREPARADA no puede tocar. */
+async function loQueNoSeTocaAlPreparar() {
+  const ids = Object.values(M910.productos);
+  const n = async (tabla) => (await db.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "${tabla}"`))[0].n;
+  return {
+    stock: (await db.stockLocal.findMany({ where: { productoId: { in: ids.map((p) => p.plId) } }, orderBy: { id: "asc" } })).map((s) => Number(s.cantidad)),
+    costosBase: (await db.productoBase.findMany({ where: { id: { in: ids.map((p) => p.baseId) } }, orderBy: { id: "asc" } })).map((b) => Number(b.precio_costo)),
+    costosLocal: (await db.productoLocal.findMany({ where: { id: { in: ids.map((p) => p.plId) } }, orderBy: { id: "asc" } })).map((b) => Number(b.precio_costo)),
+    movimientosStock: await n("MovimientoStock"),
+    cuentasPorPagar: await n("CuentaPorPagarProveedor"),
+    pagos: await n("PagoProveedor"),
+    caja: await n("CajaMovimiento"),
+    llamadasALaIa: await n("LlamadaLector"),
+  };
+}
+
+/**
+ * Las llamadas que sale a hacer el servidor mientras corre `fn` y hasta
+ * `esperaMs` después: la consulta a la IA de los renglones dudosos sale sin
+ * que nadie la espere (`void razonarRenglonesDudosos`), así que la trampa
+ * queda puesta un rato. Con `hasta`, deja de esperar en cuanto aparece una que
+ * cumple.
+ */
+async function llamadasDeRed(fn, { esperaMs = 4000, hasta = null } = {}) {
+  const original = globalThis.fetch;
+  // La puerta de la IA lanza en las pruebas si nadie inyectó un doble
+  // (`IA_PROHIBIR_RED`, que pone el alias-loader): con ella puesta, una llamada
+  // a Gemini se corta ANTES del fetch y esta trampa no la vería. Se saca solo
+  // mientras la trampa está puesta, que es la que contesta: nada sale a la red.
+  const prohibida = process.env.IA_PROHIBIR_RED;
+  delete process.env.IA_PROHIBIR_RED;
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url?.url ?? url));
+    return new Response(JSON.stringify({ error: { message: "sin red en la prueba" } }), { status: 500 });
+  };
+  try {
+    const resultado = await fn();
+    const fin = Date.now() + esperaMs;
+    while (Date.now() < fin && !(hasta && urls.some(hasta))) await new Promise((ok) => setTimeout(ok, 50));
+    return { resultado, urls };
+  } finally {
+    globalThis.fetch = original;
+    if (prohibida !== undefined) process.env.IA_PROHIBIR_RED = prohibida;
+  }
+}
+
+const recibirRuta = await import("@/app/api/compras-proveedor/recibir/[id]/route.js");
+/** El cierre más chico que acepta la recepción: el pago queda pendiente. */
+const CIERRE_SIN_PAGO = { pagoAlProveedor: { estado: "PENDIENTE" } };
+let preparada910 = null;
+// La misma factura para todas: el reintento tiene que ser el mismo papel.
+const datos910 = factura910();
+
+test("preparar_recepcion_factura: el #910 cierra contra el papel, renglón por renglón, sin tocar stock, costos, deudas ni plata, y sin llamar a Gemini", async () => {
+  const antes = await loQueNoSeTocaAlPreparar();
+  const claveAntes = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "clave-de-prueba";
+  let r;
+  try {
+    const { resultado, urls } = await llamadasDeRed(() => herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", datos910));
+    r = datosDe(resultado);
+    assert.deepEqual(urls, [], "los datos del MCP no salen a ningún lado: ni a Gemini ni a nada");
+  } finally {
+    if (claveAntes === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = claveAntes;
+  }
+  preparada910 = r;
+  assert.equal(r.preparada, true);
+  assert.match(r.link, new RegExp(`/modulos/compras-proveedor/${r.recepcion.pedidoId}$`));
+  assert.equal(r.totales.papel, 1426500);
+  assert.equal(r.totales.calculado, 1426500);
+
+  const fila = (n) => r.renglones.find((x) => x.renglon === n);
+  const esperado = [
+    // renglón, producto, unidades, bultos, costo por bulto, costo por unidad
+    [1, "dover", 500, 50, 8700, 870],
+    [2, "ocb", 125, 5, 17400, 696],
+    [3, "zeus", 75, 3, 11500, 460],
+    [4, "milenio", 250, 25, 18000, 1800],
+    [5, "chester", 50, 5, 46500, 4650],
+  ];
+  for (const [n, clave, unidades, bultos, porBulto, porUnidad] of esperado) {
+    const x = fila(n);
+    assert.equal(x.producto?.productoId, M910.productos[clave].baseId, `renglón ${n}: el producto, por código del proveedor`);
+    assert.equal(x.cantidadEnUnidades, unidades, `renglón ${n}: unidades`);
+    assert.equal(x.cantidadEnBultos, bultos, `renglón ${n}: bultos`);
+    assert.equal(x.costoPorBulto, porBulto, `renglón ${n}: costo por bulto`);
+    assert.equal(x.costoPorUnidad, porUnidad, `renglón ${n}: costo por unidad`);
+    assert.equal(x.factor.unidadesPorBultoDeLaFicha, M910.productos[clave].factor);
+  }
+  // El que no tiene código ni nombre parecido llega marcado, sin bloquear.
+  assert.equal(fila(6).producto, null);
+  assert.deepEqual(r.pendientes.map((p) => p.renglon), [6]);
+  assert.ok(r.pendientes[0].motivos.includes("SIN_PRODUCTO"));
+  // Lo que se va a recibir, a su costo, da la factura: 50×8.700 + 5×17.400 +
+  // 3×11.500 + 25×18.000 + 5×46.500 = 1.239.000, más los $187.500 del pendiente.
+  const recibido = esperado.reduce((a, [n]) => a + fila(n).cantidadEnBultos * fila(n).costoPorBulto, 0);
+  assert.equal(recibido + 187500, 1426500, "el total cierra contra la factura, no ×10 ni ×25 como el #910");
+
+  // Nada de efectos antes de confirmar.
+  assert.deepEqual(await loQueNoSeTocaAlPreparar(), antes);
+  const pedidoDb = await db.pedidoProveedor.findUnique({ where: { id: r.recepcion.pedidoId } });
+  assert.equal(pedidoDb.estado, "ENVIADO");
+  assert.equal(pedidoDb.nacidoDeFactura, true);
+  const comprobante = await db.comprobanteProveedor.findUnique({ where: { id: r.recepcion.comprobanteId } });
+  assert.equal(comprobante.modeloLectura, "mcp");
+  assert.equal(comprobante.estado, "CARGADO");
+  assert.equal(comprobante.confirmadoEn, null);
+});
+
+test("preparar_recepcion_factura: la carga desde el ERP sigue consultando a la IA, y la prueba de red lo ve", async () => {
+  // La contracara del candado de arriba, con la misma trampa: el mismo
+  // procesamiento con `conIa: true` —lo que hace la ruta de leer— sale a
+  // Gemini por el renglón dudoso. Si la trampa no viera esta llamada, el
+  // "ninguna llamada" de arriba no probaría nada.
+  const { procesarLoGuardado } = await import("@/lib/compras-proveedor/comprobante/guardarLaLectura.js");
+  const comprobante = await db.comprobanteProveedor.findUnique({ where: { id: preparada910.recepcion.comprobanteId } });
+  const grupo = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  const claveAntes = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "clave-de-prueba";
+  try {
+    const { urls } = await llamadasDeRed(
+      () => procesarLoGuardado(prismaApp, { comprobante, grupoId: grupo.id, localId: F.dep.id, conIa: true }),
+      { esperaMs: 15000, hasta: (u) => u.includes("generativelanguage") }
+    );
+    assert.ok(urls.some((u) => u.includes("generativelanguage")), `la carga desde el ERP no consultó a Gemini: ${urls.join(", ")}`);
+  } finally {
+    if (claveAntes === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = claveAntes;
+  }
+});
+
+test("preparar_recepcion_factura: confirmar con un renglón sin producto se rechaza y no mueve nada", async () => {
+  const antes = await loQueNoSeTocaAlPreparar();
+  const cookie = await entrar(F.uAdmin);
+  const contexto = `erpazul_contexto_activo=${encodeURIComponent(JSON.stringify({ localId: F.dep.id, esDeposito: true }))}`;
+  const pedidoId = preparada910.recepcion.pedidoId;
+  const res = await recibirRuta.POST(
+    pedido(`/api/compras-proveedor/recibir/${pedidoId}`, { metodo: "POST", headers: { cookie: `${cookie}; ${contexto}` }, cuerpo: CIERRE_SIN_PAGO }),
+    { params: Promise.resolve({ id: String(pedidoId) }) }
+  );
+  const datos = await json(res);
+  assert.equal(res.status, 409, JSON.stringify(datos));
+  assert.deepEqual(datos.renglonesSinProducto.map((x) => x.orden), [6]);
+  assert.deepEqual(await loQueNoSeTocaAlPreparar(), antes);
+  assert.equal((await db.pedidoProveedor.findUnique({ where: { id: pedidoId } })).estado, "ENVIADO");
+});
+
+test("preparar_recepcion_factura: el reintento devuelve la misma recepción, y la segunda llamada resuelve el pendiente y lo guarda en el motor de macheo", async () => {
+  const conPv = datos910;
+  const pedidosAntes = await db.pedidoProveedor.count({ where: { proveedorId: M910.prov.id } });
+  const papelesAntes = await db.comprobanteProveedor.count({ where: { proveedorId: M910.prov.id } });
+
+  const otra = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", conPv));
+  assert.equal(otra.yaEstaba, true);
+  assert.equal(otra.recepcion.pedidoId, preparada910.recepcion.pedidoId);
+  assert.equal(await db.pedidoProveedor.count({ where: { proveedorId: M910.prov.id } }), pedidosAntes, "el reintento no crea otro pedido");
+  assert.equal(await db.comprobanteProveedor.count({ where: { proveedorId: M910.prov.id } }), papelesAntes, "ni otro papel");
+
+  const resuelta = datosDe(
+    await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", { ...conPv, resoluciones: [{ renglon: 6, productoId: M910.productos.pacha.baseId }] })
+  );
+  const pacha = resuelta.renglones.find((x) => x.renglon === 6);
+  assert.equal(pacha.producto?.productoId, M910.productos.pacha.baseId);
+  assert.equal(pacha.cantidadEnUnidades, 30, "30 unidades sueltas a $6.250: el precio dice unidad");
+  assert.equal(pacha.cantidadEnBultos, 6);
+  assert.equal(pacha.costoPorBulto, 31250);
+  assert.equal(resuelta.pendientes.filter((p) => p.motivos.includes("SIN_PRODUCTO")).length, 0);
+  assert.equal(await db.pedidoProveedor.count({ where: { proveedorId: M910.prov.id } }), pedidosAntes);
+  // El vínculo queda en el motor único, para la próxima factura y las listas.
+  const vinculo = await db.productoCodigoProveedor.findFirst({ where: { proveedorId: M910.prov.id, productoBaseId: M910.productos.pacha.baseId } });
+  assert.ok(vinculo, "el vínculo elegido no quedó guardado en el motor de macheo");
+});
+
+test("preparar_recepcion_factura: una factura que no cierra no prepara nada y dice dónde", async () => {
+  const pedidosAntes = await db.pedidoProveedor.count({ where: { proveedorId: M910.prov.id } });
+  const papelesAntes = await db.comprobanteProveedor.count({ where: { proveedorId: M910.prov.id } });
+  // El error del #910 llevado a la factura: el importe del renglón leído diez
+  // veces más grande. La cantidad por el precio no da ese importe, y eso es lo
+  // que se señala para releer.
+  const mal = factura910();
+  mal.renglones[0] = { ...mal.renglones[0], subtotal: 4350000 };
+  const r = await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", mal);
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /no cierra por 3915000/);
+  assert.match(r.content[0].text, /el renglón 1,/);
+  assert.equal(await db.pedidoProveedor.count({ where: { proveedorId: M910.prov.id } }), pedidosAntes, "no se creó ningún pedido");
+  assert.equal(await db.comprobanteProveedor.count({ where: { proveedorId: M910.prov.id } }), papelesAntes, "ni ningún papel");
+});
+
+test("preparar_recepcion_factura: con todo resuelto, se confirma por el camino de siempre y recién ahí entra el stock", async () => {
+  const cookie = await entrar(F.uAdmin);
+  const contexto = `erpazul_contexto_activo=${encodeURIComponent(JSON.stringify({ localId: F.dep.id, esDeposito: true }))}`;
+  const pedidoId = preparada910.recepcion.pedidoId;
+  const stockAntes = (await loQueNoSeTocaAlPreparar()).stock;
+  // Lo contado, como lo manda la pantalla: lo que dice cada línea del pedido.
+  const detalles = await db.pedidoProveedorDetalle.findMany({ where: { pedidoId } });
+  const recibidos = Object.fromEntries(detalles.map((d) => [d.id, Number(d.cantidad)]));
+  const res = await recibirRuta.POST(
+    pedido(`/api/compras-proveedor/recibir/${pedidoId}`, { metodo: "POST", headers: { cookie: `${cookie}; ${contexto}` }, cuerpo: { ...CIERRE_SIN_PAGO, recibidos } }),
+    { params: Promise.resolve({ id: String(pedidoId) }) }
+  );
+  const datos = await json(res);
+  assert.equal(res.status, 200, JSON.stringify(datos));
+  // El stock cuenta unidades: 500, 125, 75, 250, 50 y 30 sobre los 4 que
+  // había, que es lo que trae la factura. Ni el factor aplicado dos veces
+  // (5.000 Dover) ni las unidades tomadas por bultos (50 bultos de Chester).
+  assert.deepEqual(
+    (await loQueNoSeTocaAlPreparar()).stock,
+    stockAntes.map((s, i) => s + [500, 125, 75, 250, 50, 30][i]),
+    "confirmar mete en el stock lo de la factura"
+  );
+});
+
+test("preparar_recepcion_factura: confirmada la recepción, reintentar la misma factura se rechaza", async () => {
+  const pedidoDb = await db.pedidoProveedor.findUnique({ where: { id: preparada910.recepcion.pedidoId } });
+  assert.equal(pedidoDb.estado, "RECIBIDO", "la prueba de arriba tenía que confirmar la recepción");
+  const r = await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", datos910);
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /ya se confirmó/);
 });
 
 // ── SEGURIDAD DEL OAUTH ────────────────────────────────────────────────────

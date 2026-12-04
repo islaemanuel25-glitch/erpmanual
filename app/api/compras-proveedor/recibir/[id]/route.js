@@ -10,6 +10,7 @@ import { esFiambreFijoEnUbicacion, elDepositoCuentaPorKilo, sueltosParaCongelar,
 import { kilosQueFacturaElRenglon } from "@/lib/compras-proveedor/comprobante/precioDeLinea";
 import { esRenglonDeCambio } from "@/lib/compras-proveedor/comprobante/lector/lecturaInterpretada";
 import { QUE_TRAER_DE_CADA_HOJA } from "@/lib/compras-proveedor/comprobante/fusionarHojas";
+import { renglonesSinProductoDelMcp } from "@/lib/compras-proveedor/comprobante/lecturaDesdeDatos";
 import { conElVeredictoDeHoy } from "@/lib/compras-proveedor/comprobante/lecturaGuardada";
 import {
   detallesQueSoloTraenCambios,
@@ -525,6 +526,24 @@ export async function POST(req, { params }) {
     // con las reglas de hoy. El cierre leía el estado guardado y no escribía
     // ningún costo. Se recalcula con la misma puerta que la lectura.
     const facturasDelPedido = facturasGuardadas.map(conElVeredictoDeHoy);
+
+    // ── UNA FACTURA DEL MCP NO SE CIERRA CON RENGLONES SIN PRODUCTO ───────
+    //
+    // La preparó la IA del cliente y nadie la recorrió en la hoja: un renglón
+    // sin producto acá sería mercadería pagada que no entra al stock
+    // (`renglonesSinProductoDelMcp`). Se vincula o se crea en la recepción, o
+    // se marca que no vino.
+    const sinProductoDelMcp = renglonesSinProductoDelMcp(facturasGuardadas);
+    if (sinProductoDelMcp.length) {
+      const nombres = sinProductoDelMcp.map((r) => `${r.orden}. ${r.descripcion ?? "sin descripción"}`).join("; ");
+      const texto =
+        `La factura que se preparó desde el chat tiene ${sinProductoDelMcp.length === 1 ? "un renglón" : `${sinProductoDelMcp.length} renglones`} ` +
+        `sin producto: ${nombres}. Vinculalos o crealos desde la recepción, o marcá que no vinieron, antes de confirmar.`;
+      return NextResponse.json(
+        { ok: false, error: texto, queHacer: texto, renglonesSinProducto: sinProductoDelMcp },
+        { status: 409 }
+      );
+    }
 
     // ── CON UN PAPEL QUE NO CIERRA SE RECIBE IGUAL, SIN TOCAR COSTOS ──────
     //
