@@ -42,6 +42,7 @@ const React = (await import("react")).default;
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: FormProducto } = await import("@/components/productos/FormProducto.jsx");
+const { fichaDelFormulario, pedidoDeGuardado } = await import("@/lib/productos/formularioDeProducto");
 const { UserProvider } = await import("@/app/context/UserContext");
 const { filasDeConciliacion } = await import("@/lib/compras-proveedor/comprobante/filasDeConciliacion");
 const {
@@ -157,9 +158,16 @@ test("GUSANITOS: la venta por pieza del depósito en un producto por unidad est�
     assert.ok(escribe > i, `${ruta} escribe antes de controlar`);
   }
   // Y el formulario la manda apagada en cualquier tipo de venta que no sea kilo.
+  // El cuerpo lo arma `pedidoDeGuardado` desde el 2026-12-04 (compartido con el
+  // MCP): se afirma que el formulario lo usa y, ejerciéndolo, lo que manda.
   const form = codigoDe("components/productos/FormProducto.jsx");
-  assert.match(form, /pesoEsFijo: p\.unidad_medida === "kg" \? Boolean\(p\.pesoEsFijo\) : false,/);
-  assert.match(form, /modoVentaDeposito: p\.unidad_medida === "kg" \? p\.modoVentaDeposito \|\| "PESO" : "PESO",/);
+  assert.match(form, /const payload = pedidoDeGuardado\(form, \{ puedeEditarCosto \}\);/);
+  const cuerpo = pedidoDeGuardado(fichaDelFormulario(gusanitos));
+  assert.equal(cuerpo.pesoEsFijo, false, "el formulario mandaría la pieza prendida en un pack");
+  assert.equal(cuerpo.modoVentaDeposito, "PESO");
+  const porKilo = pedidoDeGuardado(fichaDelFormulario({ unidad_medida: "kg", modoVentaDeposito: "PIEZA", pesoEsFijo: true }));
+  assert.equal(porKilo.pesoEsFijo, true, "por kilo la pieza sí viaja");
+  assert.equal(porKilo.modoVentaDeposito, "PIEZA");
 });
 
 // ══════════════════════════════════════════════════════════════════════════

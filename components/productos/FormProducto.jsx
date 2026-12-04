@@ -13,11 +13,16 @@ import VoiceFieldButton from "@/components/productos/VoiceFieldButton";
 import SeccionCodigosProveedor from "@/components/productos/SeccionCodigosProveedor";
 import CargarFotoProducto from "@/components/productos/CargarFotoProducto";
 import { costoPorKiloDeLaBolsa, defaultModoEnvio, fichaDeBolsaDePesoFijo } from "@/lib/conversiones/stock";
-import {
-  precioDesdeMargen,
-  margenEfectivoDe,
-} from "@/lib/precios/precioDesdeMargen";
+import { margenEfectivoDe } from "@/lib/precios/precioDesdeMargen";
 import { redondear100 } from "@/lib/precios/redondeo";
+import {
+  fichaConCosto,
+  fichaConMargen,
+  fichaConVenta,
+  fichaConVentaPorRecargo,
+  fichaDelFormulario,
+  pedidoDeGuardado,
+} from "@/lib/productos/formularioDeProducto";
 import { motivoDeAltaSinGanancia, textoDeLaPropuesta } from "@/lib/precios/reglaPropuesta";
 import { etiquetaEscalaPrecio } from "@/lib/precios/escalaPrecio";
 import {
@@ -167,89 +172,16 @@ export default function FormProducto({
   // atiende (`proveedores.crear`); categoría y área física siguen con admin.
   const puedeCrearProveedor = esAdmin || (Array.isArray(perfil?.permisos) && perfil.permisos.includes("proveedores.crear"));
 
-  const toNum = (v) => {
-    if (v === "" || v === null || v === undefined) return "";
-    const n = Number(v);
-    return Number.isFinite(n) ? n : "";
-  };
-
   // El redondeo a 100 vive en lib/precios/redondeo.js (redondear100):
   // una sola regla para el form, las compras y la propagación depósito→locales.
-  // Acá solo queda el redondeo a centavos, que es de PERSISTENCIA (Decimal(12,2)).
-  const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  // El redondeo a centavos, que es de PERSISTENCIA (Decimal(12,2)), se mudó con
+  // `fichaConCosto` y `fichaConMargen` a lib/productos/formularioDeProducto.js.
 
-  const camelToForm = (o = {}) => ({
-    nombre: o.nombre ?? "",
-    descripcion: o.descripcion ?? "",
-    sku: o.sku ?? "",
-    codigo_barra: o.codigo_barra ?? o.codigoBarra ?? "",
-    codigo_barra_secundario: o.codigo_barra_secundario ?? o.codigoBarraSecundario ?? "",
-    codigo_barra_propio: o.codigo_barra_propio ?? o.codigoBarraPropio ?? "",
-    categoria_id: o.categoria_id ?? o.categoriaId ?? "",
-    proveedor_id: o.proveedor_id ?? o.proveedorId ?? "",
-    proveedor2_id: o.proveedor2_id ?? o.proveedor2Id ?? "",
-    proveedor3_id: o.proveedor3_id ?? o.proveedor3Id ?? "",
-    area_fisica_id: o.area_fisica_id ?? o.areaFisicaId ?? "",
-    unidad_medida: o.unidad_medida ?? o.unidadMedida ?? "unidad",
-    factor_pack: toNum(o.factor_pack ?? o.factorPack ?? ""),
-    // Tercer nivel de empaque: "se vende más chico".
-    sueltos_por_unidad: toNum(o.sueltos_por_unidad ?? o.sueltosPorUnidad ?? ""),
-    nombre_unidad: o.nombre_unidad ?? o.nombreUnidad ?? "",
-    nombre_bulto: o.nombre_bulto ?? o.nombreBulto ?? "",
-    precio_venta_suelto: toNum(o.precio_venta_suelto ?? o.precioVentaSuelto ?? ""),
-    peso_kg: toNum(o.peso_kg ?? o.pesoKg ?? ""),
-    volumen_ml: toNum(o.volumen_ml ?? o.volumenMl ?? ""),
-    precio_costo: toNum(o.precio_costo ?? o.precioCosto ?? ""),
-    precio_venta: toNum(o.precio_venta ?? o.precioVenta ?? ""),
-    margen: toNum(o.margen ?? ""),
-    // Estos dos llegan en camelCase desde /api/productos/obtener (precioSugerido,
-    // ivaPorcentaje). Sin el fallback se leían como vacíos y el form los reenviaba
-    // en null: al dueño le BORRABA el valor cargado, y a un local sobre un producto
-    // del depósito le hacía rebotar el guardado con "no podés modificar la ficha
-    // maestra" —bloqueando de hecho su propio precio de venta.
-    precio_sugerido: toNum(o.precio_sugerido ?? o.precioSugerido ?? ""),
-    iva_porcentaje: toNum(o.iva_porcentaje ?? o.ivaPorcentaje ?? ""),
-    // Regla de precio de esta ubicación. Sin dato → la de siempre.
-    reglaPrecio: o.reglaPrecio ?? o.regla_precio ?? "MARGEN_PORCENTUAL",
-    recargoFijoUnidad: toNum(o.recargoFijoUnidad ?? o.recargo_fijo_unidad ?? ""),
-    fecha_vencimiento:
-      o.fecha_vencimiento
-        ? String(o.fecha_vencimiento).split("T")[0]
-        : o.fechaVencimiento
-        ? String(o.fechaVencimiento).split("T")[0]
-        : "",
-    redondeo_100: Boolean(o.redondeo_100 ?? o.redondeo100 ?? true),
-    activo: Boolean(o.activo ?? true),
-    imagen_url: o.imagen_url ?? o.imagenUrl ?? "",
-    es_combo: Boolean(o.es_combo ?? o.esCombo ?? false),
-    // Servicios de importe variable (carga de colectivo / carga virtual)
-    modalidad: o.modalidad === "IMPORTE_VARIABLE" ? "IMPORTE_VARIABLE" : "NORMAL",
-    recargoServicioDefaultPct: toNum(o.recargoServicioDefaultPct ?? o.recargo_servicio_default_pct ?? ""),
-    recargoServicioPct: toNum(o.recargoServicioPct ?? o.recargo_servicio_pct ?? ""),
-    modo_pedido: o.modo_pedido ?? o.modoPedido ?? null,
-    modo_envio: o.modo_envio ?? o.modoEnvio ?? defaultModoEnvio(o.unidad_medida ?? o.unidadMedida ?? "unidad"),
-    modo_stock: o.modo_stock ?? o.modoStock ?? null,
-    modoCompraProveedor: o.modoCompraProveedor ?? o.modo_compra_proveedor ?? "BULTO",
-    pesoReferenciaKg: toNum(o.pesoReferenciaKg ?? o.peso_referencia_kg ?? ""),
-    pesoEsFijo: Boolean(o.pesoEsFijo ?? o.peso_es_fijo ?? false),
-    modoVentaDeposito: o.modoVentaDeposito ?? o.modo_venta_deposito ?? "PESO",
-    actualizaPromedioPorRecepcion: o.actualizaPromedioPorRecepcion ?? o.actualiza_promedio_por_recepcion ?? true,
-  });
-
-  const calcularModoPedidoDefault = (data) => {
-    if (!data) return "BULTO";
-    const unidad = data.unidad_medida ?? data.unidadMedida ?? "unidad";
-    const factor = data.factor_pack ?? data.factorPack ?? null;
-    if (unidad === "unidad" || !factor || factor <= 1) {
-      return "UNIDAD";
-    }
-    return data.modo_pedido ?? data.modoPedido ?? "BULTO";
-  };
-
+  // De la ficha que devuelve la ruta a los campos del formulario, y de vuelta:
+  // `lib/productos/formularioDeProducto.js`, compartido con el MCP.
   const [form, setForm] = useState(() => {
     const initial = initialData || { unidad_medida: "unidad", redondeo_100: true };
-    const modoPedido = calcularModoPedidoDefault(initial);
-    return camelToForm({ ...initial, modo_pedido: modoPedido });
+    return fichaDelFormulario(initial);
   });
 
   // "+ Se vende más chico" (tercer nivel de empaque): cerrado por defecto, y
@@ -259,8 +191,7 @@ export default function FormProducto({
 
   useEffect(() => {
     const initial = initialData || { unidad_medida: "unidad", redondeo_100: true };
-    const modoPedido = calcularModoPedidoDefault(initial);
-    const inicial = camelToForm({ ...initial, modo_pedido: modoPedido });
+    const inicial = fichaDelFormulario(initial);
     setForm(inicial);
     // Un margen que ya trae la precarga cuenta como elegido; si no trae, la
     // ganancia propuesta vuelve a ponerse sobre el formulario nuevo.
@@ -332,17 +263,9 @@ export default function FormProducto({
     if (val === "") return setForm((p) => ({ ...p, precio_costo: "" }));
     const pc = Number(val);
     if (!Number.isFinite(pc) || pc < 0) return;
-    setForm((p) => {
-      // Sin margen configurado no hay regla automática: se cambia el costo y el
-      // precio de venta cargado a mano queda como está.
-      const r = precioDesdeMargen({
-        costo: pc,
-        margenConfigurado: Number(p.margen) > 0 ? p.margen : null,
-        redondeo100: p.redondeo_100,
-      });
-      if (!r.aplica) return { ...p, precio_costo: pc };
-      return { ...p, precio_costo: pc, precio_venta: round2(r.precioFinal) };
-    });
+    // Con margen, la venta sale de él; sin margen, queda la cargada a mano
+    // (`fichaConCosto`, compartida con el MCP).
+    setForm((p) => fichaConCosto(p, pc));
   };
 
   // ── LA BOLSA DE PESO FIJO (alta desde el comprobante, 2026-11-17) ────────
@@ -439,15 +362,9 @@ export default function FormProducto({
     if (val === "") return setForm((p) => ({ ...p, margen: "" }));
     const m = Number(val);
     if (!Number.isFinite(m)) return; // margen negativo es válido (no se persiste "-" suelto)
-    setForm((p) => {
-      const pc = Number(p.precio_costo) || 0;
-      // Venta derivada del margen (permite margen negativo → venta < costo).
-      // No se redondea al tipear: el redondeo a 100 se difiere al blur y al
-      // guardar, y cuando ocurre YA NO reescribe este margen.
-      const r = precioDesdeMargen({ costo: pc, margenConfigurado: m, redondeo100: false });
-      const pv = pc > 0 && r.aplica ? Math.max(0, round2(r.precioBase)) : 0;
-      return { ...p, margen: m, precio_venta: pv };
-    });
+    // Venta derivada del margen, sin redondear al tipear (`fichaConMargen`,
+    // compartida con el MCP).
+    setForm((p) => fichaConMargen(p, m));
   };
 
   const onChangeVenta = (val) => {
@@ -455,13 +372,8 @@ export default function FormProducto({
     if (val === "") return setForm((p) => ({ ...p, precio_venta: "" }));
     const pv = Number(val);
     if (!Number.isFinite(pv) || pv < 0) return; // no precio negativo; venta baja o 0 permitido
-    setForm((p) => {
-      const pc = Number(p.precio_costo) || 0;
-      // Margen puede quedar negativo (venta < costo); punto decimal interno (-99.58).
-      // No se redondea al tipear para no pisar la escritura del usuario.
-      const m = pc > 0 ? Number(((pv / pc - 1) * 100).toFixed(2)) : 0;
-      return { ...p, precio_venta: pv, margen: m };
-    });
+    // El margen sale de la venta (`fichaConVenta`, compartida con el MCP).
+    setForm((p) => fichaConVenta(p, pv));
   };
 
   // Redondeo a múltiplos de 100 diferido al blur: mantiene redondeo_100 sin
@@ -548,18 +460,8 @@ export default function FormProducto({
   /** El usuario escribió un precio a mano: de ahí se deduce el recargo. Es el ÚNICO
       camino por el que el recargo guardado cambia. */
   const onChangeVentaConRecargo = (val) => {
-    setForm((p) => {
-      const nuevoRecargo =
-        val === ""
-          ? p.recargoFijoUnidad
-          : recargoDesdePrecio({
-              precioVenta: val,
-              costo: p.precio_costo,
-              unidadMedida: p.unidad_medida,
-              factorPack: p.factor_pack,
-            });
-      return { ...p, precio_venta: val === "" ? "" : Number(val), recargoFijoUnidad: nuevoRecargo ?? p.recargoFijoUnidad };
-    });
+    // El recargo sale de la venta (`fichaConVentaPorRecargo`, compartida con el MCP).
+    setForm((p) => fichaConVentaPorRecargo(p, val));
   };
 
   const onChangeRegla = (val) => {
@@ -783,94 +685,10 @@ export default function FormProducto({
       }
     }
 
-    const p = form;
-
-    let precioVentaOut = Number(p.precio_venta);
-    if (p.redondeo_100 && precioVentaOut > 0)
-      precioVentaOut = redondear100(precioVentaOut);
-
-    const payload = {
-      nombre: p.nombre,
-      descripcion: p.descripcion || null,
-      sku: p.sku || null,
-      codigo_barra: p.codigo_barra || null,
-      codigo_barra_secundario: p.codigo_barra_secundario || null,
-      // Código propio de esta ubicación (ProductoLocal). Siempre se envía cuando el
-      // form lo gestiona (edición): "" → el backend lo normaliza a null. El backend
-      // lo aplica al ProductoLocal operante, independiente de los globales.
-      codigo_barra_propio: p.codigo_barra_propio ?? "",
-      categoria_id: p.categoria_id ? Number(p.categoria_id) : null,
-      proveedor_id: p.proveedor_id ? Number(p.proveedor_id) : null,
-      proveedor2_id: p.proveedor2_id ? Number(p.proveedor2_id) : null,
-      proveedor3_id: p.proveedor3_id ? Number(p.proveedor3_id) : null,
-      area_fisica_id: p.area_fisica_id ? Number(p.area_fisica_id) : null,
-      unidad_medida: p.unidad_medida,
-      factor_pack:
-        p.unidad_medida === "unidad"
-          ? 1
-          : p.factor_pack === ""
-          ? null
-          : Number(p.factor_pack),
-      peso_kg: p.peso_kg === "" ? null : Number(p.peso_kg),
-      volumen_ml: p.volumen_ml === "" ? null : Number(p.volumen_ml),
-      precio_costo: Number(p.precio_costo),
-      precio_venta: precioVentaOut,
-      // se elimina abajo si el costo no es editable (producto del depósito)
-      margen: p.margen === "" ? null : Number(p.margen),
-      precio_sugerido: p.precio_sugerido === "" ? null : Number(p.precio_sugerido),
-      iva_porcentaje: p.iva_porcentaje === "" ? null : Number(p.iva_porcentaje),
-      fecha_vencimiento: p.fecha_vencimiento
-        ? new Date(p.fecha_vencimiento).toISOString()
-        : null,
-      redondeo_100: Boolean(p.redondeo_100),
-      activo: Boolean(p.activo),
-      imagen_url: p.imagen_url || null,
-      es_combo: Boolean(p.es_combo),
-      modalidad: esServicio ? "IMPORTE_VARIABLE" : "NORMAL",
-      recargoServicioDefaultPct: esServicio
-        ? (p.recargoServicioDefaultPct === "" ? 0 : Number(p.recargoServicioDefaultPct))
-        : null,
-      recargoServicioPct: esServicio
-        ? (p.recargoServicioPct === "" ? null : Number(p.recargoServicioPct))
-        : null,
-      // Regla de precio de esta ubicación. El recargo viaja solo en su modo; en modo
-      // margen va null para que el backend lo limpie.
-      reglaPrecio: p.reglaPrecio || "MARGEN_PORCENTUAL",
-      recargoFijoUnidad:
-        p.reglaPrecio === "RECARGO_FIJO_UNIDAD"
-          ? (p.recargoFijoUnidad === "" ? null : Number(p.recargoFijoUnidad))
-          : null,
-      modo_pedido: p.modo_pedido || "BULTO",
-      modo_envio: p.modo_envio || defaultModoEnvio(p.unidad_medida),
-      modo_stock: p.modo_stock || "BULTO",
-      modoCompraProveedor: p.modoCompraProveedor || "BULTO",
-      pesoReferenciaKg: p.pesoReferenciaKg === "" ? null : Number(p.pesoReferenciaKg),
-      // La venta por pieza del depósito solo vale por kilo (Mogul Gusanitos,
-      // 2026-11-16): en cualquier otro tipo de venta se manda apagada, y el
-      // servidor rechaza lo que llegue prendido (`piezaFijaFueraDeKilo`).
-      pesoEsFijo: p.unidad_medida === "kg" ? Boolean(p.pesoEsFijo) : false,
-      modoVentaDeposito: p.unidad_medida === "kg" ? p.modoVentaDeposito || "PESO" : "PESO",
-      actualizaPromedioPorRecepcion: p.actualizaPromedioPorRecepcion !== false,
-      // Tercer nivel de empaque. Vacío = sin sueltos: el backend lo lleva a null,
-      // y si el producto tenía el dato, lo vacía con su reinterpretación.
-      sueltos_por_unidad: p.sueltos_por_unidad === "" ? null : Number(p.sueltos_por_unidad),
-      nombre_unidad: p.nombre_unidad ?? "",
-      nombre_bulto: p.nombre_bulto ?? "",
-      precio_venta_suelto: p.precio_venta_suelto === "" ? null : Number(p.precio_venta_suelto),
-    };
-
-    // Servicio de importe variable: no maneja precio, margen ni redondeo. Se envían
-    // valores neutros para no romper NOT NULL en la base (el importe se define en el POS).
-    if (esServicio) {
-      payload.precio_costo = 0;
-      payload.precio_venta = 0;
-      payload.margen = null;
-      payload.redondeo_100 = false;
-    }
-
-    // Costo administrado por el depósito (producto de depósito editado desde un
-    // local): no enviar el costo. El backend igual lo bloquea (defensa en profundidad).
-    if (!puedeEditarCosto) delete payload.precio_costo;
+    // El cuerpo que recibe la ruta, con el redondeo, los valores neutros de un
+    // servicio y el costo fuera si no es editable: `pedidoDeGuardado`, la misma
+    // pieza que usa el MCP para editar desde el chat.
+    const payload = pedidoDeGuardado(form, { puedeEditarCosto });
 
     // Un alta sin ganancia no se manda: la misma pregunta que hace la ruta, con
     // el precio ya redondeado como se va a guardar.
