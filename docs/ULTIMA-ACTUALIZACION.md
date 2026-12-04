@@ -1,15 +1,15 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-04 15:06
+**Fecha:** 2026-12-04 17:08
 
 ## Módulos modificados recientemente
 
 ### transferencias
-- feat(compras): dividir un renglón de la recepción en variedades, con surtido en el macheo y herramienta MCP, feat: preparar_recepcion_factura acepta papeles sin número, sin inventarles uno, feat: la Bitácora dice cuándo una acción entró por el MCP
+- fix: los candados que cuentan migraciones y el del carrito, al día con el pedido desde el chat, feat(compras): dividir un renglón de la recepción en variedades, con surtido en el macheo y herramienta MCP, feat: preparar_recepcion_factura acepta papeles sin número, sin inventarles uno
 - Archivos: 1 modificados (1 total)
 
 ### auditoria
-- fix(auditoria): una línea de comprobante se anota bajo su comprobante, no "Comprobante #NaN", feat: la Bitácora dice cuándo una acción entró por el MCP, feat: el MCP escribe, por las mismas rutas que la pantalla
+- feat: cargar una lista en el pedido del local al depósito, con lo sumado a un enviado por aceptar, fix(auditoria): una línea de comprobante se anota bajo su comprobante, no "Comprobante #NaN", feat: la Bitácora dice cuándo una acción entró por el MCP
 - Archivos: 1 nuevos, 2 modificados (3 total)
 
 ### productos

@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-04 14:00
+**Última actualización:** 2026-12-04 17:08
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,7 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-04: fix: los candados que cuentan migraciones y el del carrito, al día con el pedido desde el chat
 - 2026-12-04: feat(compras): dividir un renglón de la recepción en variedades, con surtido en el macheo y herramienta MCP
 - 2026-12-04: feat: preparar_recepcion_factura acepta papeles sin número, sin inventarles uno
 - 2026-12-04: feat: la Bitácora dice cuándo una acción entró por el MCP
