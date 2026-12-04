@@ -697,10 +697,28 @@ test("buscar_productos sin local: junta por producto el precio y el stock de cad
 
 // ── VENTAS: OPERARIO, HORARIO Y TOTALES ────────────────────────────────────
 
+// ── LA BASE ES COMPARTIDA ENTRE CORRIDAS, Y EL LISTADO VIENE PAGINADO ──────
+//
+// Cada corrida siembra tres ventas más el mismo día en el mismo local. El
+// listado trae 25 por página y ordena por fecha, así que después de unas cuantas
+// corridas las de ésta quedaban fuera de la primera página y la prueba fallaba
+// por lo que habían dejado las anteriores. El listado se pide filtrado por cada
+// operario de esta corrida —que son nuevos en cada una—, y los totales, que no
+// se paginan, se leen solo para esos operarios.
+async function ventasDeLaCorrida(t, filtros = {}) {
+  const ventas = [];
+  for (const op of [F.op1, F.op2]) {
+    const d = datosDe(await herramienta(t, "consultar_ventas", { desde: "2026-12-02", hasta: "2026-12-02", ...filtros, operadorId: op.id }));
+    ventas.push(...d.listado.ventas);
+  }
+  return ventas;
+}
+
 test("ventas: cada venta trae su operario, y el resumen totaliza por operario y por turno", async () => {
   const d = datosDe(await herramienta(cA1.tokens.access_token, "consultar_ventas", { desde: "2026-12-02", hasta: "2026-12-02" }));
-  const nuestras = d.listado.ventas.filter((v) => v.operador && [F.op1.id, F.op2.id].includes(v.operador.id));
+  const nuestras = await ventasDeLaCorrida(cA1.tokens.access_token);
   assert.equal(nuestras.length, 3);
+  assert.ok(nuestras.every((v) => [F.op1.id, F.op2.id].includes(v.operador?.id)));
   assert.ok(nuestras.every((v) => v.turnoId === F.turno.id));
   const juan = d.totales.porOperador.find((o) => o.operadorId === F.op1.id);
   const ana = d.totales.porOperador.find((o) => o.operadorId === F.op2.id);
@@ -722,7 +740,7 @@ test("ventas: la franja horaria es de cada día en hora de Argentina, y el hasta
     Object.fromEntries(d.totales.porOperador.filter((o) => [F.op1.id, F.op2.id].includes(o.operadorId)).map((o) => [o.operadorId, o.cantidadVentas]));
   const tarde = datosDe(await herramienta(t, "consultar_ventas", { desde: "2026-12-02", hasta: "2026-12-02", horaDesde: "14:00", horaHasta: "18:00" }));
   assert.deepEqual(nuestras(tarde), { [F.op1.id]: 1, [F.op2.id]: 1 });
-  const totalesTarde = tarde.listado.ventas.filter((v) => [F.op1.id, F.op2.id].includes(v.operador?.id)).map((v) => Number(v.total));
+  const totalesTarde = (await ventasDeLaCorrida(t, { horaDesde: "14:00", horaHasta: "18:00" })).map((v) => Number(v.total));
   assert.deepEqual(totalesTarde.sort((a, b) => a - b), [2000, 4000]);
   const hastaLas15 = datosDe(await herramienta(t, "consultar_ventas", { desde: "2026-12-02", hasta: "2026-12-02", horaDesde: "10:00", horaHasta: "15:00" }));
   assert.deepEqual(nuestras(hastaLas15), { [F.op1.id]: 1 }, "la de las 15:00 en punto no entra en 10–15");
