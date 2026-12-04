@@ -175,5 +175,9 @@ test("3 · EL PUNTO DE VENTA Y EL NÚMERO DE CADA FACTURA SALEN DEL TEXTO DEL PD
   ]);
   assert.equal(identidadDelTexto("REMITO SIN NÚMERO"), null, "sin la forma de la AFIP no se adivina");
   const ruta = codigoDe("../../app/api/compras-proveedor/comprobantes/leer/[id]/route.js");
-  assert.match(ruta, /const delTexto = identidadDelTexto\([\s\S]*?const puerta = pasarPorLaPuerta\(/, "antes de la puerta, que es la que guarda la identidad");
+  // La puerta vive en `guardarLaLectura` desde el 2026-12-04: la identidad del
+  // texto tiene que entrar en la lectura ANTES de esa llamada.
+  assert.match(ruta, /const delTexto = identidadDelTexto\([\s\S]*?await guardarLaLectura\(prisma, \{[\s\S]*?lectura: resultado\.lectura,/, "antes de la puerta, que es la que guarda la identidad");
+  const guardar = codigoDe("../../lib/compras-proveedor/comprobante/guardarLaLectura.js");
+  assert.match(guardar, /const puerta = pasarPorLaPuerta\(\{\s*lectura,/, "la puerta recibe la lectura que le pasa la ruta");
 });

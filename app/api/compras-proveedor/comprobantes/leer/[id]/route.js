@@ -29,7 +29,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
-import { pasarPorLaPuerta, queHacerLectura } from "@/lib/compras-proveedor/comprobante/lector";
+import { queHacerLectura } from "@/lib/compras-proveedor/comprobante/lector";
 import { armarCadena, leerConCadena } from "@/lib/compras-proveedor/comprobante/lector/cadena";
 import { escalarAlModeloGrande } from "@/lib/compras-proveedor/comprobante/lector/escalada";
 import { renglonesQueFaltan, verificarLecturaInterpretada } from "@/lib/compras-proveedor/comprobante/lector/lecturaInterpretada";
@@ -39,22 +39,14 @@ import { separarHojasDelPdf } from "@/lib/compras-proveedor/comprobante/separarH
 import { guardarEnLaBitacora } from "@/lib/compras-proveedor/comprobante/lector/medicionDeLaLlamada";
 import { armarInterpretes, crearDetectorDeOrientacion } from "@/lib/compras-proveedor/comprobante/lector/gemini";
 import { orientarTodas } from "@/lib/compras-proveedor/comprobante/lector/orientacion";
-import { fechaLeidaONull } from "@/lib/compras-proveedor/comprobante/lector/recetaDelProveedor";
 import { explicacionesConfirmadas } from "@/lib/compras-proveedor/comprobante/explicacionPorTipo";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import {
   achicarTodas,
   resumenDelAchicado,
 } from "@/lib/compras-proveedor/comprobante/lector/achicarFoto";
-import {
-  comprobanteConLaMismaIdentidad,
-  textoDeDuplicado,
-} from "@/lib/compras-proveedor/comprobante/facturaRepetida";
-import { agruparLasHojasDelPapel } from "@/lib/compras-proveedor/comprobante/fusionarHojas";
-import { vincularContraElPedido } from "@/lib/compras-proveedor/comprobante/vincularContraElPedido";
-import { acomodarFilasCorridas } from "@/lib/compras-proveedor/comprobante/conciliacionDelPedido";
-import { sembrarPedidoDesdeFactura } from "@/lib/compras-proveedor/sembrarPedidoDesdeFactura";
-import { razonarRenglonesDudosos } from "@/lib/compras-proveedor/comprobante/razonarRenglones";
+import { textoDeDuplicado } from "@/lib/compras-proveedor/comprobante/facturaRepetida";
+import { guardarLaLectura, procesarLoGuardado } from "@/lib/compras-proveedor/comprobante/guardarLaLectura";
 import {
   estadoDeLaFalla,
   identidadDelComprobante,
@@ -64,7 +56,6 @@ import {
 // El MISMO contador que usa el importador: la cuota es una sola.
 import { usadasHoy } from "@/lib/ia/contadorDeIa";
 import { hayCuota, limiteDiario, MOTIVO_LIMITE, TEXTO_LIMITE } from "@/lib/ia/limiteDiario";
-import { herenciaDeLosRenglones } from "@/lib/compras-proveedor/comprobante/herenciaDelRenglon";
 import { origenDeLectura } from "@/lib/compras-proveedor/comprobante/origenDeLectura";
 import {
   tomarLaLectura,
@@ -681,28 +672,20 @@ export async function POST(req, { params }) {
         };
       }
 
-      const puerta = pasarPorLaPuerta({
+      // ── DE ACÁ EN ADELANTE ES PROCESAR, NO LEER (2026-12-04) ─────────────
+      //
+      // La puerta, el control de factura repetida y la escritura del papel
+      // viven en `guardarLaLectura.js`, que también usa la ruta de datos
+      // estructurados del MCP. Lo que sigue en esta ruta es lo que depende de
+      // cómo se leyó: la receta propuesta por el modelo grande y la respuesta.
+      const { duplicado: yaEsta, puerta, guardado } = await guardarLaLectura(prisma, {
+        comprobante,
+        grupoId,
         lectura: resultado.lectura,
         receta: recetaDeLaLectura,
         recetaVersion: versionDeLaLectura,
-      });
-
-      // ── ¿ESTA MISMA FACTURA YA ESTÁ CARGADA? ─────────────────────────────
-      //
-      // Con cuatro o cinco facturas por pedido y doce fotos seguidas, subir dos
-      // veces la misma es cuestión de tiempo. La identidad —proveedor, tipo,
-      // punto de venta y número— ya tiene un índice único PARCIAL en la base, así
-      // que la segunda reventaba con un P2002 y la pantalla mostraba "Error
-      // interno al leer": un mensaje que no dice nada sobre lo único que pasó, y
-      // que además manda a reintentar algo que va a fallar igual.
-      //
-      // Se pregunta ANTES de escribir. Así la lectura no se pierde —está pagada—
-      // y lo que se informa es el hecho: esta factura ya está, con cuál es.
-      const yaEsta = await comprobanteConLaMismaIdentidad(prisma, {
-        grupoId,
-        proveedorId: comprobante.proveedorId,
-        identidad: puerta.aGuardar,
-        exceptoId: comprobante.id,
+        usoRespaldo: resultado.usoRespaldo === true,
+        porQuePaso: resultado.porQuePaso ?? null,
       });
       if (yaEsta) {
         return NextResponse.json(
@@ -725,153 +708,6 @@ export async function POST(req, { params }) {
         );
       }
 
-      const guardado = await prisma.$transaction(async (tx) => {
-        // ── LO QUE YA SE HABÍA HECHO SOBRE ESTOS RENGLONES ────────────────
-        //
-        // Releer borra los renglones y los crea de nuevo, y con ellos se iba todo
-        // lo que una persona había decidido: a qué producto se vinculó cada uno,
-        // que estaba controlado, por unidad o por bulto. Sobre el pedido 242 eso
-        // fueron cuatro lecturas y cuatro veces volver a controlar once renglones.
-        //
-        // Se fotografían ANTES de borrar y se vuelven a poner sobre el renglón
-        // que ocupa el mismo número y dice el mismo texto. El que cambió de
-        // número o de texto no hereda y queda para revisar.
-        const renglonesDeAntes = await tx.comprobanteLinea.findMany({
-          where: { comprobanteId: comprobante.id },
-          select: {
-            orden: true, textoCrudo: true,
-            // La corrección de un dígito mal leído es una decisión sobre el
-            // renglón, no un número de la lectura: se hereda como el resto.
-            subtotalCorregido: true,
-            productoLocalId: true, pedidoDetalleId: true, unidadElegida: true,
-            revisadoEnRecepcion: true, revisadoEnRecepcionPorId: true, revisadoEnRecepcionAt: true,
-            costoEscrito: true, costoFinalUnitario: true, costoPrevioAplicacion: true,
-            precioPedidoPrevio: true,
-          },
-        });
-
-        // Releer reemplaza las líneas anteriores: si quedaran, una lectura vieja y
-        // una nueva convivirían y la suma daría cualquier cosa.
-        await tx.comprobanteLinea.deleteMany({ where: { comprobanteId: comprobante.id } });
-
-        const actualizado = await tx.comprobanteProveedor.update({
-          where: { id: comprobante.id },
-          data: {
-            ...puerta.aGuardar,
-            leidoEn: new Date(),
-            intentosLectura: { increment: 1 },
-            usoRespaldo: resultado.usoRespaldo === true,
-            motivoPaseRespaldo: resultado.porQuePaso ?? null,
-            // EN QUÉ INTENTO CERRÓ POR PRIMERA VEZ. Solo se escribe la primera
-            // vez que cierra: releer uno que ya había cerrado no puede reescribir
-            // su historia, o el número de "cerró a la primera" se iría inflando
-            // solo. Sin esto, después de veinte facturas reales no habría número.
-            ...(puerta.cierra && comprobante.cerroEnIntento == null
-              ? { cerroEnIntento: comprobante.intentosLectura + 1 }
-              : {}),
-            // La fecha viene del papel como texto: se convierte acá, y si no se
-            // entiende queda en null en vez de en una fecha inventada.
-            fecha: fechaLeidaONull(puerta.aGuardar.fecha),
-          },
-          select: { id: true, estado: true, diferenciaCentavos: true, intentosLectura: true },
-        });
-
-        // Las líneas se guardan SIEMPRE, cierre o no. Son lo que alguien va a
-        // mirar para entender por qué no cerró: sin ellas, un MAL_LEIDO sería un
-        // cartel sin nada detrás.
-        // ── NINGÚN RENGLÓN DESAPARECE EN SILENCIO ──────────────────────
-        //
-        // Acá había un `.filter(l => l.cantidad !== null && l.netoUnitario !== null)`
-        // justo debajo del comentario de arriba, que promete que las líneas se
-        // guardan siempre. Con el papel de TDC —que imprime el neto del RENGLÓN
-        // y no el de una unidad— el modelo dejaba `netoUnitario` vacío, que es
-        // lo correcto, y los DOCE renglones se borraban sin dejar rastro: el
-        // comprobante 20 quedó con `lineasTranscriptas` 12 y cero filas, y la
-        // pantalla decía "los productos suman $0,00" con el total del papel al
-        // lado y sin un número para elegir.
-        //
-        // Ahora el unitario lo despeja `completarElRenglon` —el sistema hace la
-        // cuenta, no el modelo— y lo único que queda afuera es el renglón al
-        // que le faltan los DOS números y la cantidad. Ése tampoco se pierde:
-        // se cuenta y el motivo se informa, porque la base exige esas columnas
-        // y guardarlo con ceros afirmaría que vale cero.
-        const transcriptas = resultado.lectura.lineas ?? [];
-        const lineas = transcriptas.filter((l) => l.cantidad !== null && l.netoUnitario !== null);
-        const renglonesIlegibles = transcriptas.length - lineas.length;
-        let herencia = { conHerencia: [], heredados: [], sinHeredar: [] };
-        if (lineas.length) {
-          herencia = herenciaDeLosRenglones({
-            viejos: renglonesDeAntes,
-            nuevos: lineas.map((l, i) => ({ orden: i + 1, textoCrudo: l.descripcion ?? "(sin descripción)" })),
-          });
-          await tx.comprobanteLinea.createMany({
-            data: lineas.map((l, i) => ({
-              // Lo que decidió una persona sobre el renglón que ocupaba este
-              // número y decía esto mismo. Vacío si no hay a quién heredarle.
-              ...herencia.conHerencia[i],
-              comprobanteId: comprobante.id,
-              orden: i + 1,
-              textoCrudo: l.descripcion ?? "(sin descripción)",
-              // El código del proveedor es el primer escalón de la cascada de
-              // vínculo, y el único que no interpreta nada. Se guardaba nada:
-              // el lector lo leía y esta ruta lo tiraba.
-              codigoProveedor: l.codigoProveedor ?? null,
-              cantidad: l.cantidad,
-              netoUnitario: l.netoUnitario,
-              subtotalImpreso: l.subtotalImpreso ?? l.netoUnitario * l.cantidad,
-              internoUnitario: l.internoUnitario ?? null,
-              // Los kilos del papel y el descuento del renglón. Con kilos, el
-              // costo real sale de dividir el subtotal por ellos y no por las
-              // piezas; el descuento no se aplica a nada —el subtotal ya lo
-              // tiene— y sirve para señalar un renglón mal leído.
-              pesoKg: l.peso ?? null,
-              bonificacionPct: l.bonificacion ?? null,
-              // La alícuota de IVA que el papel imprime en este renglón. La
-              // columna existía y nadie la escribía; sin ella la harina se
-              // costeaba al 21.
-              ivaPct: l.alicuotaIva ?? null,
-              // ── LO QUE INTERPRETÓ EL MODELO ─────────────────────────────
-              //
-              // El costo del renglón entero, con todo adentro según ESTE papel:
-              // de acá sale el costo del producto, no de reglas de formato.
-              // En qué viene la cantidad, y si es mercadería o envase.
-              costoFinalRenglon: l.costoFinal ?? null,
-              enQueViene: l.enQueViene ?? null,
-              tipoRenglon: l.tipo ?? null,
-              // A qué productos de este papel aplica, si es un descuento que
-              // los nombra. Null es "a todos" (`descuentosDelPapel`).
-              descuentoAplicaA: l.aplicaA ?? null,
-            })),
-          });
-        }
-        return { actualizado, cuantasLineas: lineas.length };
-      });
-
-      // ── SI EL PEDIDO NACIÓ DE ESTA FACTURA, SUS LÍNEAS SALEN DE ACÁ ──────
-      //
-      // Es el único momento en que existe todo lo que hace falta: las líneas
-      // leídas, el proveedor y el pedido vacío esperándolas. Va DESPUÉS de la
-      // transacción de la lectura y no adentro: la cascada de vínculo lee el
-      // catálogo entero, y tener eso abierto dentro de la transacción que guarda
-      // el papel alargaría un bloqueo por algo que se puede repetir.
-      //
-      // Best-effort a propósito: si esto falla, la lectura NO se pierde —ya costó
-      // una llamada de IA— y volver a leer vuelve a intentarlo, porque sembrar es
-      // idempotente. Lo que sí se dice es que no se pudo, para que la pantalla no
-      // muestre un pedido vacío sin explicación.
-      // ── ¿ESTA FOTO ERA UNA HOJA DE LA FACTURA ANTERIOR? ──────────────────
-      //
-      // Recién ahora se puede contestar: la respuesta es si el papel traía su
-      // total impreso o no, y eso lo dice la lectura que acaba de terminar.
-      //
-      // Se agrupa sobre TODOS los comprobantes del mismo pedido —o del mismo
-      // proveedor sin pedido—, no solo sobre el que se leyó: si alguien leyó las
-      // hojas en desorden, cada lectura vuelve a preguntar por el conjunto y la
-      // agrupación se completa sola en cuanto no quedan agujeros.
-      //
-      // Best-effort, y a propósito: la lectura ya está guardada y pagada. Si esto
-      // falla, lo que queda son dos comprobantes separados —que es exactamente lo
-      // que había antes de esta tanda— y no una lectura perdida.
       // ── LA RECETA QUE PROPUSO EL MODELO GRANDE QUEDA PARA CONFIRMAR ──────
       //
       // Solo la que CERRÓ y es distinta de la confirmada: `escalada.propuesta`
@@ -925,67 +761,15 @@ export async function POST(req, { params }) {
         }
       }
 
-      let agrupacion = null;
-      try {
-        agrupacion = await agruparLasHojasDelPapel(prisma, {
-          grupoId,
-          pedidoId: comprobante.pedidoId,
-          proveedorId: comprobante.proveedorId,
-        });
-      } catch (e) {
-        console.error("No se pudieron agrupar las hojas del comprobante:", e?.message);
-      }
-
-      // Y lo que el pedido explica por nombre y por precio queda vinculado y
-      // guardado como alias (Mauro #298). Igual que la agrupación: si falla, la
-      // lectura ya está guardada y la pantalla lo vuelve a intentar al abrir.
-      if (comprobante.pedidoId) {
-        try {
-          await vincularContraElPedido(prisma, { grupoId, localId: ctx.localId, pedidoId: comprobante.pedidoId });
-          // Si se leyó corrido una fila y el pedido dice cómo acomodarlo, se
-          // acomoda y se vuelve a vincular (`filasCorridas.js`, Mauro #298).
-          const acomodados = await acomodarFilasCorridas(prisma, {
-            grupoId,
-            localId: ctx.localId,
-            pedidoId: comprobante.pedidoId,
-          });
-          if (acomodados.length) {
-            await vincularContraElPedido(prisma, { grupoId, localId: ctx.localId, pedidoId: comprobante.pedidoId });
-          }
-        } catch (e) {
-          console.error("No se pudo vincular el papel contra el pedido:", e?.message);
-        }
-      }
-
-      let siembra = null;
-      if (comprobante.pedidoId) {
-        try {
-          siembra = await sembrarPedidoDesdeFactura(prisma, {
-            pedidoId: comprobante.pedidoId,
-            grupoId,
-            localId: ctx.localId,
-          });
-        } catch (e) {
-          console.error("No se pudieron armar las líneas del pedido desde la factura:", e?.message);
-          siembra = { ok: false, motivo: "NO_SE_PUDO" };
-        }
-      }
-
-      // ── LA IA ENTIENDE LOS RENGLONES DUDOSOS (Emanuel, 2026-11-07) ───────
-      //
-      // Una sola consulta por recepción, con los renglones que quedaron sin
-      // vincular o con números que no cierran. NO se espera: la lectura ya está
-      // guardada y la pantalla no tiene por qué demorar. Las propuestas
-      // aparecen en "Qué producto es" cuando la pantalla vuelve a cargar. Si la
-      // IA falla, no pasa nada: queda una línea en el log (`razonarRenglones`).
-      if (comprobante.pedidoId) {
-        void razonarRenglonesDudosos(prisma, {
-          grupoId,
-          localId: ctx.localId,
-          pedidoId: comprobante.pedidoId,
-          comprobanteId: comprobante.id,
-        });
-      }
+      // Juntar las hojas, vincular contra el pedido, sembrar el pedido nacido
+      // de la factura y mandar a la IA los renglones dudosos
+      // (`procesarLoGuardado`, en `guardarLaLectura.js`).
+      const { agrupacion, siembra } = await procesarLoGuardado(prisma, {
+        comprobante,
+        grupoId,
+        localId: ctx.localId,
+        conIa: true,
+      });
 
       return NextResponse.json({
         ok: true,

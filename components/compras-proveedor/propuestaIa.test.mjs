@@ -234,9 +234,13 @@ test("LO QUE HACE LA PERSONA SE ANOTA: CONFIRMADA SI ELIGE LO PROPUESTO, OTRO SI
 });
 
 test("SE CONSULTA AL TERMINAR DE LEER, SIN HACER ESPERAR A LA PANTALLA, POR LA PUERTA ÚNICA DE LA IA", () => {
+  // Desde el 2026-12-04 la consulta sale de `procesarLoGuardado`, que la ruta
+  // de lectura llama con `conIa: true` (los datos del MCP, con false).
   const leer = codigoDe("app/api/compras-proveedor/comprobantes/leer/[id]/route.js");
-  assert.match(leer, /void razonarRenglonesDudosos\(prisma, \{/);
-  assert.doesNotMatch(leer, /await razonarRenglonesDudosos/);
+  assert.match(leer, /await procesarLoGuardado\(prisma, \{[\s\S]*?conIa: true,/);
+  const guardar = codigoDe("lib/compras-proveedor/comprobante/guardarLaLectura.js");
+  assert.match(guardar, /if \(conIa && comprobante\.pedidoId\) \{\s*void razonarRenglonesDudosos\(prisma, \{/);
+  assert.doesNotMatch(guardar, /await razonarRenglonesDudosos/);
   const razonar = codigoDe("lib/compras-proveedor/comprobante/razonarRenglones.js");
   assert.match(razonar, /import \{ pedirJson \} from "@\/lib\/ia\/salidaEstructurada";/);
   assert.doesNotMatch(razonar, /generativelanguage|GEMINI_API_KEY/, "otra llamada a Gemini al lado de la puerta única");
