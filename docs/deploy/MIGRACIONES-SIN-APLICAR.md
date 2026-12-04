@@ -16,19 +16,22 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **114 migraciones**, la última
-`20261203200000_costo_de_cada_llamada`. Falta una, y vive en la rama `mcp-erp`,
-todavía no en `main`:
-
-- `20261203230000_mcp_oauth` —de esquema, solo aditiva: cuatro tablas nuevas
-  (`McpClienteOauth`, `McpCodigoOauth`, `McpTokenOauth`, `McpLlamada`) con sus
-  índices y dos claves foráneas entre ellas. No toca ninguna tabla existente,
-  sin `UPDATE`, `DROP` ni `ALTER COLUMN`. Es del servidor MCP (DEC-0014), que
-  queda apagado mientras no se ponga `MCP_HABILITADO=1`.
+Producción está en **115 migraciones**, la última
+`20261203230000_mcp_oauth`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261203230000_mcp_oauth` —de esquema: cuatro tablas nuevas (`McpClienteOauth`,
+`McpCodigoOauth`, `McpTokenOauth`, `McpLlamada`) con sus índices y dos claves
+foráneas entre ellas, sin tocar ninguna tabla existente— se aplicó con el
+despliegue de `66112113` (2026-12-04 00:41 UTC), antes de levantar la imagen. El
+clasificador la dio aditiva y salió con 0, sin autorización manual. El
+contenedor informó las **115** del árbol e imprimió "Applying migration". En
+`_prisma_migrations` figura terminada, sin revertir y con 1 paso, y las cuatro
+tablas existen. El mismo despliegue prendió el MCP (`MCP_HABILITADO: "1"` en el
+`environment:` del servicio app del compose).
 
 `20261203200000_costo_de_cada_llamada` —de esquema: dos columnas INTEGER nulas
 en `LlamadaLector`, `tokensEntrada` y `costoMicroUsd`, para que cada llamada a
