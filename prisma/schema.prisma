@@ -4528,6 +4528,10 @@ model AuditoriaBitacora {
   // Cambios ya legibles. Una fila por acción de negocio (agrupada por request):
   // [{ entidad, nombre, campos: [{ campo, label, antes, despues }] }]
   cambios       Json?
+  // Por dónde entró la acción. "MCP" = la hizo la IA del cliente con el MCP del
+  // ERP, a nombre del usuario conectado. null = la pantalla del ERP (o una fila
+  // de antes del 2026-12-04).
+  origen        String?
 
   @@index([createdAt])
   @@index([localId])

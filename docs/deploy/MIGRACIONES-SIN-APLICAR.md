@@ -17,7 +17,14 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **116 migraciones**, la última
-`20261204010000_mcp_escritura`. No falta ninguna.
+`20261204010000_mcp_escritura`. Falta una:
+
+- `20261204120000_bitacora_origen` —de esquema y aditiva: la columna nula
+  `AuditoriaBitacora.origen` (TEXT), que dice "MCP" en lo que hizo la IA del
+  cliente con el MCP. No toca ninguna fila existente. Viene con la herramienta
+  `preparar_recepcion_factura` (rama `claude/mcp-erp-read-only-9i2jtp`). Sin
+  aplicarla, la Bitácora no escribe ninguna fila: el flush falla callado
+  (`flushAuditoria` atrapa el error), así que va antes de levantar la imagen.
 
 ---
 
