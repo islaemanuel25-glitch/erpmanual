@@ -2,14 +2,14 @@
   "_lea_esto": "Línea de base del hardcodeo. La sella scripts/hardcodeo.mjs --linea-base --sellar; sin --sellar el mismo comando solo la muestra. NO se edita a mano: si un número sube, se arregla el código o se decide subir la base a propósito y se dice por qué en el commit.",
   "_commit": "`commit` es el árbol que se ESCANEÓ, no la fecha en que se selló: pueden diferir. Cuando se corrige un falso positivo del contador, la base se REEXPRESA desde el árbol histórico —no desde main— para no perdonar la deuda que entró después.",
   "_inventario": "El trinquete compara el INVENTARIO, no los totales: una ocurrencia es archivo + categoría + texto, con cantidad. Sin número de línea, para que mover código no invente violaciones. Un alta en cualquier clave pone rojo aunque el total baje.",
-  "generada": "2026-12-02 20:44",
-  "commit": "45417e7ed948bd9f0dea9c84a6e0dc7799c1a97e",
+  "generada": "2026-12-04 03:50",
+  "commit": "f157f60ee335fc8851b9be5b739faf78fce6e88c",
   "total": {
-    "color": 229,
+    "color": 228,
     "medida": 1214,
     "modal": 29,
-    "crudo": 247,
-    "celda": 376,
+    "crudo": 245,
+    "celda": 368,
     "kit-pisado": 0,
     "tema-paralelo": 87
   },
@@ -221,6 +221,15 @@
       "kit-pisado": 0,
       "tema-paralelo": 0
     },
+    "mcp": {
+      "color": 0,
+      "medida": 0,
+      "modal": 0,
+      "crudo": 0,
+      "celda": 0,
+      "kit-pisado": 0,
+      "tema-paralelo": 0
+    },
     "notificaciones": {
       "color": 1,
       "medida": 21,
@@ -294,11 +303,11 @@
       "tema-paralelo": 86
     },
     "productos": {
-      "color": 38,
+      "color": 37,
       "medida": 199,
       "modal": 1,
-      "crudo": 31,
-      "celda": 91,
+      "crudo": 29,
+      "celda": 83,
       "kit-pisado": 0,
       "tema-paralelo": 0
     },
@@ -2060,17 +2069,6 @@
       },
       "modal": {
         "fixed inset-0": 1
-      }
-    },
-    "components/productos/actualizacion-precios/PreviewPreciosTable.jsx": {
-      "crudo": {
-        "<input>": 2
-      },
-      "celda": {
-        "<td>": 8
-      },
-      "color": {
-        "text-amber-": 1
       }
     },
     "components/proveedores/ModalCodigosProveedor.jsx": {
