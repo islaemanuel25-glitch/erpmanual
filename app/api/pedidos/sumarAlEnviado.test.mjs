@@ -129,7 +129,11 @@ test("enviar relee las líneas adentro de la transacción y no despacha si cambi
 
 test("el carrito dice si el depósito empezó, con el mismo criterio que set-cantidad", () => {
   const f = sinComentarios("app/api/pedidos/carrito/route.js");
-  assert.ok(f.includes("depositoEmpezo: await depositoEmpezo(prisma, posPendiente)"));
+  // Se pregunta una vez y se usa dos: para decirlo y para no traer lo que el
+  // chat dejó por aceptar en un pedido que ya no se puede tocar.
+  assert.ok(f.includes("const empezoElPendiente = posPendiente ? await depositoEmpezo(prisma, posPendiente) : false;"));
+  assert.ok(f.includes("depositoEmpezo: empezoElPendiente"));
+  assert.match(f, /posPendiente && !empezoElPendiente/);
   const b = sinComentarios("lib/pedidos/bloqueoDelPedido.js");
   assert.match(b, /if \(pos\.estado !== ESTADO_PEDIDO\.SOLICITADO\) return true;/);
   // Decía `preparado: { gt: 0 }`. Desde el 2026-10-22 una línea que el depósito
