@@ -1,0 +1,2694 @@
+{
+ "_origen": "Recepción #915 (84 SKYY SABORIZADOS a $8.600 → 36 Raspberry, 36 Cosmic, 12 Jungle, cajas x12), armada por scripts/mcp/probarMcpContraBase.mjs contra la base de desarrollo y escrita con REGENERAR_FIXTURE_915=1: lo que contestan la ruta de dividir (soloVer) y la de la conciliación. No se edita a mano.",
+ "filaDelRenglon": {
+  "lineaId": 1734,
+  "textoCrudo": "SKYY SABORIZADOS",
+  "codigoProveedor": "SKYa36599",
+  "cantidad": 84,
+  "peso": null,
+  "cantidadEnKilos": false,
+  "pesoPorPiezaKg": null,
+  "bonificacion": null,
+  "costoFactura": 103200,
+  "importeDelPapel": "722400",
+  "cargoDelRenglon": 0,
+  "bonificado": false,
+  "envase": false,
+  "cargo": false,
+  "descuento": false,
+  "cambio": false,
+  "descuentoDelRenglon": 0,
+  "descuentosQueLleva": [],
+  "lecturaAnterior": false,
+  "subtotal": "722400",
+  "netoUnitario": 8600,
+  "subtotalLeido": null,
+  "porKilo": false,
+  "faltanKilos": false,
+  "enQueViene": "unidad",
+  "propuestaIa": null,
+  "productoLocalId": 1529,
+  "productoBaseId": 770,
+  "decisionPrecio": null,
+  "costoMaestroCatalogo": 103200,
+  "revisada": false,
+  "revisadaEn": null,
+  "producto": "Skyy Raspberry a36599",
+  "vinculadaSola": false,
+  "requiereDecision": false,
+  "origen": null,
+  "textoOrigen": null,
+  "candidatos": [],
+  "surtido": false,
+  "divididaDeId": null,
+  "renglonOriginal": null,
+  "filaDeLaLista": null,
+  "pedidoDetalleId": 1670,
+  "cantidadPedida": 7,
+  "unidadPedido": "BULTO",
+  "costoCatalogo": 103200,
+  "costoMaestroHoy": 103200,
+  "esFiambre": false,
+  "cantidadRecibida": null,
+  "kgRecibidos": null,
+  "factorPack": 12,
+  "unidadesSueltas": null,
+  "unidadesFisicas": null,
+  "motivoPrincipal": null,
+  "motivoDetalle": null,
+  "recibidoEntreTodos": 84,
+  "textoAcumulado": null,
+  "unidad": {
+   "cociente": 12,
+   "factorPack": 12,
+   "cambioImplicado": {
+    "porBulto": 91.66666666666666,
+    "porUnidad": 0
+   },
+   "posibles": [
+    1,
+    12
+   ],
+   "lecturasCandidatas": [
+    {
+     "unidadesPorFacturada": 1,
+     "papelPorUnidad": 8600,
+     "diferenciaPct": 0
+    },
+    {
+     "unidadesPorFacturada": 12,
+     "papelPorUnidad": 716.6666666666666,
+     "diferenciaPct": -91.66666666666666
+    }
+   ],
+   "unidad": "POR_UNIDAD",
+   "unidadesPorFacturada": 1,
+   "requiereDecision": false,
+   "origen": "CONFIRMADA_POR_EL_PAPEL",
+   "porque": "El papel dice que viene unidad y el precio lo confirma.",
+   "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+   "precioFinal": 8600,
+   "lecturas": {
+    "porUnidad": {
+     "unidad": "POR_UNIDAD",
+     "bultos": 7,
+     "costoPorBulto": 103200,
+     "divideJusto": true,
+     "texto": "Es por unidad: 7 bultos a $103.200,00 cada uno",
+     "cuenta": "84 ÷ 12 = 7 bultos"
+    },
+    "porBulto": {
+     "unidad": "POR_BULTO",
+     "bultos": 84,
+     "costoPorBulto": 8600,
+     "divideJusto": true,
+     "texto": "Es por bulto: 84 bultos a $8.600,00 cada uno",
+     "cuenta": "84 bultos, el precio entra tal cual"
+    }
+   },
+   "explicacion": {
+    "frase": "La factura lo trae por unidad: 84 ÷ 12 = 7 bultos",
+    "detalle": "El bulto queda en $103.200,00.",
+    "elegida": {
+     "unidad": "POR_UNIDAD",
+     "bultos": 7,
+     "costoPorBulto": 103200,
+     "divideJusto": true,
+     "texto": "Es por unidad: 7 bultos a $103.200,00 cada uno",
+     "cuenta": "84 ÷ 12 = 7 bultos"
+    }
+   }
+  },
+  "precio": {
+   "precioFinal": 8600,
+   "costoAnterior": 103200,
+   "precioAEscribir": 103200,
+   "decision": {
+    "costoAnterior": 103200,
+    "costoNuevo": 103200,
+    "diferenciaPct": 0,
+    "accion": "NINGUNA",
+    "titulo": null,
+    "detalle": null,
+    "ofreceAceptar": false
+   },
+   "clasificacion": {
+    "diferenciaPct": 0,
+    "diferencia": 0,
+    "porcentajeIndefinido": false,
+    "umbrales": {
+     "revisarPct": 5,
+     "sospechaBajaPct": 15
+    },
+    "clase": "SIN_AVISO",
+    "bloquea": false
+   },
+   "porKilo": false,
+   "faltanKilos": false,
+   "cantidadEnKilos": false,
+   "kilos": null,
+   "pesoPorPiezaKg": null,
+   "bonificado": false,
+   "lecturaAnterior": false
+  },
+  "problema": null,
+  "textoMotivoPedido": null,
+  "nacidoDeFactura": true,
+  "papelNoCierra": false,
+  "noVino": false,
+  "correccionDelPapel": {
+   "comprobanteId": 285,
+   "orden": 1,
+   "cantidad": 84,
+   "importe": 722400,
+   "corregidoAMano": false
+  },
+  "sinJuntar": false,
+  "faltaLeerUnPapel": false,
+  "corridaSospechada": false,
+  "catalogoMovido": false,
+  "variacionNormalPct": 10
+ },
+ "vistaAlAbrir": {
+  "ok": true,
+  "simulacion": true,
+  "lineaId": 1734,
+  "pedidoId": 328,
+  "comprobanteId": 285,
+  "precioDelPapelPorUnidad": 8600,
+  "sePuedeGuardar": false,
+  "motivo": "PARTES_INVALIDAS",
+  "porque": "Para dividir un renglón hacen falta al menos dos partes.",
+  "renglonDelPapel": {
+   "lineaId": 1734,
+   "renglon": 1,
+   "descripcion": "SKYY SABORIZADOS",
+   "codigoProveedor": "SKYa36599",
+   "cantidad": 84,
+   "cantidadEnUnidades": 84,
+   "unidadesPorCosaDelPapel": 1,
+   "subtotal": 722400,
+   "precioPorUnidad": 8600,
+   "costoFinal": 722400
+  },
+  "partes": [],
+  "suma": {
+   "unidades": 0,
+   "importe": 0,
+   "contraElRenglon": {
+    "unidades": -84,
+    "importe": -722400
+   },
+   "cierra": false,
+   "control": {
+    "unidades": {
+     "cierra": false,
+     "texto": "Faltan 84 (0 de 84)"
+    },
+    "importe": {
+     "cierra": false,
+     "texto": "Faltan $722.400,00"
+    }
+   }
+  },
+  "filas": []
+ },
+ "vistaQueCierra": {
+  "ok": true,
+  "simulacion": true,
+  "lineaId": 1734,
+  "pedidoId": 328,
+  "comprobanteId": 285,
+  "precioDelPapelPorUnidad": 8600,
+  "sePuedeGuardar": true,
+  "motivo": null,
+  "porque": null,
+  "renglonDelPapel": {
+   "lineaId": 1734,
+   "renglon": 1,
+   "descripcion": "SKYY SABORIZADOS",
+   "codigoProveedor": "SKYa36599",
+   "cantidad": 84,
+   "cantidadEnUnidades": 84,
+   "unidadesPorCosaDelPapel": 1,
+   "subtotal": 722400,
+   "precioPorUnidad": 8600,
+   "costoFinal": 722400
+  },
+  "partes": [
+   {
+    "lineaId": -1,
+    "renglon": 1000000,
+    "producto": {
+     "productoId": 770,
+     "nombre": "Skyy Raspberry a36599"
+    },
+    "cantidadEnUnidades": 36,
+    "cantidadEnBultos": 3,
+    "factor": 12,
+    "costoPorUnidad": 8600,
+    "costoPorBulto": 103200,
+    "importe": 309600,
+    "costoDelErpPorUnidad": 8600,
+    "costoDelErpPorBulto": 103200,
+    "diferenciaContraElErpPct": 0,
+    "precioPropuesto": null,
+    "pendiente": []
+   },
+   {
+    "lineaId": -2,
+    "renglon": 1000001,
+    "producto": {
+     "productoId": 771,
+     "nombre": "Skyy Cosmic a36599"
+    },
+    "cantidadEnUnidades": 36,
+    "cantidadEnBultos": 3,
+    "factor": 12,
+    "costoPorUnidad": 8600,
+    "costoPorBulto": 103200,
+    "importe": 309600,
+    "costoDelErpPorUnidad": 7500,
+    "costoDelErpPorBulto": 90000,
+    "diferenciaContraElErpPct": 14.7,
+    "precioPropuesto": {
+     "marcado": "papel",
+     "hayQueElegir": true
+    },
+    "pendiente": [
+     "DIFERENCIA_DE_COSTO"
+    ]
+   },
+   {
+    "lineaId": -3,
+    "renglon": 1000002,
+    "producto": {
+     "productoId": 772,
+     "nombre": "Skyy Jungle a36599"
+    },
+    "cantidadEnUnidades": 12,
+    "cantidadEnBultos": 1,
+    "factor": 12,
+    "costoPorUnidad": 8600,
+    "costoPorBulto": 103200,
+    "importe": 103200,
+    "costoDelErpPorUnidad": 8600,
+    "costoDelErpPorBulto": 103200,
+    "diferenciaContraElErpPct": 0,
+    "precioPropuesto": null,
+    "pendiente": []
+   }
+  ],
+  "suma": {
+   "unidades": 84,
+   "importe": 722400,
+   "contraElRenglon": {
+    "unidades": 0,
+    "importe": 0
+   },
+   "cierra": true,
+   "control": {
+    "unidades": {
+     "cierra": true,
+     "texto": "84 de 84"
+    },
+    "importe": {
+     "cierra": true,
+     "texto": "$722.400,00 de $722.400,00"
+    }
+   }
+  },
+  "filas": [
+   {
+    "lineaId": -1,
+    "textoCrudo": "SKYY SABORIZADOS · Skyy Raspberry a36599",
+    "codigoProveedor": null,
+    "cantidad": 36,
+    "peso": null,
+    "cantidadEnKilos": false,
+    "pesoPorPiezaKg": null,
+    "bonificacion": null,
+    "costoFactura": 103200,
+    "importeDelPapel": 309600,
+    "cargoDelRenglon": 0,
+    "bonificado": false,
+    "envase": false,
+    "cargo": false,
+    "descuento": false,
+    "cambio": false,
+    "descuentoDelRenglon": 0,
+    "descuentosQueLleva": [],
+    "lecturaAnterior": false,
+    "subtotal": 309600,
+    "netoUnitario": 8600,
+    "subtotalLeido": null,
+    "porKilo": false,
+    "faltanKilos": false,
+    "enQueViene": null,
+    "propuestaIa": null,
+    "productoLocalId": 1529,
+    "productoBaseId": 770,
+    "decisionPrecio": null,
+    "costoMaestroCatalogo": 103200,
+    "revisada": false,
+    "revisadaEn": null,
+    "producto": "Skyy Raspberry a36599",
+    "vinculadaSola": false,
+    "requiereDecision": false,
+    "origen": null,
+    "textoOrigen": null,
+    "candidatos": [],
+    "surtido": false,
+    "divididaDeId": 1734,
+    "renglonOriginal": {
+     "lineaId": 1734,
+     "renglon": 1,
+     "descripcion": "SKYY SABORIZADOS",
+     "codigoProveedor": "SKYa36599",
+     "cantidad": 84,
+     "cantidadEnUnidades": 84,
+     "unidadesPorCosaDelPapel": 1,
+     "subtotal": 722400,
+     "precioPorUnidad": 8600,
+     "costoFinal": 722400
+    },
+    "filaDeLaLista": null,
+    "pedidoDetalleId": -1,
+    "cantidadPedida": 3,
+    "unidadPedido": "BULTO",
+    "costoCatalogo": 103200,
+    "costoMaestroHoy": 103200,
+    "esFiambre": false,
+    "cantidadRecibida": null,
+    "kgRecibidos": null,
+    "factorPack": 12,
+    "unidadesSueltas": null,
+    "unidadesFisicas": null,
+    "motivoPrincipal": null,
+    "motivoDetalle": null,
+    "recibidoEntreTodos": 36,
+    "textoAcumulado": null,
+    "unidad": {
+     "cociente": 12,
+     "factorPack": 12,
+     "cambioImplicado": {
+      "porBulto": 91.66666666666666,
+      "porUnidad": 0
+     },
+     "posibles": [
+      1,
+      12
+     ],
+     "lecturasCandidatas": [
+      {
+       "unidadesPorFacturada": 1,
+       "papelPorUnidad": 8600,
+       "diferenciaPct": 0
+      },
+      {
+       "unidadesPorFacturada": 12,
+       "papelPorUnidad": 716.6666666666666,
+       "diferenciaPct": -91.66666666666666
+      }
+     ],
+     "unidad": "POR_UNIDAD",
+     "unidadesPorFacturada": 1,
+     "requiereDecision": false,
+     "origen": "PRECIO",
+     "porque": "Gana la lectura que deja menos diferencia contra tu costo: por unidad (+0,0 %); por el bulto de 12 (−91,7 %).",
+     "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+     "elegidaAMano": true,
+     "precioFinal": 8600,
+     "lecturas": {
+      "porUnidad": {
+       "unidad": "POR_UNIDAD",
+       "bultos": 3,
+       "costoPorBulto": 103200,
+       "divideJusto": true,
+       "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+       "cuenta": "36 ÷ 12 = 3 bultos"
+      },
+      "porBulto": {
+       "unidad": "POR_BULTO",
+       "bultos": 36,
+       "costoPorBulto": 8600,
+       "divideJusto": true,
+       "texto": "Es por bulto: 36 bultos a $8.600,00 cada uno",
+       "cuenta": "36 bultos, el precio entra tal cual"
+      }
+     },
+     "explicacion": {
+      "frase": "La factura lo trae por unidad: 36 ÷ 12 = 3 bultos",
+      "detalle": "El bulto queda en $103.200,00.",
+      "elegida": {
+       "unidad": "POR_UNIDAD",
+       "bultos": 3,
+       "costoPorBulto": 103200,
+       "divideJusto": true,
+       "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+       "cuenta": "36 ÷ 12 = 3 bultos"
+      }
+     }
+    },
+    "precio": {
+     "precioFinal": 8600,
+     "costoAnterior": 103200,
+     "precioAEscribir": 103200,
+     "decision": {
+      "costoAnterior": 103200,
+      "costoNuevo": 103200,
+      "diferenciaPct": 0,
+      "accion": "NINGUNA",
+      "titulo": null,
+      "detalle": null,
+      "ofreceAceptar": false
+     },
+     "clasificacion": {
+      "diferenciaPct": 0,
+      "diferencia": 0,
+      "porcentajeIndefinido": false,
+      "umbrales": {
+       "revisarPct": 5,
+       "sospechaBajaPct": 15
+      },
+      "clase": "SIN_AVISO",
+      "bloquea": false
+     },
+     "porKilo": false,
+     "faltanKilos": false,
+     "cantidadEnKilos": false,
+     "kilos": null,
+     "pesoPorPiezaKg": null,
+     "bonificado": false,
+     "lecturaAnterior": false
+    },
+    "problema": null,
+    "textoMotivoPedido": null,
+    "nacidoDeFactura": true,
+    "papelNoCierra": false,
+    "noVino": false,
+    "correccionDelPapel": {
+     "comprobanteId": 285,
+     "orden": 1000000,
+     "cantidad": 36,
+     "importe": 309600,
+     "corregidoAMano": false
+    },
+    "sinJuntar": false,
+    "faltaLeerUnPapel": false,
+    "variacionNormalPct": 10
+   },
+   {
+    "lineaId": -2,
+    "textoCrudo": "SKYY SABORIZADOS · Skyy Cosmic a36599",
+    "codigoProveedor": null,
+    "cantidad": 36,
+    "peso": null,
+    "cantidadEnKilos": false,
+    "pesoPorPiezaKg": null,
+    "bonificacion": null,
+    "costoFactura": 103200,
+    "importeDelPapel": 309600,
+    "cargoDelRenglon": 0,
+    "bonificado": false,
+    "envase": false,
+    "cargo": false,
+    "descuento": false,
+    "cambio": false,
+    "descuentoDelRenglon": 0,
+    "descuentosQueLleva": [],
+    "lecturaAnterior": false,
+    "subtotal": 309600,
+    "netoUnitario": 8600,
+    "subtotalLeido": null,
+    "porKilo": false,
+    "faltanKilos": false,
+    "enQueViene": null,
+    "propuestaIa": null,
+    "productoLocalId": 1530,
+    "productoBaseId": 771,
+    "decisionPrecio": null,
+    "costoMaestroCatalogo": 90000,
+    "revisada": false,
+    "revisadaEn": null,
+    "producto": "Skyy Cosmic a36599",
+    "vinculadaSola": false,
+    "requiereDecision": false,
+    "origen": null,
+    "textoOrigen": null,
+    "candidatos": [],
+    "surtido": false,
+    "divididaDeId": 1734,
+    "renglonOriginal": {
+     "lineaId": 1734,
+     "renglon": 1,
+     "descripcion": "SKYY SABORIZADOS",
+     "codigoProveedor": "SKYa36599",
+     "cantidad": 84,
+     "cantidadEnUnidades": 84,
+     "unidadesPorCosaDelPapel": 1,
+     "subtotal": 722400,
+     "precioPorUnidad": 8600,
+     "costoFinal": 722400
+    },
+    "filaDeLaLista": null,
+    "pedidoDetalleId": -2,
+    "cantidadPedida": 3,
+    "unidadPedido": "BULTO",
+    "costoCatalogo": 90000,
+    "costoMaestroHoy": 90000,
+    "esFiambre": false,
+    "cantidadRecibida": null,
+    "kgRecibidos": null,
+    "factorPack": 12,
+    "unidadesSueltas": null,
+    "unidadesFisicas": null,
+    "motivoPrincipal": null,
+    "motivoDetalle": null,
+    "recibidoEntreTodos": 36,
+    "textoAcumulado": null,
+    "unidad": {
+     "cociente": 10.465116279069768,
+     "factorPack": 12,
+     "cambioImplicado": {
+      "porBulto": 90.44444444444444,
+      "porUnidad": 14.66666666666665
+     },
+     "posibles": [
+      1,
+      12
+     ],
+     "lecturasCandidatas": [
+      {
+       "unidadesPorFacturada": 1,
+       "papelPorUnidad": 8600,
+       "diferenciaPct": 14.666666666666666
+      },
+      {
+       "unidadesPorFacturada": 12,
+       "papelPorUnidad": 716.6666666666666,
+       "diferenciaPct": -90.44444444444444
+      }
+     ],
+     "unidad": "POR_UNIDAD",
+     "unidadesPorFacturada": 1,
+     "requiereDecision": false,
+     "origen": "PRECIO",
+     "porque": "Gana la lectura que deja menos diferencia contra tu costo: por unidad (+14,7 %); por el bulto de 12 (−90,4 %).",
+     "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+     "elegidaAMano": true,
+     "precioFinal": 8600,
+     "lecturas": {
+      "porUnidad": {
+       "unidad": "POR_UNIDAD",
+       "bultos": 3,
+       "costoPorBulto": 103200,
+       "divideJusto": true,
+       "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+       "cuenta": "36 ÷ 12 = 3 bultos"
+      },
+      "porBulto": {
+       "unidad": "POR_BULTO",
+       "bultos": 36,
+       "costoPorBulto": 8600,
+       "divideJusto": true,
+       "texto": "Es por bulto: 36 bultos a $8.600,00 cada uno",
+       "cuenta": "36 bultos, el precio entra tal cual"
+      }
+     },
+     "explicacion": {
+      "frase": "La factura lo trae por unidad: 36 ÷ 12 = 3 bultos",
+      "detalle": "El bulto queda en $103.200,00.",
+      "elegida": {
+       "unidad": "POR_UNIDAD",
+       "bultos": 3,
+       "costoPorBulto": 103200,
+       "divideJusto": true,
+       "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+       "cuenta": "36 ÷ 12 = 3 bultos"
+      }
+     }
+    },
+    "precio": {
+     "precioFinal": 8600,
+     "costoAnterior": 90000,
+     "precioAEscribir": 103200,
+     "decision": {
+      "costoAnterior": 90000,
+      "costoNuevo": 103200,
+      "diferenciaPct": 14.666666666666666,
+      "accion": "OFRECER",
+      "titulo": "Subió 14.7 %",
+      "detalle": "De $90.000,00 a $103.200,00.",
+      "ofreceAceptar": true
+     },
+     "clasificacion": {
+      "diferenciaPct": 14.666666666666666,
+      "diferencia": 13200,
+      "porcentajeIndefinido": false,
+      "umbrales": {
+       "revisarPct": 5,
+       "sospechaBajaPct": 15
+      },
+      "clase": "A_REVISAR",
+      "bloquea": false
+     },
+     "porKilo": false,
+     "faltanKilos": false,
+     "cantidadEnKilos": false,
+     "kilos": null,
+     "pesoPorPiezaKg": null,
+     "bonificado": false,
+     "lecturaAnterior": false
+    },
+    "problema": null,
+    "textoMotivoPedido": null,
+    "nacidoDeFactura": true,
+    "papelNoCierra": false,
+    "noVino": false,
+    "correccionDelPapel": {
+     "comprobanteId": 285,
+     "orden": 1000001,
+     "cantidad": 36,
+     "importe": 309600,
+     "corregidoAMano": false
+    },
+    "sinJuntar": false,
+    "faltaLeerUnPapel": false,
+    "variacionNormalPct": 10
+   },
+   {
+    "lineaId": -3,
+    "textoCrudo": "SKYY SABORIZADOS · Skyy Jungle a36599",
+    "codigoProveedor": null,
+    "cantidad": 12,
+    "peso": null,
+    "cantidadEnKilos": false,
+    "pesoPorPiezaKg": null,
+    "bonificacion": null,
+    "costoFactura": 103200,
+    "importeDelPapel": 103200,
+    "cargoDelRenglon": 0,
+    "bonificado": false,
+    "envase": false,
+    "cargo": false,
+    "descuento": false,
+    "cambio": false,
+    "descuentoDelRenglon": 0,
+    "descuentosQueLleva": [],
+    "lecturaAnterior": false,
+    "subtotal": 103200,
+    "netoUnitario": 8600,
+    "subtotalLeido": null,
+    "porKilo": false,
+    "faltanKilos": false,
+    "enQueViene": null,
+    "propuestaIa": null,
+    "productoLocalId": 1531,
+    "productoBaseId": 772,
+    "decisionPrecio": null,
+    "costoMaestroCatalogo": 103200,
+    "revisada": false,
+    "revisadaEn": null,
+    "producto": "Skyy Jungle a36599",
+    "vinculadaSola": false,
+    "requiereDecision": false,
+    "origen": null,
+    "textoOrigen": null,
+    "candidatos": [],
+    "surtido": false,
+    "divididaDeId": 1734,
+    "renglonOriginal": {
+     "lineaId": 1734,
+     "renglon": 1,
+     "descripcion": "SKYY SABORIZADOS",
+     "codigoProveedor": "SKYa36599",
+     "cantidad": 84,
+     "cantidadEnUnidades": 84,
+     "unidadesPorCosaDelPapel": 1,
+     "subtotal": 722400,
+     "precioPorUnidad": 8600,
+     "costoFinal": 722400
+    },
+    "filaDeLaLista": null,
+    "pedidoDetalleId": -3,
+    "cantidadPedida": 1,
+    "unidadPedido": "BULTO",
+    "costoCatalogo": 103200,
+    "costoMaestroHoy": 103200,
+    "esFiambre": false,
+    "cantidadRecibida": null,
+    "kgRecibidos": null,
+    "factorPack": 12,
+    "unidadesSueltas": null,
+    "unidadesFisicas": null,
+    "motivoPrincipal": null,
+    "motivoDetalle": null,
+    "recibidoEntreTodos": 12,
+    "textoAcumulado": null,
+    "unidad": {
+     "cociente": 12,
+     "factorPack": 12,
+     "cambioImplicado": {
+      "porBulto": 91.66666666666666,
+      "porUnidad": 0
+     },
+     "posibles": [
+      1,
+      12
+     ],
+     "lecturasCandidatas": [
+      {
+       "unidadesPorFacturada": 1,
+       "papelPorUnidad": 8600,
+       "diferenciaPct": 0
+      },
+      {
+       "unidadesPorFacturada": 12,
+       "papelPorUnidad": 716.6666666666666,
+       "diferenciaPct": -91.66666666666666
+      }
+     ],
+     "unidad": "POR_UNIDAD",
+     "unidadesPorFacturada": 1,
+     "requiereDecision": false,
+     "origen": "PRECIO",
+     "porque": "Gana la lectura que deja menos diferencia contra tu costo: por unidad (+0,0 %); por el bulto de 12 (−91,7 %).",
+     "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+     "elegidaAMano": true,
+     "precioFinal": 8600,
+     "lecturas": {
+      "porUnidad": {
+       "unidad": "POR_UNIDAD",
+       "bultos": 1,
+       "costoPorBulto": 103200,
+       "divideJusto": true,
+       "texto": "Es por unidad: 1 bulto a $103.200,00 cada uno",
+       "cuenta": "12 ÷ 12 = 1 bulto"
+      },
+      "porBulto": {
+       "unidad": "POR_BULTO",
+       "bultos": 12,
+       "costoPorBulto": 8600,
+       "divideJusto": true,
+       "texto": "Es por bulto: 12 bultos a $8.600,00 cada uno",
+       "cuenta": "12 bultos, el precio entra tal cual"
+      }
+     },
+     "explicacion": {
+      "frase": "La factura lo trae por unidad: 12 ÷ 12 = 1 bulto",
+      "detalle": "El bulto queda en $103.200,00.",
+      "elegida": {
+       "unidad": "POR_UNIDAD",
+       "bultos": 1,
+       "costoPorBulto": 103200,
+       "divideJusto": true,
+       "texto": "Es por unidad: 1 bulto a $103.200,00 cada uno",
+       "cuenta": "12 ÷ 12 = 1 bulto"
+      }
+     }
+    },
+    "precio": {
+     "precioFinal": 8600,
+     "costoAnterior": 103200,
+     "precioAEscribir": 103200,
+     "decision": {
+      "costoAnterior": 103200,
+      "costoNuevo": 103200,
+      "diferenciaPct": 0,
+      "accion": "NINGUNA",
+      "titulo": null,
+      "detalle": null,
+      "ofreceAceptar": false
+     },
+     "clasificacion": {
+      "diferenciaPct": 0,
+      "diferencia": 0,
+      "porcentajeIndefinido": false,
+      "umbrales": {
+       "revisarPct": 5,
+       "sospechaBajaPct": 15
+      },
+      "clase": "SIN_AVISO",
+      "bloquea": false
+     },
+     "porKilo": false,
+     "faltanKilos": false,
+     "cantidadEnKilos": false,
+     "kilos": null,
+     "pesoPorPiezaKg": null,
+     "bonificado": false,
+     "lecturaAnterior": false
+    },
+    "problema": null,
+    "textoMotivoPedido": null,
+    "nacidoDeFactura": true,
+    "papelNoCierra": false,
+    "noVino": false,
+    "correccionDelPapel": {
+     "comprobanteId": 285,
+     "orden": 1000002,
+     "cantidad": 12,
+     "importe": 103200,
+     "corregidoAMano": false
+    },
+    "sinJuntar": false,
+    "faltaLeerUnPapel": false,
+    "variacionNormalPct": 10
+   }
+  ]
+ },
+ "vistaQueNoCierra": {
+  "ok": true,
+  "simulacion": true,
+  "lineaId": 1734,
+  "pedidoId": 328,
+  "comprobanteId": 285,
+  "precioDelPapelPorUnidad": 8600,
+  "sePuedeGuardar": false,
+  "motivo": "CANTIDAD_NO_CIERRA",
+  "porque": "Las partes suman 82 unidades y el renglón del papel trae 84: faltan 2. No se cambió nada.",
+  "renglonDelPapel": {
+   "lineaId": 1734,
+   "renglon": 1,
+   "descripcion": "SKYY SABORIZADOS",
+   "codigoProveedor": "SKYa36599",
+   "cantidad": 84,
+   "cantidadEnUnidades": 84,
+   "unidadesPorCosaDelPapel": 1,
+   "subtotal": 722400,
+   "precioPorUnidad": 8600,
+   "costoFinal": 722400
+  },
+  "partes": [
+   {
+    "lineaId": -1,
+    "renglon": 1000000,
+    "producto": {
+     "productoId": 770,
+     "nombre": "Skyy Raspberry a36599"
+    },
+    "cantidadEnUnidades": 36,
+    "cantidadEnBultos": 3,
+    "factor": 12,
+    "costoPorUnidad": 8600,
+    "costoPorBulto": 103200,
+    "importe": 309600,
+    "costoDelErpPorUnidad": 8600,
+    "costoDelErpPorBulto": 103200,
+    "diferenciaContraElErpPct": 0,
+    "precioPropuesto": null,
+    "pendiente": []
+   },
+   {
+    "lineaId": -2,
+    "renglon": 1000001,
+    "producto": {
+     "productoId": 771,
+     "nombre": "Skyy Cosmic a36599"
+    },
+    "cantidadEnUnidades": 36,
+    "cantidadEnBultos": 3,
+    "factor": 12,
+    "costoPorUnidad": 8600,
+    "costoPorBulto": 103200,
+    "importe": 309600,
+    "costoDelErpPorUnidad": 7500,
+    "costoDelErpPorBulto": 90000,
+    "diferenciaContraElErpPct": 14.7,
+    "precioPropuesto": {
+     "marcado": "papel",
+     "hayQueElegir": true
+    },
+    "pendiente": [
+     "DIFERENCIA_DE_COSTO"
+    ]
+   },
+   {
+    "lineaId": -3,
+    "renglon": 1000002,
+    "producto": {
+     "productoId": 772,
+     "nombre": "Skyy Jungle a36599"
+    },
+    "cantidadEnUnidades": 10,
+    "cantidadEnBultos": 0.833,
+    "factor": 12,
+    "costoPorUnidad": 8600,
+    "costoPorBulto": 103200,
+    "importe": 86000,
+    "costoDelErpPorUnidad": 8600,
+    "costoDelErpPorBulto": 103200,
+    "diferenciaContraElErpPct": 0,
+    "precioPropuesto": null,
+    "pendiente": []
+   }
+  ],
+  "suma": {
+   "unidades": 82,
+   "importe": 705200,
+   "contraElRenglon": {
+    "unidades": -2,
+    "importe": -17200
+   },
+   "cierra": false,
+   "control": {
+    "unidades": {
+     "cierra": false,
+     "texto": "Faltan 2 (82 de 84)"
+    },
+    "importe": {
+     "cierra": false,
+     "texto": "Faltan $17.200,00"
+    }
+   }
+  },
+  "filas": [
+   {
+    "lineaId": -1,
+    "textoCrudo": "SKYY SABORIZADOS · Skyy Raspberry a36599",
+    "codigoProveedor": null,
+    "cantidad": 36,
+    "peso": null,
+    "cantidadEnKilos": false,
+    "pesoPorPiezaKg": null,
+    "bonificacion": null,
+    "costoFactura": 103200,
+    "importeDelPapel": 309600,
+    "cargoDelRenglon": 0,
+    "bonificado": false,
+    "envase": false,
+    "cargo": false,
+    "descuento": false,
+    "cambio": false,
+    "descuentoDelRenglon": 0,
+    "descuentosQueLleva": [],
+    "lecturaAnterior": false,
+    "subtotal": 309600,
+    "netoUnitario": 8600,
+    "subtotalLeido": null,
+    "porKilo": false,
+    "faltanKilos": false,
+    "enQueViene": null,
+    "propuestaIa": null,
+    "productoLocalId": 1529,
+    "productoBaseId": 770,
+    "decisionPrecio": null,
+    "costoMaestroCatalogo": 103200,
+    "revisada": false,
+    "revisadaEn": null,
+    "producto": "Skyy Raspberry a36599",
+    "vinculadaSola": false,
+    "requiereDecision": false,
+    "origen": null,
+    "textoOrigen": null,
+    "candidatos": [],
+    "surtido": false,
+    "divididaDeId": 1734,
+    "renglonOriginal": {
+     "lineaId": 1734,
+     "renglon": 1,
+     "descripcion": "SKYY SABORIZADOS",
+     "codigoProveedor": "SKYa36599",
+     "cantidad": 84,
+     "cantidadEnUnidades": 84,
+     "unidadesPorCosaDelPapel": 1,
+     "subtotal": 722400,
+     "precioPorUnidad": 8600,
+     "costoFinal": 722400
+    },
+    "filaDeLaLista": null,
+    "pedidoDetalleId": -1,
+    "cantidadPedida": 3,
+    "unidadPedido": "BULTO",
+    "costoCatalogo": 103200,
+    "costoMaestroHoy": 103200,
+    "esFiambre": false,
+    "cantidadRecibida": null,
+    "kgRecibidos": null,
+    "factorPack": 12,
+    "unidadesSueltas": null,
+    "unidadesFisicas": null,
+    "motivoPrincipal": null,
+    "motivoDetalle": null,
+    "recibidoEntreTodos": 36,
+    "textoAcumulado": null,
+    "unidad": {
+     "cociente": 12,
+     "factorPack": 12,
+     "cambioImplicado": {
+      "porBulto": 91.66666666666666,
+      "porUnidad": 0
+     },
+     "posibles": [
+      1,
+      12
+     ],
+     "lecturasCandidatas": [
+      {
+       "unidadesPorFacturada": 1,
+       "papelPorUnidad": 8600,
+       "diferenciaPct": 0
+      },
+      {
+       "unidadesPorFacturada": 12,
+       "papelPorUnidad": 716.6666666666666,
+       "diferenciaPct": -91.66666666666666
+      }
+     ],
+     "unidad": "POR_UNIDAD",
+     "unidadesPorFacturada": 1,
+     "requiereDecision": false,
+     "origen": "PRECIO",
+     "porque": "Gana la lectura que deja menos diferencia contra tu costo: por unidad (+0,0 %); por el bulto de 12 (−91,7 %).",
+     "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+     "elegidaAMano": true,
+     "precioFinal": 8600,
+     "lecturas": {
+      "porUnidad": {
+       "unidad": "POR_UNIDAD",
+       "bultos": 3,
+       "costoPorBulto": 103200,
+       "divideJusto": true,
+       "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+       "cuenta": "36 ÷ 12 = 3 bultos"
+      },
+      "porBulto": {
+       "unidad": "POR_BULTO",
+       "bultos": 36,
+       "costoPorBulto": 8600,
+       "divideJusto": true,
+       "texto": "Es por bulto: 36 bultos a $8.600,00 cada uno",
+       "cuenta": "36 bultos, el precio entra tal cual"
+      }
+     },
+     "explicacion": {
+      "frase": "La factura lo trae por unidad: 36 ÷ 12 = 3 bultos",
+      "detalle": "El bulto queda en $103.200,00.",
+      "elegida": {
+       "unidad": "POR_UNIDAD",
+       "bultos": 3,
+       "costoPorBulto": 103200,
+       "divideJusto": true,
+       "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+       "cuenta": "36 ÷ 12 = 3 bultos"
+      }
+     }
+    },
+    "precio": {
+     "precioFinal": 8600,
+     "costoAnterior": 103200,
+     "precioAEscribir": 103200,
+     "decision": {
+      "costoAnterior": 103200,
+      "costoNuevo": 103200,
+      "diferenciaPct": 0,
+      "accion": "NINGUNA",
+      "titulo": null,
+      "detalle": null,
+      "ofreceAceptar": false
+     },
+     "clasificacion": {
+      "diferenciaPct": 0,
+      "diferencia": 0,
+      "porcentajeIndefinido": false,
+      "umbrales": {
+       "revisarPct": 5,
+       "sospechaBajaPct": 15
+      },
+      "clase": "SIN_AVISO",
+      "bloquea": false
+     },
+     "porKilo": false,
+     "faltanKilos": false,
+     "cantidadEnKilos": false,
+     "kilos": null,
+     "pesoPorPiezaKg": null,
+     "bonificado": false,
+     "lecturaAnterior": false
+    },
+    "problema": null,
+    "textoMotivoPedido": null,
+    "nacidoDeFactura": true,
+    "papelNoCierra": true,
+    "noVino": false,
+    "correccionDelPapel": {
+     "comprobanteId": 285,
+     "orden": 1000000,
+     "cantidad": 36,
+     "importe": 309600,
+     "corregidoAMano": false
+    },
+    "sinJuntar": false,
+    "faltaLeerUnPapel": false,
+    "variacionNormalPct": 10
+   },
+   {
+    "lineaId": -2,
+    "textoCrudo": "SKYY SABORIZADOS · Skyy Cosmic a36599",
+    "codigoProveedor": null,
+    "cantidad": 36,
+    "peso": null,
+    "cantidadEnKilos": false,
+    "pesoPorPiezaKg": null,
+    "bonificacion": null,
+    "costoFactura": 103200,
+    "importeDelPapel": 309600,
+    "cargoDelRenglon": 0,
+    "bonificado": false,
+    "envase": false,
+    "cargo": false,
+    "descuento": false,
+    "cambio": false,
+    "descuentoDelRenglon": 0,
+    "descuentosQueLleva": [],
+    "lecturaAnterior": false,
+    "subtotal": 309600,
+    "netoUnitario": 8600,
+    "subtotalLeido": null,
+    "porKilo": false,
+    "faltanKilos": false,
+    "enQueViene": null,
+    "propuestaIa": null,
+    "productoLocalId": 1530,
+    "productoBaseId": 771,
+    "decisionPrecio": null,
+    "costoMaestroCatalogo": 90000,
+    "revisada": false,
+    "revisadaEn": null,
+    "producto": "Skyy Cosmic a36599",
+    "vinculadaSola": false,
+    "requiereDecision": false,
+    "origen": null,
+    "textoOrigen": null,
+    "candidatos": [],
+    "surtido": false,
+    "divididaDeId": 1734,
+    "renglonOriginal": {
+     "lineaId": 1734,
+     "renglon": 1,
+     "descripcion": "SKYY SABORIZADOS",
+     "codigoProveedor": "SKYa36599",
+     "cantidad": 84,
+     "cantidadEnUnidades": 84,
+     "unidadesPorCosaDelPapel": 1,
+     "subtotal": 722400,
+     "precioPorUnidad": 8600,
+     "costoFinal": 722400
+    },
+    "filaDeLaLista": null,
+    "pedidoDetalleId": -2,
+    "cantidadPedida": 3,
+    "unidadPedido": "BULTO",
+    "costoCatalogo": 90000,
+    "costoMaestroHoy": 90000,
+    "esFiambre": false,
+    "cantidadRecibida": null,
+    "kgRecibidos": null,
+    "factorPack": 12,
+    "unidadesSueltas": null,
+    "unidadesFisicas": null,
+    "motivoPrincipal": null,
+    "motivoDetalle": null,
+    "recibidoEntreTodos": 36,
+    "textoAcumulado": null,
+    "unidad": {
+     "cociente": 10.465116279069768,
+     "factorPack": 12,
+     "cambioImplicado": {
+      "porBulto": 90.44444444444444,
+      "porUnidad": 14.66666666666665
+     },
+     "posibles": [
+      1,
+      12
+     ],
+     "lecturasCandidatas": [
+      {
+       "unidadesPorFacturada": 1,
+       "papelPorUnidad": 8600,
+       "diferenciaPct": 14.666666666666666
+      },
+      {
+       "unidadesPorFacturada": 12,
+       "papelPorUnidad": 716.6666666666666,
+       "diferenciaPct": -90.44444444444444
+      }
+     ],
+     "unidad": "POR_UNIDAD",
+     "unidadesPorFacturada": 1,
+     "requiereDecision": false,
+     "origen": "PRECIO",
+     "porque": "Gana la lectura que deja menos diferencia contra tu costo: por unidad (+14,7 %); por el bulto de 12 (−90,4 %).",
+     "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+     "elegidaAMano": true,
+     "precioFinal": 8600,
+     "lecturas": {
+      "porUnidad": {
+       "unidad": "POR_UNIDAD",
+       "bultos": 3,
+       "costoPorBulto": 103200,
+       "divideJusto": true,
+       "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+       "cuenta": "36 ÷ 12 = 3 bultos"
+      },
+      "porBulto": {
+       "unidad": "POR_BULTO",
+       "bultos": 36,
+       "costoPorBulto": 8600,
+       "divideJusto": true,
+       "texto": "Es por bulto: 36 bultos a $8.600,00 cada uno",
+       "cuenta": "36 bultos, el precio entra tal cual"
+      }
+     },
+     "explicacion": {
+      "frase": "La factura lo trae por unidad: 36 ÷ 12 = 3 bultos",
+      "detalle": "El bulto queda en $103.200,00.",
+      "elegida": {
+       "unidad": "POR_UNIDAD",
+       "bultos": 3,
+       "costoPorBulto": 103200,
+       "divideJusto": true,
+       "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+       "cuenta": "36 ÷ 12 = 3 bultos"
+      }
+     }
+    },
+    "precio": {
+     "precioFinal": 8600,
+     "costoAnterior": 90000,
+     "precioAEscribir": 103200,
+     "decision": {
+      "costoAnterior": 90000,
+      "costoNuevo": 103200,
+      "diferenciaPct": 14.666666666666666,
+      "accion": "OFRECER",
+      "titulo": "Subió 14.7 %",
+      "detalle": "De $90.000,00 a $103.200,00.",
+      "ofreceAceptar": true
+     },
+     "clasificacion": {
+      "diferenciaPct": 14.666666666666666,
+      "diferencia": 13200,
+      "porcentajeIndefinido": false,
+      "umbrales": {
+       "revisarPct": 5,
+       "sospechaBajaPct": 15
+      },
+      "clase": "A_REVISAR",
+      "bloquea": false
+     },
+     "porKilo": false,
+     "faltanKilos": false,
+     "cantidadEnKilos": false,
+     "kilos": null,
+     "pesoPorPiezaKg": null,
+     "bonificado": false,
+     "lecturaAnterior": false
+    },
+    "problema": null,
+    "textoMotivoPedido": null,
+    "nacidoDeFactura": true,
+    "papelNoCierra": true,
+    "noVino": false,
+    "correccionDelPapel": {
+     "comprobanteId": 285,
+     "orden": 1000001,
+     "cantidad": 36,
+     "importe": 309600,
+     "corregidoAMano": false
+    },
+    "sinJuntar": false,
+    "faltaLeerUnPapel": false,
+    "variacionNormalPct": 10
+   },
+   {
+    "lineaId": -3,
+    "textoCrudo": "SKYY SABORIZADOS · Skyy Jungle a36599",
+    "codigoProveedor": null,
+    "cantidad": 10,
+    "peso": null,
+    "cantidadEnKilos": false,
+    "pesoPorPiezaKg": null,
+    "bonificacion": null,
+    "costoFactura": 103200,
+    "importeDelPapel": 86000,
+    "cargoDelRenglon": 0,
+    "bonificado": false,
+    "envase": false,
+    "cargo": false,
+    "descuento": false,
+    "cambio": false,
+    "descuentoDelRenglon": 0,
+    "descuentosQueLleva": [],
+    "lecturaAnterior": false,
+    "subtotal": 86000,
+    "netoUnitario": 8600,
+    "subtotalLeido": null,
+    "porKilo": false,
+    "faltanKilos": false,
+    "enQueViene": null,
+    "propuestaIa": null,
+    "productoLocalId": 1531,
+    "productoBaseId": 772,
+    "decisionPrecio": null,
+    "costoMaestroCatalogo": 103200,
+    "revisada": false,
+    "revisadaEn": null,
+    "producto": "Skyy Jungle a36599",
+    "vinculadaSola": false,
+    "requiereDecision": false,
+    "origen": null,
+    "textoOrigen": null,
+    "candidatos": [],
+    "surtido": false,
+    "divididaDeId": 1734,
+    "renglonOriginal": {
+     "lineaId": 1734,
+     "renglon": 1,
+     "descripcion": "SKYY SABORIZADOS",
+     "codigoProveedor": "SKYa36599",
+     "cantidad": 84,
+     "cantidadEnUnidades": 84,
+     "unidadesPorCosaDelPapel": 1,
+     "subtotal": 722400,
+     "precioPorUnidad": 8600,
+     "costoFinal": 722400
+    },
+    "filaDeLaLista": null,
+    "pedidoDetalleId": -3,
+    "cantidadPedida": 0.8333333333333334,
+    "unidadPedido": "BULTO",
+    "costoCatalogo": 103200,
+    "costoMaestroHoy": 103200,
+    "esFiambre": false,
+    "cantidadRecibida": null,
+    "kgRecibidos": null,
+    "factorPack": 12,
+    "unidadesSueltas": null,
+    "unidadesFisicas": null,
+    "motivoPrincipal": null,
+    "motivoDetalle": null,
+    "recibidoEntreTodos": 10,
+    "textoAcumulado": null,
+    "unidad": {
+     "cociente": 12,
+     "factorPack": 12,
+     "cambioImplicado": {
+      "porBulto": 91.66666666666666,
+      "porUnidad": 0
+     },
+     "posibles": [
+      1,
+      12
+     ],
+     "lecturasCandidatas": [
+      {
+       "unidadesPorFacturada": 1,
+       "papelPorUnidad": 8600,
+       "diferenciaPct": 0
+      },
+      {
+       "unidadesPorFacturada": 12,
+       "papelPorUnidad": 716.6666666666666,
+       "diferenciaPct": -91.66666666666666
+      }
+     ],
+     "unidad": "POR_UNIDAD",
+     "unidadesPorFacturada": 1,
+     "requiereDecision": false,
+     "origen": "PRECIO",
+     "porque": "Gana la lectura que deja menos diferencia contra tu costo: por unidad (+0,0 %); por el bulto de 12 (−91,7 %).",
+     "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+     "elegidaAMano": true,
+     "precioFinal": 8600,
+     "lecturas": {
+      "porUnidad": {
+       "unidad": "POR_UNIDAD",
+       "bultos": 0.8333333333333334,
+       "costoPorBulto": 103200,
+       "divideJusto": false,
+       "texto": "Es por unidad: 0.83 bultos a $103.200,00 cada uno",
+       "cuenta": "10 ÷ 12 = 0.83 bultos"
+      },
+      "porBulto": {
+       "unidad": "POR_BULTO",
+       "bultos": 10,
+       "costoPorBulto": 8600,
+       "divideJusto": true,
+       "texto": "Es por bulto: 10 bultos a $8.600,00 cada uno",
+       "cuenta": "10 bultos, el precio entra tal cual"
+      }
+     },
+     "explicacion": {
+      "frase": "El papel dice 10 unidades. No completan packs de 12: cargá cuántas entraron.",
+      "detalle": null,
+      "elegida": {
+       "unidad": "POR_UNIDAD",
+       "bultos": 0.8333333333333334,
+       "costoPorBulto": 103200,
+       "divideJusto": false,
+       "texto": "Es por unidad: 0.83 bultos a $103.200,00 cada uno",
+       "cuenta": "10 ÷ 12 = 0.83 bultos"
+      },
+      "noCompletanPacks": true
+     }
+    },
+    "precio": {
+     "precioFinal": 8600,
+     "costoAnterior": 103200,
+     "precioAEscribir": 103200,
+     "decision": {
+      "costoAnterior": 103200,
+      "costoNuevo": 103200,
+      "diferenciaPct": 0,
+      "accion": "NINGUNA",
+      "titulo": null,
+      "detalle": null,
+      "ofreceAceptar": false
+     },
+     "clasificacion": {
+      "diferenciaPct": 0,
+      "diferencia": 0,
+      "porcentajeIndefinido": false,
+      "umbrales": {
+       "revisarPct": 5,
+       "sospechaBajaPct": 15
+      },
+      "clase": "SIN_AVISO",
+      "bloquea": false
+     },
+     "porKilo": false,
+     "faltanKilos": false,
+     "cantidadEnKilos": false,
+     "kilos": null,
+     "pesoPorPiezaKg": null,
+     "bonificado": false,
+     "lecturaAnterior": false
+    },
+    "problema": null,
+    "textoMotivoPedido": null,
+    "nacidoDeFactura": true,
+    "papelNoCierra": true,
+    "noVino": false,
+    "correccionDelPapel": {
+     "comprobanteId": 285,
+     "orden": 1000002,
+     "cantidad": 10,
+     "importe": 86000,
+     "corregidoAMano": false
+    },
+    "sinJuntar": false,
+    "faltaLeerUnPapel": false,
+    "variacionNormalPct": 10
+   }
+  ]
+ },
+ "filasDivididas": [
+  {
+   "lineaId": 1735,
+   "textoCrudo": "SKYY SABORIZADOS · Skyy Raspberry a36599",
+   "codigoProveedor": null,
+   "cantidad": 36,
+   "peso": null,
+   "cantidadEnKilos": false,
+   "pesoPorPiezaKg": null,
+   "bonificacion": null,
+   "costoFactura": 103200,
+   "importeDelPapel": "309600",
+   "cargoDelRenglon": 0,
+   "bonificado": false,
+   "envase": false,
+   "cargo": false,
+   "descuento": false,
+   "cambio": false,
+   "descuentoDelRenglon": 0,
+   "descuentosQueLleva": [],
+   "lecturaAnterior": false,
+   "subtotal": "309600",
+   "netoUnitario": 8600,
+   "subtotalLeido": null,
+   "porKilo": false,
+   "faltanKilos": false,
+   "enQueViene": null,
+   "propuestaIa": null,
+   "productoLocalId": 1529,
+   "productoBaseId": 770,
+   "decisionPrecio": null,
+   "costoMaestroCatalogo": 103200,
+   "revisada": false,
+   "revisadaEn": null,
+   "producto": "Skyy Raspberry a36599",
+   "vinculadaSola": false,
+   "requiereDecision": false,
+   "origen": null,
+   "textoOrigen": null,
+   "candidatos": [],
+   "surtido": false,
+   "divididaDeId": 1734,
+   "renglonOriginal": {
+    "lineaId": 1734,
+    "renglon": 1,
+    "cantidad": 84,
+    "subtotal": 722400,
+    "costoFinal": 722400,
+    "descripcion": "SKYY SABORIZADOS",
+    "codigoProveedor": "SKYa36599",
+    "precioPorUnidad": 8600,
+    "cantidadEnUnidades": 84,
+    "unidadesPorCosaDelPapel": 1
+   },
+   "filaDeLaLista": null,
+   "pedidoDetalleId": 1671,
+   "cantidadPedida": 3,
+   "unidadPedido": "BULTO",
+   "costoCatalogo": 103200,
+   "costoMaestroHoy": 103200,
+   "esFiambre": false,
+   "cantidadRecibida": null,
+   "kgRecibidos": null,
+   "factorPack": 12,
+   "unidadesSueltas": null,
+   "unidadesFisicas": null,
+   "motivoPrincipal": null,
+   "motivoDetalle": null,
+   "recibidoEntreTodos": 36,
+   "textoAcumulado": null,
+   "unidad": {
+    "cociente": 12,
+    "factorPack": 12,
+    "cambioImplicado": {
+     "porBulto": 91.66666666666666,
+     "porUnidad": 0
+    },
+    "posibles": [
+     1,
+     12
+    ],
+    "lecturasCandidatas": [
+     {
+      "unidadesPorFacturada": 1,
+      "papelPorUnidad": 8600,
+      "diferenciaPct": 0
+     },
+     {
+      "unidadesPorFacturada": 12,
+      "papelPorUnidad": 716.6666666666666,
+      "diferenciaPct": -91.66666666666666
+     }
+    ],
+    "unidad": "POR_UNIDAD",
+    "unidadesPorFacturada": 1,
+    "requiereDecision": false,
+    "origen": "PRECIO",
+    "porque": "Gana la lectura que deja menos diferencia contra tu costo: por unidad (+0,0 %); por el bulto de 12 (−91,7 %).",
+    "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+    "elegidaAMano": true,
+    "precioFinal": 8600,
+    "lecturas": {
+     "porUnidad": {
+      "unidad": "POR_UNIDAD",
+      "bultos": 3,
+      "costoPorBulto": 103200,
+      "divideJusto": true,
+      "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+      "cuenta": "36 ÷ 12 = 3 bultos"
+     },
+     "porBulto": {
+      "unidad": "POR_BULTO",
+      "bultos": 36,
+      "costoPorBulto": 8600,
+      "divideJusto": true,
+      "texto": "Es por bulto: 36 bultos a $8.600,00 cada uno",
+      "cuenta": "36 bultos, el precio entra tal cual"
+     }
+    },
+    "explicacion": {
+     "frase": "La factura lo trae por unidad: 36 ÷ 12 = 3 bultos",
+     "detalle": "El bulto queda en $103.200,00.",
+     "elegida": {
+      "unidad": "POR_UNIDAD",
+      "bultos": 3,
+      "costoPorBulto": 103200,
+      "divideJusto": true,
+      "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+      "cuenta": "36 ÷ 12 = 3 bultos"
+     }
+    }
+   },
+   "precio": {
+    "precioFinal": 8600,
+    "costoAnterior": 103200,
+    "precioAEscribir": 103200,
+    "decision": {
+     "costoAnterior": 103200,
+     "costoNuevo": 103200,
+     "diferenciaPct": 0,
+     "accion": "NINGUNA",
+     "titulo": null,
+     "detalle": null,
+     "ofreceAceptar": false
+    },
+    "clasificacion": {
+     "diferenciaPct": 0,
+     "diferencia": 0,
+     "porcentajeIndefinido": false,
+     "umbrales": {
+      "revisarPct": 5,
+      "sospechaBajaPct": 15
+     },
+     "clase": "SIN_AVISO",
+     "bloquea": false
+    },
+    "porKilo": false,
+    "faltanKilos": false,
+    "cantidadEnKilos": false,
+    "kilos": null,
+    "pesoPorPiezaKg": null,
+    "bonificado": false,
+    "lecturaAnterior": false
+   },
+   "problema": null,
+   "textoMotivoPedido": null,
+   "nacidoDeFactura": true,
+   "papelNoCierra": false,
+   "noVino": false,
+   "correccionDelPapel": {
+    "comprobanteId": 285,
+    "orden": 2,
+    "cantidad": 36,
+    "importe": 309600,
+    "corregidoAMano": false
+   },
+   "sinJuntar": false,
+   "faltaLeerUnPapel": false,
+   "corridaSospechada": false,
+   "catalogoMovido": false,
+   "variacionNormalPct": 10
+  },
+  {
+   "lineaId": 1736,
+   "textoCrudo": "SKYY SABORIZADOS · Skyy Cosmic a36599",
+   "codigoProveedor": null,
+   "cantidad": 36,
+   "peso": null,
+   "cantidadEnKilos": false,
+   "pesoPorPiezaKg": null,
+   "bonificacion": null,
+   "costoFactura": 103200,
+   "importeDelPapel": "309600",
+   "cargoDelRenglon": 0,
+   "bonificado": false,
+   "envase": false,
+   "cargo": false,
+   "descuento": false,
+   "cambio": false,
+   "descuentoDelRenglon": 0,
+   "descuentosQueLleva": [],
+   "lecturaAnterior": false,
+   "subtotal": "309600",
+   "netoUnitario": 8600,
+   "subtotalLeido": null,
+   "porKilo": false,
+   "faltanKilos": false,
+   "enQueViene": null,
+   "propuestaIa": null,
+   "productoLocalId": 1530,
+   "productoBaseId": 771,
+   "decisionPrecio": null,
+   "costoMaestroCatalogo": 90000,
+   "revisada": false,
+   "revisadaEn": null,
+   "producto": "Skyy Cosmic a36599",
+   "vinculadaSola": false,
+   "requiereDecision": false,
+   "origen": null,
+   "textoOrigen": null,
+   "candidatos": [],
+   "surtido": false,
+   "divididaDeId": 1734,
+   "renglonOriginal": {
+    "lineaId": 1734,
+    "renglon": 1,
+    "cantidad": 84,
+    "subtotal": 722400,
+    "costoFinal": 722400,
+    "descripcion": "SKYY SABORIZADOS",
+    "codigoProveedor": "SKYa36599",
+    "precioPorUnidad": 8600,
+    "cantidadEnUnidades": 84,
+    "unidadesPorCosaDelPapel": 1
+   },
+   "filaDeLaLista": null,
+   "pedidoDetalleId": 1672,
+   "cantidadPedida": 3,
+   "unidadPedido": "BULTO",
+   "costoCatalogo": 90000,
+   "costoMaestroHoy": 90000,
+   "esFiambre": false,
+   "cantidadRecibida": null,
+   "kgRecibidos": null,
+   "factorPack": 12,
+   "unidadesSueltas": null,
+   "unidadesFisicas": null,
+   "motivoPrincipal": null,
+   "motivoDetalle": null,
+   "recibidoEntreTodos": 36,
+   "textoAcumulado": null,
+   "unidad": {
+    "cociente": 10.465116279069768,
+    "factorPack": 12,
+    "cambioImplicado": {
+     "porBulto": 90.44444444444444,
+     "porUnidad": 14.66666666666665
+    },
+    "posibles": [
+     1,
+     12
+    ],
+    "lecturasCandidatas": [
+     {
+      "unidadesPorFacturada": 1,
+      "papelPorUnidad": 8600,
+      "diferenciaPct": 14.666666666666666
+     },
+     {
+      "unidadesPorFacturada": 12,
+      "papelPorUnidad": 716.6666666666666,
+      "diferenciaPct": -90.44444444444444
+     }
+    ],
+    "unidad": "POR_UNIDAD",
+    "unidadesPorFacturada": 1,
+    "requiereDecision": false,
+    "origen": "PRECIO",
+    "porque": "Gana la lectura que deja menos diferencia contra tu costo: por unidad (+14,7 %); por el bulto de 12 (−90,4 %).",
+    "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+    "elegidaAMano": true,
+    "precioFinal": 8600,
+    "lecturas": {
+     "porUnidad": {
+      "unidad": "POR_UNIDAD",
+      "bultos": 3,
+      "costoPorBulto": 103200,
+      "divideJusto": true,
+      "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+      "cuenta": "36 ÷ 12 = 3 bultos"
+     },
+     "porBulto": {
+      "unidad": "POR_BULTO",
+      "bultos": 36,
+      "costoPorBulto": 8600,
+      "divideJusto": true,
+      "texto": "Es por bulto: 36 bultos a $8.600,00 cada uno",
+      "cuenta": "36 bultos, el precio entra tal cual"
+     }
+    },
+    "explicacion": {
+     "frase": "La factura lo trae por unidad: 36 ÷ 12 = 3 bultos",
+     "detalle": "El bulto queda en $103.200,00.",
+     "elegida": {
+      "unidad": "POR_UNIDAD",
+      "bultos": 3,
+      "costoPorBulto": 103200,
+      "divideJusto": true,
+      "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+      "cuenta": "36 ÷ 12 = 3 bultos"
+     }
+    }
+   },
+   "precio": {
+    "precioFinal": 8600,
+    "costoAnterior": 90000,
+    "precioAEscribir": 103200,
+    "decision": {
+     "costoAnterior": 90000,
+     "costoNuevo": 103200,
+     "diferenciaPct": 14.666666666666666,
+     "accion": "OFRECER",
+     "titulo": "Subió 14.7 %",
+     "detalle": "De $90.000,00 a $103.200,00.",
+     "ofreceAceptar": true
+    },
+    "clasificacion": {
+     "diferenciaPct": 14.666666666666666,
+     "diferencia": 13200,
+     "porcentajeIndefinido": false,
+     "umbrales": {
+      "revisarPct": 5,
+      "sospechaBajaPct": 15
+     },
+     "clase": "A_REVISAR",
+     "bloquea": false
+    },
+    "porKilo": false,
+    "faltanKilos": false,
+    "cantidadEnKilos": false,
+    "kilos": null,
+    "pesoPorPiezaKg": null,
+    "bonificado": false,
+    "lecturaAnterior": false
+   },
+   "problema": null,
+   "textoMotivoPedido": null,
+   "nacidoDeFactura": true,
+   "papelNoCierra": false,
+   "noVino": false,
+   "correccionDelPapel": {
+    "comprobanteId": 285,
+    "orden": 3,
+    "cantidad": 36,
+    "importe": 309600,
+    "corregidoAMano": false
+   },
+   "sinJuntar": false,
+   "faltaLeerUnPapel": false,
+   "corridaSospechada": false,
+   "catalogoMovido": false,
+   "variacionNormalPct": 10
+  },
+  {
+   "lineaId": 1737,
+   "textoCrudo": "SKYY SABORIZADOS · Skyy Jungle a36599",
+   "codigoProveedor": null,
+   "cantidad": 12,
+   "peso": null,
+   "cantidadEnKilos": false,
+   "pesoPorPiezaKg": null,
+   "bonificacion": null,
+   "costoFactura": 103200,
+   "importeDelPapel": "103200",
+   "cargoDelRenglon": 0,
+   "bonificado": false,
+   "envase": false,
+   "cargo": false,
+   "descuento": false,
+   "cambio": false,
+   "descuentoDelRenglon": 0,
+   "descuentosQueLleva": [],
+   "lecturaAnterior": false,
+   "subtotal": "103200",
+   "netoUnitario": 8600,
+   "subtotalLeido": null,
+   "porKilo": false,
+   "faltanKilos": false,
+   "enQueViene": null,
+   "propuestaIa": null,
+   "productoLocalId": 1531,
+   "productoBaseId": 772,
+   "decisionPrecio": null,
+   "costoMaestroCatalogo": 103200,
+   "revisada": false,
+   "revisadaEn": null,
+   "producto": "Skyy Jungle a36599",
+   "vinculadaSola": false,
+   "requiereDecision": false,
+   "origen": null,
+   "textoOrigen": null,
+   "candidatos": [],
+   "surtido": false,
+   "divididaDeId": 1734,
+   "renglonOriginal": {
+    "lineaId": 1734,
+    "renglon": 1,
+    "cantidad": 84,
+    "subtotal": 722400,
+    "costoFinal": 722400,
+    "descripcion": "SKYY SABORIZADOS",
+    "codigoProveedor": "SKYa36599",
+    "precioPorUnidad": 8600,
+    "cantidadEnUnidades": 84,
+    "unidadesPorCosaDelPapel": 1
+   },
+   "filaDeLaLista": null,
+   "pedidoDetalleId": 1673,
+   "cantidadPedida": 1,
+   "unidadPedido": "BULTO",
+   "costoCatalogo": 103200,
+   "costoMaestroHoy": 103200,
+   "esFiambre": false,
+   "cantidadRecibida": null,
+   "kgRecibidos": null,
+   "factorPack": 12,
+   "unidadesSueltas": null,
+   "unidadesFisicas": null,
+   "motivoPrincipal": null,
+   "motivoDetalle": null,
+   "recibidoEntreTodos": 12,
+   "textoAcumulado": null,
+   "unidad": {
+    "cociente": 12,
+    "factorPack": 12,
+    "cambioImplicado": {
+     "porBulto": 91.66666666666666,
+     "porUnidad": 0
+    },
+    "posibles": [
+     1,
+     12
+    ],
+    "lecturasCandidatas": [
+     {
+      "unidadesPorFacturada": 1,
+      "papelPorUnidad": 8600,
+      "diferenciaPct": 0
+     },
+     {
+      "unidadesPorFacturada": 12,
+      "papelPorUnidad": 716.6666666666666,
+      "diferenciaPct": -91.66666666666666
+     }
+    ],
+    "unidad": "POR_UNIDAD",
+    "unidadesPorFacturada": 1,
+    "requiereDecision": false,
+    "origen": "PRECIO",
+    "porque": "Gana la lectura que deja menos diferencia contra tu costo: por unidad (+0,0 %); por el bulto de 12 (−91,7 %).",
+    "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+    "elegidaAMano": true,
+    "precioFinal": 8600,
+    "lecturas": {
+     "porUnidad": {
+      "unidad": "POR_UNIDAD",
+      "bultos": 1,
+      "costoPorBulto": 103200,
+      "divideJusto": true,
+      "texto": "Es por unidad: 1 bulto a $103.200,00 cada uno",
+      "cuenta": "12 ÷ 12 = 1 bulto"
+     },
+     "porBulto": {
+      "unidad": "POR_BULTO",
+      "bultos": 12,
+      "costoPorBulto": 8600,
+      "divideJusto": true,
+      "texto": "Es por bulto: 12 bultos a $8.600,00 cada uno",
+      "cuenta": "12 bultos, el precio entra tal cual"
+     }
+    },
+    "explicacion": {
+     "frase": "La factura lo trae por unidad: 12 ÷ 12 = 1 bulto",
+     "detalle": "El bulto queda en $103.200,00.",
+     "elegida": {
+      "unidad": "POR_UNIDAD",
+      "bultos": 1,
+      "costoPorBulto": 103200,
+      "divideJusto": true,
+      "texto": "Es por unidad: 1 bulto a $103.200,00 cada uno",
+      "cuenta": "12 ÷ 12 = 1 bulto"
+     }
+    }
+   },
+   "precio": {
+    "precioFinal": 8600,
+    "costoAnterior": 103200,
+    "precioAEscribir": 103200,
+    "decision": {
+     "costoAnterior": 103200,
+     "costoNuevo": 103200,
+     "diferenciaPct": 0,
+     "accion": "NINGUNA",
+     "titulo": null,
+     "detalle": null,
+     "ofreceAceptar": false
+    },
+    "clasificacion": {
+     "diferenciaPct": 0,
+     "diferencia": 0,
+     "porcentajeIndefinido": false,
+     "umbrales": {
+      "revisarPct": 5,
+      "sospechaBajaPct": 15
+     },
+     "clase": "SIN_AVISO",
+     "bloquea": false
+    },
+    "porKilo": false,
+    "faltanKilos": false,
+    "cantidadEnKilos": false,
+    "kilos": null,
+    "pesoPorPiezaKg": null,
+    "bonificado": false,
+    "lecturaAnterior": false
+   },
+   "problema": null,
+   "textoMotivoPedido": null,
+   "nacidoDeFactura": true,
+   "papelNoCierra": false,
+   "noVino": false,
+   "correccionDelPapel": {
+    "comprobanteId": 285,
+    "orden": 4,
+    "cantidad": 12,
+    "importe": 103200,
+    "corregidoAMano": false
+   },
+   "sinJuntar": false,
+   "faltaLeerUnPapel": false,
+   "corridaSospechada": false,
+   "catalogoMovido": false,
+   "variacionNormalPct": 10
+  }
+ ],
+ "filaSurtido": {
+  "lineaId": 1746,
+  "textoCrudo": "SKYY SABORIZADOS",
+  "codigoProveedor": "SKYa36599",
+  "cantidad": 84,
+  "peso": null,
+  "cantidadEnKilos": false,
+  "pesoPorPiezaKg": null,
+  "bonificacion": null,
+  "costoFactura": null,
+  "importeDelPapel": "722400",
+  "cargoDelRenglon": 0,
+  "bonificado": false,
+  "envase": false,
+  "cargo": false,
+  "descuento": false,
+  "cambio": false,
+  "descuentoDelRenglon": 0,
+  "descuentosQueLleva": [],
+  "lecturaAnterior": false,
+  "subtotal": "722400",
+  "netoUnitario": 8600,
+  "subtotalLeido": null,
+  "porKilo": null,
+  "faltanKilos": false,
+  "enQueViene": "unidad",
+  "propuestaIa": null,
+  "productoLocalId": null,
+  "productoBaseId": null,
+  "decisionPrecio": null,
+  "costoMaestroCatalogo": null,
+  "revisada": false,
+  "revisadaEn": null,
+  "producto": null,
+  "vinculadaSola": false,
+  "requiereDecision": true,
+  "origen": "SURTIDO",
+  "textoOrigen": "SKYY SABORIZADOS",
+  "candidatos": [
+   {
+    "productoBaseId": 770,
+    "nombre": "Skyy Raspberry a36599",
+    "puntaje": null,
+    "vinculoId": null
+   },
+   {
+    "productoBaseId": 771,
+    "nombre": "Skyy Cosmic a36599",
+    "puntaje": null,
+    "vinculoId": null
+   },
+   {
+    "productoBaseId": 772,
+    "nombre": "Skyy Jungle a36599",
+    "puntaje": null,
+    "vinculoId": null
+   }
+  ],
+  "surtido": true,
+  "divididaDeId": null,
+  "renglonOriginal": null,
+  "filaDeLaLista": null,
+  "pedidoDetalleId": null,
+  "cantidadPedida": null,
+  "unidadPedido": null,
+  "costoCatalogo": null,
+  "costoMaestroHoy": null,
+  "esFiambre": false,
+  "cantidadRecibida": null,
+  "kgRecibidos": null,
+  "factorPack": null,
+  "unidadesSueltas": null,
+  "unidadesFisicas": null,
+  "motivoPrincipal": null,
+  "motivoDetalle": null,
+  "recibidoEntreTodos": null,
+  "textoAcumulado": null,
+  "unidad": null,
+  "precio": null,
+  "problema": "Este renglón es un surtido de varias variedades: hay que dividirlo, diciendo cuántas vinieron de cada una.",
+  "textoMotivoPedido": "Todavía no se sabe qué producto es.",
+  "nacidoDeFactura": true,
+  "papelNoCierra": false,
+  "noVino": false,
+  "correccionDelPapel": {
+   "comprobanteId": 286,
+   "orden": 1,
+   "cantidad": 84,
+   "importe": 722400,
+   "corregidoAMano": false
+  },
+  "sinJuntar": false,
+  "faltaLeerUnPapel": false,
+  "corridaSospechada": false,
+  "catalogoMovido": false,
+  "variacionNormalPct": 10
+ },
+ "filasConfirmadas": [
+  {
+   "lineaId": 1743,
+   "textoCrudo": "SKYY SABORIZADOS · Skyy Raspberry a36599",
+   "codigoProveedor": null,
+   "cantidad": 36,
+   "peso": null,
+   "cantidadEnKilos": false,
+   "pesoPorPiezaKg": null,
+   "bonificacion": null,
+   "costoFactura": 103200,
+   "importeDelPapel": "309600",
+   "cargoDelRenglon": 0,
+   "bonificado": false,
+   "envase": false,
+   "cargo": false,
+   "descuento": false,
+   "cambio": false,
+   "descuentoDelRenglon": 0,
+   "descuentosQueLleva": [],
+   "lecturaAnterior": false,
+   "subtotal": "309600",
+   "netoUnitario": 8600,
+   "subtotalLeido": null,
+   "porKilo": false,
+   "faltanKilos": false,
+   "enQueViene": null,
+   "propuestaIa": null,
+   "productoLocalId": 1529,
+   "productoBaseId": 770,
+   "decisionPrecio": null,
+   "costoMaestroCatalogo": 103200,
+   "revisada": false,
+   "revisadaEn": null,
+   "producto": "Skyy Raspberry a36599",
+   "vinculadaSola": false,
+   "requiereDecision": false,
+   "origen": null,
+   "textoOrigen": null,
+   "candidatos": [],
+   "surtido": false,
+   "divididaDeId": 1734,
+   "renglonOriginal": {
+    "lineaId": 1734,
+    "renglon": 1,
+    "cantidad": 84,
+    "subtotal": 722400,
+    "costoFinal": 722400,
+    "descripcion": "SKYY SABORIZADOS",
+    "codigoProveedor": "SKYa36599",
+    "precioPorUnidad": 8600,
+    "cantidadEnUnidades": 84,
+    "unidadesPorCosaDelPapel": 1
+   },
+   "filaDeLaLista": null,
+   "pedidoDetalleId": 1680,
+   "cantidadPedida": 3,
+   "unidadPedido": "BULTO",
+   "costoCatalogo": 103200,
+   "costoMaestroHoy": 103200,
+   "esFiambre": false,
+   "cantidadRecibida": "3",
+   "kgRecibidos": null,
+   "factorPack": 12,
+   "unidadesSueltas": null,
+   "unidadesFisicas": null,
+   "motivoPrincipal": null,
+   "motivoDetalle": null,
+   "recibidoEntreTodos": 36,
+   "textoAcumulado": null,
+   "unidad": {
+    "cociente": 12,
+    "factorPack": 12,
+    "cambioImplicado": {
+     "porBulto": 91.66666666666666,
+     "porUnidad": 0
+    },
+    "posibles": [
+     1,
+     12
+    ],
+    "lecturasCandidatas": [
+     {
+      "unidadesPorFacturada": 1,
+      "papelPorUnidad": 8600,
+      "diferenciaPct": 0
+     },
+     {
+      "unidadesPorFacturada": 12,
+      "papelPorUnidad": 716.6666666666666,
+      "diferenciaPct": -91.66666666666666
+     }
+    ],
+    "unidad": "POR_UNIDAD",
+    "unidadesPorFacturada": 1,
+    "requiereDecision": false,
+    "origen": "PRECIO",
+    "porque": "Gana la lectura que deja menos diferencia contra tu costo: por unidad (+0,0 %); por el bulto de 12 (−91,7 %).",
+    "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+    "elegidaAMano": true,
+    "precioFinal": 8600,
+    "lecturas": {
+     "porUnidad": {
+      "unidad": "POR_UNIDAD",
+      "bultos": 3,
+      "costoPorBulto": 103200,
+      "divideJusto": true,
+      "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+      "cuenta": "36 ÷ 12 = 3 bultos"
+     },
+     "porBulto": {
+      "unidad": "POR_BULTO",
+      "bultos": 36,
+      "costoPorBulto": 8600,
+      "divideJusto": true,
+      "texto": "Es por bulto: 36 bultos a $8.600,00 cada uno",
+      "cuenta": "36 bultos, el precio entra tal cual"
+     }
+    },
+    "explicacion": {
+     "frase": "La factura lo trae por unidad: 36 ÷ 12 = 3 bultos",
+     "detalle": "El bulto queda en $103.200,00.",
+     "elegida": {
+      "unidad": "POR_UNIDAD",
+      "bultos": 3,
+      "costoPorBulto": 103200,
+      "divideJusto": true,
+      "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+      "cuenta": "36 ÷ 12 = 3 bultos"
+     }
+    }
+   },
+   "precio": {
+    "precioFinal": 8600,
+    "costoAnterior": 103200,
+    "precioAEscribir": 103200,
+    "decision": {
+     "costoAnterior": 103200,
+     "costoNuevo": 103200,
+     "diferenciaPct": 0,
+     "accion": "NINGUNA",
+     "titulo": null,
+     "detalle": null,
+     "ofreceAceptar": false
+    },
+    "clasificacion": {
+     "diferenciaPct": 0,
+     "diferencia": 0,
+     "porcentajeIndefinido": false,
+     "umbrales": {
+      "revisarPct": 5,
+      "sospechaBajaPct": 15
+     },
+     "clase": "SIN_AVISO",
+     "bloquea": false
+    },
+    "porKilo": false,
+    "faltanKilos": false,
+    "cantidadEnKilos": false,
+    "kilos": null,
+    "pesoPorPiezaKg": null,
+    "bonificado": false,
+    "lecturaAnterior": false
+   },
+   "problema": null,
+   "textoMotivoPedido": null,
+   "nacidoDeFactura": true,
+   "papelNoCierra": false,
+   "noVino": false,
+   "correccionDelPapel": {
+    "comprobanteId": 285,
+    "orden": 2,
+    "cantidad": 36,
+    "importe": 309600,
+    "corregidoAMano": false
+   },
+   "sinJuntar": false,
+   "faltaLeerUnPapel": false,
+   "corridaSospechada": false,
+   "catalogoMovido": false,
+   "variacionNormalPct": 10
+  },
+  {
+   "lineaId": 1744,
+   "textoCrudo": "SKYY SABORIZADOS · Skyy Cosmic a36599",
+   "codigoProveedor": null,
+   "cantidad": 36,
+   "peso": null,
+   "cantidadEnKilos": false,
+   "pesoPorPiezaKg": null,
+   "bonificacion": null,
+   "costoFactura": 103200,
+   "importeDelPapel": "309600",
+   "cargoDelRenglon": 0,
+   "bonificado": false,
+   "envase": false,
+   "cargo": false,
+   "descuento": false,
+   "cambio": false,
+   "descuentoDelRenglon": 0,
+   "descuentosQueLleva": [],
+   "lecturaAnterior": false,
+   "subtotal": "309600",
+   "netoUnitario": 8600,
+   "subtotalLeido": null,
+   "porKilo": false,
+   "faltanKilos": false,
+   "enQueViene": null,
+   "propuestaIa": null,
+   "productoLocalId": 1530,
+   "productoBaseId": 771,
+   "decisionPrecio": null,
+   "costoMaestroCatalogo": 90000,
+   "revisada": false,
+   "revisadaEn": null,
+   "producto": "Skyy Cosmic a36599",
+   "vinculadaSola": false,
+   "requiereDecision": false,
+   "origen": null,
+   "textoOrigen": null,
+   "candidatos": [],
+   "surtido": false,
+   "divididaDeId": 1734,
+   "renglonOriginal": {
+    "lineaId": 1734,
+    "renglon": 1,
+    "cantidad": 84,
+    "subtotal": 722400,
+    "costoFinal": 722400,
+    "descripcion": "SKYY SABORIZADOS",
+    "codigoProveedor": "SKYa36599",
+    "precioPorUnidad": 8600,
+    "cantidadEnUnidades": 84,
+    "unidadesPorCosaDelPapel": 1
+   },
+   "filaDeLaLista": null,
+   "pedidoDetalleId": 1681,
+   "cantidadPedida": 3,
+   "unidadPedido": "BULTO",
+   "costoCatalogo": 90000,
+   "costoMaestroHoy": 90000,
+   "esFiambre": false,
+   "cantidadRecibida": "3",
+   "kgRecibidos": null,
+   "factorPack": 12,
+   "unidadesSueltas": null,
+   "unidadesFisicas": null,
+   "motivoPrincipal": null,
+   "motivoDetalle": null,
+   "recibidoEntreTodos": 36,
+   "textoAcumulado": null,
+   "unidad": {
+    "cociente": 10.465116279069768,
+    "factorPack": 12,
+    "cambioImplicado": {
+     "porBulto": 90.44444444444444,
+     "porUnidad": 14.66666666666665
+    },
+    "posibles": [
+     1,
+     12
+    ],
+    "lecturasCandidatas": [
+     {
+      "unidadesPorFacturada": 1,
+      "papelPorUnidad": 8600,
+      "diferenciaPct": 14.666666666666666
+     },
+     {
+      "unidadesPorFacturada": 12,
+      "papelPorUnidad": 716.6666666666666,
+      "diferenciaPct": -90.44444444444444
+     }
+    ],
+    "unidad": "POR_UNIDAD",
+    "unidadesPorFacturada": 1,
+    "requiereDecision": false,
+    "origen": "PRECIO",
+    "porque": "Gana la lectura que deja menos diferencia contra tu costo: por unidad (+14,7 %); por el bulto de 12 (−90,4 %).",
+    "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+    "elegidaAMano": true,
+    "precioFinal": 8600,
+    "lecturas": {
+     "porUnidad": {
+      "unidad": "POR_UNIDAD",
+      "bultos": 3,
+      "costoPorBulto": 103200,
+      "divideJusto": true,
+      "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+      "cuenta": "36 ÷ 12 = 3 bultos"
+     },
+     "porBulto": {
+      "unidad": "POR_BULTO",
+      "bultos": 36,
+      "costoPorBulto": 8600,
+      "divideJusto": true,
+      "texto": "Es por bulto: 36 bultos a $8.600,00 cada uno",
+      "cuenta": "36 bultos, el precio entra tal cual"
+     }
+    },
+    "explicacion": {
+     "frase": "La factura lo trae por unidad: 36 ÷ 12 = 3 bultos",
+     "detalle": "El bulto queda en $103.200,00.",
+     "elegida": {
+      "unidad": "POR_UNIDAD",
+      "bultos": 3,
+      "costoPorBulto": 103200,
+      "divideJusto": true,
+      "texto": "Es por unidad: 3 bultos a $103.200,00 cada uno",
+      "cuenta": "36 ÷ 12 = 3 bultos"
+     }
+    }
+   },
+   "precio": {
+    "precioFinal": 8600,
+    "costoAnterior": 90000,
+    "precioAEscribir": 103200,
+    "decision": {
+     "costoAnterior": 90000,
+     "costoNuevo": 103200,
+     "diferenciaPct": 14.666666666666666,
+     "accion": "OFRECER",
+     "titulo": "Subió 14.7 %",
+     "detalle": "De $90.000,00 a $103.200,00.",
+     "ofreceAceptar": true
+    },
+    "clasificacion": {
+     "diferenciaPct": 14.666666666666666,
+     "diferencia": 13200,
+     "porcentajeIndefinido": false,
+     "umbrales": {
+      "revisarPct": 5,
+      "sospechaBajaPct": 15
+     },
+     "clase": "A_REVISAR",
+     "bloquea": false
+    },
+    "porKilo": false,
+    "faltanKilos": false,
+    "cantidadEnKilos": false,
+    "kilos": null,
+    "pesoPorPiezaKg": null,
+    "bonificado": false,
+    "lecturaAnterior": false
+   },
+   "problema": null,
+   "textoMotivoPedido": null,
+   "nacidoDeFactura": true,
+   "papelNoCierra": false,
+   "noVino": false,
+   "correccionDelPapel": {
+    "comprobanteId": 285,
+    "orden": 3,
+    "cantidad": 36,
+    "importe": 309600,
+    "corregidoAMano": false
+   },
+   "sinJuntar": false,
+   "faltaLeerUnPapel": false,
+   "corridaSospechada": false,
+   "catalogoMovido": false,
+   "variacionNormalPct": 10
+  },
+  {
+   "lineaId": 1745,
+   "textoCrudo": "SKYY SABORIZADOS · Skyy Jungle a36599",
+   "codigoProveedor": null,
+   "cantidad": 12,
+   "peso": null,
+   "cantidadEnKilos": false,
+   "pesoPorPiezaKg": null,
+   "bonificacion": null,
+   "costoFactura": 103200,
+   "importeDelPapel": "103200",
+   "cargoDelRenglon": 0,
+   "bonificado": false,
+   "envase": false,
+   "cargo": false,
+   "descuento": false,
+   "cambio": false,
+   "descuentoDelRenglon": 0,
+   "descuentosQueLleva": [],
+   "lecturaAnterior": false,
+   "subtotal": "103200",
+   "netoUnitario": 8600,
+   "subtotalLeido": null,
+   "porKilo": false,
+   "faltanKilos": false,
+   "enQueViene": null,
+   "propuestaIa": null,
+   "productoLocalId": 1531,
+   "productoBaseId": 772,
+   "decisionPrecio": null,
+   "costoMaestroCatalogo": 103200,
+   "revisada": false,
+   "revisadaEn": null,
+   "producto": "Skyy Jungle a36599",
+   "vinculadaSola": false,
+   "requiereDecision": false,
+   "origen": null,
+   "textoOrigen": null,
+   "candidatos": [],
+   "surtido": false,
+   "divididaDeId": 1734,
+   "renglonOriginal": {
+    "lineaId": 1734,
+    "renglon": 1,
+    "cantidad": 84,
+    "subtotal": 722400,
+    "costoFinal": 722400,
+    "descripcion": "SKYY SABORIZADOS",
+    "codigoProveedor": "SKYa36599",
+    "precioPorUnidad": 8600,
+    "cantidadEnUnidades": 84,
+    "unidadesPorCosaDelPapel": 1
+   },
+   "filaDeLaLista": null,
+   "pedidoDetalleId": 1682,
+   "cantidadPedida": 1,
+   "unidadPedido": "BULTO",
+   "costoCatalogo": 103200,
+   "costoMaestroHoy": 103200,
+   "esFiambre": false,
+   "cantidadRecibida": "1",
+   "kgRecibidos": null,
+   "factorPack": 12,
+   "unidadesSueltas": null,
+   "unidadesFisicas": null,
+   "motivoPrincipal": null,
+   "motivoDetalle": null,
+   "recibidoEntreTodos": 12,
+   "textoAcumulado": null,
+   "unidad": {
+    "cociente": 12,
+    "factorPack": 12,
+    "cambioImplicado": {
+     "porBulto": 91.66666666666666,
+     "porUnidad": 0
+    },
+    "posibles": [
+     1,
+     12
+    ],
+    "lecturasCandidatas": [
+     {
+      "unidadesPorFacturada": 1,
+      "papelPorUnidad": 8600,
+      "diferenciaPct": 0
+     },
+     {
+      "unidadesPorFacturada": 12,
+      "papelPorUnidad": 716.6666666666666,
+      "diferenciaPct": -91.66666666666666
+     }
+    ],
+    "unidad": "POR_UNIDAD",
+    "unidadesPorFacturada": 1,
+    "requiereDecision": false,
+    "origen": "PRECIO",
+    "porque": "Gana la lectura que deja menos diferencia contra tu costo: por unidad (+0,0 %); por el bulto de 12 (−91,7 %).",
+    "texto": "La factura cobra por unidad suelta, y el producto se costea por bulto. El costo del bulto sale de multiplicar por las unidades que trae.",
+    "elegidaAMano": true,
+    "precioFinal": 8600,
+    "lecturas": {
+     "porUnidad": {
+      "unidad": "POR_UNIDAD",
+      "bultos": 1,
+      "costoPorBulto": 103200,
+      "divideJusto": true,
+      "texto": "Es por unidad: 1 bulto a $103.200,00 cada uno",
+      "cuenta": "12 ÷ 12 = 1 bulto"
+     },
+     "porBulto": {
+      "unidad": "POR_BULTO",
+      "bultos": 12,
+      "costoPorBulto": 8600,
+      "divideJusto": true,
+      "texto": "Es por bulto: 12 bultos a $8.600,00 cada uno",
+      "cuenta": "12 bultos, el precio entra tal cual"
+     }
+    },
+    "explicacion": {
+     "frase": "La factura lo trae por unidad: 12 ÷ 12 = 1 bulto",
+     "detalle": "El bulto queda en $103.200,00.",
+     "elegida": {
+      "unidad": "POR_UNIDAD",
+      "bultos": 1,
+      "costoPorBulto": 103200,
+      "divideJusto": true,
+      "texto": "Es por unidad: 1 bulto a $103.200,00 cada uno",
+      "cuenta": "12 ÷ 12 = 1 bulto"
+     }
+    }
+   },
+   "precio": {
+    "precioFinal": 8600,
+    "costoAnterior": 103200,
+    "precioAEscribir": 103200,
+    "decision": {
+     "costoAnterior": 103200,
+     "costoNuevo": 103200,
+     "diferenciaPct": 0,
+     "accion": "NINGUNA",
+     "titulo": null,
+     "detalle": null,
+     "ofreceAceptar": false
+    },
+    "clasificacion": {
+     "diferenciaPct": 0,
+     "diferencia": 0,
+     "porcentajeIndefinido": false,
+     "umbrales": {
+      "revisarPct": 5,
+      "sospechaBajaPct": 15
+     },
+     "clase": "SIN_AVISO",
+     "bloquea": false
+    },
+    "porKilo": false,
+    "faltanKilos": false,
+    "cantidadEnKilos": false,
+    "kilos": null,
+    "pesoPorPiezaKg": null,
+    "bonificado": false,
+    "lecturaAnterior": false
+   },
+   "problema": null,
+   "textoMotivoPedido": null,
+   "nacidoDeFactura": true,
+   "papelNoCierra": false,
+   "noVino": false,
+   "correccionDelPapel": {
+    "comprobanteId": 285,
+    "orden": 4,
+    "cantidad": 12,
+    "importe": 103200,
+    "corregidoAMano": false
+   },
+   "sinJuntar": false,
+   "faltaLeerUnPapel": false,
+   "corridaSospechada": false,
+   "catalogoMovido": false,
+   "variacionNormalPct": 10
+  }
+ ]
+}

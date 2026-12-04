@@ -169,6 +169,18 @@ async function sembrar() {
   const conBarras = await delProveedor(`Arroz chat ${SUFIJO}`, `779${SUFIJO}4321`);
 
   // ── PARA LAS VENTAS: dos operarios, una caja y tres ventas en a1 ─────────
+  // Antes, las ventas que sembraron las corridas anteriores: todas caen el
+  // mismo día en a1, y el MCP recorta cada lista a MAX_ELEMENTOS (50). Pasadas
+  // 25 corridas, `porOperador` —ordenado por neto— dejaba afuera a Juan, que
+  // vende menos que Ana, y las dos pruebas de ventas daban rojo sin que nada
+  // del ERP hubiera cambiado (72 operarios del arnés el 2026-12-04). Se borran
+  // solo las de operarios del arnés: nombre con sufijo de seis hex y pin "x".
+  // Los pagos se van en cascada; operarios y turnos quedan, sin ventas no
+  // aparecen en ningún resumen.
+  const viejos = (await db.operadorLocal.findMany({ where: { localId: a1.id, pinHash: "x" }, select: { id: true, nombre: true } }))
+    .filter((o) => /^(Juan|Ana) [0-9a-f]{6}$/.test(o.nombre))
+    .map((o) => o.id);
+  if (viejos.length) await db.venta.deleteMany({ where: { localId: a1.id, operadorId: { in: viejos } } });
   const op1 = await db.operadorLocal.create({ data: { nombre: `Juan ${SUFIJO}`, pinHash: "x", localId: a1.id } });
   const op2 = await db.operadorLocal.create({ data: { nombre: `Ana ${SUFIJO}`, pinHash: "x", localId: a1.id } });
   const turno = await db.turno.create({ data: { localId: a1.id, vendedorId: uA1.id, operadorId: op1.id, montoInicial: 0, apertura: new Date("2026-12-02T12:00:00Z") } });
@@ -1484,9 +1496,9 @@ const M915 = await (async () => {
   const grupo = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
   const prov = await db.proveedor.create({ data: { nombre: `Colombres MCP ${SUFIJO}`, creadoEnLocalId: F.dep.id } });
   const fichas = [
-    { clave: "raspberry", nombre: `Skyy Raspberry ${SUFIJO}`, factor: 6, costo: 51600 },
+    { clave: "raspberry", nombre: `Skyy Raspberry ${SUFIJO}`, factor: 12, costo: 103200 },
     // A $7.500 la unidad: el papel la trae un 14,7 % más cara y se marca.
-    { clave: "cosmic", nombre: `Skyy Cosmic ${SUFIJO}`, factor: 6, costo: 45000 },
+    { clave: "cosmic", nombre: `Skyy Cosmic ${SUFIJO}`, factor: 12, costo: 90000 },
     { clave: "jungle", nombre: `Skyy Jungle ${SUFIJO}`, factor: 12, costo: 103200 },
   ];
   const productos = {};
@@ -1556,6 +1568,7 @@ let r915 = null;
 let renglon915 = null;
 let antesDeDividir = null;
 let divididaPorMcp = null;
+let siguiente915 = null;
 
 test("#915: preparada la factura, el renglón entra entero, atado a Raspberry por el vínculo exclusivo", async () => {
   r915 = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", datos915));
@@ -1592,6 +1605,84 @@ test("#915: importes que no suman: se rechaza diciendo por cuánto, y no cambia 
   assert.deepEqual(await loQueNoSeTocaAlDividir(), antes);
 });
 
+/** La ruta de dividir, como la llama la hoja de la pantalla. */
+async function dividirPorLaPantalla(cuerpo, metodo = "POST") {
+  const cookie = await entrar(F.uAdmin);
+  const contexto = `erpazul_contexto_activo=${encodeURIComponent(JSON.stringify({ localId: F.dep.id, esDeposito: true }))}`;
+  const res = await dividirRuta[metodo](
+    pedido("/api/compras-proveedor/comprobantes/dividir-renglon", { metodo, headers: { cookie: `${cookie}; ${contexto}` }, cuerpo })
+  );
+  return { status: res.status, datos: await json(res) };
+}
+
+const conciliacionRuta = await import("@/app/api/compras-proveedor/conciliacion/[pedidoId]/route.js");
+
+/** Las filas de Recibir mercadería, como las manda la ruta que lee la pantalla. */
+async function filasDeLaPantalla(pedidoId) {
+  const cookie = await entrar(F.uAdmin);
+  const contexto = `erpazul_contexto_activo=${encodeURIComponent(JSON.stringify({ localId: F.dep.id, esDeposito: true }))}`;
+  const res = await conciliacionRuta.GET(
+    pedido(`/api/compras-proveedor/conciliacion/${pedidoId}`, { headers: { cookie: `${cookie}; ${contexto}` } }),
+    { params: Promise.resolve({ pedidoId: String(pedidoId) }) }
+  );
+  const d = await json(res);
+  assert.equal(res.status, 200, JSON.stringify(d));
+  return (d.grupos ?? []).flatMap((g) => g.filas ?? []);
+}
+
+// ── EL FIXTURE DE LA PANTALLA SALE DE ACÁ, NO SE ESCRIBE A MANO ────────────
+//
+// Los candados de la hoja y de la lista (`components/compras-proveedor/
+// dividirRenglon915.test.mjs`) montan la pantalla con lo que contestan el motor
+// y la ruta de la conciliación en esta corrida. Se juntan acá y, con
+// `REGENERAR_FIXTURE_915=1`, se escriben en `dividirSkyy915.fixture.json`.
+const FIXTURE_915 = {};
+
+test("#915: la vista previa de la hoja no escribe nada y dice si cierra, con el texto del control", async () => {
+  const antes = await loQueNoSeTocaAlDividir();
+  FIXTURE_915.filaDelRenglon = (await filasDeLaPantalla(r915.recepcion.pedidoId)).find((f) => f.lineaId === renglon915.lineaId);
+  assert.ok(FIXTURE_915.filaDelRenglon?.correccionDelPapel, "el renglón sin dividir, con su papel sin confirmar");
+  // Lo que pide la hoja al abrir sobre ese renglón: el producto que tenía, sin unidades todavía.
+  FIXTURE_915.vistaAlAbrir = (
+    await dividirPorLaPantalla({ soloVer: true, lineaId: renglon915.lineaId, partes: [{ productoId: M915.productos.raspberry.baseId, cantidad: 0 }] })
+  ).datos;
+  assert.equal(FIXTURE_915.vistaAlAbrir.renglonDelPapel.cantidadEnUnidades, 84);
+  assert.equal(FIXTURE_915.vistaAlAbrir.renglonDelPapel.precioPorUnidad, 8600);
+  const cierra = await dividirPorLaPantalla({ soloVer: true, lineaId: renglon915.lineaId, partes: SKYY() });
+  FIXTURE_915.vistaQueCierra = cierra.datos;
+  assert.equal(cierra.status, 200, JSON.stringify(cierra.datos));
+  const d = cierra.datos;
+  assert.equal(d.simulacion, true);
+  assert.equal(d.sePuedeGuardar, true);
+  assert.equal(d.suma.cierra, true);
+  assert.deepEqual(d.suma.control, {
+    unidades: { cierra: true, texto: "84 de 84" },
+    importe: { cierra: true, texto: "$722.400,00 de $722.400,00" },
+  });
+  assert.deepEqual(d.partes.map((x) => x.importe), [309600, 309600, 103200]);
+  assert.deepEqual(d.partes.map((x) => x.cantidadEnBultos), [3, 3, 1]);
+  assert.equal(d.filas.length, 3, "una fila de la pantalla por parte");
+  assert.deepEqual(d.filas.map((f) => f.divididaDeId), [renglon915.lineaId, renglon915.lineaId, renglon915.lineaId]);
+  assert.deepEqual(d.filas.map((f) => f.productoBaseId), SKYY().map((p) => p.productoId), "en el orden en que se pidieron");
+
+  const partes = SKYY();
+  partes[2] = { ...partes[2], cantidad: 10 };
+  const noCierra = await dividirPorLaPantalla({ soloVer: true, lineaId: renglon915.lineaId, partes });
+  FIXTURE_915.vistaQueNoCierra = noCierra.datos;
+  assert.equal(noCierra.status, 200, JSON.stringify(noCierra.datos));
+  assert.equal(noCierra.datos.sePuedeGuardar, false);
+  assert.match(noCierra.datos.porque, /faltan 2/);
+  assert.deepEqual(noCierra.datos.suma.control, {
+    unidades: { cierra: false, texto: "Faltan 2 (82 de 84)" },
+    importe: { cierra: false, texto: "Faltan $17.200,00" },
+  });
+  assert.deepEqual(noCierra.datos.partes.map((x) => x.importe), [309600, 309600, 86000], "sin repartir el redondeo");
+  assert.equal(noCierra.datos.filas.length, 3, "las partes se ven aunque no cierre");
+
+  assert.deepEqual(await estadoDeLaRecepcion(r915), antesDeDividir, "la vista previa no escribió nada");
+  assert.deepEqual(await loQueNoSeTocaAlDividir(), antes);
+});
+
 test("#915: 84 a $8.600 → 36 + 36 + 12, cada parte con su factor, $309.600 + $309.600 + $103.200 = $722.400, y el papel sigue cerrando", async () => {
   const antes = await loQueNoSeTocaAlDividir();
   const d = datosDe(
@@ -1605,8 +1696,8 @@ test("#915: 84 a $8.600 → 36 + 36 + 12, cada parte con su factor, $309.600 + $
   const parte = (base) => d.partes.find((x) => x.producto?.productoId === base);
   const esperado = [
     // producto, unidades, bultos, factor, costo por unidad, por bulto, importe
-    [p.raspberry, 36, 6, 6, 8600, 51600, 309600],
-    [p.cosmic, 36, 6, 6, 8600, 51600, 309600],
+    [p.raspberry, 36, 3, 12, 8600, 103200, 309600],
+    [p.cosmic, 36, 3, 12, 8600, 103200, 309600],
     [p.jungle, 12, 1, 12, 8600, 103200, 103200],
   ];
   assert.equal(d.partes.length, 3);
@@ -1623,7 +1714,10 @@ test("#915: 84 a $8.600 → 36 + 36 + 12, cada parte con su factor, $309.600 + $
   // La decisión de precio de siempre: Cosmic viene un 14,7 % más cara que en el ERP.
   assert.ok(parte(p.cosmic.baseId).diferenciaContraElErpPct > 10, JSON.stringify(parte(p.cosmic.baseId)));
   assert.equal(parte(p.raspberry.baseId).diferenciaContraElErpPct, 0);
-  assert.deepEqual(d.suma, { unidades: 84, importe: 722400, contraElRenglon: { unidades: 0, importe: 0 }, cierra: true });
+  assert.deepEqual(d.suma, {
+    unidades: 84, importe: 722400, contraElRenglon: { unidades: 0, importe: 0 }, cierra: true,
+    control: { unidades: { cierra: true, texto: "84 de 84" }, importe: { cierra: true, texto: "$722.400,00 de $722.400,00" } },
+  });
   assert.equal(d.renglonDelPapel.descripcion, "SKYY SABORIZADOS");
   assert.equal(d.renglonDelPapel.codigoProveedor, M915.codigo);
 
@@ -1662,6 +1756,30 @@ test("#915: 84 a $8.600 → 36 + 36 + 12, cada parte con su factor, $309.600 + $
   const surtido = await db.codigoProveedorSurtido.findFirst({ where: { proveedorId: M915.prov.id } });
   assert.deepEqual([...surtido.candidatos].sort(), [p.raspberry.baseId, p.cosmic.baseId, p.jungle.baseId].sort());
   assert.equal((await db.productoCodigoProveedor.findUnique({ where: { id: M915.vinculoId } })).activo, false);
+});
+
+test("#915: lo que mostró la vista previa es lo que muestra la recepción con la división guardada", async () => {
+  const { renglonesDeLaTarjeta } = await import("@/lib/compras-proveedor/tarjetaDeRecepcion.js");
+  const { cargarConciliacion } = await import("@/lib/compras-proveedor/comprobante/conciliacionDelPedido.js");
+  const vista = (await dividirPorLaPantalla({ soloVer: true, lineaId: renglon915.lineaId, partes: SKYY() })).datos;
+  const guardada = await cargarConciliacion(prismaApp, { grupoId: M915.grupo.id, localId: F.dep.id, pedidoId: r915.recepcion.pedidoId });
+  const filas = guardada.grupos
+    .flatMap((g) => g.filas)
+    .filter((f) => f.divididaDeId === renglon915.lineaId)
+    .sort((a, b) => a.lineaId - b.lineaId);
+  assert.equal(filas.length, 3);
+  // La tarjeta de cada parte, dibujada de la vista previa y de lo guardado.
+  const tarjeta = (f) => {
+    const r = renglonesDeLaTarjeta({ ...f, variacionNormalPct: guardada.variacionNormalPct });
+    return { producto: f.productoBaseId, cantidad: r.cantidad, papel: r.papel, erp: r.erp, total: r.total };
+  };
+  assert.deepEqual(vista.filas.map(tarjeta), filas.map(tarjeta));
+  // Y la de ANTES de guardar por primera vez: ahí las partes nuevas todavía no
+  // tenían línea del pedido, y la hoja decía "3 u" sin precio del ERP mientras
+  // la recepción guardada decía "3 PACK x12" y "−14,7 %".
+  assert.deepEqual(FIXTURE_915.vistaQueCierra.filas.map(tarjeta), filas.map(tarjeta), "la vista previa del primer guardado");
+  FIXTURE_915.filasDivididas = (await filasDeLaPantalla(r915.recepcion.pedidoId)).filter((f) => f.divididaDeId === renglon915.lineaId);
+  assert.equal(FIXTURE_915.filasDivididas.length, 3);
 });
 
 test("#915: el MCP y el motor dan lo mismo", async () => {
@@ -1754,6 +1872,27 @@ test("#915: el código queda como surtido y la factura siguiente no lo ata a nin
   assert.equal((await db.productoCodigoProveedor.findUnique({ where: { id: M915.vinculoId } })).activo, false);
   // La línea del pedido de un surtido no existe hasta dividirlo.
   assert.equal(await db.pedidoProveedorDetalle.count({ where: { pedidoId: siguiente.recepcion.pedidoId } }), 0);
+  siguiente915 = siguiente;
+});
+
+test("#915: la recepción con el surtido sin dividir no se confirma, y lo dice", async () => {
+  assert.ok(siguiente915, "corre después de la factura siguiente");
+  const cookie = await entrar(F.uAdmin);
+  const contexto = `erpazul_contexto_activo=${encodeURIComponent(JSON.stringify({ localId: F.dep.id, esDeposito: true }))}`;
+  const pedidoId = siguiente915.recepcion.pedidoId;
+  const res = await recibirRuta.POST(
+    pedido(`/api/compras-proveedor/recibir/${pedidoId}`, { metodo: "POST", headers: { cookie: `${cookie}; ${contexto}` }, cuerpo: { ...CIERRE_SIN_PAGO, recibidos: {} } }),
+    { params: Promise.resolve({ id: String(pedidoId) }) }
+  );
+  const cuerpo = await json(res);
+  assert.equal(res.status, 409, JSON.stringify(cuerpo));
+  assert.deepEqual(cuerpo.surtidosSinDividir.map((r) => r.descripcion), ["SKYY SABORIZADOS"]);
+  assert.match(cuerpo.error, /Dividir renglón/);
+  assert.equal((await db.pedidoProveedor.findUnique({ where: { id: pedidoId } })).estado, "ENVIADO", "no se recibió");
+  const [filaSurtido] = await filasDeLaPantalla(pedidoId);
+  assert.equal(filaSurtido.surtido, true, "la fila de la pantalla sabe que es un surtido");
+  assert.equal(filaSurtido.candidatos.length, 3);
+  FIXTURE_915.filaSurtido = filaSurtido;
 });
 
 test("#915: confirmar por el camino de siempre mete una entrada de stock por parte", async () => {
@@ -1791,6 +1930,34 @@ test("#915: confirmada la recepción, no se puede dividir ni deshacer, y no camb
   assert.equal(deshacer.isError, true);
   assert.match(deshacer.content[0].text, /ya se confirmó/);
   assert.deepEqual(await estadoDeLaRecepcion(r915), antes);
+  FIXTURE_915.filasConfirmadas = (await filasDeLaPantalla(r915.recepcion.pedidoId)).filter((f) => f.divididaDeId != null);
+  // Confirmar no le pone `confirmadoEn` al comprobante: lo que deja la
+  // recepción sin acciones es que la pantalla dibuja `PedidoRecibido` con un
+  // pedido RECIBIDO, no la lista. El candado de la pantalla lo mira con estas filas.
+  assert.equal(FIXTURE_915.filasConfirmadas.length, 3);
+});
+
+test("#915: el fixture de la pantalla es lo que contestaron el motor y la conciliación", async () => {
+  for (const clave of ["filaDelRenglon", "vistaAlAbrir", "vistaQueCierra", "vistaQueNoCierra", "filasDivididas", "filaSurtido", "filasConfirmadas"]) {
+    assert.ok(FIXTURE_915[clave], `falta ${clave}: corrió solo una parte del #915`);
+  }
+  if (process.env.REGENERAR_FIXTURE_915 !== "1") return;
+  const { writeFileSync } = await import("node:fs");
+  const destino = new URL("../../components/compras-proveedor/dividirSkyy915.fixture.json", import.meta.url);
+  writeFileSync(
+    destino,
+    `${JSON.stringify(
+      {
+        _origen:
+          "Recepción #915 (84 SKYY SABORIZADOS a $8.600 → 36 Raspberry, 36 Cosmic, 12 Jungle, cajas x12), " +
+          "armada por scripts/mcp/probarMcpContraBase.mjs contra la base de desarrollo y escrita con REGENERAR_FIXTURE_915=1: " +
+          "lo que contestan la ruta de dividir (soloVer) y la de la conciliación. No se edita a mano.",
+        ...FIXTURE_915,
+      },
+      null,
+      1
+    )}\n`
+  );
 });
 
 // ── SEGURIDAD DEL OAUTH ────────────────────────────────────────────────────

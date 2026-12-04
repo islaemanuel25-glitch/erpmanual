@@ -12,6 +12,7 @@ import { esRenglonDeCambio } from "@/lib/compras-proveedor/comprobante/lector/le
 import { QUE_TRAER_DE_CADA_HOJA } from "@/lib/compras-proveedor/comprobante/fusionarHojas";
 import { RENGLON_VIGENTE } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 import { renglonesSinProductoDelMcp } from "@/lib/compras-proveedor/comprobante/lecturaDesdeDatos";
+import { renglonesDeSurtidoSinDividir } from "@/lib/compras-proveedor/comprobante/surtido";
 import { conElVeredictoDeHoy } from "@/lib/compras-proveedor/comprobante/lecturaGuardada";
 import {
   detallesQueSoloTraenCambios,
@@ -538,6 +539,29 @@ export async function POST(req, { params }) {
     // sin producto acá sería mercadería pagada que no entra al stock
     // (`renglonesSinProductoDelMcp`). Se vincula o se crea en la recepción, o
     // se marca que no vino.
+    // ── NI CON UN SURTIDO SIN DIVIDIR, VENGA DE DONDE VENGA EL PAPEL ───────
+    //
+    // "Skyy saborizados" no es ninguna variedad: hasta que se divide no tiene
+    // a qué producto entrar (`renglonesDeSurtidoSinDividir`). Va antes que el
+    // de arriba porque dice qué hacer con ese renglón: dividirlo, no vincularlo.
+    const surtidosDelProveedor = pedido.proveedorId
+      ? await prisma.codigoProveedorSurtido.findMany({
+          where: { grupoId, proveedorId: pedido.proveedorId },
+          select: { id: true, codigoInterno: true, descripcionNormalizada: true },
+        })
+      : [];
+    const surtidosSinDividir = renglonesDeSurtidoSinDividir({ facturas: facturasGuardadas, surtidos: surtidosDelProveedor });
+    if (surtidosSinDividir.length) {
+      const nombres = surtidosSinDividir.map((r) => `${r.orden}. ${r.descripcion ?? "sin descripción"}`).join("; ");
+      const texto =
+        `${surtidosSinDividir.length === 1 ? "Un renglón trae" : `${surtidosSinDividir.length} renglones traen`} varios productos juntos: ${nombres}. ` +
+        "Tocá «Dividir renglón» y repartilo entre los productos que llegaron antes de confirmar.";
+      return NextResponse.json(
+        { ok: false, error: texto, queHacer: texto, surtidosSinDividir },
+        { status: 409 }
+      );
+    }
+
     const sinProductoDelMcp = renglonesSinProductoDelMcp(facturasGuardadas);
     if (sinProductoDelMcp.length) {
       const nombres = sinProductoDelMcp.map((r) => `${r.orden}. ${r.descripcion ?? "sin descripción"}`).join("; ");
