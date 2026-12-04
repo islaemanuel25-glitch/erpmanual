@@ -16,24 +16,21 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **118 migraciones**, la última
-`20261204130000_comprobante_huella`. Falta **una**, que se aplica **ANTES de
-levantar la imagen nueva**:
-
-- `20261204140000_renglon_dividido_y_surtido` (2026-12-04) — de esquema y
-  aditiva. Tres columnas nulas en `ComprobanteLinea`: `divididoEn`
-  (TIMESTAMP), `divididaDeId` (INTEGER, con su índice) y `renglonOriginal`
-  (JSONB); y la tabla nueva `CodigoProveedorSurtido` con su índice único
-  `(grupoId, proveedorId, codigoInterno)` y el de `creadoPorLineaId`. No toca
-  ninguna fila existente. Es para dividir un renglón de la recepción en varias
-  variedades (recepción #915 Colombres) y anotar el código como surtido. La
-  imagen nueva lee esas columnas en la conciliación, la siembra y el cierre:
-  sin la migración aplicada, Recibir mercadería se cae. Con la migración y la
-  imagen vieja no pasa nada: la vieja no las nombra.
+Producción está en **119 migraciones**, la última
+`20261204140000_renglon_dividido_y_surtido`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261204140000_renglon_dividido_y_surtido` —de esquema y aditiva: tres
+columnas nulas en `ComprobanteLinea` (`divididoEn`, `divididaDeId` con su
+índice, `renglonOriginal`) y la tabla nueva `CodigoProveedorSurtido` con sus
+índices, para dividir un renglón de la recepción en variedades— se aplicó con
+el despliegue de `6833421d` (2026-12-04 14:06 UTC), ANTES de levantar la imagen
+nueva. El clasificador la dio aditiva y salió con 0, sin autorización manual.
+El contenedor informó las **119** del árbol e imprimió "Applying migration"; las
+columnas y la tabla existen y la migración figura terminada y sin revertir.
 
 `20261204130000_comprobante_huella` —de esquema y aditiva: la columna nula
 `ComprobanteProveedor.huella` (TEXT) y su índice `(grupoId, proveedorId,
