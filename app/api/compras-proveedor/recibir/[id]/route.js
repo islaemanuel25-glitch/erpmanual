@@ -552,9 +552,9 @@ export async function POST(req, { params }) {
       : [];
     const surtidosSinDividir = renglonesDeSurtidoSinDividir({ facturas: facturasGuardadas, surtidos: surtidosDelProveedor });
     if (surtidosSinDividir.length) {
-      const nombres = surtidosSinDividir.map((r) => `${r.orden}. ${r.descripcion ?? "sin descripción"}`).join("; ");
+      const nombres = surtidosSinDividir.map((r) => `«${r.descripcion ?? "sin descripción"}»`).join(", ");
       const texto =
-        `${surtidosSinDividir.length === 1 ? "Un renglón trae" : `${surtidosSinDividir.length} renglones traen`} varios productos juntos: ${nombres}. ` +
+        `En la factura, ${nombres} ${surtidosSinDividir.length === 1 ? "trae" : "traen"} varios productos juntos. ` +
         "Tocá «Dividir renglón» y repartilo entre los productos que llegaron antes de confirmar.";
       return NextResponse.json(
         { ok: false, error: texto, queHacer: texto, surtidosSinDividir },

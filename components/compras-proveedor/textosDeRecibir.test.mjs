@@ -64,13 +64,28 @@ export function textosDe(fuente) {
 
 const PROHIBIDAS = /(^|[^a-záéíóúñ])(l[ií]neas?|rengl[oó]n|renglones)([^a-záéíóúñ]|$)/i;
 
+// La única excepción: el NOMBRE de una acción que Emanuel eligió con esa
+// palabra. "Dividir renglón" lo pidió así el 2026-12-04 (la pantalla de dividir
+// un renglón de surtido), y un mensaje que manda a tocar ese botón tiene que
+// nombrarlo como se lee en la pantalla. Se saca el nombre entero, no la
+// palabra: "el renglón" suelto sigue prohibido en el mismo texto.
+const NOMBRES_DE_ACCIONES = [/dividir rengl[oó]n/gi];
+
+export const diceLoProhibido = (t) => PROHIBIDAS.test(NOMBRES_DE_ACCIONES.reduce((s, re) => s.replace(re, ""), t));
+
 test("NINGÚN TEXTO DE LA PANTALLA DE RECIBIR DICE «LÍNEA» NI «RENGLÓN»", () => {
   const encontrados = [];
   for (const rel of ARCHIVOS) {
     const fuente = fs.readFileSync(path.join(RAIZ, rel), "utf8");
-    for (const t of textosDe(fuente)) if (PROHIBIDAS.test(t)) encontrados.push(`${rel}: ${t.trim()}`);
+    for (const t of textosDe(fuente)) if (diceLoProhibido(t)) encontrados.push(`${rel}: ${t.trim()}`);
   }
   assert.deepEqual(encontrados, []);
+});
+
+test("CONTRAPRUEBA: el nombre de la acción pasa, la palabra suelta en el mismo texto no", () => {
+  assert.equal(diceLoProhibido("Tocá «Dividir renglón» y repartilo."), false);
+  assert.equal(diceLoProhibido("Tocá «Dividir renglón» y repartí el renglón."), true);
+  assert.equal(diceLoProhibido("Un renglón trae varios productos"), true);
 });
 
 test("CONTRAPRUEBA: el lector de textos encuentra la palabra en un texto y no en un comentario", () => {

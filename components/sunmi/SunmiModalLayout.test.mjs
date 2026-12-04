@@ -625,6 +625,11 @@ test("LOS FORMULARIOS NO SE CIERRAN AL TOCAR EL VELO, Y LOS DEMÁS SÍ", () => {
     // al costado pierde las tres. Mismo criterio que la ficha de recepción de
     // una transferencia, que es de donde salió la composición.
     "components/compras-proveedor/HojaCorregirLinea.jsx": true,
+    // La hoja de dividir un renglón de la factura: adentro están las partes
+    // elegidas, una por una, con las unidades de cada una repartidas hasta que
+    // cierran contra el papel. Cerrarla de un toque al costado pierde el reparto
+    // entero, que es justamente lo trabajoso de la hoja.
+    "components/compras-proveedor/HojaDividirRenglon.jsx": true,
     // La hoja de cerrar la recepción: adentro hay una respuesta POR LÍNEA sobre
     // las que ningún comprobante trajo —llegó o no llegó—, y cada una decide si
     // esa mercadería entra al stock. Cerrarla de un toque al costado pierde
