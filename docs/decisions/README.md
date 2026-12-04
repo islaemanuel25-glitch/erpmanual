@@ -39,7 +39,8 @@ haya sido deliberado.
 | [DEC-0008](DEC-0008-imagenes-de-comprobantes-no-se-respaldan.md) | Las imágenes de comprobantes viven siete días y NO se respaldan | Vigente |
 | [DEC-0012](DEC-0012-caja-por-operador.md) | La caja es del operador, no de la cuenta ERP | Vigente |
 | [DEC-0013](DEC-0013-frontera-azul-chat.md) | Azul Chat entra por una frontera propia, cerrada y de solo lectura | Vigente (sin ruta) |
-| [DEC-0014](DEC-0014-servidor-mcp-de-solo-lectura.md) | El chat del cliente entra por un servidor MCP con OAuth propio, y cada herramienta corre la ruta existente | Vigente (sin desplegar) |
+| [DEC-0014](DEC-0014-servidor-mcp-de-solo-lectura.md) | El chat del cliente entra por un servidor MCP con OAuth propio, y cada herramienta corre la ruta existente | Vigente (en producción desde `66112113`) |
+| [DEC-0015](DEC-0015-mcp-con-escritura.md) | El MCP escribe por las mismas rutas que la pantalla, con un alcance aparte y dos pasos para lo masivo | Vigente (sin desplegar) |
 
 ⚠️ **El número 0006 está usado dos veces.** No se renumeró acá porque los dos
 archivos ya están referenciados desde otros documentos y desde commits; queda

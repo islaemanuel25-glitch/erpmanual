@@ -1,8 +1,9 @@
 # DEC-0014 — El chat del cliente entra al ERP por un servidor MCP con OAuth propio, y cada herramienta corre la ruta existente
 
 **Fecha:** 2026-12-04
-**Estado:** Vigente, en la rama `mcp-erp`, SIN DESPLEGAR. Apagado por defecto
-(`MCP_HABILITADO`). Primera tanda: solo lectura.
+**Estado:** Vigente, en producción desde `66112113` (`MCP_HABILITADO`).
+Primera tanda: solo lectura. La escritura es
+[DEC-0015](DEC-0015-mcp-con-escritura.md).
 **Alcance:** cómo la cuenta de ChatGPT o de Claude de cada cliente consulta su
 ERP.
 
