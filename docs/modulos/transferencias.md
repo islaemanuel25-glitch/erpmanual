@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-03 23:36
+**Última actualización:** 2026-12-04 02:20
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,7 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-04: feat: el MCP escribe, por las mismas rutas que la pantalla
 - 2026-12-03: feat: servidor MCP de solo lectura con OAuth propio, apagado por defecto
 - 2026-12-03: feat: ninguna llamada a Gemini sale sin registrarse, y cada una guarda su costo
 - 2026-12-03: fix: declarar la migración de las ventas corregidas en los censos y en pendientes

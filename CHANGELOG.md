@@ -1,5 +1,14 @@
 # Changelog
 
+## [2026-12-04] - Actualización: transferencias, auditoria, reportes-ventas, productos
+
+### Modificado
+- **transferencias**: feat: el MCP escribe, por las mismas rutas que la pantalla
+- **auditoria**: feat: el MCP escribe, por las mismas rutas que la pantalla
+- **reportes-ventas**: feat: reportes de ventas filtran por franja horaria y operario
+- **productos**: refactor: el armado del formulario de producto pasa a una función compartida
+
+
 ## [2026-12-03] - Actualización: reportes-ventas, stock, transferencias, proveedores, locales, pos-transferencias, pos-ventas, usuarios, productos
 
 ### Modificado

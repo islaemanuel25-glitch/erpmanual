@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-02 17:02
+**Última actualización:** 2026-12-04 02:20
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-04: refactor: el armado del formulario de producto pasa a una función compartida
 - 2026-12-02: Revert "feat(kit): SunmiSection plegable y la forma "bloque" de la foto del producto"
 - 2026-12-02: Revert "feat: la ficha de producto (alta y edición) tiene su forma celular — SIN VERIFICAR EN PANTALLA"
 - 2026-12-02: feat: la ficha de producto (alta y edición) tiene su forma celular — SIN VERIFICAR EN PANTALLA
