@@ -16,23 +16,21 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **120 migraciones**, la última
-`20261204160000_pedido_desde_el_chat`. Falta **una**, y va ANTES de levantar la
-imagen nueva:
-
-- `20261204221630_venta_en_espera` —de esquema y aditiva: dos tablas nuevas que
-  nacen vacías, `VentaEnEspera` (índices `(localId, creadoEn)` y
-  `(localId, huella, creadoEn)`) y `VentaEnEsperaRenglon` (índice por venta y
-  clave foránea a `VentaEnEspera` con borrado en cascada). No tiene claves
-  foráneas a ninguna tabla existente ni toca una fila o columna. Es la venta en
-  espera del POS que crea la herramienta MCP `armar_carrito_pos`; la imagen
-  nueva la lee al abrir el POS, así que sin la migración el chip de la barra
-  falla en silencio y la herramienta contesta error. Con ella, el árbol queda en
-  **121**.
+Producción está en **121 migraciones**, la última
+`20261204221630_venta_en_espera`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261204221630_venta_en_espera` —de esquema y aditiva: las tablas nuevas
+`VentaEnEspera` y `VentaEnEsperaRenglon`, con sus índices y la clave foránea
+entre ellas, para la venta en espera del POS que arma la herramienta MCP
+`armar_carrito_pos`— se aplicó con el despliegue de `a49b154f` (2026-12-04
+23:00 UTC), ANTES de levantar la imagen nueva. El clasificador la dio aditiva y
+salió con 0, sin autorización manual. El contenedor informó las **121** del
+árbol e imprimió "Applying migration"; las dos tablas existen (vacías) y la
+migración figura terminada y sin revertir.
 
 `20261204160000_pedido_desde_el_chat` —de esquema y aditiva: las tablas nuevas
 `PosTransferenciaPorAceptar` y `PedidoRenglonDelChat`, con sus índices y claves
