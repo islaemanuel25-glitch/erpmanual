@@ -27,6 +27,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 
 process.env.MCP_HABILITADO = "1";
+process.env.MCP_ESCRITURA = "1";
 // La firma de la sesión. Si el operador no puso una, se usa una de esta corrida:
 // la base es descartable y la clave no sale de este proceso.
 process.env.AUTH_SECRET ||= randomBytes(32).toString("hex");
@@ -54,7 +55,10 @@ const rutas = {
   transferenciasListar: await import("@/app/api/transferencias/listar/route.js"),
   tablero: await import("@/app/api/finanzas/tablero/route.js"),
   bitacora: await import("@/app/api/auditoria/listar/route.js"),
+  productoCrear: await import("@/app/api/productos/crear/route.js"),
+  productoEditar: await import("@/app/api/productos/editar/[id]/route.js"),
 };
+const ficha = await import("@/lib/productos/formularioDeProducto.js");
 const { crearCodigo, emitirTokens, buscarCliente } = await import("@/lib/mcp/oauthServidor.js");
 const { acotar } = await import("@/lib/mcp/resultado.js");
 const prismaApp = (await import("@/lib/prisma.js")).default;
@@ -124,15 +128,79 @@ async function sembrar() {
     grupoId: grupoB.id, creadoEnLocalId: b1.id, nombre: `Fideo MCP ${SUFIJO}`, codigo: `779${SUFIJO}03`,
     en: [[b1.id, 9]],
   });
-  return { dep, a1, a2, b1, uA1, uB1, uSoloPos, uDep, uAdmin, pDep, pA1, pB };
+  // ── PARA LA ESCRITURA ──────────────────────────────────────────────────
+  const rolEditor = await db.rol.create({
+    data: {
+      nombre: `MCP editor ${SUFIJO}`,
+      permisos: ["productos.ver", "productos.crear", "productos.editar", "compras.ver", "compras.crear", "reportes.ver", "pos.usar"],
+    },
+  });
+  const uEditorA1 = await usuario("editor-a1", rolEditor.id, a1.id);
+  const uEditorDep = await usuario("editor-deposito", rolEditor.id, dep.id);
+  const prov = await db.proveedor.create({ data: { nombre: `Proveedor MCP ${SUFIJO}`, creadoEnLocalId: dep.id } });
+  // Productos del depósito, de este proveedor y con margen: los "gemelos" se
+  // cambian uno por el MCP y otro como la pantalla, y se comparan.
+  const delProveedor = async (nombre, codigo, extra = {}) => {
+    const base = await db.productoBase.create({
+      data: {
+        grupoId: grupoA.id, creadoEnLocalId: dep.id, nombre, codigo_barra: codigo, precio_costo: 100, precio_venta: 150,
+        margen: 50, redondeo_100: false, unidad_medida: "unidad", proveedor_id: prov.id, ...extra,
+      },
+    });
+    for (const localId of [dep.id, a1.id, a2.id]) {
+      const pl = await db.productoLocal.create({ data: { localId, baseId: base.id, precio_costo: 100, precio_venta: 150 } });
+      await db.stockLocal.create({ data: { localId, productoId: pl.id, cantidad: 10 } });
+    }
+    return base;
+  };
+  const gemeloMcp = await delProveedor(`Gemelo chat ${SUFIJO}`, `780${SUFIJO}01`);
+  const gemeloPantalla = await delProveedor(`Gemelo pantalla ${SUFIJO}`, `780${SUFIJO}02`);
+  const masivo1 = await delProveedor(`Masivo uno ${SUFIJO}`, `780${SUFIJO}03`);
+  const masivo2 = await delProveedor(`Masivo dos ${SUFIJO}`, `780${SUFIJO}04`);
+  // Para el pedido: uno con código interno del proveedor y otro cuyo código de
+  // barras termina en "4321", que NO tiene que machear por terminación.
+  const conCodigo = await delProveedor(`Aceite chat ${SUFIJO}`, `781${SUFIJO}01`);
+  await db.productoCodigoProveedor.create({
+    data: { grupoId: grupoA.id, productoBaseId: conCodigo.id, proveedorId: prov.id, codigoInterno: `PRV${SUFIJO}`, descripcionProveedor: "ACEITE 900" },
+  });
+  const conBarras = await delProveedor(`Arroz chat ${SUFIJO}`, `7790000${SUFIJO.slice(0, 2)}4321`);
+
+  // ── PARA LAS VENTAS: dos operarios, una caja y tres ventas en a1 ─────────
+  const op1 = await db.operadorLocal.create({ data: { nombre: `Juan ${SUFIJO}`, pinHash: "x", localId: a1.id } });
+  const op2 = await db.operadorLocal.create({ data: { nombre: `Ana ${SUFIJO}`, pinHash: "x", localId: a1.id } });
+  const turno = await db.turno.create({ data: { localId: a1.id, vendedorId: uA1.id, operadorId: op1.id, montoInicial: 0, apertura: new Date("2026-12-02T12:00:00Z") } });
+  const numeroBase = 900000 + randomBytes(2).readUInt16BE(0) * 10;
+  // Con la forma que deja el POS en una venta en efectivo: neto igual al total,
+  // costo y ganancia calculados, y su pago. Sin eso el resumen suma ceros.
+  const venta = (n, fechaUtc, operadorId, total) =>
+    db.venta.create({
+      data: {
+        localId: a1.id, vendedorId: uA1.id, numero: numeroBase + n, subtotal: total, total, formaPago: "efectivo",
+        fecha: new Date(fechaUtc), operadorId, turnoId: turno.id,
+        netoRecibido: total, costoTotal: total * 0.6, gananciaBruta: total * 0.4, gananciaNeta: total * 0.4,
+        pagos: { create: [{ medio: "EFECTIVO", monto: total, comision: 0, neto: total }] },
+      },
+    });
+  // 10:00, 15:00 y 16:30 hora de Argentina (UTC-3).
+  await venta(1, "2026-12-02T13:00:00Z", op1.id, 1000);
+  await venta(2, "2026-12-02T18:00:00Z", op1.id, 2000);
+  await venta(3, "2026-12-02T19:30:00Z", op2.id, 4000);
+
+  return {
+    dep, a1, a2, b1, uA1, uB1, uSoloPos, uDep, uAdmin, pDep, pA1, pB,
+    uEditorA1, uEditorDep, prov, gemeloMcp, gemeloPantalla, masivo1, masivo2, conCodigo, conBarras, op1, op2, turno,
+  };
 }
 
 const F = await sembrar();
 
 // ── AYUDANTES ──────────────────────────────────────────────────────────────
 
+// Cada pedido sale de una IP distinta, salvo que la prueba fije una: el límite
+// de pedidos del OAuth es por IP, y esta prueba registra decenas de clientes.
+const ipAlAzar = () => `10.${randomBytes(1)[0]}.${randomBytes(1)[0]}.${randomBytes(1)[0]}`;
 const pedido = (ruta, { metodo = "GET", headers = {}, cuerpo, form } = {}) => {
-  const h = { ...headers };
+  const h = { "x-forwarded-for": ipAlAzar(), ...headers };
   let body;
   if (form) {
     h["content-type"] = "application/x-www-form-urlencoded";
@@ -201,11 +269,11 @@ const canjear = (cliente, form) =>
   rutas.token.POST(pedido("/api/oauth/token", { metodo: "POST", form: { client_id: cliente.client_id, ...form } }));
 
 /** El circuito completo para un usuario: login, autorización y canje. */
-async function conectar(usuario) {
+async function conectar(usuario, { escritura = false } = {}) {
   const cliente = await registrarCliente();
   const cookie = await entrar(usuario);
   const { verificador, desafio } = pkce();
-  const code = await pedirCodigo(cookie, cliente, desafio);
+  const code = await pedirCodigo(cookie, cliente, desafio, escritura ? { scope: "erp:escritura" } : {});
   const res = await canjear(cliente, { grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: verificador });
   assert.equal(res.status, 200);
   return { cliente, cookie, tokens: await json(res) };
@@ -248,6 +316,11 @@ const cB1 = await conectar(F.uB1);
 const cSoloPos = await conectar(F.uSoloPos);
 const cDep = await conectar(F.uDep);
 const cAdmin = await conectar(F.uAdmin);
+// Las de escritura: autorizadas con erp:escritura.
+const eAdmin = await conectar(F.uAdmin, { escritura: true });
+const eA1 = await conectar(F.uA1, { escritura: true });
+const eEditorA1 = await conectar(F.uEditorA1, { escritura: true });
+const eEditorDep = await conectar(F.uEditorDep, { escritura: true });
 
 // ── OAUTH ──────────────────────────────────────────────────────────────────
 
@@ -419,7 +492,7 @@ test("desactivar al usuario le corta el MCP", async () => {
 
 // ── MCP ────────────────────────────────────────────────────────────────────
 
-test("tools/list: las nueve herramientas, todas marcadas de solo lectura", async () => {
+test("tools/list con un token de lectura: las nueve herramientas, todas marcadas de solo lectura", async () => {
   const r = await mcp(cA1.tokens.access_token, "tools/list");
   const nombres = r.cuerpo.result.tools.map((t) => t.name).sort();
   assert.deepEqual(nombres, [
@@ -500,18 +573,23 @@ test("cada herramienta devuelve lo mismo que su ruta, para el encargado del loca
   const t = cA1.tokens.access_token;
   const c = cA1.cookie;
   igualQueLaRuta(await herramienta(t, "listar_ubicaciones"), await directo(rutas.localesOpciones.GET, "/api/locales/opciones", c));
+  // Buscar y ver producto CON su local son la ruta tal cual; sin local
+  // recorren las ubicaciones y se prueban aparte.
+  const a1 = F.a1.id;
   igualQueLaRuta(
-    await herramienta(t, "buscar_productos", { texto: `MCP ${SUFIJO}` }),
-    await directo(rutas.buscarProducto.GET, `/api/pos-ventas/buscar-producto?q=${encodeURIComponent(`MCP ${SUFIJO}`)}`, c)
+    await herramienta(t, "buscar_productos", { texto: `MCP ${SUFIJO}`, localId: a1 }),
+    await directo(rutas.buscarProducto.GET, `/api/pos-ventas/buscar-producto?q=${encodeURIComponent(`MCP ${SUFIJO}`)}&localId=${a1}`, c, a1)
   );
   igualQueLaRuta(
-    await herramienta(t, "ver_producto", { productoId: F.pDep.id }),
-    await directo(rutas.productoObtener.GET, `/api/productos/obtener?id=${F.pDep.id}`, c)
+    await herramienta(t, "ver_producto", { productoId: F.pDep.id, localId: a1 }),
+    await directo(rutas.productoObtener.GET, `/api/productos/obtener?id=${F.pDep.id}&localId=${a1}`, c, a1)
   );
   igualQueLaRuta(await herramienta(t, "consultar_stock", { texto: "MCP" }), await directo(rutas.stockListar.GET, "/api/stock_locales/listar?q=MCP", c));
 
+  // El resumen se pide con el desglose por operario: es la misma ruta con un
+  // parámetro opcional, y sin él contesta lo de siempre.
   const v = datosDe(await herramienta(t, "consultar_ventas", { desde: "2026-12-01", hasta: "2026-12-03" }));
-  const g = await directo(rutas.ventasGeneral.GET, "/api/reportes-ventas/general?fechaDesde=2026-12-01&fechaHasta=2026-12-03", c);
+  const g = await directo(rutas.ventasGeneral.GET, "/api/reportes-ventas/general?fechaDesde=2026-12-01&fechaHasta=2026-12-03&desglose=operario", c);
   const l = await directo(rutas.ventasListado.GET, "/api/reportes-ventas/listado?fechaDesde=2026-12-01&fechaHasta=2026-12-03", c);
   assert.deepEqual(v.totales, acotar(g.datos).datos);
   assert.deepEqual(v.listado, acotar(l.datos).datos);
@@ -587,6 +665,381 @@ test("las herramientas no escriben en las tablas del ERP", async () => {
     await herramienta(t, nombre, args);
   }
   assert.deepEqual(await contar(), antes);
+});
+
+// ── LECTURA SIN LOCAL ──────────────────────────────────────────────────────
+
+test("ver_producto sin local: el administrador recibe el costo y el precio de cada ubicación", async () => {
+  await db.productoLocal.updateMany({ where: { baseId: F.pDep.id, localId: F.a2.id }, data: { precio_venta: 175 } });
+  const d = datosDe(await herramienta(cAdmin.tokens.access_token, "ver_producto", { productoId: F.pDep.id }));
+  assert.equal(d.producto.nombre, `Yerba MCP ${SUFIJO}`);
+  const porLocal = Object.fromEntries(d.ubicaciones.map((u) => [u.localId, u]));
+  for (const id of [F.dep.id, F.a1.id, F.a2.id]) assert.ok(porLocal[id], `falta la ubicación ${id}`);
+  assert.equal(Number(porLocal[F.a2.id].precioVenta), 175);
+  assert.equal(Number(porLocal[F.a1.id].precioVenta), 150);
+  // Cada ubicación dice lo mismo que la ruta llamada en ese local.
+  const directa = await directo(rutas.productoObtener.GET, `/api/productos/obtener?id=${F.pDep.id}&localId=${F.a2.id}`, cAdmin.cookie, F.a2.id);
+  assert.equal(porLocal[F.a2.id].precioVenta, directa.datos.item.precioVenta);
+  assert.ok(!d.ubicaciones.some((u) => u.localId === F.b1.id), "no aparece la otra empresa");
+});
+
+test("buscar_productos sin local: junta por producto el precio y el stock de cada ubicación", async () => {
+  const d = datosDe(await herramienta(cAdmin.tokens.access_token, "buscar_productos", { texto: `Yerba MCP ${SUFIJO}` }));
+  assert.equal(d.items.length, 1);
+  const ubic = Object.fromEntries(d.items[0].ubicaciones.map((u) => [u.localId, u]));
+  assert.equal(Number(ubic[F.dep.id].stock), 40);
+  assert.equal(Number(ubic[F.a1.id].stock), 7);
+  assert.equal(Number(ubic[F.a2.id].stock), 3);
+  assert.ok(ubic[F.a1.id].precioCosto !== undefined);
+});
+
+// ── VENTAS: OPERARIO, HORARIO Y TOTALES ────────────────────────────────────
+
+test("ventas: cada venta trae su operario, y el resumen totaliza por operario y por turno", async () => {
+  const d = datosDe(await herramienta(cA1.tokens.access_token, "consultar_ventas", { desde: "2026-12-02", hasta: "2026-12-02" }));
+  const nuestras = d.listado.ventas.filter((v) => v.operador && [F.op1.id, F.op2.id].includes(v.operador.id));
+  assert.equal(nuestras.length, 3);
+  assert.ok(nuestras.every((v) => v.turnoId === F.turno.id));
+  const juan = d.totales.porOperador.find((o) => o.operadorId === F.op1.id);
+  const ana = d.totales.porOperador.find((o) => o.operadorId === F.op2.id);
+  assert.equal(juan.operador, `Juan ${SUFIJO}`);
+  assert.equal(juan.cantidadVentas, 2);
+  assert.equal(Number(juan.totalNeto), 3000);
+  assert.equal(ana.cantidadVentas, 1);
+  assert.equal(Number(ana.totalNeto), 4000);
+  const turno = d.totales.porTurno.find((t) => t.turnoId === F.turno.id);
+  assert.equal(turno.cantidadVentas, 3);
+  assert.equal(turno.operador, `Juan ${SUFIJO}`);
+});
+
+test("ventas: la franja horaria es de cada día en hora de Argentina, y el hasta no se incluye", async () => {
+  const t = cA1.tokens.access_token;
+  // La base es compartida entre corridas: se cuentan solo las ventas de los
+  // operarios de ésta.
+  const nuestras = (d) =>
+    Object.fromEntries(d.totales.porOperador.filter((o) => [F.op1.id, F.op2.id].includes(o.operadorId)).map((o) => [o.operadorId, o.cantidadVentas]));
+  const tarde = datosDe(await herramienta(t, "consultar_ventas", { desde: "2026-12-02", hasta: "2026-12-02", horaDesde: "14:00", horaHasta: "18:00" }));
+  assert.deepEqual(nuestras(tarde), { [F.op1.id]: 1, [F.op2.id]: 1 });
+  const totalesTarde = tarde.listado.ventas.filter((v) => [F.op1.id, F.op2.id].includes(v.operador?.id)).map((v) => Number(v.total));
+  assert.deepEqual(totalesTarde.sort((a, b) => a - b), [2000, 4000]);
+  const hastaLas15 = datosDe(await herramienta(t, "consultar_ventas", { desde: "2026-12-02", hasta: "2026-12-02", horaDesde: "10:00", horaHasta: "15:00" }));
+  assert.deepEqual(nuestras(hastaLas15), { [F.op1.id]: 1 }, "la de las 15:00 en punto no entra en 10–15");
+  const deNoche = datosDe(await herramienta(t, "consultar_ventas", { desde: "2026-12-02", hasta: "2026-12-02", horaDesde: "16:00", horaHasta: "02:00" }));
+  assert.deepEqual(nuestras(deNoche), { [F.op2.id]: 1 });
+  const mala = await herramienta(t, "consultar_ventas", { desde: "2026-12-02", hasta: "2026-12-02", horaDesde: "25:00" });
+  assert.equal(mala.isError, true);
+});
+
+test("ventas: filtro por operario", async () => {
+  const d = datosDe(await herramienta(cA1.tokens.access_token, "consultar_ventas", { desde: "2026-12-02", hasta: "2026-12-02", operadorId: F.op1.id }));
+  assert.equal(d.totales.resumen.cantidadVentas, 2);
+  assert.ok(d.listado.ventas.every((v) => v.operador?.id === F.op1.id));
+  assert.deepEqual(d.totales.porOperador.map((o) => o.operadorId), [F.op1.id]);
+});
+
+test("ventas: sin los parámetros nuevos, las rutas contestan lo mismo que antes", async () => {
+  const sin = await directo(rutas.ventasGeneral.GET, "/api/reportes-ventas/general?fechaDesde=2026-12-02&fechaHasta=2026-12-02", cA1.cookie);
+  assert.equal(sin.status, 200);
+  assert.equal(sin.datos.porOperador, undefined);
+  assert.equal(sin.datos.porTurno, undefined);
+});
+
+// ── ESCRITURA: QUIÉN PUEDE ─────────────────────────────────────────────────
+
+const DE_ESCRITURA = [
+  "actualizar_costos_masivo", "actualizar_precios_masivo", "cambiar_costo", "cambiar_precio_venta",
+  "crear_pedido_proveedor", "crear_producto", "editar_producto",
+];
+
+test("tools/list con un token de escritura: las de lectura y las siete de escritura, que no son de solo lectura", async () => {
+  const r = await mcp(eAdmin.tokens.access_token, "tools/list");
+  const tools = r.cuerpo.result.tools;
+  assert.equal(tools.length, 16);
+  for (const nombre of DE_ESCRITURA) {
+    const t = tools.find((x) => x.name === nombre);
+    assert.ok(t, nombre);
+    assert.equal(t.annotations.readOnlyHint, false, nombre);
+  }
+  assert.equal(tools.find((x) => x.name === "cambiar_costo").annotations.destructiveHint, true);
+  assert.equal(tools.find((x) => x.name === "crear_producto").annotations.destructiveHint, false);
+});
+
+test("un token de lectura no puede escribir: las herramientas no existen para él", async () => {
+  const r = await mcp(cAdmin.tokens.access_token, "tools/call", { name: "cambiar_costo", arguments: { productoId: F.gemeloMcp.id, precioCosto: 1, localId: F.dep.id } });
+  assert.ok(r.cuerpo.result?.isError || r.cuerpo.error, JSON.stringify(r.cuerpo));
+  const base = await db.productoBase.findUnique({ where: { id: F.gemeloMcp.id } });
+  assert.equal(Number(base.precio_costo), 100);
+});
+
+test("un token de escritura sin el permiso del ERP no puede escribir, y dice qué permiso falta", async () => {
+  const r = await herramienta(eA1.tokens.access_token, "cambiar_costo", { productoId: F.pA1.id, precioCosto: 1 });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /productos\.editar/);
+  const base = await db.productoBase.findUnique({ where: { id: F.pA1.id } });
+  assert.equal(Number(base.precio_costo), 100);
+});
+
+test("aislamiento en la escritura: ni otra empresa, ni un local ajeno, ni el costo del depósito desde un local", async () => {
+  const t = eEditorA1.tokens.access_token;
+  const otraEmpresa = await herramienta(t, "cambiar_precio_venta", { productoId: F.pB.id, precioVenta: 1 });
+  assert.equal(otraEmpresa.isError, true);
+  const localAjeno = await herramienta(t, "cambiar_precio_venta", { productoId: F.pDep.id, precioVenta: 1, localId: F.a2.id });
+  assert.equal(localAjeno.isError, true);
+  const costoDelDeposito = await herramienta(t, "cambiar_costo", { productoId: F.pDep.id, precioCosto: 1 });
+  assert.equal(costoDelDeposito.isError, true);
+  assert.match(costoDelDeposito.content[0].text, /depósito/);
+  assert.equal(Number((await db.productoBase.findUnique({ where: { id: F.pB.id } })).precio_venta), 150);
+  assert.equal(Number((await db.productoBase.findUnique({ where: { id: F.pDep.id } })).precio_costo), 100);
+  const pl = await db.productoLocal.findFirst({ where: { baseId: F.pDep.id, localId: F.a2.id } });
+  assert.notEqual(Number(pl.precio_venta), 1);
+});
+
+// ── ESCRITURA: IGUAL QUE LA PANTALLA ───────────────────────────────────────
+
+/** La ficha de un producto en la base, sin lo que lo identifica, para comparar dos. */
+async function estadoDe(baseId) {
+  const base = await db.productoBase.findUnique({ where: { id: baseId } });
+  const locales = await db.productoLocal.findMany({ where: { baseId }, orderBy: { localId: "asc" } });
+  const limpiar = (fila) => {
+    const out = {};
+    for (const [k, v] of Object.entries(fila)) {
+      if (["id", "baseId", "nombre", "codigo_barra", "createdAt", "updatedAt"].includes(k) || v instanceof Date) continue;
+      out[k] = v === null || v === undefined ? null : String(v);
+    }
+    return out;
+  };
+  return { base: limpiar(base), locales: locales.map(limpiar) };
+}
+
+/** Lo que hace la pantalla de editar: obtener, cambiar en el formulario, guardar. */
+async function comoLaPantalla(cookie, localId, baseId, cambiar) {
+  const leido = await directo(rutas.productoObtener.GET, `/api/productos/obtener?id=${baseId}&localId=${localId}`, cookie, localId);
+  assert.equal(leido.status, 200);
+  const form = cambiar(ficha.fichaDelFormulario(leido.datos.item));
+  const cuerpo = ficha.pedidoDeGuardado(form, { puedeEditarCosto: leido.datos.puedeEditarCosto !== false });
+  const l = await db.local.findUnique({ where: { id: localId } });
+  const ctx = `erpazul_contexto_activo=${encodeURIComponent(JSON.stringify({ localId, esDeposito: l.es_deposito === true }))}`;
+  const res = await rutas.productoEditar.PUT(
+    pedido(`/api/productos/editar/${baseId}?localId=${localId}`, { metodo: "PUT", headers: { cookie: `${cookie}; ${ctx}` }, cuerpo }),
+    { params: Promise.resolve({ id: String(baseId) }) }
+  );
+  assert.equal(res.status, 200, JSON.stringify(await json(res.clone())));
+}
+
+test("cambiar_costo deja la base igual que la pantalla de editar, en el producto y en cada ubicación", async () => {
+  const r = datosDe(await herramienta(eAdmin.tokens.access_token, "cambiar_costo", { productoId: F.gemeloMcp.id, precioCosto: 200, localId: F.dep.id }));
+  assert.deepEqual(r.cambios.find((c) => c.campo === "precioCosto"), { campo: "precioCosto", antes: 100, despues: 200 });
+  await comoLaPantalla(eAdmin.cookie, F.dep.id, F.gemeloPantalla.id, (f) => ficha.fichaConCosto(f, 200));
+  const mcpEstado = await estadoDe(F.gemeloMcp.id);
+  assert.equal(mcpEstado.base.precio_costo, "200");
+  assert.equal(mcpEstado.base.precio_venta, "300", "con margen 50 la venta se recalcula");
+  assert.deepEqual(mcpEstado, await estadoDe(F.gemeloPantalla.id));
+});
+
+test("cambiar_precio_venta deja la base igual que la pantalla, y recalcula el margen", async () => {
+  const r = datosDe(await herramienta(eAdmin.tokens.access_token, "cambiar_precio_venta", { productoId: F.gemeloMcp.id, precioVenta: 360, localId: F.dep.id }));
+  assert.equal(r.cambios.find((c) => c.campo === "precioVenta").despues, 360);
+  await comoLaPantalla(eAdmin.cookie, F.dep.id, F.gemeloPantalla.id, (f) => ficha.fichaConVenta(f, 360));
+  const mcpEstado = await estadoDe(F.gemeloMcp.id);
+  assert.equal(mcpEstado.base.margen, "80");
+  assert.deepEqual(mcpEstado, await estadoDe(F.gemeloPantalla.id));
+});
+
+test("cambiar_precio_venta por ubicación: el local cambia su precio, no el general", async () => {
+  datosDe(await herramienta(eEditorA1.tokens.access_token, "cambiar_precio_venta", { productoId: F.gemeloMcp.id, precioVenta: 410 }));
+  await comoLaPantalla(eEditorA1.cookie, F.a1.id, F.gemeloPantalla.id, (f) => ficha.fichaConVenta(f, 410));
+  const mcpEstado = await estadoDe(F.gemeloMcp.id);
+  assert.equal(mcpEstado.base.precio_venta, "360", "el general no cambió");
+  const enA1 = (await db.productoLocal.findFirst({ where: { baseId: F.gemeloMcp.id, localId: F.a1.id } })).precio_venta;
+  assert.equal(Number(enA1), 410);
+  assert.deepEqual(mcpEstado, await estadoDe(F.gemeloPantalla.id));
+});
+
+test("editar_producto cambia solo lo pedido, igual que la pantalla", async () => {
+  const r = datosDe(await herramienta(eAdmin.tokens.access_token, "editar_producto", { productoId: F.gemeloMcp.id, sku: `SKU${SUFIJO}A`, localId: F.dep.id }));
+  assert.deepEqual(r.cambios.map((c) => c.campo), ["sku"]);
+  await comoLaPantalla(eAdmin.cookie, F.dep.id, F.gemeloPantalla.id, (f) => ({ ...f, sku: `SKU${SUFIJO}A` }));
+  const a = await estadoDe(F.gemeloMcp.id);
+  const b = await estadoDe(F.gemeloPantalla.id);
+  assert.equal(a.base.sku, `SKU${SUFIJO}A`);
+  // El SKU puede tener que ser único: se compara todo lo demás.
+  delete a.base.sku;
+  delete b.base.sku;
+  assert.deepEqual(a, b);
+});
+
+test("crear_producto: el tope de 16 caracteres del código de barras, y el alta igual que la de la pantalla", async () => {
+  const t = eAdmin.tokens.access_token;
+  const largo = await herramienta(t, "crear_producto", { nombre: `Largo ${SUFIJO}`, codigoBarra: "12345678901234567", precioCosto: 100, margen: 30, localId: F.dep.id });
+  assert.equal(largo.isError, true);
+  assert.match(largo.content[0].text, /16/);
+
+  const r = datosDe(await herramienta(t, "crear_producto", {
+    nombre: `Alta chat ${SUFIJO}`, codigoBarra: `782${SUFIJO}01`, precioCosto: 100, margen: 30, redondearA100: false, proveedorId: F.prov.id, localId: F.dep.id,
+  }));
+  const idMcp = r.producto.id ?? r.producto.baseId;
+  // La pantalla: el formulario de alta con los mismos datos, por la ruta de
+  // crear, con la casilla de redondeo destildada.
+  const form = ficha.fichaConMargen(
+    ficha.fichaConCosto(
+      { ...ficha.fichaDelFormulario({ nombre: `Alta pantalla ${SUFIJO}`, codigo_barra: `782${SUFIJO}02`, proveedor_id: F.prov.id, unidad_medida: "unidad" }), redondeo_100: false },
+      100
+    ),
+    30
+  );
+  const ctx = `erpazul_contexto_activo=${encodeURIComponent(JSON.stringify({ localId: F.dep.id, esDeposito: true }))}`;
+  const res = await rutas.productoCrear.POST(
+    pedido(`/api/productos/crear?localId=${F.dep.id}`, { metodo: "POST", headers: { cookie: `${eAdmin.cookie}; ${ctx}` }, cuerpo: ficha.pedidoDeGuardado(form) })
+  );
+  const creado = await json(res);
+  assert.equal(res.status, 200, JSON.stringify(creado));
+  const a = await estadoDe(idMcp);
+  const b = await estadoDe(creado.item.id);
+  assert.equal(a.base.precio_venta, "130");
+  assert.deepEqual(a, b);
+});
+
+// ── ESCRITURA EN DOS PASOS ─────────────────────────────────────────────────
+
+const masivo = (token, extra = {}) =>
+  herramienta(token, "actualizar_costos_masivo", { proveedorId: F.prov.id, costos: [{ productoId: F.masivo1.id, precioCosto: 120 }, { productoId: F.masivo2.id, precioCosto: 130 }], localId: F.dep.id, ...extra });
+
+test("dos pasos: sin id solo previsualiza, antes → después, y no escribe nada", async () => {
+  const p = datosDe(await masivo(eAdmin.tokens.access_token));
+  assert.equal(p.aplicado, false);
+  assert.ok(p.confirmacionId);
+  const uno = p.cambios.find((c) => c.productoBaseId === F.masivo1.id);
+  assert.equal(uno.costoAnterior, 100);
+  assert.equal(uno.costoNuevo, 120);
+  assert.equal(uno.ventaNueva, 180, "la venta se recalcula con el margen");
+  assert.equal(p.cambios.length, 2, "solo lo que cambia");
+  assert.equal(Number((await db.productoBase.findUnique({ where: { id: F.masivo1.id } })).precio_costo), 100);
+});
+
+test("dos pasos: aplicar con un id vencido se rechaza", async () => {
+  const p = datosDe(await masivo(eAdmin.tokens.access_token));
+  const { hashear } = await import("@/lib/mcp/oauth.js");
+  await db.mcpConfirmacion.update({ where: { idHash: hashear(p.confirmacionId) }, data: { venceEn: new Date(Date.now() - 1000) } });
+  const r = await masivo(eAdmin.tokens.access_token, { confirmacionId: p.confirmacionId });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /venció/);
+  assert.equal(Number((await db.productoBase.findUnique({ where: { id: F.masivo1.id } })).precio_costo), 100);
+});
+
+test("dos pasos: si los datos cambiaron desde la previsualización, se rechaza", async () => {
+  const p = datosDe(await masivo(eAdmin.tokens.access_token));
+  await db.productoBase.update({ where: { id: F.masivo2.id }, data: { precio_venta: 151 } });
+  const r = await masivo(eAdmin.tokens.access_token, { confirmacionId: p.confirmacionId });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /cambiaron/);
+  assert.equal(Number((await db.productoBase.findUnique({ where: { id: F.masivo1.id } })).precio_costo), 100);
+  await db.productoBase.update({ where: { id: F.masivo2.id }, data: { precio_venta: 150 } });
+});
+
+test("dos pasos: con otros argumentos, de otro usuario o usado dos veces, se rechaza", async () => {
+  const p = datosDe(await masivo(eAdmin.tokens.access_token));
+  const otros = await masivo(eAdmin.tokens.access_token, { confirmacionId: p.confirmacionId, precioVenta: "mantener" });
+  assert.equal(otros.isError, true);
+
+  const p2 = datosDe(await masivo(eAdmin.tokens.access_token));
+  const ajeno = await masivo(eEditorDep.tokens.access_token, { confirmacionId: p2.confirmacionId });
+  assert.equal(ajeno.isError, true);
+
+  const ok = datosDe(await masivo(eAdmin.tokens.access_token, { confirmacionId: p2.confirmacionId }));
+  assert.equal(ok.aplicado, true);
+  assert.equal(Number((await db.productoBase.findUnique({ where: { id: F.masivo1.id } })).precio_costo), 120);
+  assert.equal(Number((await db.productoBase.findUnique({ where: { id: F.masivo1.id } })).precio_venta), 180);
+  const otraVez = await masivo(eAdmin.tokens.access_token, { confirmacionId: p2.confirmacionId });
+  assert.equal(otraVez.isError, true);
+  assert.match(otraVez.content[0].text, /ya se usó/);
+});
+
+test("precios masivos por margen: previsualiza y aplica en dos pasos", async () => {
+  await db.productoBase.updateMany({ where: { id: { in: [F.masivo1.id, F.masivo2.id] } }, data: { precio_costo: 100, precio_venta: 100 } });
+  const args = { margen: { porcentaje: 40 }, proveedorId: F.prov.id, localId: F.dep.id };
+  const p = datosDe(await herramienta(eAdmin.tokens.access_token, "actualizar_precios_masivo", args));
+  const ids = p.cambios.map((c) => c.productoBaseId).sort((a, b) => a - b);
+  assert.deepEqual(ids, [F.masivo1.id, F.masivo2.id].sort((a, b) => a - b), "solo los que se venden al costo");
+  const r = datosDe(await herramienta(eAdmin.tokens.access_token, "actualizar_precios_masivo", { ...args, confirmacionId: p.confirmacionId }));
+  assert.equal(r.aplicado, true);
+  assert.equal(Number((await db.productoBase.findUnique({ where: { id: F.masivo2.id } })).precio_venta), 140);
+});
+
+// ── PEDIDO A PROVEEDOR ─────────────────────────────────────────────────────
+
+test("crear_pedido_proveedor: machea por código, deja pendiente lo que no machea y no machea un código de barras por terminación", async () => {
+  const t = eAdmin.tokens.access_token;
+  const renglones = [
+    { codigo: `PRV${SUFIJO}`, descripcion: "ACEITE 900", cantidad: 3, unidad: "unidad", precio: 100 },
+    { codigo: "4321", descripcion: "ARROZ LARGO FINO", cantidad: 2, unidad: "unidad", precio: 100 },
+    { descripcion: "PRODUCTO QUE NO EXISTE XYZ", cantidad: 1, unidad: "unidad", precio: 50 },
+  ];
+  const pendientes = datosDe(await herramienta(t, "crear_pedido_proveedor", { proveedorId: F.prov.id, renglones, localId: F.dep.id }));
+  assert.equal(pendientes.creado, false);
+  assert.deepEqual(pendientes.pendientes.map((p) => p.renglon), [2, 3], "el de código machea; los otros dos quedan pendientes");
+  const arroz = pendientes.pendientes.find((p) => p.renglon === 2);
+  assert.equal(arroz.productoPropuesto, null, "un código de barras no se vincula por su terminación");
+  assert.ok(Array.isArray(arroz.candidatos));
+  assert.equal(await db.pedidoProveedor.count({ where: { proveedorId: F.prov.id } }), 0, "con pendientes no se crea nada");
+
+  // La persona elige el arroz entre los candidatos y deja afuera el tercero.
+  renglones[1] = { ...renglones[1], productoId: F.conBarras.id };
+  renglones[2] = { ...renglones[2], excluir: true };
+  const creado = datosDe(await herramienta(t, "crear_pedido_proveedor", { proveedorId: F.prov.id, renglones, localId: F.dep.id }));
+  assert.equal(creado.creado, true);
+  assert.ok(creado.pedidoId);
+  assert.match(creado.link, new RegExp(`/modulos/compras-proveedor/nueva\\?pedidoId=${creado.pedidoId}$`));
+  const pedidoDb = await db.pedidoProveedor.findUnique({ where: { id: creado.pedidoId }, include: { detalles: true } });
+  assert.equal(pedidoDb.detalles.length, 2);
+  assert.deepEqual(creado.renglones.map((r) => r.productoId).sort(), [F.conCodigo.id, F.conBarras.id].sort());
+});
+
+test("las escrituras quedan en el registro de llamadas con sus argumentos y su resultado", async () => {
+  const filas = await db.mcpLlamada.findMany({ where: { usuarioId: F.uAdmin.id, herramienta: "cambiar_costo" }, orderBy: { id: "desc" } });
+  assert.ok(filas.length >= 1);
+  const f = filas.find((x) => x.ok);
+  assert.equal(f.argumentos.precioCosto, 200);
+  assert.ok(f.resultado?.cambios, "el resultado quedó guardado");
+});
+
+// ── SEGURIDAD DEL OAUTH ────────────────────────────────────────────────────
+
+test("el registro tiene límite de pedidos por IP", async () => {
+  const ip = "192.0.2.77";
+  const registrar = () =>
+    rutas.registrar.POST(pedido("/api/oauth/register", { metodo: "POST", headers: { "x-forwarded-for": ip }, cuerpo: { client_name: "x", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none" } }));
+  const estados = [];
+  for (let i = 0; i < 11; i++) estados.push((await registrar()).status);
+  assert.deepEqual(estados.slice(0, 10), Array(10).fill(201));
+  assert.equal(estados[10], 429);
+});
+
+test("la limpieza borra lo vencido hace más de un día y deja lo vigente", async () => {
+  const { limpiarVencidos } = await import("@/lib/mcp/limpieza.js");
+  const fila = await buscarCliente(db, cA1.cliente.client_id);
+  const viejo = await emitirTokens(db, { clienteId: fila.id, usuarioId: F.uA1.id, recurso: `${ORIGEN}/api/mcp`, alcance: "erp.lectura", ahora: new Date(Date.now() - 40 * 86_400_000) });
+  const { hashear } = await import("@/lib/mcp/oauth.js");
+  assert.ok(await db.mcpTokenOauth.findUnique({ where: { tokenHash: hashear(viejo.refresh_token) } }));
+  await limpiarVencidos(db);
+  assert.equal(await db.mcpTokenOauth.findUnique({ where: { tokenHash: hashear(viejo.refresh_token) } }), null);
+  assert.equal((await mcp(cA1.tokens.access_token, "tools/list")).status, 200, "lo vigente sigue andando");
+});
+
+// ── EL INTERRUPTOR DE ESCRITURA ────────────────────────────────────────────
+
+test("con MCP_ESCRITURA apagado, las herramientas de escritura no aparecen ni se pueden llamar", async () => {
+  process.env.MCP_ESCRITURA = "0";
+  try {
+    const r = await mcp(eAdmin.tokens.access_token, "tools/list");
+    const nombres = r.cuerpo.result.tools.map((t) => t.name);
+    assert.equal(nombres.length, 9);
+    for (const n of DE_ESCRITURA) assert.ok(!nombres.includes(n), n);
+    const llamada = await mcp(eAdmin.tokens.access_token, "tools/call", { name: "cambiar_costo", arguments: { productoId: F.gemeloMcp.id, precioCosto: 1, localId: F.dep.id } });
+    assert.ok(llamada.cuerpo.result?.isError || llamada.cuerpo.error);
+    assert.notEqual(Number((await db.productoBase.findUnique({ where: { id: F.gemeloMcp.id } })).precio_costo), 1);
+  } finally {
+    process.env.MCP_ESCRITURA = "1";
+  }
 });
 
 // ── EL INTERRUPTOR ─────────────────────────────────────────────────────────

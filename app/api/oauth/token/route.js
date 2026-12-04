@@ -10,11 +10,16 @@ import { mcpHabilitado, recursoMcp } from "@/lib/mcp/config";
 import { clienteAutenticado, credencialesDelCliente, recursoPedido } from "@/lib/mcp/oauth";
 import { buscarCliente, canjearCodigo, emitirTokens, leerUsuario, refrescar, usuarioVigente } from "@/lib/mcp/oauthServidor";
 import { errorOauth, jsonAbierto, leerCuerpoOauth, noEncontrado, preflight } from "@/lib/mcp/http";
+import { frenarSiExcede } from "@/lib/mcp/limites";
+import { limpiarSiToca } from "@/lib/mcp/limpieza";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req) {
   if (!mcpHabilitado()) return noEncontrado();
+  const frenado = frenarSiExcede(req, "token");
+  if (frenado) return frenado;
+  limpiarSiToca(prisma);
   try {
     const cuerpo = await leerCuerpoOauth(req);
     const credenciales = credencialesDelCliente(req.headers.get("authorization"), cuerpo);

@@ -11,11 +11,16 @@ import { mcpHabilitado } from "@/lib/mcp/config";
 import { validarRegistro } from "@/lib/mcp/oauth";
 import { registrarCliente } from "@/lib/mcp/oauthServidor";
 import { errorOauth, jsonAbierto, noEncontrado, preflight } from "@/lib/mcp/http";
+import { frenarSiExcede } from "@/lib/mcp/limites";
+import { limpiarSiToca } from "@/lib/mcp/limpieza";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req) {
   if (!mcpHabilitado()) return noEncontrado();
+  const frenado = frenarSiExcede(req, "registro");
+  if (frenado) return frenado;
+  limpiarSiToca(prisma);
   try {
     let cuerpo;
     try {
