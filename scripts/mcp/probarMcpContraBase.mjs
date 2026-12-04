@@ -509,11 +509,11 @@ test("desactivar al usuario le corta el MCP", async () => {
 
 // ── MCP ────────────────────────────────────────────────────────────────────
 
-test("tools/list con un token de lectura: las nueve herramientas, todas marcadas de solo lectura", async () => {
+test("tools/list con un token de lectura: las diez herramientas, todas marcadas de solo lectura", async () => {
   const r = await mcp(cA1.tokens.access_token, "tools/list");
   const nombres = r.cuerpo.result.tools.map((t) => t.name).sort();
   assert.deepEqual(nombres, [
-    "buscar_productos", "consultar_bitacora", "consultar_compras", "consultar_resumen_financiero", "consultar_stock",
+    "buscar_productos", "consultar_bitacora", "consultar_compras", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
     "consultar_transferencias", "consultar_ventas", "listar_ubicaciones", "ver_producto",
   ]);
   for (const t of r.cuerpo.result.tools) assert.equal(t.annotations.readOnlyHint, true, t.name);
@@ -651,18 +651,21 @@ test("cada llamada queda registrada con usuario, herramienta y resultado", async
   assert.match(filas[0].error, /stock\.ver/);
 });
 
+/** Cuántas filas tiene cada tabla del ERP. Las `Mcp%` son del propio MCP (el registro de cada llamada). */
+async function filasDelErp() {
+  const tablas = await db.$queryRawUnsafe(
+    `SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT LIKE 'Mcp%' AND tablename <> '_prisma_migrations'`
+  );
+  const out = {};
+  for (const { tablename } of tablas) {
+    const [{ n }] = await db.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "${tablename}"`);
+    out[tablename] = n;
+  }
+  return out;
+}
+
 test("las herramientas no escriben en las tablas del ERP", async () => {
-  const contar = async () => {
-    const tablas = await db.$queryRawUnsafe(
-      `SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT LIKE 'Mcp%' AND tablename <> '_prisma_migrations'`
-    );
-    const out = {};
-    for (const { tablename } of tablas) {
-      const [{ n }] = await db.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "${tablename}"`);
-      out[tablename] = n;
-    }
-    return out;
-  };
+  const contar = filasDelErp;
   const t = cAdmin.tokens.access_token;
   // Una pasada antes de contar: el listado de stock del depósito crea, la
   // primera vez que se abre, las filas en cero que le falten (como la pantalla).
@@ -790,7 +793,7 @@ const DE_ESCRITURA = [
 test("tools/list con un token de escritura: las de lectura y las doce de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
-  assert.equal(tools.length, 21);
+  assert.equal(tools.length, 22);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -1990,7 +1993,7 @@ test("con MCP_ESCRITURA apagado, las herramientas de escritura no aparecen ni se
   try {
     const r = await mcp(eAdmin.tokens.access_token, "tools/list");
     const nombres = r.cuerpo.result.tools.map((t) => t.name);
-    assert.equal(nombres.length, 9);
+    assert.equal(nombres.length, 10);
     for (const n of DE_ESCRITURA) assert.ok(!nombres.includes(n), n);
     const llamada = await mcp(eAdmin.tokens.access_token, "tools/call", { name: "cambiar_costo", arguments: { productoId: F.gemeloMcp.id, precioCosto: 1, localId: F.dep.id } });
     assert.ok(llamada.cuerpo.result?.isError || llamada.cuerpo.error);
@@ -2436,18 +2439,18 @@ test("preparar en el depósito: va completo, no hay y corregir en la presentaci�
   const stockAntes = await stockDeLosDepositos();
 
   const r = datosDe(await preparar(S.eCentral.tokens.access_token, { pedido: S.uno.posId, renglones: S.renglonesUno }));
-  assert.equal(r.pedido, S.uno.posId);
-  assert.equal(r.local, S.uno.local.nombre);
-  assert.deepEqual(r.renglones.map((x) => [x.estado, x.producto.productoId, x.pidio, x.quedo, x.va ?? null]), [
+  assert.equal(r.detalle.pedido, S.uno.posId);
+  assert.equal(r.detalle.local, S.uno.local.nombre);
+  assert.deepEqual(r.acciones.map((x) => [x.estado, x.renglon.productoId, x.renglon.pidio, x.renglon.quedo, x.renglon.va ?? null]), [
     ["hecho", p.arroz.id, "3 UNIDAD", "✓ Va completo", "3 UNIDAD"],
     ["hecho", p.fideo.id, "2 UNIDAD", "No hay", "0 UNIDAD"],
     // Pedido en packs, corregido en packs: lo dice como la pantalla.
     ["hecho", p.gaseosa.id, "2 PACK x10", "✓ Corregido · va 1", "1 PACK x10"],
   ]);
-  assert.equal(r.sinDefinir, 3);
-  assert.equal(r.listoParaEnviar, false);
-  assert.deepEqual(r.faltanDefinir.map((x) => x.productoId).sort(), [p.verde.id, p.queso.id, p.salame.id].sort());
-  assert.match(r.link, new RegExp(`/modulos/pos-transferencias/nueva\\?posId=${S.uno.posId}$`));
+  assert.equal(r.detalle.totales.pendientes, 3);
+  assert.equal(r.detalle.listoParaEnviar, false);
+  assert.deepEqual(r.detalle.renglones.filter((x) => x.estado === "pendiente").map((x) => x.productoId).sort(), [p.verde.id, p.queso.id, p.salame.id].sort());
+  assert.match(r.detalle.link, new RegExp(`/modulos/pos-transferencias/nueva\\?posId=${S.uno.posId}$`));
 
   const l = await lineasPreparadas(S.uno.posId);
   assert.deepEqual([l[p.arroz.id].preparado, l[p.arroz.id].unidadPreparada, l[p.arroz.id].revisado], [3, "UNIDAD", true]);
@@ -2464,24 +2467,24 @@ test("preparar en el depósito: marcar lo mismo dos veces no cambia nada", async
   assert.ok(S.uno, "falta la primera prueba");
   const antes = await lineasPreparadas(S.uno.posId);
   const r = datosDe(await preparar(S.eCentral.tokens.access_token, { pedido: S.uno.posId, renglones: S.renglonesUno }));
-  assert.deepEqual(r.renglones.map((x) => x.estado), ["ya estaba así", "ya estaba así", "ya estaba así"]);
-  assert.deepEqual(r.renglones.map((x) => x.quedo), ["✓ Va completo", "No hay", "✓ Corregido · va 1"]);
+  assert.deepEqual(r.acciones.map((x) => x.estado), ["ya estaba así", "ya estaba así", "ya estaba así"]);
+  assert.deepEqual(r.acciones.map((x) => x.renglon.quedo), ["✓ Va completo", "No hay", "✓ Corregido · va 1"]);
   assert.deepEqual(await lineasPreparadas(S.uno.posId), antes, "el reintento reescribió renglones");
 });
 
 test("preparar en el depósito: un texto que da varios renglones vuelve con los candidatos y no toca nada", async () => {
   const antes = await lineasPreparadas(S.uno.posId);
   const r = datosDe(await preparar(S.eCentral.tokens.access_token, { pedido: S.uno.posId, renglones: [{ texto: "prep", accion: "va_completo" }] }));
-  assert.equal(r.renglones[0].estado, "pendiente");
-  assert.match(r.renglones[0].motivo, /3 renglones/);
-  assert.deepEqual(r.renglones[0].candidatos.map((c) => c.productoId).sort(), [S.p.arroz.id, S.p.fideo.id, S.p.gaseosa.id].sort());
+  assert.equal(r.acciones[0].estado, "pendiente");
+  assert.match(r.acciones[0].motivo, /3 renglones/);
+  assert.deepEqual(r.acciones[0].candidatos.map((c) => c.productoId).sort(), [S.p.arroz.id, S.p.fideo.id, S.p.gaseosa.id].sort());
   // Lo que no está en el pedido no es un renglón.
   const fuera = datosDe(await preparar(S.eCentral.tokens.access_token, { pedido: S.uno.posId, renglones: [{ texto: `${SUFIJO} Poett rosa`, accion: "no_hay" }] }));
-  assert.equal(fuera.renglones[0].estado, "pendiente");
-  assert.deepEqual(fuera.renglones[0].candidatos, []);
+  assert.equal(fuera.acciones[0].estado, "pendiente");
+  assert.deepEqual(fuera.acciones[0].candidatos, []);
   // Un productoId que no aparece buscando ese texto, tampoco.
   const ajeno = datosDe(await preparar(S.eCentral.tokens.access_token, { pedido: S.uno.posId, renglones: [{ texto: "fideo", productoId: S.p.arroz.id, accion: "no_hay" }] }));
-  assert.equal(ajeno.renglones[0].estado, "pendiente");
+  assert.equal(ajeno.acciones[0].estado, "pendiente");
   assert.deepEqual(await lineasPreparadas(S.uno.posId), antes);
 });
 
@@ -2489,13 +2492,13 @@ test("preparar en el depósito: lo que se pesa se corrige por peso, y pedido en 
   const { p } = S;
   const t = S.eCentral.tokens.access_token;
   const sinPeso = datosDe(await preparar(t, { pedido: S.uno.posId, renglones: [{ texto: "queso", accion: "corregir", cantidad: 2 }] }));
-  assert.equal(sinPeso.renglones[0].estado, "pendiente");
-  assert.match(sinPeso.renglones[0].motivo, /peso/);
+  assert.equal(sinPeso.acciones[0].estado, "pendiente");
+  assert.match(sinPeso.acciones[0].motivo, /peso/);
   const enPiezas = datosDe(await preparar(t, { pedido: S.uno.posId, renglones: [{ texto: "salame", accion: "va_completo" }] }));
-  assert.equal(enPiezas.renglones[0].estado, "pendiente");
-  assert.match(enPiezas.renglones[0].motivo, /se pesa/);
+  assert.equal(enPiezas.acciones[0].estado, "pendiente");
+  assert.match(enPiezas.acciones[0].motivo, /se pesa/);
   const decimales = datosDe(await preparar(t, { pedido: S.uno.posId, renglones: [{ texto: "arroz", accion: "corregir", cantidad: 1.5 }] }));
-  assert.equal(decimales.renglones[0].estado, "pendiente");
+  assert.equal(decimales.acciones[0].estado, "pendiente");
   assert.equal((await lineasPreparadas(S.uno.posId))[p.queso.id].revisado, false);
 
   const r = datosDe(
@@ -2507,14 +2510,14 @@ test("preparar en el depósito: lo que se pesa se corrige por peso, y pedido en 
       ],
     })
   );
-  assert.deepEqual(r.renglones.map((x) => [x.estado, x.pidio, x.va]), [
+  assert.deepEqual(r.acciones.map((x) => [x.estado, x.renglon.pidio, x.renglon.va]), [
     ["hecho", "2,000 KG", "1,853 KG"],
     ["hecho", "2 u", "0,980 KG"],
   ]);
   const l = await lineasPreparadas(S.uno.posId);
   assert.deepEqual([l[p.queso.id].preparado, l[p.queso.id].unidadPreparada], [1.853, "UNIDAD"]);
   assert.deepEqual([l[p.salame.id].preparado, l[p.salame.id].unidadPreparada], [0.98, "UNIDAD"]);
-  assert.equal(r.sinDefinir, 1);
+  assert.equal(r.detalle.totales.pendientes, 1);
 });
 
 test("preparar en el depósito: reemplazar por otro producto (el caso Poett), con la regla de candidatos de la hoja, y desmarcar", async () => {
@@ -2523,47 +2526,47 @@ test("preparar en el depósito: reemplazar por otro producto (el caso Poett), co
   const verde = { pedido: S.uno.posId };
   // Por nombre: la hoja lo muestra para elegir, aunque sea uno. No escribe.
   const r1 = datosDe(await preparar(t, { ...verde, renglones: [{ texto: "poett", accion: "reemplazar", reemplazo: { texto: `${SUFIJO} poett rosa` } }] }));
-  assert.equal(r1.renglones[0].estado, "pendiente");
-  assert.deepEqual(r1.renglones[0].candidatos.map((c) => c.productoId), [p.rosa.id]);
+  assert.equal(r1.acciones[0].estado, "pendiente");
+  assert.deepEqual(r1.acciones[0].candidatos.map((c) => c.productoId), [p.rosa.id]);
   assert.equal((await lineasPreparadas(S.uno.posId))[p.verde.id].revisado, false);
 
   // Confirmado por el usuario: va el rosa, con lo pedido.
   const r2 = datosDe(await preparar(t, { ...verde, renglones: [{ texto: "poett", accion: "reemplazar", reemplazo: { texto: `${SUFIJO} poett rosa`, productoId: p.rosa.id } }] }));
-  assert.equal(r2.renglones[0].estado, "hecho");
-  assert.equal(r2.renglones[0].quedo, "✓ Reemplazo");
-  assert.deepEqual(r2.renglones[0].vaEnLugar, { productoId: p.rosa.id, nombre: p.rosa.nombre });
-  assert.equal(r2.renglones[0].va, "1 UNIDAD");
+  assert.equal(r2.acciones[0].estado, "hecho");
+  assert.equal(r2.acciones[0].renglon.quedo, "✓ Reemplazo");
+  assert.deepEqual(r2.acciones[0].renglon.vaEnLugar, { productoId: p.rosa.id, producto: p.rosa.nombre });
+  assert.equal(r2.acciones[0].renglon.va, "1 UNIDAD");
   let l = (await lineasPreparadas(S.uno.posId))[p.verde.id];
   assert.deepEqual([l.reemplazoProductoId, l.preparado, l.unidadPreparada], [p.rosa.plId, 1, "UNIDAD"]);
   // Marcar lo mismo otra vez no reescribe.
   const otraVez = datosDe(await preparar(t, { ...verde, renglones: [{ texto: "poett", accion: "reemplazar", reemplazo: { texto: `${SUFIJO} poett rosa`, productoId: p.rosa.id } }] }));
-  assert.equal(otraVez.renglones[0].estado, "ya estaba así");
+  assert.equal(otraVez.acciones[0].estado, "ya estaba así");
   assert.equal((await lineasPreparadas(S.uno.posId))[p.verde.id].revisadoEn, l.revisadoEn);
 
   // Por código exacto: ese producto, sin preguntar, con otra cantidad.
   const r3 = datosDe(await preparar(t, { ...verde, renglones: [{ productoId: p.verde.id, accion: "reemplazar", cantidad: 2, reemplazo: { texto: p.lavanda.codigo_barra } }] }));
-  assert.equal(r3.renglones[0].estado, "hecho");
+  assert.equal(r3.acciones[0].estado, "hecho");
   l = (await lineasPreparadas(S.uno.posId))[p.verde.id];
   assert.deepEqual([l.reemplazoProductoId, l.preparado], [p.lavanda.plId, 2]);
   // Un código que no es de nada: lo dice y no sigue.
   const nada = datosDe(await preparar(t, { ...verde, renglones: [{ productoId: p.verde.id, accion: "reemplazar", reemplazo: { texto: "7799999999999" } }] }));
-  assert.equal(nada.renglones[0].estado, "pendiente");
+  assert.equal(nada.acciones[0].estado, "pendiente");
 
   // Desmarcar: el reemplazo se deshace y el renglón vuelve a pendiente.
   const r4 = datosDe(await preparar(t, { ...verde, renglones: [{ productoId: p.verde.id, accion: "desmarcar" }] }));
-  assert.deepEqual([r4.renglones[0].estado, r4.renglones[0].quedo], ["hecho", "Pendiente"]);
+  assert.deepEqual([r4.acciones[0].estado, r4.acciones[0].renglon.quedo], ["hecho", "Pendiente"]);
   l = (await lineasPreparadas(S.uno.posId))[p.verde.id];
   assert.deepEqual([l.revisado, l.reemplazoProductoId, l.preparado], [false, null, 0]);
   const yaPendiente = datosDe(await preparar(t, { ...verde, renglones: [{ productoId: p.verde.id, accion: "desmarcar" }] }));
-  assert.equal(yaPendiente.renglones[0].estado, "ya estaba así");
+  assert.equal(yaPendiente.acciones[0].estado, "ya estaba así");
 
   // "Reemplazar" por el mismo que pidieron es va completo, como en la hoja.
   const mismo = datosDe(await preparar(t, { ...verde, renglones: [{ productoId: p.verde.id, accion: "reemplazar", reemplazo: { texto: p.verde.codigo_barra } }] }));
-  assert.deepEqual([mismo.renglones[0].estado, mismo.renglones[0].quedo], ["hecho", "✓ Va completo"]);
+  assert.deepEqual([mismo.acciones[0].estado, mismo.acciones[0].renglon.quedo], ["hecho", "✓ Va completo"]);
   assert.equal((await lineasPreparadas(S.uno.posId))[p.verde.id].reemplazoProductoId, null);
   // Con eso no queda nada sin definir.
-  assert.equal(mismo.sinDefinir, 0);
-  assert.equal(mismo.listoParaEnviar, true);
+  assert.equal(mismo.detalle.totales.pendientes, 0);
+  assert.equal(mismo.detalle.listoParaEnviar, true);
   assert.equal((await db.posTransferencia.findUnique({ where: { id: S.uno.posId } })).estado, "Solicitado");
 });
 
@@ -2573,14 +2576,16 @@ test("preparar en el depósito: dos depósitos arman el mismo pedido, queda list
   const stockAntes = await stockDeLosDepositos();
 
   const central = datosDe(await preparar(S.eCentral.tokens.access_token, { localQuePidio: dos.local.id, renglones: [{ texto: "arroz", accion: "va_completo" }] }));
-  assert.equal(central.pedido, dos.posId, "no tomó el pedido pendiente del local");
-  assert.deepEqual([central.sinDefinir, central.listoParaEnviar], [1, false]);
+  assert.equal(central.detalle.pedido, dos.posId, "no tomó el pedido pendiente del local");
+  assert.deepEqual([central.detalle.totales.pendientes, central.detalle.listoParaEnviar], [1, false]);
 
   // El frío encuentra el mismo pedido por el local y resuelve lo suyo.
   const frio = datosDe(await preparar(S.eFrio.tokens.access_token, { localQuePidio: dos.local.id, renglones: [{ texto: "queso", accion: "corregir", peso: 2.1 }] }));
-  assert.equal(frio.pedido, dos.posId);
-  assert.equal(frio.renglones[0].loPreparo, S.frio.nombre);
-  assert.deepEqual([frio.sinDefinir, frio.listoParaEnviar], [0, true]);
+  assert.equal(frio.detalle.pedido, dos.posId);
+  assert.equal(frio.acciones[0].renglon.resueltoPor, S.frio.nombre);
+  // Cada renglón dice qué depósito lo resolvió, el frío o el de mercadería.
+  assert.deepEqual(Object.fromEntries(frio.detalle.renglones.map((x) => [x.productoId, x.resueltoPor])), { [p.arroz.id]: F.dep.nombre, [p.queso.id]: S.frio.nombre });
+  assert.deepEqual([frio.detalle.totales.pendientes, frio.detalle.listoParaEnviar, frio.detalle.porcentajePreparado], [0, true, 100]);
   const l = await lineasPreparadas(dos.posId);
   assert.equal(l[p.arroz.id].resueltoPorDepositoId, F.dep.id);
   assert.equal(l[p.queso.id].resueltoPorDepositoId, S.frio.id);
@@ -2644,7 +2649,7 @@ test("preparar en el depósito: el MCP deja el pedido igual que la pantalla", as
       ],
     })
   );
-  assert.deepEqual(r.renglones.map((x) => x.estado), ["hecho", "hecho", "hecho", "hecho", "hecho"]);
+  assert.deepEqual(r.acciones.map((x) => x.estado), ["hecho", "hecho", "hecho", "hecho", "hecho"]);
 
   const sinFecha = (ls) => Object.fromEntries(Object.entries(ls).map(([k, { revisadoEn, ...v }]) => [k, v]));
   assert.deepEqual(sinFecha(await lineasPreparadas(enChat.posId)), sinFecha(await lineasPreparadas(enPantalla.posId)));
@@ -2681,4 +2686,197 @@ test("preparar en el depósito: lo que guarda queda en la Bitácora con origen M
   );
   assert.equal(res.status, 200, JSON.stringify(res.datos));
   assert.ok((await filas()) > antes, "lo preparado no quedó en la Bitácora con origen MCP");
+});
+
+// ── CONSULTAR LOS PEDIDOS DEL DEPÓSITO, DESDE EL CHAT ─────────────────────
+//
+// `consultar_pedidos_deposito`, solo lectura. Usa los depósitos, productos y
+// usuarios de la sección de arriba. El circuito es el de la orden:
+// consultar → preparar con el `productoId` del renglón → consultar, y lo que
+// devuelven las dos herramientas tiene que ser lo mismo.
+
+const consultarPedidos = (token, args = {}) => herramienta(token, "consultar_pedidos_deposito", args);
+/** Lo que sigue de esta sección; lo llena la primera prueba. */
+const Q = {};
+
+test("consultar pedidos: detalle con un renglón en cada estado, el productoId sirve en preparar, y preparar devuelve lo mismo que consultar", async () => {
+  assert.ok(S.uCentral, "falta la sección de preparar");
+  const { p } = S;
+  // De solo lectura: sin elegir "editar" al conectar.
+  Q.lCentral = await conectar(S.uCentral);
+  const t = Q.lCentral.tokens.access_token;
+  Q.cuatro = await pedidoEnviado("consulta estados", [[p.arroz, 3], [p.fideo, 2], [p.queso, 2], [p.verde, 1], [p.gaseosa, 2]]);
+
+  const c0 = datosDe(await consultarPedidos(t, { pedido: Q.cuatro.posId })).detalle;
+  assert.deepEqual([c0.pedido, c0.local, c0.estado, c0.porcentajePreparado, c0.listoParaEnviar], [Q.cuatro.posId, Q.cuatro.local.nombre, "Solicitado", 0, false]);
+  assert.ok(c0.renglones.every((x) => x.estado === "pendiente" && x.quedo === "Pendiente"));
+  const id = (prod) => c0.renglones.find((x) => x.producto === prod.nombre).productoId;
+  assert.deepEqual(c0.renglones.find((x) => x.productoId === p.gaseosa.id).pidio, "2 PACK x10");
+  assert.equal(c0.renglones.find((x) => x.productoId === p.queso.id).seCargaPorPeso, true);
+  assert.match(c0.link, new RegExp(`/modulos/pos-transferencias/nueva\\?posId=${Q.cuatro.posId}$`));
+
+  // El productoId de la consulta, tal cual, en preparar.
+  const r = datosDe(
+    await preparar(S.eCentral.tokens.access_token, {
+      pedido: Q.cuatro.posId,
+      renglones: [
+        { productoId: id(p.arroz), accion: "va_completo" },
+        { productoId: id(p.fideo), accion: "no_hay" },
+        { productoId: id(p.queso), accion: "corregir", peso: 1.9 },
+        { productoId: id(p.verde), accion: "reemplazar", reemplazo: { texto: p.rosa.codigo_barra } },
+      ],
+    })
+  );
+  assert.deepEqual(r.acciones.map((x) => x.estado), ["hecho", "hecho", "hecho", "hecho"]);
+
+  const c1 = datosDe(await consultarPedidos(t, { pedido: Q.cuatro.posId })).detalle;
+  // La misma forma y los mismos valores, porcentaje y "listo" incluidos.
+  assert.deepEqual(c1, r.detalle);
+  const estados = Object.fromEntries(c1.renglones.map((x) => [x.productoId, x.estado]));
+  assert.deepEqual(estados, {
+    [p.arroz.id]: "preparado",
+    [p.fideo.id]: "no_hay",
+    [p.queso.id]: "corregido",
+    [p.verde.id]: "reemplazado",
+    [p.gaseosa.id]: "pendiente",
+  });
+  const queso = c1.renglones.find((x) => x.productoId === p.queso.id);
+  assert.deepEqual([queso.pidio, queso.va, queso.resueltoPor], ["2,000 KG", "1,900 KG", F.dep.nombre]);
+  const verde = c1.renglones.find((x) => x.productoId === p.verde.id);
+  assert.deepEqual([verde.vaEnLugar, verde.va], [{ productoId: p.rosa.id, producto: p.rosa.nombre }, "1 UNIDAD"]);
+  assert.equal(c1.renglones.find((x) => x.productoId === p.gaseosa.id).resueltoPor, undefined);
+  assert.deepEqual(c1.totales, { renglones: 5, preparados: 4, completos: 1, corregidos: 1, faltantes: 1, reemplazos: 1, agregados: 0, pendientes: 1 });
+  assert.deepEqual([c1.porcentajePreparado, c1.listoParaEnviar], [80, false]);
+
+  // El stock de cada renglón es el que ve la pantalla del depósito.
+  const cookie = await entrar(S.uCentral);
+  const det = await comoElDeposito(cookie, rutasPedido.depositoDetalle.GET, `/api/pos-transferencias/detalle?posId=${Q.cuatro.posId}`);
+  assert.deepEqual(
+    Object.fromEntries(c1.renglones.map((x) => [x.productoId, x.stockEnElDeposito])),
+    Object.fromEntries(det.datos.item.detalles.map((d) => [d.baseId, Number(d.stockActual)]))
+  );
+  const enLaBase = await db.stockLocal.findFirst({ where: { localId: F.dep.id, productoId: p.arroz.plId } });
+  assert.equal(c1.renglones.find((x) => x.productoId === p.arroz.id).stockEnElDeposito, Number(enLaBase.cantidad));
+
+  // El último renglón: queda listo, y la consulta lo dice igual que preparar.
+  const fin = datosDe(await preparar(S.eCentral.tokens.access_token, { pedido: Q.cuatro.posId, renglones: [{ productoId: id(p.gaseosa), accion: "va_completo" }] }));
+  const c2 = datosDe(await consultarPedidos(t, { pedido: Q.cuatro.posId })).detalle;
+  assert.deepEqual(c2, fin.detalle);
+  assert.deepEqual([c2.totales.pendientes, c2.porcentajePreparado, c2.listoParaEnviar], [0, 100, true]);
+});
+
+test("consultar pedidos: la lista del depósito, de los más nuevos a los más viejos, con y sin filtros", async () => {
+  assert.ok(Q.cuatro, "falta la primera prueba");
+  const { p } = S;
+  const t = Q.lCentral.tokens.access_token;
+  Q.mitad = await pedidoEnviado("consulta mitad", [[p.arroz, 1], [p.fideo, 1]]);
+  datosDe(await preparar(S.eCentral.tokens.access_token, { pedido: Q.mitad.posId, renglones: [{ texto: "arroz", accion: "va_completo" }] }));
+  Q.nuevo = await pedidoEnviado("consulta nuevo", [[p.arroz, 1]]);
+
+  const todos = datosDe(await consultarPedidos(t));
+  const nums = todos.pedidos.map((x) => x.pedido);
+  // Los tres son los más nuevos: están en la primera página.
+  for (const n of [Q.cuatro.posId, Q.mitad.posId, Q.nuevo.posId]) assert.ok(nums.includes(n), `falta el pedido ${n}`);
+  assert.equal(todos.total, await db.posTransferencia.count({ where: { estado: "Solicitado", origenId: F.dep.id } }));
+  // La base guarda los pedidos de las corridas anteriores: hay más de una página.
+  assert.deepEqual([todos.pagina, todos.totalPaginas, todos.pedidos.length], [1, Math.ceil(todos.total / 20), Math.min(20, todos.total)]);
+  assert.ok(todos.pedidos.every((x) => x.estado === "Solicitado"), "la lista por defecto trae algo que no está pendiente");
+  const segunda = datosDe(await consultarPedidos(t, { pagina: 2 }));
+  const fechas = [...todos.pedidos, ...segunda.pedidos].map((x) => new Date(x.fecha).getTime());
+  assert.deepEqual(fechas, [...fechas].sort((a, b) => b - a), "no viene de los más nuevos a los más viejos");
+  assert.ok(!segunda.pedidos.some((x) => nums.includes(x.pedido)), "un pedido sale en dos páginas");
+  // Lo que no se envió todavía no está (el pedido "prep dos" ya se envió al local).
+  const de = (n) => todos.pedidos.find((x) => x.pedido === n);
+  assert.deepEqual(
+    [Q.nuevo.posId, Q.mitad.posId, Q.cuatro.posId].map((n) => [de(n).preparacion, de(n).renglones, de(n).preparados, de(n).porcentajePreparado, de(n).listoParaEnviar]),
+    [
+      ["nuevo", 1, 0, 0, false],
+      ["en preparación", 2, 1, 50, false],
+      ["listo para enviar", 5, 5, 100, true],
+    ]
+  );
+  assert.equal(de(Q.cuatro.posId).local, Q.cuatro.local.nombre);
+  assert.match(de(Q.cuatro.posId).link, new RegExp(`/modulos/pos-transferencias/nueva\\?posId=${Q.cuatro.posId}$`));
+  // El porcentaje y "listo" de la lista son los del detalle (la misma regla).
+  for (const n of [Q.nuevo.posId, Q.mitad.posId, Q.cuatro.posId]) {
+    const d = datosDe(await consultarPedidos(t, { pedido: n })).detalle;
+    assert.deepEqual([de(n).porcentajePreparado, de(n).listoParaEnviar, de(n).preparados], [d.porcentajePreparado, d.listoParaEnviar, d.totales.preparados], `pedido ${n}`);
+  }
+
+  const delLocal = datosDe(await consultarPedidos(t, { localQuePidio: Q.mitad.local.id }));
+  assert.deepEqual(delLocal.pedidos.map((x) => x.pedido), [Q.mitad.posId]);
+  const porEtapa = async (estado) => datosDe(await consultarPedidos(t, { estado }));
+  const [nuevos, enPrep, listos] = [await porEtapa("nuevo"), await porEtapa("en_preparacion"), await porEtapa("listo_para_enviar")];
+  const n = (r) => r.pedidos.map((x) => x.pedido);
+  assert.ok(n(nuevos).includes(Q.nuevo.posId) && !n(nuevos).includes(Q.mitad.posId) && !n(nuevos).includes(Q.cuatro.posId));
+  assert.ok(n(enPrep).includes(Q.mitad.posId) && !n(enPrep).includes(Q.nuevo.posId) && !n(enPrep).includes(Q.cuatro.posId));
+  assert.ok(n(listos).includes(Q.cuatro.posId) && n(listos).includes(S.uno.posId) && !n(listos).includes(Q.mitad.posId));
+  assert.ok(nuevos.pedidos.every((x) => x.preparacion === "nuevo") && listos.pedidos.every((x) => x.listoParaEnviar));
+  // Las tres etapas son todos los pendientes, sin que sobre ni falte ninguno.
+  assert.equal(nuevos.total + enPrep.total + listos.total, todos.total);
+  // Los ya enviados no son de esta lista: dice dónde están.
+  const enviados = await consultarPedidos(t, { estado: "enviado" });
+  assert.equal(enviados.isError, true);
+  assert.match(enviados.content[0].text, /consultar_transferencias/);
+  // Una página que no existe viene vacía, con el total.
+  const lejos = datosDe(await consultarPedidos(t, { pagina: 99 }));
+  assert.deepEqual([lejos.pedidos.length, lejos.total], [0, todos.total]);
+});
+
+test("consultar pedidos: un local ve los suyos con su avance, y no ve los de otro local", async () => {
+  assert.ok(Q.mitad, "falta la prueba de la lista");
+  const rol = await db.rol.create({ data: { nombre: `MCP consulta local ${SUFIJO}`, permisos: ["pedidos.ver", "pos_transferencias.ver", "pos.usar"] } });
+  const u = await db.usuario.create({
+    data: { nombre: "consulta-local", email: `consulta-local.${SUFIJO}@prueba.invalid`, passwordHash: await bcrypt.hash(CLAVE, 4), rolId: rol.id, localId: Q.mitad.local.id, activo: true },
+  });
+  Q.lLocal = await conectar(u);
+  const t = Q.lLocal.tokens.access_token;
+
+  const suyos = datosDe(await consultarPedidos(t));
+  assert.deepEqual(suyos.pedidos.map((x) => x.pedido), [Q.mitad.posId]);
+  const mio = suyos.pedidos[0];
+  assert.deepEqual([mio.estado, mio.preparacion, mio.preparados, mio.porcentajePreparado, mio.listoParaEnviar], ["Solicitado", "en preparación", 1, 50, false]);
+  assert.match(mio.link, new RegExp(`/modulos/pedidos/historial/${Q.mitad.posId}$`));
+  // El mismo avance que ve el depósito.
+  const delDeposito = datosDe(await consultarPedidos(Q.lCentral.tokens.access_token, { localQuePidio: Q.mitad.local.id })).pedidos[0];
+  assert.deepEqual([mio.porcentajePreparado, mio.listoParaEnviar], [delDeposito.porcentajePreparado, delDeposito.listoParaEnviar]);
+  assert.deepEqual(datosDe(await consultarPedidos(t, { estado: "todos" })).pedidos.map((x) => x.pedido), [Q.mitad.posId]);
+  assert.deepEqual(datosDe(await consultarPedidos(t, { estado: "enviado" })).pedidos, []);
+
+  const det = datosDe(await consultarPedidos(t, { pedido: Q.mitad.posId })).detalle;
+  assert.deepEqual([det.pedido, det.porcentajePreparado, det.totales.pendientes], [Q.mitad.posId, 50, 1]);
+  assert.match(det.link, new RegExp(`/modulos/pedidos/historial/${Q.mitad.posId}$`));
+
+  // Lo de otro local, ni en la lista ni en el detalle.
+  const otro = await consultarPedidos(t, { localQuePidio: Q.cuatro.local.id });
+  assert.equal(otro.isError, true);
+  assert.match(otro.content[0].text, /sus propios pedidos/);
+  const ajeno = await consultarPedidos(t, { pedido: Q.cuatro.posId });
+  assert.equal(ajeno.isError, true);
+  assert.ok(!ajeno.content[0].text.includes(Q.cuatro.local.nombre), "el error deja ver el pedido ajeno");
+});
+
+test("consultar pedidos: la consulta no escribe nada en la base, ni en la Bitácora", async () => {
+  assert.ok(Q.lLocal, "falta la prueba del local");
+  const antes = await filasDelErp();
+  const tc = Q.lCentral.tokens.access_token;
+  const tl = Q.lLocal.tokens.access_token;
+  for (const [t, args] of [
+    [tc, {}],
+    [tc, { estado: "nuevo" }],
+    [tc, { estado: "en_preparacion" }],
+    [tc, { estado: "listo_para_enviar" }],
+    [tc, { localQuePidio: Q.mitad.local.id }],
+    [tc, { pedido: Q.cuatro.posId }],
+    [tc, { pedido: Q.nuevo.posId }],
+    [tc, { estado: "enviado" }],
+    [tl, {}],
+    [tl, { estado: "todos" }],
+    [tl, { pedido: Q.mitad.posId }],
+    [tl, { pedido: Q.cuatro.posId }],
+    [S.eFrio.tokens.access_token, { pedido: Q.cuatro.posId }],
+  ]) {
+    await consultarPedidos(t, args);
+  }
+  assert.deepEqual(await filasDelErp(), antes);
 });
