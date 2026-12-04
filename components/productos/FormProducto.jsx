@@ -16,12 +16,15 @@ import { costoPorKiloDeLaBolsa, defaultModoEnvio, fichaDeBolsaDePesoFijo } from 
 import { margenEfectivoDe } from "@/lib/precios/precioDesdeMargen";
 import { redondear100 } from "@/lib/precios/redondeo";
 import {
+  bultoDelUnitario,
   fichaConCosto,
   fichaConMargen,
   fichaConVenta,
   fichaConVentaPorRecargo,
   fichaDelFormulario,
+  fichaTienePrecioPorBulto,
   pedidoDeGuardado,
+  unitarioDelBulto,
 } from "@/lib/productos/formularioDeProducto";
 import { motivoDeAltaSinGanancia, textoDeLaPropuesta } from "@/lib/precios/reglaPropuesta";
 import { etiquetaEscalaPrecio } from "@/lib/precios/escalaPrecio";
@@ -404,32 +407,25 @@ export default function FormProducto({
     return margenEfectivoDe(pc, pv);
   })();
 
-  const showPreciosRef =
-    ["pack", "cajon"].includes(form.unidad_medida) && Number(form.factor_pack) > 1;
+  // Las cuentas del bulto y su unidad viven en lib/productos/formularioDeProducto.js,
+  // compartidas con el MCP.
+  const showPreciosRef = fichaTienePrecioPorBulto(form);
   const factorPackPrecios = Number(form.factor_pack) || 1;
 
-  const toPrecioUnitarioRef = (precioBulto) => {
-    if (precioBulto === "" || precioBulto === null || precioBulto === undefined)
-      return "";
-    const b = Number(precioBulto);
-    if (!Number.isFinite(b)) return "";
-    return Number((b / factorPackPrecios).toFixed(2));
-  };
+  const toPrecioUnitarioRef = (precioBulto) => unitarioDelBulto(form, precioBulto);
 
   const onChangeCostoUnitarioRef = (val) => {
     if (val === "") return onChangeCosto("");
     const ref = Number(val);
     if (!Number.isFinite(ref) || ref < 0) return;
-    const bulto = Math.round(ref * factorPackPrecios * 100) / 100;
-    onChangeCosto(bulto);
+    onChangeCosto(bultoDelUnitario(form, ref));
   };
 
   const onChangeVentaUnitarioRef = (val) => {
     if (val === "") return onChangeVenta("");
     const ref = Number(val);
     if (!Number.isFinite(ref) || ref < 0) return;
-    const bulto = Math.round(ref * factorPackPrecios * 100) / 100;
-    onChangeVenta(bulto);
+    onChangeVenta(bultoDelUnitario(form, ref));
   };
 
   // ── REGLA DE PRECIO ────────────────────────────────────────────────────────

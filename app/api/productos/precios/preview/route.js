@@ -143,6 +143,8 @@ export async function POST(req) {
         precio_venta: true,
         margen: true,
         redondeo_100: true,
+        unidad_medida: true,
+        factor_pack: true,
       },
       orderBy: { id: "asc" },
     });
@@ -274,6 +276,10 @@ export async function POST(req) {
         ventaAnterior,
         ventaNueva,
         alertas,
+        // En qué escala están estos importes (por bulto en un pack o un cajón):
+        // el MCP los muestra también por unidad.
+        unidadMedida: p.unidad_medida,
+        factorPack: p.factor_pack,
       };
     });
 
@@ -327,6 +333,8 @@ async function handleMargenMasivoPreview({ body, grupoId }) {
       codigo_barra: true,
       precio_costo: true,
       precio_venta: true,
+      unidad_medida: true,
+      factor_pack: true,
     },
     orderBy: { id: "asc" },
   });
@@ -369,6 +377,8 @@ async function handleMargenMasivoPreview({ body, grupoId }) {
       ventaNueva,
       diferencia: Math.round((ventaNueva - ventaActual) * 100) / 100,
       estado: ventaIgualCosto ? "inicial" : forzar ? "forzado" : "aplicar",
+      unidadMedida: p.unidad_medida,
+      factorPack: p.factor_pack,
     });
   }
 
