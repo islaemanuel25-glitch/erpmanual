@@ -1,12 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-04 03:24
+**Fecha:** 2026-12-04 03:54
 
 ## Módulos modificados recientemente
 
 ### productos
-- fix: en un local, la actualización masiva parte del precio de ese local (SIN VERIFICAR contra Postgres), fix: en un local el MCP toma precio y costo por unidad (SIN VERIFICAR contra Postgres ni de punta a punta), refactor: el armado del formulario de producto pasa a una función compartida
-- Archivos: 2 modificados (2 total)
+- refactor: se borran el hook y la tabla de previsualización de precios que nadie usaba, fix: en un local, la actualización masiva parte del precio de ese local (SIN VERIFICAR contra Postgres), fix: en un local el MCP toma precio y costo por unidad (SIN VERIFICAR contra Postgres ni de punta a punta)
+- Archivos: 4 modificados (4 total)
 
 ### transferencias
 - feat: el MCP escribe, por las mismas rutas que la pantalla

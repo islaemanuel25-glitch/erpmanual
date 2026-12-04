@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-04 03:24
+**Última actualización:** 2026-12-04 03:54
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-04: refactor: se borran el hook y la tabla de previsualización de precios que nadie usaba
 - 2026-12-04: fix: en un local, la actualización masiva parte del precio de ese local (SIN VERIFICAR contra Postgres)
 - 2026-12-04: fix: en un local el MCP toma precio y costo por unidad (SIN VERIFICAR contra Postgres ni de punta a punta)
 - 2026-12-04: refactor: el armado del formulario de producto pasa a una función compartida
