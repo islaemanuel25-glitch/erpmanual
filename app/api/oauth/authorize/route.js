@@ -19,7 +19,9 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
-import { ALCANCE_ESCRITURA, mcpHabilitado, tieneAlcance } from "@/lib/mcp/config";
+import { mcpHabilitado } from "@/lib/mcp/config";
+import { alcanceOtorgado, opcionesDeAlcance } from "@/lib/mcp/oauth";
+import { usuarioPuedeEscribir } from "@/lib/mcp/herramientasEscritura";
 import { crearCodigo, leerUsuario } from "@/lib/mcp/oauthServidor";
 import { aQuery, parametrosDeAutorizacion, urlDeVuelta, validarPedidoDeAutorizacion } from "@/lib/mcp/autorizacion";
 import { noEncontrado } from "@/lib/mcp/http";
@@ -77,17 +79,25 @@ export async function POST(req) {
       );
     }
 
+    // ── EL ALCANCE LO ELIGE EL USUARIO, NO EL CHAT (2026-12-04) ────────────
+    //
+    // Lo que el chat pidió se valida —un nombre que no existe sigue siendo
+    // `invalid_scope`— pero no decide nada: la pantalla ofrece "Solo
+    // consultar" siempre, y "Consultar y editar" a quien tiene algún permiso de
+    // escritura del MCP (`usuarioPuedeEscribir`), ya marcada.
+    const usuario = await leerUsuario(prisma, session.id);
+    const puedeEscribir = usuarioPuedeEscribir(usuario);
+
     const decision = cuerpo?.decision;
     if (decision === "consultar") {
-      const usuario = await leerUsuario(prisma, session.id);
+      const { opciones, marcada } = opcionesDeAlcance({ puedeEscribir });
       return NextResponse.json(
         {
           ok: true,
           cliente: v.cliente.nombre,
           usuario: usuario?.nombre ?? usuario?.email ?? null,
-          // Lo que se va a conceder si autoriza, ya normalizado: es lo que la
-          // pantalla tiene que mostrar, no lo que el chat dijo pedir.
-          escritura: tieneAlcance(v.alcance, ALCANCE_ESCRITURA),
+          opciones,
+          marcada,
         },
         { headers: SIN_CACHE }
       );
@@ -106,7 +116,8 @@ export async function POST(req) {
       redirectUri: p.redirect_uri,
       desafio: p.code_challenge,
       recurso: v.recurso,
-      alcance: v.alcance,
+      // Lo que eligió el usuario, si puede tenerlo; si no, lectura.
+      alcance: alcanceOtorgado({ eleccion: cuerpo?.alcance, puedeEscribir }),
     });
     return NextResponse.json({ ok: true, redirigir: urlDeVuelta(p.redirect_uri, { code: codigo }, p.state) }, { headers: SIN_CACHE });
   } catch (e) {
