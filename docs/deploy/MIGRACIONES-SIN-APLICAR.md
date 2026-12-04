@@ -22,9 +22,12 @@ Producción está en **116 migraciones**, la última
 - `20261204120000_bitacora_origen` —de esquema y aditiva: la columna nula
   `AuditoriaBitacora.origen` (TEXT), que dice "MCP" en lo que hizo la IA del
   cliente con el MCP. No toca ninguna fila existente. Viene con la herramienta
-  `preparar_recepcion_factura` (rama `claude/mcp-erp-read-only-9i2jtp`). Sin
-  aplicarla, la Bitácora no escribe ninguna fila: el flush falla callado
-  (`flushAuditoria` atrapa el error), así que va antes de levantar la imagen.
+  `preparar_recepcion_factura` (rama `claude/mcp-erp-read-only-9i2jtp`).
+  **Se aplica con `migrate deploy` ANTES de levantar la imagen nueva**, nunca
+  después: el código nuevo escribe `origen` en cada fila de la Bitácora, y
+  contra una base sin la columna el flush falla callado (`flushAuditoria`
+  atrapa el error), así que la Bitácora dejaría de registrar todo sin avisar.
+  Al revés no rompe nada: la imagen vieja ignora una columna nula de más.
 
 ---
 
