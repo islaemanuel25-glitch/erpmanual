@@ -1,8 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-04 02:20
+**Fecha:** 2026-12-04 03:07
 
 ## Módulos modificados recientemente
+
+### productos
+- fix: en un local el MCP toma precio y costo por unidad (SIN VERIFICAR contra Postgres ni de punta a punta), refactor: el armado del formulario de producto pasa a una función compartida
+- Archivos: 2 modificados (2 total)
 
 ### transferencias
 - feat: el MCP escribe, por las mismas rutas que la pantalla
@@ -15,10 +19,6 @@
 ### reportes-ventas
 - feat: reportes de ventas filtran por franja horaria y operario
 - Archivos: 3 nuevos, 2 modificados (5 total)
-
-### productos
-- refactor: el armado del formulario de producto pasa a una función compartida
-- Archivos: 1 modificados (1 total)
 
 
 ## Archivos nuevos desde última sincronización
