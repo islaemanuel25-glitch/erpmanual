@@ -94,6 +94,28 @@ export async function GET(req) {
       },
     });
 
+    const empezoElPendiente = posPendiente ? await depositoEmpezo(prisma, posPendiente) : false;
+    // Lo que el chat sumó a este pedido y el local todavía no aceptó
+    // (`PosTransferenciaPorAceptar`). La pantalla lo trae como cambios sin
+    // confirmar de "Sumar productos" (`cambiosPorAceptar`). Empezado ya no se
+    // puede aceptar: no viaja.
+    const porAceptar =
+      posPendiente && !empezoElPendiente
+        ? (
+            await prisma.posTransferenciaPorAceptar.findMany({
+              where: { posTransferenciaId: posPendiente.id },
+              orderBy: { id: "asc" },
+              include: { producto: { include: BASE_CON_CATEGORIA } },
+            })
+          ).map((p) => ({
+            // La ficha del producto, la misma de una línea (`itemDelPedido`):
+            // la computadora la muestra en "Lo que pedí".
+            ...itemDelPedido({ id: null, productoId: p.productoId, sugerido: 0, preparado: 0, unidadSugerida: p.unidad, producto: p.producto }),
+            agregar: Number(p.agregar),
+            unidad: p.unidad,
+          }))
+        : [];
+
     const pendiente = posPendiente
       ? {
           posId: posPendiente.id,
@@ -104,7 +126,8 @@ export async function GET(req) {
           // productos (`set-cantidad` escribe en este pedido). Desde que lo
           // empezó, la pantalla lo muestra apagado. El criterio es UNO y vive
           // en `lib/pedidos/bloqueoDelPedido.js`.
-          depositoEmpezo: await depositoEmpezo(prisma, posPendiente),
+          depositoEmpezo: empezoElPendiente,
+          porAceptar,
           // El mismo renglón que el borrador: para que la tarjeta del pedido
           // enviado sea la misma tarjeta viva del borrador.
           items: posPendiente.detalles.map(itemDelPedido),

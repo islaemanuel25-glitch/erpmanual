@@ -75,28 +75,38 @@ test("los dos bloqueos: el consultivo del par y la fila del pedido FOR UPDATE", 
   assert.ok(bloqueo.includes('SELECT id, estado FROM "PosTransferencia" WHERE id = ${Number(posId)} FOR UPDATE'), "falta el FOR UPDATE de la fila");
 });
 
-test("la forma: una transacción, el bloqueo del par primero y las filas bloqueadas", () => {
-  const tx = fuente.indexOf("prisma.$transaction(async (tx) =>");
-  const par = fuente.indexOf("bloquearParDelPedido(tx, depositoId, localId)");
-  const borrador = fuente.indexOf('estado: { in: ["Borrador", "Preparando"] }', tx);
-  const filaBorrador = fuente.indexOf("bloquearFilaDelPedido(tx, pos.id)");
-  const filaEnviado = fuente.indexOf("bloquearFilaDelPedido(tx, enviado.id)");
-  assert.ok(tx > -1, "no hay transacción");
-  assert.ok(par > tx, "falta el bloqueo del par depósito→local adentro de la transacción");
-  assert.ok(borrador > par, "el borrador se busca antes del bloqueo del par");
-  assert.ok(filaBorrador > borrador, "la fila del borrador no se bloquea");
-  assert.ok(filaEnviado > par, "la fila del pedido enviado no se bloquea");
-  // Y lo que escribe va por `tx`, no por el cliente de afuera.
-  assert.doesNotMatch(fuente, /prisma\.posTransferenciaDetalle\./, "una escritura de líneas quedó afuera de la transacción");
+// Qué pedido se escribe se mudó el 2026-12-04 a `lib/pedidos/pedidoQueSeArma.js`,
+// compartida con `cargar-lista` (la lista del chat). El orden de las consultas
+// se mira ahí; en cada ruta, que la llame adentro de su transacción y DESPUÉS
+// del bloqueo del par, que es lo que la serializa.
+const eleccion = sinComentarios("lib/pedidos/pedidoQueSeArma.js");
+const RUTAS_QUE_ELIGEN = ["app/api/pedidos/set-cantidad/route.js", "app/api/pedidos/cargar-lista/route.js"];
+
+test("la forma: cada ruta elige el pedido adentro de una transacción, después del bloqueo del par", () => {
+  for (const ruta of RUTAS_QUE_ELIGEN) {
+    const f = sinComentarios(ruta);
+    const tx = f.indexOf("prisma.$transaction(async (tx) =>");
+    const par = f.indexOf("bloquearParDelPedido(tx, depositoId, localId)");
+    const elige = f.indexOf("pedidoQueSeArma(tx, {");
+    assert.ok(tx > -1, `${ruta}: no hay transacción`);
+    assert.ok(par > tx, `${ruta}: falta el bloqueo del par depósito→local adentro de la transacción`);
+    assert.ok(elige > par, `${ruta}: el pedido se elige antes del bloqueo del par`);
+    // Y lo que escribe va por `tx`, no por el cliente de afuera.
+    assert.doesNotMatch(f, /prisma\.posTransferenciaDetalle\./, `${ruta}: una escritura de líneas quedó afuera de la transacción`);
+  }
 });
 
-test("la forma: el pedido enviado se pregunta antes Y después del borrador, y recién después se crea uno", () => {
-  const def = fuente.indexOf("const tomarEnviado = async () =>");
-  const criterio = fuente.indexOf('sinCancelados({ estado: "Solicitado", origenId: depositoId, destinoId: localId })');
-  const borrador = fuente.indexOf('estado: { in: ["Borrador", "Preparando"] }');
-  const llamadas = [...fuente.matchAll(/await tomarEnviado\(\)/g)].map((m) => m.index);
-  const crear = fuente.indexOf("tx.posTransferencia.create(");
+test("la forma: las filas se bloquean, y el pedido enviado se pregunta antes Y después del borrador, y recién después se crea uno", () => {
+  const def = eleccion.indexOf("const tomarEnviado = async () =>");
+  const criterio = eleccion.indexOf('sinCancelados({ estado: "Solicitado", origenId: depositoId, destinoId: localId })');
+  const borrador = eleccion.indexOf('estado: { in: ["Borrador", "Preparando"] }');
+  const filaBorrador = eleccion.indexOf("bloquearFilaDelPedido(tx, pos.id)");
+  const filaEnviado = eleccion.indexOf("bloquearFilaDelPedido(tx, enviado.id)");
+  const llamadas = [...eleccion.matchAll(/await tomarEnviado\(\)/g)].map((m) => m.index);
+  const crear = eleccion.indexOf("tx.posTransferencia.create(");
   assert.ok(def > -1 && criterio > def, "no se pregunta por el enviado con el criterio de solicitar");
+  assert.ok(filaBorrador > borrador, "la fila del borrador no se bloquea");
+  assert.ok(filaEnviado > def, "la fila del pedido enviado no se bloquea");
   assert.equal(llamadas.length, 2, "el enviado se pregunta una sola vez: así se abrían 13 de 20");
   assert.ok(llamadas[0] < borrador && llamadas[1] > borrador, "las dos preguntas no rodean la búsqueda del borrador");
   assert.ok(crear > llamadas[1], "el borrador se crea antes de la segunda pregunta");

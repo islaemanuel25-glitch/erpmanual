@@ -114,6 +114,11 @@ export async function POST(req) {
       for (const cambio of cambios) {
         await fijarCantidadEnPedido(tx, posId, cambio);
       }
+      // Lo que el chat había dejado por aceptar ya vino en los cambios: la
+      // pantalla lo trae como cambios sin confirmar del modo sumar
+      // (`cambiosPorAceptar`), y lo que la persona volvió atrás dejó de ser un
+      // cambio. Aceptado o no, deja de esperar.
+      await tx.posTransferenciaPorAceptar.deleteMany({ where: { posTransferenciaId: posId } });
 
       const itemCount = await tx.posTransferenciaDetalle.count({
         where: { posTransferenciaId: posId, pos: sinCancelados() },
@@ -138,6 +143,54 @@ export async function POST(req) {
     console.error("Error pedidos/sumar-al-enviado:", err);
     return NextResponse.json(
       { ok: false, error: "No se pudieron agregar los cambios al pedido. Probá de nuevo." },
+      { status: 500 }
+    );
+  }
+}
+
+// DESCARTAR LO QUE EL CHAT DEJÓ POR ACEPTAR. Es el "Descartar" del modo sumar
+// cuando los cambios vinieron del chat (`PosTransferenciaPorAceptar`): sin esto
+// volverían a aparecer la próxima vez que se abre "Sumar productos". No toca el
+// pedido. Mismos permisos que agregar.
+export async function DELETE(req) {
+  try {
+    const scope = await resolveLocalAndGrupo(req);
+    if (scope.error) {
+      return NextResponse.json(
+        { ok: false, error: scope.error, needsContexto: scope.needsContexto || false },
+        { status: scope.status }
+      );
+    }
+    const { localId, grupoId, session } = scope;
+
+    const permisos = Array.isArray(session.permisos) ? session.permisos : [];
+    if (!permisos.includes("*") && !permisos.includes("pedidos.editar")) {
+      return NextResponse.json({ ok: false, error: "Sin permiso para editar pedidos" }, { status: 403 });
+    }
+
+    const body = await req.json().catch(() => ({}));
+    const posId = Number(body?.posId || 0);
+    if (!posId) return NextResponse.json({ ok: false, error: "posId requerido" }, { status: 400 });
+
+    const grupoDeposito = await prisma.grupoDeposito.findFirst({ where: { grupoId }, select: { localId: true } });
+    if (!grupoDeposito) {
+      return NextResponse.json({ ok: false, error: "No se encontró un depósito para el grupo" }, { status: 400 });
+    }
+
+    // Solo un pedido vivo de este local a este depósito: lo por aceptar de uno
+    // cancelado no lo muestra ninguna pantalla, así que no hay qué descartar.
+    const pos = await prisma.posTransferencia.findFirst({
+      where: sinCancelados({ id: posId, origenId: grupoDeposito.localId, destinoId: localId }),
+      select: { id: true },
+    });
+    if (!pos) return NextResponse.json({ ok: false, error: MENSAJE_SIN_PEDIDO }, { status: 409 });
+
+    const { count } = await prisma.posTransferenciaPorAceptar.deleteMany({ where: { posTransferenciaId: posId } });
+    return NextResponse.json({ ok: true, posId, descartados: count });
+  } catch (err) {
+    console.error("Error pedidos/sumar-al-enviado DELETE:", err);
+    return NextResponse.json(
+      { ok: false, error: "No se pudieron descartar los cambios sin confirmar. Probá de nuevo." },
       { status: 500 }
     );
   }

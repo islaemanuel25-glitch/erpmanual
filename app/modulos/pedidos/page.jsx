@@ -23,7 +23,7 @@ import SunmiModalLayout from "@/components/sunmi/SunmiModalLayout";
 import SunmiToggle from "@/components/sunmi/SunmiToggle";
 import { showSuccess } from "@/components/sunmi/SunmiToast";
 import { tamanoDePaginaCatalogo } from "@/lib/pedidos/tamanoDePagina";
-import { juntarPorProducto, claveDeLoEnviado } from "@/lib/pedidos/lineasDelPedido";
+import { juntarPorProducto, claveDeLoEnviado, cambiosPorAceptar } from "@/lib/pedidos/lineasDelPedido";
 import PedidosEscritorio from "@/components/pedidos/PedidosEscritorio";
 import TarjetaPedido from "@/components/pedidos/TarjetaPedido";
 import FilaDePedidoAnterior from "@/components/pedidos/FilaDePedidoAnterior";
@@ -186,6 +186,8 @@ function PedidosCatalogoPage() {
   // escribe hasta confirmar, y `set-cantidad` no se llama.
   const sumando = !!pendiente && !empezado && vista === "catalogo";
   const cambiosSinConfirmar = Object.keys(cambios).length;
+  // Lo que el chat sumó al pedido enviado y todavía no se aceptó.
+  const porAceptarN = pendiente?.porAceptar?.length ?? 0;
   // Salir del modo sumar con cambios pregunta antes de tirarlos.
   const salirDeSumar = () => {
     if (cambiosSinConfirmar > 0) setConfirmandoDescartar(true);
@@ -519,10 +521,27 @@ function PedidosCatalogoPage() {
     setAgregando(false);
   };
 
-  const descartarCambios = () => {
+  const descartarCambios = async () => {
     setConfirmandoDescartar(false);
     setCambios({});
     setVista("entrada");
+    // Si venían del chat, se descartan también en el servidor: si no,
+    // volverían la próxima vez que se toca "Sumar productos".
+    if (pendiente?.porAceptar?.length) {
+      try {
+        const res = await fetch("/api/pedidos/sumar-al-enviado", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ posId: pendiente.posId }),
+        });
+        const json = await res.json();
+        if (!json.ok) setError(json.error || "No se pudieron descartar los cambios sin confirmar");
+      } catch (err) {
+        console.error(err);
+        setError("Error de conexión al descartar los cambios");
+      }
+      await cargarCarrito();
+    }
   };
 
   // ====================================================
@@ -819,13 +838,22 @@ function PedidosCatalogoPage() {
             <>
               <p className="text-sm2 sunmi-text-muted">{`Enviado${enviadoCuando ? ` ${enviadoCuando}` : ""} · todavía podés sumar productos`}</p>
               <p className="text-sm2 sunmi-text-muted">{`${productosEnElCarrito} ${productos(productosEnElCarrito)} en el pedido`}</p>
+              {/* Lo que el chat sumó y falta aceptar: el mismo texto del pie del
+                  modo sumar, que es donde se acepta ("Sumar productos"). */}
+              {porAceptarN > 0 ? (
+                <p data-por-aceptar="" className="text-sm2 sunmi-text-muted">
+                  {`${porAceptarN} ${porAceptarN === 1 ? "cambio" : "cambios"} sin confirmar`}
+                </p>
+              ) : null}
               {/* Cancelar es un botón rojo, el último y separado de los otros
                   dos: escrito en rojo sin relleno "no parecía un lugar donde
                   se toque" (Emanuel, 2026-10-22). */}
               <div className="space-y-4">
                 <div className="space-y-2">
                   {accion("Sumar productos", "primary", () => {
-                    setCambios({});
+                    // Lo que el chat dejó por aceptar entra como cambios sin
+                    // confirmar: la misma confirmación de siempre.
+                    setCambios(cambiosPorAceptar(carrito, pendiente?.porAceptar));
                     setVista("catalogo");
                   })}
                   {accion("Ver pedido", "slate", () => setVista("lectura"))}

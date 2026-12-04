@@ -90,7 +90,7 @@ import FilaPedidoEscritorio from "@/components/pedidos/FilaPedidoEscritorio";
 import { diaMesAR, horaAR } from "@/lib/fechas/formatearFechaHora";
 import { fechaArgentinaISO, hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import { tamanoDePaginaCatalogo, TAMANOS_DE_PAGINA_CATALOGO } from "@/lib/pedidos/tamanoDePagina";
-import { salePorBulto, juntarPorProducto, claveDeLoEnviado } from "@/lib/pedidos/lineasDelPedido";
+import { salePorBulto, juntarPorProducto, claveDeLoEnviado, cambiosPorAceptar } from "@/lib/pedidos/lineasDelPedido";
 import { CLAVE_VER_FOTOS, fotosGuardadas } from "@/lib/pedidos/verFotos";
 import { textoPedisteVa } from "@/lib/pedidos/preparacionDelPedido";
 import { crearGuardiaDeLecturas } from "@/lib/pedidos/guardiaDeLecturas";
@@ -678,7 +678,15 @@ export default function PedidosEscritorio({ vistaInicial = VISTA.ENTRADA }) {
 
   const abrirCatalogo = () => {
     setPreguntando(null);
-    setCambios({});
+    // Con el pedido enviado, lo que el chat dejó por aceptar entra como
+    // cambios sin confirmar del modo sumar (COPIA de "Sumar productos" de
+    // `page.jsx`), y se ve en "Lo que pedí".
+    const porAceptar = enviado ? pendiente?.porAceptar ?? [] : [];
+    setCambios(cambiosPorAceptar(carrito, porAceptar));
+    if (porAceptar.length) {
+      conocer(porAceptar);
+      setOrden((prev) => [...prev, ...porAceptar.map((p) => p.productoLocalId).filter((id) => !prev.includes(id))]);
+    }
     setPestana(PESTANA.TODOS);
     setVista(VISTA.CATALOGO);
   };
@@ -741,11 +749,28 @@ export default function PedidosEscritorio({ vistaInicial = VISTA.ENTRADA }) {
     if (sumando && cambiosSinConfirmar > 0) setConfirmandoDescartar(destino);
     else irDesdeCatalogo(destino);
   };
-  const descartarYSalir = () => {
+  const descartarYSalir = async () => {
     const destino = confirmandoDescartar;
     setConfirmandoDescartar(null);
     setCambios({});
     irDesdeCatalogo(destino);
+    // COPIA de `descartarCambios` de `page.jsx`: lo que vino del chat se
+    // descarta también en el servidor.
+    if (pendiente?.porAceptar?.length) {
+      try {
+        const res = await fetch("/api/pedidos/sumar-al-enviado", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ posId: pendiente.posId }),
+        });
+        const json = await res.json();
+        if (!json.ok) setError(json.error || "No se pudieron descartar los cambios sin confirmar");
+      } catch (err) {
+        console.error(err);
+        setError("Error de conexión al descartar los cambios");
+      }
+      await cargarCarrito();
+    }
   };
 
   // ── ENVIAR, SUMAR, CANCELAR ─────────────────────────────────────────────
@@ -986,6 +1011,12 @@ export default function PedidosEscritorio({ vistaInicial = VISTA.ENTRADA }) {
               <p data-productos-en-curso="" className="flex items-baseline gap-2">
                 <span className="text-xl3 font-bold tabular-nums sunmi-text-strong">{enPedido}</span>
                 <span className="text-sm3 sunmi-text-muted">{`${productos(enPedido)} en el pedido`}</span>
+              </p>
+            ) : null}
+            {/* Lo que el chat sumó y falta aceptar: se acepta en "Sumar productos". */}
+            {enviado && pendiente?.porAceptar?.length ? (
+              <p data-por-aceptar="" className="text-sm3 sunmi-text-muted">
+                {`${pendiente.porAceptar.length} ${pendiente.porAceptar.length === 1 ? "cambio" : "cambios"} sin confirmar`}
               </p>
             ) : null}
           </div>

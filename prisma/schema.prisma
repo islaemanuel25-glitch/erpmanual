@@ -1005,6 +1005,7 @@ model ProductoLocal {
   /// Las líneas de pedidos donde este producto va EN LUGAR del pedido
   /// (`PosTransferenciaDetalle.reemplazoProductoId`, 2026-11-03).
   posDetallesComoReemplazo PosTransferenciaDetalle[] @relation("pos_detalle_reemplazo")
+  posPorAceptar            PosTransferenciaPorAceptar[] @relation("pos_por_aceptar_producto")
   pedidoProveedorDetalles PedidoProveedorDetalle[]
 
   // Combos exclusivos por local (E1). Las FK son COMPUESTAS a (id, localId).
@@ -1834,6 +1835,7 @@ model PosTransferencia {
   canceladoPor  Usuario? @relation("pos_cancelado_por", fields: [canceladoPorUserId], references: [id])
 
   detalles       PosTransferenciaDetalle[]
+  porAceptar     PosTransferenciaPorAceptar[]
   transferencias Transferencia[]
 
   @@index([origenId])
@@ -1897,6 +1899,51 @@ model PosTransferenciaDetalle {
   @@index([productoId])
   @@index([reemplazoProductoId])
   @@index([tipo])
+}
+
+/// LO QUE EL CHAT SUMÓ A UN PEDIDO YA ENVIADO, ESPERANDO QUE EL LOCAL LO ACEPTE
+/// (2026-12-04). En la pantalla, "Sumar productos" junta los cambios en la
+/// memoria del celular hasta que la persona toca "Agregar al pedido (N)". El
+/// chat no tiene esa memoria: lo que carga sobre un pedido enviado queda acá,
+/// el depósito NO lo ve (lee solo `PosTransferenciaDetalle`), y la pantalla lo
+/// trae como cambios sin confirmar del modo sumar. Confirmar lo escribe con
+/// `sumar-al-enviado`, la misma ruta de siempre, y borra estas filas;
+/// descartar las borra sin escribir nada. Una fila por producto: dos cargas del
+/// mismo producto suman en `agregar`.
+model PosTransferenciaPorAceptar {
+  id                 Int        @id @default(autoincrement())
+  posTransferenciaId Int
+  /// ProductoLocal del depósito, como `PosTransferenciaDetalle.productoId`.
+  productoId         Int
+  /// Cuánto se SUMA a lo que ya pide el pedido, contado como el − / + de la
+  /// pantalla: bultos si el producto sale por bulto, unidades si no.
+  agregar            Decimal    @db.Decimal(12, 2)
+  unidad             ModoPedido
+  usuarioId          Int
+  creadoEn           DateTime   @default(now())
+  actualizadoEn      DateTime   @updatedAt
+
+  pos      PosTransferencia @relation(fields: [posTransferenciaId], references: [id], onDelete: Cascade)
+  producto ProductoLocal    @relation("pos_por_aceptar_producto", fields: [productoId], references: [id])
+
+  @@unique([posTransferenciaId, productoId])
+}
+
+/// CADA RENGLÓN QUE EL CHAT CARGÓ EN UN PEDIDO AL DEPÓSITO (2026-12-04), para
+/// no sumarlo dos veces si la misma lista llega de nuevo (un reintento). La
+/// huella es la del renglón como lo dijo el usuario —texto y cantidad—, y vale
+/// por un rato corto (`VENTANA_DE_REINTENTO_MIN`): dentro de ese rato el mismo
+/// renglón no vuelve a sumar y devuelve lo que contestó la primera vez.
+model PedidoRenglonDelChat {
+  id                 Int      @id @default(autoincrement())
+  localId            Int
+  usuarioId          Int
+  posTransferenciaId Int
+  huella             String
+  resultado          Json
+  creadoEn           DateTime @default(now())
+
+  @@index([localId, huella, creadoEn])
 }
 
 enum PrecioUpdateMetodo {

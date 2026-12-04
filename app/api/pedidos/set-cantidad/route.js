@@ -3,8 +3,9 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { sinCancelados } from "@/lib/pedidos/estados";
-import { bloquearParDelPedido, bloquearFilaDelPedido, depositoEmpezo } from "@/lib/pedidos/bloqueoDelPedido";
+import { bloquearParDelPedido } from "@/lib/pedidos/bloqueoDelPedido";
 import { validarCambio, fijarCantidadEnPedido } from "@/lib/pedidos/cantidadEnPedido";
+import { pedidoQueSeArma } from "@/lib/pedidos/pedidoQueSeArma";
 
 export async function POST(req) {
   try {
@@ -87,70 +88,11 @@ export async function POST(req) {
       await bloquearParDelPedido(tx, depositoId, localId);
 
       // ── EL PEDIDO ENVIADO, SI LO HAY, SE SIGUE ARMANDO ──────────────────
-      // Regla de Emanuel (reemplaza la de 9e2f438, que lo trababa): mientras
-      // el pedido enviado espera al depósito, el local le suma productos y le
-      // cambia cantidades, sin cancelarlo y sin abrir otro. Hasta que el
-      // depósito lo EMPIEZA (`depositoEmpezo`): desde ahí, 409.
-      //
-      // El criterio de "Solicitado sin cancelar" es el mismo de `solicitar`:
-      // `sinCancelados` sobre el par.
-      //
-      // Se pregunta DOS veces, antes y después de buscar el borrador: `solicitar`
-      // no toma el bloqueo del par, y si confirma entre las dos lecturas el
-      // borrador ya no aparece como borrador y el enviado no apareció todavía
-      // —cada consulta ve lo confirmado hasta ese momento—. Con una sola
-      // pregunta se abría un borrador nuevo al lado del enviado (13 de 20
-      // vueltas de la carrera 8b contra erpazul_al).
-      const tomarEnviado = async () => {
-        const enviado = await tx.posTransferencia.findFirst({
-          where: sinCancelados({ estado: "Solicitado", origenId: depositoId, destinoId: localId }),
-          orderBy: { solicitadoAt: "desc" },
-          select: { id: true },
-        });
-        if (!enviado) return null;
-        const fila = await bloquearFilaDelPedido(tx, enviado.id);
-        if (await depositoEmpezo(tx, fila)) return { conflicto: true };
-        return { id: fila.id, estado: fila.estado };
-      };
-      let pos = await tomarEnviado();
+      // Qué pedido —el enviado sin empezar, el borrador o uno nuevo— y por qué
+      // se pregunta dos veces: `lib/pedidos/pedidoQueSeArma.js`, compartido
+      // con `cargar-lista` (la lista del chat).
+      const pos = await pedidoQueSeArma(tx, { depositoId, localId, usuarioId: session.id });
       if (pos?.conflicto) return pos;
-
-      if (!pos) {
-        pos = await tx.posTransferencia.findFirst({
-          where: sinCancelados({
-            origenId: depositoId,
-            destinoId: localId,
-            estado: { in: ["Borrador", "Preparando"] },
-          }),
-          orderBy: { createdAt: "desc" },
-        });
-        if (pos) {
-          // La fila, bloqueada y releída: si el local la acaba de enviar
-          // (`solicitar` actualiza esa fila sin tomar el bloqueo del par), ya
-          // es el pedido enviado, que todavía nadie empezó: se escribe ahí.
-          const fila = await bloquearFilaDelPedido(tx, pos.id);
-          if (!fila) pos = null;
-          else if (fila.estado === "Solicitado") {
-            if (await depositoEmpezo(tx, fila)) return { conflicto: true };
-          } else if (!["Borrador", "Preparando"].includes(fila.estado)) pos = null;
-        }
-      }
-
-      if (!pos) {
-        pos = await tomarEnviado();
-        if (pos?.conflicto) return pos;
-      }
-
-      if (!pos) {
-        pos = await tx.posTransferencia.create({
-          data: {
-            origenId: depositoId,
-            destinoId: localId,
-            usuarioId: session.id,
-            estado: "Borrador",
-          },
-        });
-      }
 
       // Una línea por producto; 0 lo saca. `lib/pedidos/cantidadEnPedido.js`.
       const item = await fijarCantidadEnPedido(tx, pos.id, { productoLocalId, cantidad, unidad });
