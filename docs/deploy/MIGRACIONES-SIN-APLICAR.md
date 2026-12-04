@@ -16,24 +16,21 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **119 migraciones**, la última
-`20261204140000_renglon_dividido_y_surtido`. Falta **una**, y va **ANTES de
-levantar la imagen nueva**: el código que la trae la lee al abrir Pedidos.
-
-- `20261204160000_pedido_desde_el_chat` —de esquema y aditiva: dos tablas nuevas,
-sin tocar ninguna existente. `PosTransferenciaPorAceptar` (lo que el chat sumó a
-un pedido ya enviado y que el local todavía no aceptó; índice único
-`(posTransferenciaId, productoId)`, clave foránea a `PosTransferencia` con
-CASCADE y a `ProductoLocal` con RESTRICT) y `PedidoRenglonDelChat` (la huella de
-cada renglón que cargó la herramienta MCP `armar_pedido_deposito`, para no
-sumarlo dos veces ante un reintento; índice `(localId, huella, creadoEn)`).
-Con ella el árbol queda en **120**. Si la imagen nueva arranca sin la
-migración, `/api/pedidos/carrito` falla en todo local que tenga un pedido enviado
-sin empezar —lo lee al armar la pantalla—, aunque nadie haya usado el chat.
+Producción está en **120 migraciones**, la última
+`20261204160000_pedido_desde_el_chat`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261204160000_pedido_desde_el_chat` —de esquema y aditiva: las tablas nuevas
+`PosTransferenciaPorAceptar` y `PedidoRenglonDelChat`, con sus índices y claves
+foráneas, para el pedido al depósito armado desde el chat
+(`armar_pedido_deposito`)— se aplicó con el despliegue de `ea1f532f`
+(2026-12-04, después de las 17 UTC), ANTES de levantar la imagen nueva. El
+clasificador la dio aditiva y salió con 0, sin autorización manual. El
+contenedor informó las **120** del árbol e imprimió "Applying migration"; las
+dos tablas existen y la migración figura terminada y sin revertir.
 
 `20261204140000_renglon_dividido_y_surtido` —de esquema y aditiva: tres
 columnas nulas en `ComprobanteLinea` (`divididoEn`, `divididaDeId` con su
