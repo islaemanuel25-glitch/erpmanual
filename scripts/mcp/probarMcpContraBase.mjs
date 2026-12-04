@@ -75,6 +75,14 @@ const CLAVE = "clave-de-prueba";
 
 async function sembrar() {
   const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  // Las ubicaciones que sembraron las corridas anteriores, apagadas: el
+  // selector va por nombre y el MCP recorre las primeras 30 (`MAX_UBICACIONES`).
+  // Con 30 "Depósito Frío <sufijo>" acumulados, "Local 1" quedó en el puesto
+  // 31 y las dos pruebas "sin local" dieron rojo sin que el ERP cambiara
+  // (2026-12-04).
+  for (const prefijo of ["Depósito Frío", "Local espera", "Local espera vacío", "Local de la venta interna"]) {
+    await apagarLocalesDeCorridasViejas(prefijo);
+  }
   const dep = await db.local.findFirstOrThrow({ where: { nombre: "Depósito Central" } });
   const a1 = await db.local.findFirstOrThrow({ where: { nombre: "Local 1" } });
   const a2 = await db.local.findFirstOrThrow({ where: { nombre: "Local 2" } });
@@ -105,6 +113,10 @@ async function sembrar() {
   const uDep = await usuario("encargado-deposito", rolConsulta.id, dep.id);
   const rolAdmin = await db.rol.findUniqueOrThrow({ where: { nombre: "Admin" } });
   const uAdmin = await usuario("admin", rolAdmin.id, null);
+  // Sin NINGÚN permiso de escritura del MCP. Hasta el 2026-12-04 servía el
+  // encargado, pero `pos.usar` es el permiso de `armar_carrito_pos`.
+  const rolLectura = await db.rol.create({ data: { nombre: `MCP solo lectura ${SUFIJO}`, permisos: ["productos.ver", "stock.ver", "reportes.ver"] } });
+  const uLecturaA1 = await usuario("lectura-a1", rolLectura.id, a1.id);
 
   const producto = async ({ grupoId, creadoEnLocalId, nombre, codigo, en }) => {
     const base = await db.productoBase.create({
@@ -202,7 +214,7 @@ async function sembrar() {
   await venta(3, "2026-12-02T19:30:00Z", op2.id, 4000);
 
   return {
-    dep, a1, a2, b1, uA1, uB1, uSoloPos, uDep, uAdmin, pDep, pA1, pB,
+    dep, a1, a2, b1, uA1, uB1, uSoloPos, uDep, uAdmin, uLecturaA1, pDep, pA1, pB,
     uEditorA1, uEditorDep, prov, gemeloMcp, gemeloPantalla, masivo1, masivo2, conCodigo, conBarras, op1, op2, turno,
   };
 }
@@ -326,6 +338,18 @@ async function directo(handler, ruta, cookie, contextoLocalId = null) {
   return { status: res.status, datos: await json(res) };
 }
 
+/**
+ * Apaga los locales que sembraron corridas anteriores con este prefijo (nombre
+ * seguido del sufijo de seis hex). La base es compartida entre corridas y el
+ * selector de ubicaciones solo lista los activos.
+ */
+async function apagarLocalesDeCorridasViejas(prefijo) {
+  const viejos = (await db.local.findMany({ where: { nombre: { startsWith: `${prefijo} ` }, activo: true }, select: { id: true, nombre: true } }))
+    .filter((l) => new RegExp(`^${prefijo} [0-9a-f]{6}$`).test(l.nombre))
+    .map((l) => l.id);
+  if (viejos.length) await db.local.updateMany({ where: { id: { in: viejos } }, data: { activo: false } });
+}
+
 // ── LAS CONEXIONES ─────────────────────────────────────────────────────────
 
 const cA1 = await conectar(F.uA1);
@@ -335,7 +359,7 @@ const cDep = await conectar(F.uDep);
 const cAdmin = await conectar(F.uAdmin);
 // Las de escritura: autorizadas con erp:escritura.
 const eAdmin = await conectar(F.uAdmin, { escritura: true });
-const eA1 = await conectar(F.uA1, { escritura: true });
+const eA1 = await conectar(F.uLecturaA1, { escritura: true });
 const eEditorA1 = await conectar(F.uEditorA1, { escritura: true });
 const eEditorDep = await conectar(F.uEditorDep, { escritura: true });
 
@@ -788,12 +812,13 @@ const DE_ESCRITURA = [
   "actualizar_costos_masivo", "actualizar_precios_masivo", "cambiar_costo", "cambiar_precio_venta",
   "crear_pedido_proveedor", "crear_producto", "editar_producto", "preparar_recepcion_factura",
   "dividir_renglon_recepcion", "deshacer_division_renglon", "armar_pedido_deposito", "preparar_pedido_deposito",
+  "armar_carrito_pos",
 ];
 
-test("tools/list con un token de escritura: las de lectura y las doce de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las de lectura y las trece de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
-  assert.equal(tools.length, 22);
+  assert.equal(tools.length, 23);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -2879,4 +2904,363 @@ test("consultar pedidos: la consulta no escribe nada en la base, ni en la Bitác
     await consultarPedidos(t, args);
   }
   assert.deepEqual(await filasDelErp(), antes);
+});
+
+// ── LA VENTA EN ESPERA (armar_carrito_pos) ────────────────────────────────
+//
+// Con ubicaciones propias de esta corrida: el chip cuenta las ventas en espera
+// de la ubicación y el buscador del POS encuentra los productos por nombre;
+// sobre "Local 1", las dos cosas dependerían de cuántas corridas hubo antes.
+
+const rutasEspera = {
+  lista: await import("@/app/api/pos-ventas/en-espera/route.js"),
+  una: await import("@/app/api/pos-ventas/en-espera/[id]/route.js"),
+  retomar: await import("@/app/api/pos-ventas/en-espera/[id]/retomar/route.js"),
+  crearVenta: await import("@/app/api/pos-ventas/crear/route.js"),
+};
+const { carritoDeLaVentaEnEspera, ERROR_YA_RETOMADA } = await import("@/lib/pos-ventas/ventaEnEspera.js");
+const { itemsCrearPayload } = await import("@/lib/pos-ventas/payloadVenta.js");
+const { sumarSubtotales } = await import("@/lib/pos-ventas/lineaPorImporte.js");
+const { crearProductoVendible, abrirTurnoDePrueba, crearOperadorDeCaja } = await import("../pruebas-db/fixturePos.mjs");
+const { firmarTokenOperador, OperadorCookie } = await import("@/lib/operador.js");
+
+const V = {};
+
+async function sembrarEspera() {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  const nuevoLocal = async (nombre) => {
+    const l = await db.local.create({ data: { nombre: `${nombre} ${SUFIJO}`, tipo: "local", activo: true } });
+    await db.grupoLocal.create({ data: { grupoId: grupoA.id, localId: l.id } });
+    return l;
+  };
+  V.local = await nuevoLocal("Local espera");
+  V.otro = await nuevoLocal("Local espera vacío");
+  V.destino = await nuevoLocal("Local de la venta interna");
+
+  const rolCaja = await db.rol.create({ data: { nombre: `MCP caja ${SUFIJO}`, permisos: ["pos.usar"] } });
+  const rolCajaDep = await db.rol.create({
+    data: { nombre: `MCP caja depósito ${SUFIJO}`, permisos: ["pos.usar", "transferencias.crear", "transferencias.ver"] },
+  });
+  const hash = await bcrypt.hash(CLAVE, 4);
+  const usuario = (nombre, rolId, localId) =>
+    db.usuario.create({ data: { nombre, email: `${nombre}.${SUFIJO}@prueba.invalid`, passwordHash: hash, rolId, localId, activo: true } });
+  V.uCaja = await usuario("caja-espera", rolCaja.id, V.local.id);
+  V.uOtra = await usuario("caja-espera-vacio", rolCaja.id, V.otro.id);
+  V.uDep = await usuario("caja-espera-deposito", rolCajaDep.id, F.dep.id);
+
+  let n = 0;
+  const producto = async (localId, nombre, precioVenta, base = {}) => {
+    const p = await crearProductoVendible(db, { grupoId: grupoA.id, localId, nombre: `${nombre} ${SUFIJO}`, precioVenta, stock: 100 });
+    const codigo = `785${SUFIJO}${String((n += 1)).padStart(2, "0")}`;
+    await db.productoBase.update({ where: { id: p.baseId }, data: { codigo_barra: codigo, ...base } });
+    return { ...p, nombre: `${nombre} ${SUFIJO}`, codigo };
+  };
+  // En un local, el pack se vende por unidad: $1000 el pack de 10 es $100 la unidad.
+  V.gaseosa = await producto(V.local.id, "Gaseosa espera", 1000, { unidad_medida: "pack", factor_pack: 10 });
+  V.galleta = await producto(V.local.id, "Galleta espera", 150);
+  V.queso = await producto(V.local.id, "Queso espera", 8000, { unidad_medida: "kg" });
+  V.alfajorNegro = await producto(V.local.id, "Alfajor espera negro", 200);
+  V.alfajorBlanco = await producto(V.local.id, "Alfajor espera blanco", 200);
+  V.harina = await producto(F.dep.id, "Harina espera", 500);
+
+  const cliente = (nombre, localId, extra = {}) =>
+    db.cliente.create({ data: { grupoId: grupoA.id, localId, nombre: `${nombre} ${SUFIJO}`, activo: true, ...extra } });
+  V.ramirez = await cliente("Ramírez espera", V.local.id);
+  V.perezJuan = await cliente("Pérez espera Juan", V.local.id);
+  V.perezAna = await cliente("Pérez espera Ana", V.local.id);
+  // El cliente que representa a un local propio: venderle desde el depósito genera la transferencia.
+  V.interno = await cliente("Cliente interno espera", F.dep.id, { localVinculadoId: V.destino.id });
+
+  V.opCaja = await crearOperadorDeCaja(db, { localId: V.local.id, nombre: `Caja espera ${SUFIJO}` });
+  V.turnoCaja = await abrirTurnoDePrueba(db, { localId: V.local.id, vendedorId: V.uCaja.id, operadorId: V.opCaja.id });
+  V.opDep = await crearOperadorDeCaja(db, { localId: F.dep.id, nombre: `Depósito espera ${SUFIJO}` });
+  V.turnoDep = await abrirTurnoDePrueba(db, { localId: F.dep.id, vendedorId: V.uDep.id, operadorId: V.opDep.id });
+
+  V.eCaja = await conectar(V.uCaja, { escritura: true });
+  V.eDep = await conectar(V.uDep, { escritura: true });
+  V.cCaja = await entrar(V.uCaja);
+  V.cOtra = await entrar(V.uOtra);
+  V.cDep = await entrar(V.uDep);
+}
+
+const armarCarrito = (t, args) => herramienta(t, "armar_carrito_pos", args);
+/** Una ruta del POS como la llama la caja: con la cookie del login real. */
+async function comoLaCaja(handler, ruta, cookie, { metodo = "GET", cuerpo, params } = {}) {
+  const res = await handler(pedido(ruta, { metodo, headers: { cookie }, cuerpo }), params ? { params: Promise.resolve(params) } : undefined);
+  return { status: res.status, datos: await json(res) };
+}
+const enEspera = (cookie, localId) => comoLaCaja(rutasEspera.lista.GET, `/api/pos-ventas/en-espera?localId=${localId}`, cookie);
+const retomar = (cookie, id, localId) =>
+  comoLaCaja(rutasEspera.retomar.POST, `/api/pos-ventas/en-espera/${id}/retomar`, cookie, { metodo: "POST", cuerpo: { localId }, params: { id: String(id) } });
+const descartar = (cookie, id, localId) =>
+  comoLaCaja(rutasEspera.una.DELETE, `/api/pos-ventas/en-espera/${id}?localId=${localId}`, cookie, { metodo: "DELETE", params: { id: String(id) } });
+/** Cobrar el carrito en efectivo, como el botón de cobrar del POS: su turno y su operador. */
+function cobrar(cookie, { localId, turno, operador, clienteId = null, carrito }) {
+  const opCookie = `${OperadorCookie.nombre}=${firmarTokenOperador({ operadorId: operador.id, nombre: operador.nombre, localId })}`;
+  const total = sumarSubtotales(carrito);
+  return comoLaCaja(rutasEspera.crearVenta.POST, "/api/pos-ventas/crear", `${cookie}; ${opCookie}`, {
+    metodo: "POST",
+    cuerpo: {
+      clientTxnId: `espera-${SUFIJO}-${randomBytes(4).toString("hex")}`,
+      localId, turnoId: turno.id, clienteId, formaPago: "EFECTIVO",
+      items: itemsCrearPayload(carrito), pagos: [{ medio: "EFECTIVO", monto: total }],
+    },
+  });
+}
+const stockDe = async (productos, localId) =>
+  Promise.all(productos.map(async (p) => Number((await db.stockLocal.findFirst({ where: { localId, productoId: p.productoLocalId } })).cantidad)));
+const ventasEnEsperaDe = (localId) => db.ventaEnEspera.count({ where: { localId } });
+
+const LISTA_DEL_CHAT = () => [
+  { texto: V.gaseosa.nombre, cantidad: 3 },
+  { texto: V.galleta.nombre, cantidad: 2 },
+  { texto: V.queso.nombre, cantidad: 0.25 },
+  // El mismo producto otra vez, por código de barras: se suma.
+  { texto: V.gaseosa.codigo, cantidad: 2 },
+];
+
+test("venta en espera: el chat la deja en la ubicación con los precios del POS (local por unidad, peso en kilos, el repetido suma) sin mover stock, caja ni cuenta corriente", async () => {
+  await sembrarEspera();
+  const antes = await filasDelErp();
+  const stockAntes = await stockDe([V.gaseosa, V.galleta, V.queso], V.local.id);
+
+  const r = datosDe(await armarCarrito(V.eCaja.tokens.access_token, { localId: V.local.id, cliente: V.ramirez.nombre, renglones: LISTA_DEL_CHAT() }));
+  assert.ok(r.ventaEnEspera, JSON.stringify(r));
+  assert.equal(r.ubicacion, V.local.nombre);
+  assert.deepEqual(r.cliente, { clienteId: V.ramirez.id, nombre: V.ramirez.nombre });
+  assert.equal(r.comoRetomarla, `Abrí el POS de ${V.local.nombre} y tocá En espera.`);
+  assert.deepEqual(
+    r.renglones.map((x) => [x.producto.productoId, x.cantidad, x.comoSeTomo, x.precio, x.subtotal]),
+    [
+      [V.gaseosa.baseId, 5, "5 UNIDAD", 100, 500],
+      [V.galleta.baseId, 2, "2 UNIDAD", 150, 300],
+      [V.queso.baseId, 0.25, "0,250 KG", 8000, 2000],
+    ]
+  );
+  assert.equal(r.total, 2800);
+  assert.deepEqual([r.pendientes, r.lista.map((x) => x.estado)], [0, ["cargado", "cargado", "cargado", "cargado"]]);
+  assert.equal(r.nota, undefined);
+
+  // Lo que quedó en la base: productos y cantidades, sin precios.
+  const fila = await db.ventaEnEspera.findUnique({ where: { id: r.ventaEnEspera }, include: { renglones: { orderBy: { orden: "asc" } } } });
+  assert.deepEqual(
+    [fila.localId, fila.clienteId, fila.origen, fila.autorId, fila.renglones.map((x) => [x.productoLocalId, Number(x.cantidad)])],
+    [V.local.id, V.ramirez.id, "CHAT", V.uCaja.id, [[V.gaseosa.productoLocalId, 5], [V.galleta.productoLocalId, 2], [V.queso.productoLocalId, 0.25]]]
+  );
+
+  // Ninguna otra tabla cambió de tamaño (caja, cuenta corriente, ventas,
+  // movimientos de stock, transferencias), y el stock quedó igual.
+  const despues = await filasDelErp();
+  const cambiaron = Object.keys(despues).filter((t) => despues[t] !== antes[t]);
+  assert.deepEqual(cambiaron.sort(), ["VentaEnEspera", "VentaEnEsperaRenglon"]);
+  assert.deepEqual([despues.VentaEnEspera - antes.VentaEnEspera, despues.VentaEnEsperaRenglon - antes.VentaEnEsperaRenglon], [1, 3]);
+  assert.deepEqual(await stockDe([V.gaseosa, V.galleta, V.queso], V.local.id), stockAntes);
+  V.primera = r;
+});
+
+test("venta en espera: reintentar la misma lista para la misma ubicación y cliente no crea otra", async () => {
+  assert.ok(V.primera, "falta la prueba anterior");
+  const antes = await ventasEnEsperaDe(V.local.id);
+  const r = datosDe(await armarCarrito(V.eCaja.tokens.access_token, { localId: V.local.id, cliente: V.ramirez.nombre, renglones: LISTA_DEL_CHAT() }));
+  assert.equal(r.ventaEnEspera, V.primera.ventaEnEspera);
+  assert.match(r.nota, /no se creó otra/);
+  assert.equal(await ventasEnEsperaDe(V.local.id), antes);
+  // Otro cliente no es la misma venta.
+  const sinCliente = datosDe(await armarCarrito(V.eCaja.tokens.access_token, { localId: V.local.id, renglones: LISTA_DEL_CHAT() }));
+  assert.notEqual(sinCliente.ventaEnEspera, V.primera.ventaEnEspera);
+  assert.equal(sinCliente.cliente, null);
+  assert.equal(await ventasEnEsperaDe(V.local.id), antes + 1);
+  V.sinCliente = sinCliente;
+});
+
+test("venta en espera: lo que lee el chip — la ubicación con ventas en espera las lista con su total; la que no tiene, ninguna", async () => {
+  assert.ok(V.sinCliente, "falta la prueba anterior");
+  const con = await enEspera(V.cCaja, V.local.id);
+  assert.equal(con.status, 200, JSON.stringify(con.datos));
+  assert.deepEqual([con.datos.cantidad, con.datos.local], [2, V.local.nombre]);
+  const primera = con.datos.items.find((x) => x.id === V.primera.ventaEnEspera);
+  assert.deepEqual(
+    [primera.cliente, primera.etiqueta, primera.autor, primera.productos, primera.total],
+    [{ id: V.ramirez.id, nombre: V.ramirez.nombre }, "Desde el chat", V.uCaja.nombre, 3, 2800]
+  );
+  assert.deepEqual(primera.renglones.map((x) => x.comoSeTomo), ["5 UNIDAD", "2 UNIDAD", "0,250 KG"]);
+  const sin = await enEspera(V.cOtra, V.otro.id);
+  assert.equal(sin.status, 200, JSON.stringify(sin.datos));
+  assert.deepEqual([sin.datos.cantidad, sin.datos.items], [0, []]);
+  // Una caja de otro local no ve las de este.
+  const ajena = await enEspera(V.cOtra, V.local.id);
+  assert.equal(ajena.status, 403);
+});
+
+test("venta en espera: producto ambiguo y cliente ambiguo vuelven con candidatos y no crean nada; con lo que elige el usuario, se crea", async () => {
+  const t = V.eCaja.tokens.access_token;
+  const antes = await ventasEnEsperaDe(V.local.id);
+  // Solo los de esta corrida: la ubicación es nueva.
+  const prod = datosDe(await armarCarrito(t, { localId: V.local.id, renglones: [{ texto: "Alfajor espera", cantidad: 2 }, { texto: V.galleta.nombre, cantidad: 1 }] }));
+  assert.equal(prod.ventaEnEspera, null);
+  assert.deepEqual(prod.renglones.map((x) => x.estado), ["pendiente", "listo"]);
+  assert.deepEqual(prod.renglones[0].candidatos.map((x) => x.productoId).sort(), [V.alfajorNegro.baseId, V.alfajorBlanco.baseId].sort());
+  assert.equal(prod.pendientes, 1);
+
+  const cli = datosDe(await armarCarrito(t, { localId: V.local.id, cliente: "Pérez espera", renglones: [{ texto: V.galleta.nombre, cantidad: 1 }] }));
+  assert.equal(cli.ventaEnEspera, null);
+  assert.deepEqual(cli.clientePendiente.candidatos.map((x) => x.clienteId).sort(), [V.perezJuan.id, V.perezAna.id].sort());
+  assert.equal(await ventasEnEsperaDe(V.local.id), antes);
+
+  // Un producto que no existe también vuelve pendiente, sin candidatos.
+  const nada = datosDe(await armarCarrito(t, { localId: V.local.id, renglones: [{ texto: `inexistente ${SUFIJO}`, cantidad: 1 }] }));
+  assert.deepEqual([nada.ventaEnEspera, nada.renglones[0].estado, nada.renglones[0].candidatos], [null, "pendiente", []]);
+  // Una cantidad que el POS no carga (media unidad) también.
+  const media = datosDe(await armarCarrito(t, { localId: V.local.id, renglones: [{ texto: V.galleta.nombre, cantidad: 1.5 }] }));
+  assert.deepEqual([media.ventaEnEspera, media.renglones[0].estado], [null, "pendiente"]);
+  assert.equal(await ventasEnEsperaDe(V.local.id), antes);
+
+  const elegida = datosDe(
+    await armarCarrito(t, {
+      localId: V.local.id,
+      clienteId: V.perezAna.id,
+      renglones: [{ texto: "Alfajor espera", cantidad: 2, productoId: V.alfajorBlanco.baseId }, { texto: V.galleta.nombre, cantidad: 1 }],
+    })
+  );
+  assert.ok(elegida.ventaEnEspera, JSON.stringify(elegida));
+  assert.deepEqual(elegida.renglones.map((x) => [x.producto.productoId, x.cantidad, x.subtotal]), [[V.alfajorBlanco.baseId, 2, 400], [V.galleta.baseId, 1, 150]]);
+  assert.equal(elegida.cliente.clienteId, V.perezAna.id);
+  assert.equal(await ventasEnEsperaDe(V.local.id), antes + 1);
+  V.dePerez = elegida;
+});
+
+test("venta en espera: retomarla pasa los renglones al carrito con los precios de AHORA y la borra; cobrarla es una venta de siempre", async () => {
+  assert.ok(V.primera, "falta la primera prueba");
+  // El precio cambió desde que el chat la dejó: manda el de ahora.
+  await db.productoBase.update({ where: { id: V.galleta.baseId }, data: { precio_venta: 180 } });
+  const r = await retomar(V.cCaja, V.primera.ventaEnEspera, V.local.id);
+  assert.equal(r.status, 200, JSON.stringify(r.datos));
+  const carrito = carritoDeLaVentaEnEspera(r.datos.renglones);
+  assert.deepEqual(
+    carrito.map((x) => [x.productoBaseId, x.cantidad, x.precio]),
+    [[V.gaseosa.baseId, 5, 100], [V.galleta.baseId, 2, 180], [V.queso.baseId, 0.25, 8000]]
+  );
+  // El precio es el que da el buscador del POS en este momento.
+  const b = await directo(rutas.buscarProducto.GET, `/api/pos-ventas/buscar-producto?q=${encodeURIComponent(V.galleta.codigo)}`, V.cCaja);
+  assert.equal(b.datos.items[0].precioVenta, 180);
+  assert.equal(r.datos.cliente.id, V.ramirez.id);
+  assert.equal(await db.ventaEnEspera.findUnique({ where: { id: V.primera.ventaEnEspera } }), null);
+  assert.equal(await db.ventaEnEsperaRenglon.count({ where: { ventaEnEsperaId: V.primera.ventaEnEspera } }), 0);
+
+  // Cobrarla: la ruta de siempre, con el carrito tal cual quedó.
+  const stockAntes = await stockDe([V.galleta], V.local.id);
+  const ventasAntes = await db.venta.count({ where: { localId: V.local.id } });
+  const c = await cobrar(V.cCaja, { localId: V.local.id, turno: V.turnoCaja, operador: V.opCaja, clienteId: r.datos.cliente.id, carrito });
+  assert.equal(c.status, 200, JSON.stringify(c.datos));
+  assert.equal(await db.venta.count({ where: { localId: V.local.id } }), ventasAntes + 1);
+  const venta = await db.venta.findFirst({ where: { localId: V.local.id }, orderBy: { id: "desc" }, include: { detalles: true } });
+  assert.deepEqual([venta.clienteId, Number(venta.total), venta.detalles.length], [V.ramirez.id, 2860, 3]);
+  assert.deepEqual(await stockDe([V.galleta], V.local.id), [stockAntes[0] - 2]);
+  assert.equal(await db.transferencia.count({ where: { ventaId: venta.id } }), 0);
+});
+
+test("venta en espera: dos cajas no retoman la misma — una la lleva, la otra recibe 'Ya la retomó otra caja.'", async () => {
+  assert.ok(V.dePerez, "falta la prueba de los candidatos");
+  const id = V.dePerez.ventaEnEspera;
+  const r = await Promise.all([retomar(V.cCaja, id, V.local.id), retomar(V.cCaja, id, V.local.id)]);
+  assert.deepEqual(r.map((x) => x.status).sort(), [200, 409], JSON.stringify(r.map((x) => x.datos)));
+  assert.equal(r.find((x) => x.status === 409).datos.error, ERROR_YA_RETOMADA);
+  assert.equal(r.find((x) => x.status === 200).datos.renglones.length, 2);
+  // Y una tercera, después, tampoco.
+  const tarde = await retomar(V.cCaja, id, V.local.id);
+  assert.deepEqual([tarde.status, tarde.datos.error], [409, ERROR_YA_RETOMADA]);
+});
+
+test("venta en espera: solo la crea el chat (origen MCP) y queda en la Bitácora; descartarla la borra y también queda", async () => {
+  const { conAuditoriaPropia, getStore } = await import("@/lib/auditoria/contexto.js");
+  const { flushAuditoria } = await import("@/lib/auditoria/interceptor.js");
+  const cuerpo = { localId: V.local.id, clienteId: null, renglones: [{ productoLocalId: V.galleta.productoLocalId, cantidad: 4 }] };
+  const crear = () => comoLaCaja(rutasEspera.lista.POST, "/api/pos-ventas/en-espera", V.cCaja, { metodo: "POST", cuerpo });
+
+  // Desde la pantalla (sin origen MCP) no se crea.
+  const antes = await ventasEnEsperaDe(V.local.id);
+  const pantalla = await crear();
+  assert.equal(pantalla.status, 403);
+  assert.equal(await ventasEnEsperaDe(V.local.id), antes);
+
+  // Como la corre el MCP, volcando la Bitácora a mano: `after()` no corre fuera de Next.
+  let creada;
+  await conAuditoriaPropia(
+    async () => {
+      creada = await crear();
+      await flushAuditoria(db, getStore());
+    },
+    { origen: "MCP" }
+  );
+  assert.equal(creada.status, 200, JSON.stringify(creada.datos));
+  const id = creada.datos.venta.id;
+  const bitacora = (accion) => db.auditoriaBitacora.findFirst({ where: { accion, entidadId: String(id) } });
+  const alta = await bitacora("venta_en_espera.crear");
+  assert.ok(alta, "la creación no quedó en la Bitácora");
+  assert.deepEqual([alta.origen, alta.usuarioId], ["MCP", V.uCaja.id]);
+
+  // Descartar, desde la pantalla de la caja.
+  let d;
+  await conAuditoriaPropia(async () => {
+    d = await descartar(V.cCaja, id, V.local.id);
+    await flushAuditoria(db, getStore());
+  });
+  assert.equal(d.status, 200, JSON.stringify(d.datos));
+  assert.equal(await db.ventaEnEspera.findUnique({ where: { id } }), null);
+  const baja = await bitacora("venta_en_espera.descartar");
+  assert.ok(baja, "el descarte no quedó en la Bitácora");
+  assert.equal(baja.usuarioId, V.uCaja.id);
+  // Descartarla otra vez: ya no está, y se dice.
+  const otraVez = await descartar(V.cCaja, id, V.local.id);
+  assert.equal(otraVez.status, 404);
+  // Una caja de otro local no descarta las de este.
+  const ajena = await descartar(V.cOtra, V.sinCliente.ventaEnEspera, V.local.id);
+  assert.equal(ajena.status, 403);
+  assert.ok(await db.ventaEnEspera.findUnique({ where: { id: V.sinCliente.ventaEnEspera } }));
+});
+
+test("venta en espera: no traba eliminar un producto; la hoja dice que falta y retomarla carga el resto", async () => {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  const chicle = await crearProductoVendible(db, { grupoId: grupoA.id, localId: V.local.id, nombre: `Chicle espera ${SUFIJO}`, precioVenta: 50, stock: 0 });
+  await db.stockLocal.deleteMany({ where: { productoId: chicle.productoLocalId } });
+  const r = datosDe(
+    await armarCarrito(V.eCaja.tokens.access_token, {
+      localId: V.local.id,
+      renglones: [{ texto: `Chicle espera ${SUFIJO}`, cantidad: 3 }, { texto: V.alfajorNegro.nombre, cantidad: 1 }],
+    })
+  );
+  assert.ok(r.ventaEnEspera, JSON.stringify(r));
+
+  // Eliminarlo, como la pantalla de productos.
+  const eliminarRuta = await import("@/app/api/productos/eliminar/[id]/route.js");
+  const e = await comoLaCaja(eliminarRuta.DELETE, `/api/productos/eliminar/${chicle.baseId}`, cAdmin.cookie, { metodo: "DELETE", params: { id: String(chicle.baseId) } });
+  assert.equal(e.status, 200, JSON.stringify(e.datos));
+  assert.equal(await db.productoBase.findUnique({ where: { id: chicle.baseId } }), null);
+
+  const hoja = (await enEspera(V.cCaja, V.local.id)).datos.items.find((x) => x.id === r.ventaEnEspera);
+  assert.deepEqual(
+    hoja.renglones.map((x) => [x.productoLocalId, x.falta ?? false, x.subtotal]),
+    [[chicle.productoLocalId, true, null], [V.alfajorNegro.productoLocalId, false, 200]]
+  );
+  assert.equal(hoja.total, 200);
+  const ret = await retomar(V.cCaja, r.ventaEnEspera, V.local.id);
+  assert.equal(ret.status, 200, JSON.stringify(ret.datos));
+  assert.deepEqual(carritoDeLaVentaEnEspera(ret.datos.renglones).map((x) => [x.productoBaseId, x.cantidad]), [[V.alfajorNegro.baseId, 1]]);
+});
+
+test("venta en espera: en el depósito, a un cliente con local vinculado — retomada y cobrada genera la transferencia de siempre", async () => {
+  const r = datosDe(await armarCarrito(V.eDep.tokens.access_token, { localId: F.dep.id, cliente: V.interno.nombre, renglones: [{ texto: V.harina.nombre, cantidad: 4 }] }));
+  assert.ok(r.ventaEnEspera, JSON.stringify(r));
+  assert.deepEqual(r.renglones.map((x) => [x.cantidad, x.comoSeTomo, x.subtotal]), [[4, "4 UNIDAD", 2000]]);
+  const ret = await retomar(V.cDep, r.ventaEnEspera, F.dep.id);
+  assert.equal(ret.status, 200, JSON.stringify(ret.datos));
+  assert.equal(ret.datos.cliente.localVinculado.id, V.destino.id);
+  const carrito = carritoDeLaVentaEnEspera(ret.datos.renglones);
+  const c = await cobrar(V.cDep, { localId: F.dep.id, turno: V.turnoDep, operador: V.opDep, clienteId: ret.datos.cliente.id, carrito });
+  assert.equal(c.status, 200, JSON.stringify(c.datos));
+  const venta = await db.venta.findFirst({ where: { localId: F.dep.id, clienteId: V.interno.id }, orderBy: { id: "desc" } });
+  assert.ok(venta, "no se creó la venta");
+  const transferencia = await db.transferencia.findFirst({ where: { ventaId: venta.id } });
+  assert.ok(transferencia, "la venta no generó su transferencia");
+  assert.deepEqual([transferencia.origenId, transferencia.destinoId], [F.dep.id, V.destino.id]);
 });

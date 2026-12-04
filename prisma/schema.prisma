@@ -1946,6 +1946,52 @@ model PedidoRenglonDelChat {
   @@index([localId, huella, creadoEn])
 }
 
+/// UNA VENTA EN ESPERA DEL POS (2026-12-04): un carrito armado afuera de la
+/// caja —hoy solo desde el chat, `armar_carrito_pos`— que espera que una caja
+/// de esa ubicación lo retome. No es una venta: no tiene ticket, no mueve stock,
+/// caja ni cuenta corriente, y NO guarda precios (al retomarla se vuelven a
+/// tomar del POS). Retomarla o descartarla la borra.
+///
+/// Sin claves foráneas al local, al cliente ni al autor, como
+/// `PedidoRenglonDelChat`: la fila vive minutos u horas y se borra entera.
+model VentaEnEspera {
+  id        Int      @id @default(autoincrement())
+  localId   Int
+  /// Null: sin cliente, el que pone el POS por defecto.
+  clienteId Int?
+  /// De dónde vino: "CHAT". Hoy es el único origen.
+  origen    String
+  autorId   Int
+  /// Local, cliente y renglones resueltos: la misma lista dentro de
+  /// `VENTANA_DE_REINTENTO_MIN` no crea otra.
+  huella    String
+  creadoEn  DateTime @default(now())
+
+  renglones VentaEnEsperaRenglon[]
+
+  @@index([localId, creadoEn])
+  @@index([localId, huella, creadoEn])
+}
+
+/// Un renglón de una venta en espera: el producto de ESA ubicación y la
+/// cantidad como la cuenta el carrito del POS (la presentación de salida de la
+/// ubicación; en kilos lo que se pesa). Sin precio.
+model VentaEnEsperaRenglon {
+  id              Int     @id @default(autoincrement())
+  ventaEnEsperaId Int
+  /// Sin clave foránea, como el local, el cliente y el autor de la venta: una
+  /// venta en espera no traba eliminar un producto (`productos/eliminar`, el
+  /// reset operativo). Si el producto ya no está, la hoja lo dice ("falta") y
+  /// retomarla carga el resto.
+  productoLocalId Int
+  cantidad        Decimal @db.Decimal(12, 3)
+  orden           Int
+
+  venta VentaEnEspera @relation(fields: [ventaEnEsperaId], references: [id], onDelete: Cascade)
+
+  @@index([ventaEnEsperaId])
+}
+
 enum PrecioUpdateMetodo {
   MANUAL
   AUMENTO

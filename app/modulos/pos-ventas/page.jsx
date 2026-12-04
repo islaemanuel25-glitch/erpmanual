@@ -62,6 +62,13 @@ import ModalPendientesOffline from "@/components/pos-ventas/ModalPendientesOffli
 import StatsDelDia from "@/components/pos-ventas/StatsDelDia";
 import HistorialDia from "@/components/pos-ventas/HistorialDia";
 import AvisoVentaInterna from "@/components/pos-ventas/AvisoVentaInterna";
+import HojaVentasEnEspera from "@/components/pos-ventas/HojaVentasEnEspera";
+import {
+  PREGUNTA_REEMPLAZAR_CARRITO,
+  carritoDeLaVentaEnEspera,
+  hayQuePreguntarAntesDeRetomar,
+  textoDelChip,
+} from "@/lib/pos-ventas/ventaEnEspera";
 import { ClipboardList, Printer, Undo2 } from "lucide-react";
 import TurnoOperativoDeCaja from "@/components/caja/TurnoOperativoDeCaja";
 import { useBajadaDePagina } from "@/app/context/AccionDePaginaContext";
@@ -227,6 +234,12 @@ export default function PosVentasPage() {
 
   // Undo carrito (CTRL+Z)
   const [previousCarrito, setPreviousCarrito] = useState(null);
+
+  // Ventas en espera de esta ubicación (hoy las crea solo el chat). El chip
+  // "En espera · N" de la barra aparece solo si hay alguna.
+  const [ventasEnEspera, setVentasEnEspera] = useState([]);
+  const [mostrarEnEspera, setMostrarEnEspera] = useState(false);
+  const [trabajandoEnEspera, setTrabajandoEnEspera] = useState(false);
 
   // Desestructurar estado del reducer
   const {
@@ -908,6 +921,100 @@ export default function PosVentasPage() {
     setErrorMsg("");
     setSuccessMsg("");
   }, []);
+
+  // ---------------------------------------------------------------------------
+  // Ventas en espera: el chip, retomar y descartar
+  // ---------------------------------------------------------------------------
+  const cargarVentasEnEspera = useCallback(async () => {
+    if (!localActual) return;
+    try {
+      const res = await fetch(`/api/pos-ventas/en-espera?localId=${localActual}`, { credentials: "include" });
+      const data = await res.json();
+      if (data.ok) setVentasEnEspera(data.items || []);
+    } catch {
+      // Sin conexión: el chip queda como estaba; se vuelve a pedir en un rato.
+    }
+  }, [localActual]);
+
+  // Al abrir el POS y cada minuto: las crea el chat, desde afuera de la caja.
+  useEffect(() => {
+    cargarVentasEnEspera();
+    const t = setInterval(cargarVentasEnEspera, 60_000);
+    return () => clearInterval(t);
+  }, [cargarVentasEnEspera]);
+
+  const retomarVentaEnEspera = useCallback(async (venta) => {
+    setTrabajandoEnEspera(true);
+    try {
+      const res = await fetch(`/api/pos-ventas/en-espera/${venta.id}/retomar`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ localId: localActual }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        showError(data.error || "No se pudo retomar la venta en espera");
+        return;
+      }
+      // El carrito de esta caja pasa a ser la venta en espera, armado con la
+      // misma acción del buscador y con los precios de ahora. No se mezclan.
+      dispatch({
+        type: ActionTypes.RESTORE_CART,
+        payload: { carrito: carritoDeLaVentaEnEspera(data.renglones), clienteSeleccionado: data.cliente || null },
+      });
+      setPreviousCarrito(null);
+      setMostrarEnEspera(false);
+      showSuccess("Venta en espera retomada en esta caja");
+    } catch {
+      showError("Sin conexión: no se pudo retomar la venta en espera");
+    } finally {
+      setTrabajandoEnEspera(false);
+      cargarVentasEnEspera();
+    }
+  }, [localActual, cargarVentasEnEspera]);
+
+  const handleRetomarVentaEnEspera = useCallback((venta) => {
+    if (!hayQuePreguntarAntesDeRetomar(state.carrito)) {
+      retomarVentaEnEspera(venta);
+      return;
+    }
+    // El carrito tiene productos: se pregunta con la confirmación del POS.
+    const cerrar = () => dispatch({ type: ActionTypes.CLOSE_MODAL, payload: { modal: "modalConfirmacion" } });
+    dispatch({
+      type: ActionTypes.OPEN_MODAL,
+      payload: {
+        modal: "modalConfirmacion",
+        data: {
+          mensaje: PREGUNTA_REEMPLAZAR_CARRITO,
+          onConfirmar: () => {
+            cerrar();
+            retomarVentaEnEspera(venta);
+          },
+          onCancelar: cerrar,
+        },
+      },
+    });
+  }, [state.carrito, retomarVentaEnEspera]);
+
+  const handleDescartarVentaEnEspera = useCallback(async (venta) => {
+    setTrabajandoEnEspera(true);
+    try {
+      const res = await fetch(`/api/pos-ventas/en-espera/${venta.id}?localId=${localActual}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      const data = await res.json();
+      if (!data.ok) showError(data.error || "No se pudo descartar la venta en espera");
+      else showSuccess("Venta en espera descartada");
+    } catch {
+      showError("Sin conexión: no se pudo descartar la venta en espera");
+    } finally {
+      setTrabajandoEnEspera(false);
+      setMostrarEnEspera(false);
+      cargarVentasEnEspera();
+    }
+  }, [localActual, cargarVentasEnEspera]);
 
   // ---------------------------------------------------------------------------
   // Reimprimir ultimo ticket
@@ -2016,6 +2123,17 @@ export default function PosVentasPage() {
             <span className="text-sm sunmi-pos-text-accent font-medium truncate">
               {localNombre || "Sin local"}
             </span>
+            {textoDelChip(ventasEnEspera) && (
+              <SunmiButton
+                type="button"
+                color="primary"
+                data-chip-en-espera
+                onClick={() => setMostrarEnEspera(true)}
+                className="text-sm2 min-h-0 px-2 py-1 rounded shrink-0"
+              >
+                {textoDelChip(ventasEnEspera)}
+              </SunmiButton>
+            )}
             <div className="hidden sm:block border-l pl-3 ml-1" style={{ borderColor: 'var(--pos-panel-border)' }}>
               <StatsDelDia localId={localActual} />
             </div>
@@ -2624,6 +2742,17 @@ export default function PosVentasPage() {
           flujo ni cerrar por atrás una caja congelada. */}
 
       {/* Modal confirmación (reemplazo de confirm()) */}
+      {mostrarEnEspera && (
+        <HojaVentasEnEspera
+          local={localNombre}
+          ventas={ventasEnEspera}
+          trabajando={trabajandoEnEspera}
+          onCerrar={() => setMostrarEnEspera(false)}
+          onRetomar={handleRetomarVentaEnEspera}
+          onDescartar={handleDescartarVentaEnEspera}
+        />
+      )}
+
       {state.modalConfirmacion && (
         <ModalConfirmacion
           open={true}

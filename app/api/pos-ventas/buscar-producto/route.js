@@ -66,7 +66,18 @@ export async function GET(req) {
       );
     }
 
-    if (!q) {
+    // ── PRODUCTOS PUNTUALES, POR SU ID DE ESTA UBICACIÓN ─────────────────────
+    //
+    // `ids=1,2,3`: los productos que ya se sabe cuáles son, con el precio que
+    // el POS les pone HOY a este cliente en esta ubicación. Lo usa la venta en
+    // espera (`lib/pos-ventas/ventaEnEsperaServidor.js`) para mostrar su total
+    // y para pasarla al carrito al retomarla: así el precio sale de esta ruta y
+    // de ningún otro lado. Solo los de este local; el orden es el pedido.
+    const ids = (searchParams.get("ids") || "")
+      .split(",")
+      .map((s) => Number(s))
+      .filter((n) => Number.isInteger(n) && n > 0);
+    if (!q && ids.length === 0) {
       return NextResponse.json({ ok: true, items: [] });
     }
 
@@ -109,6 +120,20 @@ export async function GET(req) {
       }
       listaAplicable = resolucion.lista;
       origenLista = resolucion.origen;
+    }
+
+    if (ids.length > 0) {
+      const porId = await prisma.productoLocal.findMany({
+        where: { id: { in: ids }, localId },
+        include: {
+          base: true,
+          stock: { where: { localId }, select: { cantidad: true } },
+        },
+      });
+      const orden = new Map(ids.map((id, idx) => [id, idx]));
+      porId.sort((a, b) => orden.get(a.id) - orden.get(b.id));
+      const items = await construirItems(porId, { esDeposito, allowNegativeStock, listaAplicable, grupoId, localId });
+      return NextResponse.json({ ok: true, items, origenLista });
     }
 
     // Prioridad: match exacto por código de barras (retorno inmediato) — scanner.

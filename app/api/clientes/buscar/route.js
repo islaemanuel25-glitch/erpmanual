@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { checkPerm, PERMISOS_LEER_CLIENTES } from "@/lib/authorize";
 import { resolveGrupo } from "@/lib/grupos";
+import { INCLUDE_CLIENTE_DEL_POS, alcanceDeClientesDelPos } from "@/lib/clientes/clienteDelPos";
 
 export async function GET(req) {
   try {
@@ -26,10 +27,12 @@ export async function GET(req) {
       return NextResponse.json({ ok: true, items: [] });
     }
 
-    // Construir where: siempre por grupoId, localId opcional
+    // Siempre por grupoId; si hay localId, también por local (scope más
+    // específico). El alcance y lo que trae cada cliente viven en
+    // `lib/clientes/clienteDelPos.js`: la venta en espera le pasa a la caja el
+    // cliente con esta misma forma.
     const where = {
-      grupoId,
-      activo: true,
+      ...alcanceDeClientesDelPos({ grupoId, localId }),
       OR: [
         { nombre: { contains: q, mode: "insensitive" } },
         { documento: { contains: q } },
@@ -38,41 +41,11 @@ export async function GET(req) {
       ],
     };
 
-    // Si hay localId, filtrar por localId también (scope más específico)
-    if (localId) {
-      where.localId = localId;
-    }
-
     const clientes = await prisma.cliente.findMany({
       where,
       take: 20,
       orderBy: { nombre: "asc" },
-      include: {
-        listaPrecio: {
-          select: {
-            id: true,
-            nombre: true,
-            esDefault: true,
-            activo: true,
-            tipoBase: true,
-            margenPorcentaje: true,
-            redondeo_100: true,
-          },
-        },
-        // Local interno que el cliente representa (Cliente.localVinculadoId, que ya
-        // viaja como escalar del modelo). Alimenta el aviso "Venta interna" del POS,
-        // que necesita el NOMBRE para no mostrar un id pelado.
-        //
-        // Solo id, nombre y activo: la UI no necesita —ni debe recibir— dirección,
-        // teléfono ni el resto de la ficha del local. `activo` viene porque un
-        // vínculo histórico con un local dado de baja hace que el backend rechace la
-        // venta, y conviene avisarlo antes de cobrar.
-        //
-        // Es aditivo: null en todo cliente externo.
-        localVinculado: {
-          select: { id: true, nombre: true, activo: true },
-        },
-      },
+      include: INCLUDE_CLIENTE_DEL_POS,
     });
 
     return NextResponse.json({ ok: true, items: clientes });
