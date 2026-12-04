@@ -45,7 +45,7 @@ import {
 import { TEXTO_VA_A_CONSUMIR, textoDeConsumo } from "@/lib/ia/limiteDiario";
 import { naturalezaLinea, permiteToggleUnidad } from "@/lib/compras-proveedor/calculoPedido";
 import { baseDeProducto } from "@/lib/compras-proveedor/importacion/merge";
-import { consolidarLineasImportadas } from "@/lib/compras-proveedor/importacion/payload";
+import { consolidarLineasImportadas, lineaLista } from "@/lib/compras-proveedor/importacion/payload";
 import {
   TEXTO_ORIGEN_PAPEL,
   verificarSumaDeSubtotales,
@@ -89,33 +89,9 @@ const porcentaje = (valor) =>
     ? null
     : `${NF_PORCENTAJE.format(Number(valor))}%`;
 
-function lineaLista(linea) {
-  const cantidad = Number(linea.cantidadPedido);
-  return Boolean(
-    linea.productoLocalId &&
-      Number.isInteger(cantidad) &&
-      cantidad >= 1 &&
-      ["BULTO", "UNIDAD"].includes(linea.unidadPedido) &&
-      linea.confirmada &&
-      linea.precioConfirmado &&
-      // Un renglón cuyo precio del papel no se pudo resolver —hay subtotal y la
-      // cantidad no sirve para dividir, o hay bonificación sin precio— no puede
-      // guardarse en silencio. No se inventa cero ni se cae al precio de lista:
-      // se pide que alguien lo mire.
-      !linea.papelRequiereRevision &&
-      // Y una conversión de unidad a medio hacer tampoco: la línea está en la
-      // unidad vieja con una conversión pendiente, así que guardarla escribiría
-      // la cantidad de una escala con el precio de la otra.
-      !linea.requiereConfirmacionDeUnidad &&
-      // ── Y EL CANDADO DE MAGNITUD, QUE ES EL ÚNICO QUE NO SE NEGOCIA ──────
-      //
-      // Los de arriba dicen que falta decidir algo. Éste dice que lo decidido
-      // cobra otra cosa que el papel, y eso no se arregla mirándolo: se arregla
-      // corrigiendo la interpretación. Por eso no hay forma de confirmarlo
-      // desde la pantalla, como sí la hay para una diferencia de precio.
-      !linea.coherencia?.bloquea
-  );
-}
+// `lineaLista` —qué renglón ya se puede guardar— vive en
+// lib/compras-proveedor/importacion/payload.js desde 2026-12-04: la usa también
+// el MCP para crear un pedido desde el chat con el mismo criterio.
 
 /**
  * Por qué se propuso este producto.
