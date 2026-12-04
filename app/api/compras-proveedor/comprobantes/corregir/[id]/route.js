@@ -43,6 +43,7 @@ import {
   productoPuestoAMano,
 } from "@/lib/compras-proveedor/comprobante/lecturaGuardada";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
+import { papelConDivision, RENGLON_VIGENTE, TEXTO_PAPEL_DIVIDIDO } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 
 const SELECT_COMPROBANTE = {
   id: true,
@@ -88,7 +89,13 @@ const SELECT_COMPROBANTE = {
       // "No vino" queda afuera de la cuenta, y lo tocado a mano se marca.
       noVino: true,
       corregidoAManoEn: true,
+      // Una parte de un renglón dividido: corregirla rompería que sus partes
+      // sumen el renglón del papel, así que el POST lo frena.
+      divididaDeId: true,
     },
+    // Sin el original de un renglón dividido: con él y sus partes, la cuenta
+    // contaría dos veces el mismo importe.
+    where: RENGLON_VIGENTE,
   },
 };
 
@@ -194,6 +201,11 @@ export async function POST(req, { params }) {
     if (c.confirmadoEn != null || pedido?.estado === "RECIBIDO") {
       const cerrado = "Este papel ya se recibió: lo que entró no se corrige desde acá.";
       return NextResponse.json({ ok: false, error: cerrado, queHacer: cerrado }, { status: 409 });
+    }
+    // Las partes de un renglón dividido suman exactamente el renglón del papel
+    // (`dividirRenglon.js`); corregir una lo rompería. Primero se deshace.
+    if (papelConDivision(c.lineas)) {
+      return NextResponse.json({ ok: false, error: TEXTO_PAPEL_DIVIDIDO, queHacer: TEXTO_PAPEL_DIVIDIDO }, { status: 409 });
     }
 
     const sinImpuestos = papelGuardadoSinImpuestos(c);

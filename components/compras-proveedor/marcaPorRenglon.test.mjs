@@ -131,8 +131,11 @@ test("LA RUTA ESCRIBE LAS TRES COLUMNAS, Y DESMARCAR LAS BORRA", () => {
   const resolutor = sinComentarios(
     leer("lib/compras-proveedor/comprobante/resolverLineaDelPapel.js")
   );
-  assert.match(resolutor, /where: \{ id, comprobante: \{ grupoId,/);
-  assert.match(resolutor, /where: \{ comprobante: \{ grupoId, pedidoId: pedido \} \}/);
+  // Desde el 2026-12-04 las dos llevan además el filtro del renglón dividido
+  // (`RENGLON_VIGENTE`): el original de una división no se marca, se marcan
+  // sus partes. Se afirman las dos cosas juntas, el filtro y el grupo.
+  assert.match(resolutor, /where: \{ id, \.\.\.RENGLON_VIGENTE, comprobante: \{ grupoId,/);
+  assert.match(resolutor, /where: \{ \.\.\.RENGLON_VIGENTE, comprobante: \{ grupoId, pedidoId: pedido \} \}/);
   assert.match(ruta, /checkPerm\(session, "compras\.recibir"\)/);
 });
 

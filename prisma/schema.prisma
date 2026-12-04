@@ -741,6 +741,40 @@ model ProductoBase {
   @@index([area_fisica_id])
 }
 
+/// UN CÓDIGO (O UN TEXTO) DEL PROVEEDOR QUE NOMBRA VARIAS VARIEDADES.
+///
+/// "Skyy saborizados" no es un producto: es un surtido que en cada factura
+/// viene repartido distinto entre Raspberry, Cosmic y Jungle. Atarlo a una sola
+/// variedad (`ProductoCodigoProveedor`, que tiene UN producto por código) haría
+/// que la próxima factura cargara las 84 botellas a un solo sabor. Acá queda
+/// dicho que es surtido y con qué variedades, y la cascada de macheo
+/// (`vinculo.js`) no lo ata a ninguna: devuelve el renglón para dividir.
+///
+/// Nace al dividir un renglón (`dividirRenglon.js`); deshacer esa división lo
+/// borra y reactiva el vínculo exclusivo que hubiera desactivado.
+model CodigoProveedorSurtido {
+  id            Int    @id @default(autoincrement())
+  grupoId       Int
+  proveedorId   Int
+  /// El código normalizado del renglón, o la clave del alias de su texto
+  /// cuando el papel no trae código (la misma `claveDeAlias` del macheo).
+  codigoInterno String
+  /// El texto del papel, normalizado, para reconocerlo también por nombre.
+  descripcionNormalizada String?
+  /// Los `ProductoBase.id` de las variedades, en el orden de la división.
+  candidatos    Int[]
+  /// El renglón cuya división lo creó: deshacerla lo borra.
+  creadoPorLineaId Int?
+  /// Los vínculos exclusivos (`ProductoCodigoProveedor`) que contradecían el
+  /// surtido y se desactivaron al crearlo: el del código y el del texto.
+  vinculosDesactivados Int[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([grupoId, proveedorId, codigoInterno], name: "codigo_surtido_unico_por_proveedor")
+  @@index([creadoPorLineaId])
+}
+
 model ProductoCodigoProveedor {
   id                   Int      @id @default(autoincrement())
   grupoId              Int
@@ -6198,6 +6232,22 @@ model ComprobanteLinea {
   revisadoEnRecepcionPorId Int?
   revisadoEnRecepcionAt    DateTime?
 
+  /// RENGLÓN DIVIDIDO (2026-12-04, recepción #915 Colombres).
+  ///
+  /// Un renglón del papel que trajo varias variedades —84 "Skyy saborizados"
+  /// que eran 36 + 36 + 12 de tres sabores— se divide en partes, y cada parte
+  /// es una fila más de esta tabla. El original NO se borra: queda con
+  /// `divididoEn` puesto, para que el comprobante siga cerrando contra el papel,
+  /// y deja de contar para todo lo operativo (`lib/compras-proveedor/recepcion/
+  /// renglonDividido.js`). Null en los que nadie dividió.
+  divididoEn DateTime?
+  /// En una PARTE, el renglón original del que salió. Null en los demás.
+  divididaDeId Int?
+  /// En una PARTE, el renglón del papel tal como estaba al dividir
+  /// —descripción, código del proveedor, cantidad, subtotal—: la parte se
+  /// puede leer sola sin ir a buscar el original.
+  renglonOriginal Json?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -6209,6 +6259,7 @@ model ComprobanteLinea {
   @@index([comprobanteId, orden])
   @@index([productoLocalId])
   @@index([pedidoDetalleId])
+  @@index([divididaDeId])
   /// Existe en producción desde `20260811230000_comprobante_linea_codigo_proveedor`,
   /// creado por SQL crudo y nunca declarado acá. Se declara ahora para que el
   /// schema describa la estructura REAL: sin esto, una base construida desde el

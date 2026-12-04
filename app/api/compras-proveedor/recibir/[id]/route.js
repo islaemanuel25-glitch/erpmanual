@@ -10,6 +10,7 @@ import { esFiambreFijoEnUbicacion, elDepositoCuentaPorKilo, sueltosParaCongelar,
 import { kilosQueFacturaElRenglon } from "@/lib/compras-proveedor/comprobante/precioDeLinea";
 import { esRenglonDeCambio } from "@/lib/compras-proveedor/comprobante/lector/lecturaInterpretada";
 import { QUE_TRAER_DE_CADA_HOJA } from "@/lib/compras-proveedor/comprobante/fusionarHojas";
+import { RENGLON_VIGENTE } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 import { renglonesSinProductoDelMcp } from "@/lib/compras-proveedor/comprobante/lecturaDesdeDatos";
 import { conElVeredictoDeHoy } from "@/lib/compras-proveedor/comprobante/lecturaGuardada";
 import {
@@ -319,6 +320,8 @@ export async function POST(req, { params }) {
         comprobante: { pedidoId, grupoId, estado: { not: "ANULADO" } },
         pedidoDetalleId: { not: null },
         noVino: false,
+        // El original de un renglón dividido no trae nada: lo traen sus partes.
+        ...RENGLON_VIGENTE,
       },
       select: {
         pedidoDetalleId: true,
@@ -517,7 +520,9 @@ export async function POST(req, { params }) {
         ...QUE_TRAER_DE_CADA_HOJA,
         explicacionLeida: true,
         diferenciaCentavos: true,
-        lineas: { orderBy: { orden: "asc" } },
+        // Sin el original de un renglón dividido: sus partes ya suman lo mismo,
+        // y con él el papel daría "no cierra" y pagaría de más.
+        lineas: { where: RENGLON_VIGENTE, orderBy: { orden: "asc" } },
       },
     });
     // ── EL VEREDICTO ES EL DE HOY, NO EL GUARDADO (2026-11-25) ─────────────
@@ -666,6 +671,8 @@ export async function POST(req, { params }) {
         pedidoDetalleId: { not: null },
         // Lo que una persona dijo que no vino no es del papel.
         noVino: false,
+        // Ni el original de un renglón dividido: cuentan sus partes.
+        ...RENGLON_VIGENTE,
       },
       select: {
         pedidoDetalleId: true,

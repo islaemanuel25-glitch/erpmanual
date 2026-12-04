@@ -73,6 +73,7 @@ import {
 import { proponerRecetaConLoDelPie } from "@/lib/compras-proveedor/comprobante/percepcionEnLaReceta";
 import { armarListaGuardada, cargarListaGuardada } from "@/lib/compras-proveedor/comprobante/listaGuardada";
 import { lecturaCorrida, TEXTO_LECTURA_CORRIDA } from "@/lib/compras-proveedor/comprobante/lecturaCorrida";
+import { TEXTO_PAPEL_DIVIDIDO } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 
 /** Lo que hace falta de un comprobante para leerlo: el del pedido y cada hoja de un PDF partido. */
 const SELECT_DEL_COMPROBANTE = {
@@ -153,6 +154,19 @@ export async function POST(req, { params }) {
         { ok: false, error: "El comprobante está anulado.", queHacer: "Subilo de nuevo si hace falta." },
         { status: 409 }
       );
+    }
+
+    // ── UN PAPEL CON UN RENGLÓN DIVIDIDO NO SE RELEE ─────────────────────
+    //
+    // Releer borra los renglones y los crea de nuevo heredando por número y
+    // texto (`herenciaDelRenglon`): las partes de una división se perderían sin
+    // aviso, y el renglón nuevo heredaría lo que tenía el original. Antes de
+    // gastar una lectura, se dice qué hacer.
+    const dividido = await prisma.comprobanteLinea.count({
+      where: { comprobanteId, OR: [{ divididoEn: { not: null } }, { divididaDeId: { not: null } }] },
+    });
+    if (dividido > 0) {
+      return NextResponse.json({ ok: false, error: TEXTO_PAPEL_DIVIDIDO, queHacer: TEXTO_PAPEL_DIVIDIDO }, { status: 409 });
     }
 
     const fotos = (comprobante.archivos || []).filter((a) => a.ubicacion);

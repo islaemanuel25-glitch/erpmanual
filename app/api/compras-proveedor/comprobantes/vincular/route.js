@@ -20,6 +20,7 @@ import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { aliasAEscribir, resolverLineaDelPedido } from "@/lib/compras-proveedor/comprobante/vinculo";
+import { surtidoDeLaLinea } from "@/lib/compras-proveedor/comprobante/surtido";
 import {
   aplanarDetalles,
   buscarProductoDeLaLinea,
@@ -41,6 +42,7 @@ import { codigoCompartidoDeVerdad } from "@/lib/proveedores/identidad/codigoComp
 import { papelCorrido } from "@/lib/compras-proveedor/comprobante/lecturaCorrida";
 import { esClaveDeAlias } from "@/lib/proveedores/identidad/servicioIdentidad";
 import { resultadoDeLaEleccion } from "@/lib/compras-proveedor/comprobante/propuestaIa";
+import { esParteDeUnaDivision, TEXTO_PARTE_DE_DIVISION } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 import {
   parDelTextoRechazado,
   parRechazado,
@@ -76,6 +78,8 @@ async function lineaQueSePuedeVincular({ grupoId, lineaId, body }) {
       // El precio del renglón: el desempate entre código y texto de la cascada
       // lo necesita para dar el mismo producto que la pantalla (`precioDelRenglon`).
       cantidad: true, costoFinalRenglon: true, subtotalImpreso: true,
+      // Una parte de un renglón dividido no se vincula por acá.
+      divididaDeId: true,
       // `pedidoId` para poder resolver a qué línea del pedido corresponde.
       comprobante: {
         select: { id: true, pedidoId: true, proveedorId: true, estado: true, confirmadoEn: true },
@@ -92,6 +96,14 @@ async function lineaQueSePuedeVincular({ grupoId, lineaId, body }) {
         { status: 409 }
       ),
     };
+  }
+  // ── UNA PARTE DE UN RENGLÓN DIVIDIDO ────────────────────────────────────
+  //
+  // Su producto lo eligió la división, y vincularla acá escribiría un alias
+  // con un texto que el papel nunca imprimió, o daría de baja pares que
+  // reconocen a las otras partes. Se cambia volviendo a dividir.
+  if (esParteDeUnaDivision(linea)) {
+    return { rechazo: NextResponse.json({ ok: false, error: TEXTO_PARTE_DE_DIVISION, queHacer: TEXTO_PARTE_DE_DIVISION }, { status: 409 }) };
   }
   if (linea.comprobante.confirmadoEn) {
     // Ya alguien lo dio por bueno en una recepción: cambiar el vínculo ahora
@@ -180,12 +192,29 @@ export async function POST(req) {
           esPapelCorrido: (comprobanteId) => papelCorrido(prisma, { grupoId, comprobanteId }),
         })
       : false;
-    const alias = aliasAEscribir({
-      linea: { codigoProveedor: compartido ? null : body?.codigoProveedor ?? null, descripcion: linea.textoCrudo },
-      productoBaseId,
-      grupoId,
-      proveedorId: linea.comprobante.proveedorId,
-    });
+    // ── UN SURTIDO NO APRENDE UN VÍNCULO EXCLUSIVO (2026-12-04) ──────────
+    //
+    // Si este código o este texto es un surtido del proveedor (`surtido.js`),
+    // este renglón se vincula —hoy vino todo de un sabor—, pero no se guarda
+    // alias: atarlo a esa variedad haría que la próxima factura la cargara
+    // entera a ese sabor. Tampoco se dan de baja pares por él.
+    const esSurtido = Boolean(
+      surtidoDeLaLinea({
+        linea: { codigoProveedor: codigoDelPapel, descripcion: linea.textoCrudo },
+        surtidos: await prisma.codigoProveedorSurtido.findMany({
+          where: { grupoId, proveedorId: linea.comprobante.proveedorId },
+          select: { id: true, codigoInterno: true, descripcionNormalizada: true, candidatos: true },
+        }),
+      })
+    );
+    const alias = esSurtido
+      ? null
+      : aliasAEscribir({
+          linea: { codigoProveedor: compartido ? null : body?.codigoProveedor ?? null, descripcion: linea.textoCrudo },
+          productoBaseId,
+          grupoId,
+          proveedorId: linea.comprobante.proveedorId,
+        });
 
     // ── SI NADIE LA MANDA, LA LÍNEA DEL PEDIDO SE RESUELVE ACÁ ───────────
     //
@@ -384,7 +413,7 @@ export async function POST(req) {
         // Con el código compartido entre variantes, el código es también de la
         // otra: solo se da de baja un par de TEXTO que reconocía este nombre.
         .filter((v) => !compartido || esClaveDeAlias(v.codigoInterno));
-      if (viejos.length) {
+      if (viejos.length && !esSurtido) {
         await tx.productoCodigoProveedor.updateMany({
           where: { id: { in: viejos.map((v) => v.id) } },
           data: { activo: false },
@@ -458,7 +487,9 @@ export async function POST(req) {
       queHacer: [
         resultado.aliasGuardado
           ? `Vinculado. La próxima factura de este proveedor va a reconocer "${linea.textoCrudo}" sola.`
-          : "Vinculado. No se pudo guardar el alias porque el producto del papel no trae ni código ni descripción.",
+          : esSurtido
+            ? "Vinculado. Es un surtido de este proveedor: la próxima factura no lo ata a este producto, lo va a pedir dividido."
+            : "Vinculado. No se pudo guardar el alias porque el producto del papel no trae ni código ni descripción.",
         // Sin el nombre del proveedor: esta ruta no lo trae, y pedirlo solo
         // para el texto sería una consulta más por cada vínculo. El default
         // dice "este proveedor", que en la pantalla del pedido no es ambiguo.

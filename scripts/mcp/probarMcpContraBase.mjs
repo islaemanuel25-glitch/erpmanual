@@ -163,7 +163,10 @@ async function sembrar() {
   await db.productoCodigoProveedor.create({
     data: { grupoId: grupoA.id, productoBaseId: conCodigo.id, proveedorId: prov.id, codigoInterno: `PRV${SUFIJO}`, descripcionProveedor: "ACEITE 900" },
   });
-  const conBarras = await delProveedor(`Arroz chat ${SUFIJO}`, `7790000${SUFIJO.slice(0, 2)}4321`);
+  // Con el sufijo entero: con dos caracteres había 256 códigos posibles y, con
+  // las corridas que se juntan en erpazul_al, la siembra chocaba contra una
+  // vieja (P2002 sobre codigo_barra, 2 de 12 corridas el 2026-12-04).
+  const conBarras = await delProveedor(`Arroz chat ${SUFIJO}`, `779${SUFIJO}4321`);
 
   // ── PARA LAS VENTAS: dos operarios, una caja y tres ventas en a1 ─────────
   const op1 = await db.operadorLocal.create({ data: { nombre: `Juan ${SUFIJO}`, pinHash: "x", localId: a1.id } });
@@ -769,12 +772,13 @@ test("ventas: sin los parámetros nuevos, las rutas contestan lo mismo que antes
 const DE_ESCRITURA = [
   "actualizar_costos_masivo", "actualizar_precios_masivo", "cambiar_costo", "cambiar_precio_venta",
   "crear_pedido_proveedor", "crear_producto", "editar_producto", "preparar_recepcion_factura",
+  "dividir_renglon_recepcion", "deshacer_division_renglon",
 ];
 
-test("tools/list con un token de escritura: las de lectura y las ocho de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las de lectura y las diez de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
-  assert.equal(tools.length, 17);
+  assert.equal(tools.length, 19);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -1467,6 +1471,326 @@ test("número no fiscal: el mismo número de otro proveedor es otro papel", asyn
   assert.equal(r.numero, "N° 456");
   assert.notEqual(r.recepcion.pedidoId, numeroPropio.recepcion.pedidoId);
   assert.equal(await db.comprobanteProveedor.count({ where: { proveedorId: otroProveedor.id } }), 1);
+});
+
+// ── DIVIDIR UN RENGLÓN: EL #915 ────────────────────────────────────────────
+//
+// Recepción #915 Colombres: el papel dice 84 "Skyy saborizados" a $8.600
+// ($722.400) y llegaron 36 Raspberry, 36 Cosmic y 12 Jungle. El código del
+// proveedor estaba vinculado solo a Raspberry: es el vínculo que la división
+// tiene que convertir en surtido.
+
+const M915 = await (async () => {
+  const grupo = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  const prov = await db.proveedor.create({ data: { nombre: `Colombres MCP ${SUFIJO}`, creadoEnLocalId: F.dep.id } });
+  const fichas = [
+    { clave: "raspberry", nombre: `Skyy Raspberry ${SUFIJO}`, factor: 6, costo: 51600 },
+    // A $7.500 la unidad: el papel la trae un 14,7 % más cara y se marca.
+    { clave: "cosmic", nombre: `Skyy Cosmic ${SUFIJO}`, factor: 6, costo: 45000 },
+    { clave: "jungle", nombre: `Skyy Jungle ${SUFIJO}`, factor: 12, costo: 103200 },
+  ];
+  const productos = {};
+  for (const f of fichas) {
+    const base = await db.productoBase.create({
+      data: {
+        grupoId: grupo.id, creadoEnLocalId: F.dep.id, nombre: f.nombre, precio_costo: f.costo, precio_venta: f.costo * 1.5,
+        unidad_medida: "pack", factor_pack: f.factor, modoCompraProveedor: "BULTO", proveedor_id: prov.id,
+      },
+    });
+    const pl = await db.productoLocal.create({ data: { localId: F.dep.id, baseId: base.id, precio_costo: f.costo, precio_venta: f.costo * 1.5 } });
+    await db.stockLocal.create({ data: { localId: F.dep.id, productoId: pl.id, cantidad: 2 } });
+    productos[f.clave] = { ...f, baseId: base.id, plId: pl.id };
+  }
+  const codigo = `SKY${SUFIJO}`;
+  const vinculo = await db.productoCodigoProveedor.create({
+    data: { grupoId: grupo.id, productoBaseId: productos.raspberry.baseId, proveedorId: prov.id, codigoInterno: codigo, descripcionProveedor: "SKYY SABORIZADOS" },
+  });
+  return { grupo, prov, productos, codigo, vinculoId: vinculo.id };
+})();
+
+const factura915 = () => ({
+  proveedorId: M915.prov.id, tipo: "B", numero: `0009-${String(randomBytes(3).readUIntBE(0, 3)).padStart(8, "0").slice(-8)}`,
+  fecha: "2026-12-04", total: 722400, localId: F.dep.id,
+  renglones: [{ codigoProveedor: M915.codigo, descripcion: "SKYY SABORIZADOS", cantidad: 84, enQueViene: "unidad", precioUnitario: 8600, subtotal: 722400 }],
+});
+const SKYY = () => [
+  { productoId: M915.productos.raspberry.baseId, cantidad: 36 },
+  { productoId: M915.productos.cosmic.baseId, cantidad: 36 },
+  { productoId: M915.productos.jungle.baseId, cantidad: 12 },
+];
+
+/** Lo que dividir no puede tocar: stock, costos, deudas, plata y movimientos. */
+async function loQueNoSeTocaAlDividir() {
+  const ps = Object.values(M915.productos);
+  const n = async (tabla) => (await db.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "${tabla}"`))[0].n;
+  return {
+    stock: (await db.stockLocal.findMany({ where: { productoId: { in: ps.map((p) => p.plId) } }, orderBy: { id: "asc" } })).map((s) => Number(s.cantidad)),
+    costosBase: (await db.productoBase.findMany({ where: { id: { in: ps.map((p) => p.baseId) } }, orderBy: { id: "asc" } })).map((b) => Number(b.precio_costo)),
+    costosLocal: (await db.productoLocal.findMany({ where: { id: { in: ps.map((p) => p.plId) } }, orderBy: { id: "asc" } })).map((b) => Number(b.precio_costo)),
+    movimientosStock: await n("MovimientoStock"),
+    cuentasPorPagar: await n("CuentaPorPagarProveedor"),
+    pagos: await n("PagoProveedor"),
+    caja: await n("CajaMovimiento"),
+  };
+}
+
+/** Cómo está la recepción por dentro: los renglones, las líneas del pedido, los vínculos y el surtido. */
+async function estadoDeLaRecepcion(r) {
+  const sinFechas = ({ id: _i, createdAt: _c, updatedAt: _u, pedidoId: _p, ...resto }) =>
+    JSON.parse(JSON.stringify(resto));
+  return {
+    renglones: (await db.comprobanteLinea.findMany({ where: { comprobanteId: r.recepcion.comprobanteId }, orderBy: { id: "asc" } })).map((l) =>
+      JSON.parse(JSON.stringify(l))
+    ),
+    detalles: (await db.pedidoProveedorDetalle.findMany({ where: { pedidoId: r.recepcion.pedidoId }, orderBy: { productoLocalId: "asc" } })).map(sinFechas),
+    vinculos: (await db.productoCodigoProveedor.findMany({ where: { proveedorId: M915.prov.id }, orderBy: { id: "asc" } })).map((v) => [v.id, v.activo]),
+    surtidos: await db.codigoProveedorSurtido.count({ where: { proveedorId: M915.prov.id } }),
+  };
+}
+
+const dividirRuta = await import("@/app/api/compras-proveedor/comprobantes/dividir-renglon/route.js");
+const { dividirRenglon } = await import("@/lib/compras-proveedor/recepcion/dividirRenglon.js");
+// El mismo papel para el reintento.
+const datos915 = factura915();
+let r915 = null;
+let renglon915 = null;
+let antesDeDividir = null;
+let divididaPorMcp = null;
+
+test("#915: preparada la factura, el renglón entra entero, atado a Raspberry por el vínculo exclusivo", async () => {
+  r915 = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", datos915));
+  assert.equal(r915.preparada, true);
+  assert.equal(r915.renglones.length, 1);
+  renglon915 = r915.renglones[0];
+  assert.equal(renglon915.producto?.productoId, M915.productos.raspberry.baseId);
+  assert.equal(renglon915.cantidadEnUnidades, 84);
+  assert.equal(renglon915.subtotalDelPapel, 722400);
+  assert.ok(renglon915.lineaId > 0);
+  antesDeDividir = await estadoDeLaRecepcion(r915);
+});
+
+test("#915: cantidades que no suman: se rechaza diciendo por cuánto, y no cambia nada", async () => {
+  const antes = await loQueNoSeTocaAlDividir();
+  const partes = SKYY();
+  partes[2] = { ...partes[2], cantidad: 10 };
+  const r = await herramienta(eAdmin.tokens.access_token, "dividir_renglon_recepcion", { lineaId: renglon915.lineaId, partes, localId: F.dep.id });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /faltan 2/);
+  assert.match(r.content[0].text, /No se cambió nada/);
+  assert.deepEqual(await estadoDeLaRecepcion(r915), antesDeDividir);
+  assert.deepEqual(await loQueNoSeTocaAlDividir(), antes);
+});
+
+test("#915: importes que no suman: se rechaza diciendo por cuánto, y no cambia nada", async () => {
+  const antes = await loQueNoSeTocaAlDividir();
+  const [a, b, c] = SKYY();
+  const partes = [{ ...a, importe: 309600 }, { ...b, importe: 309600 }, { ...c, importe: 100000 }];
+  const r = await herramienta(eAdmin.tokens.access_token, "dividir_renglon_recepcion", { lineaId: renglon915.lineaId, partes, localId: F.dep.id });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /faltan \$3\.200,00/);
+  assert.deepEqual(await estadoDeLaRecepcion(r915), antesDeDividir);
+  assert.deepEqual(await loQueNoSeTocaAlDividir(), antes);
+});
+
+test("#915: 84 a $8.600 → 36 + 36 + 12, cada parte con su factor, $309.600 + $309.600 + $103.200 = $722.400, y el papel sigue cerrando", async () => {
+  const antes = await loQueNoSeTocaAlDividir();
+  const d = datosDe(
+    await herramienta(eAdmin.tokens.access_token, "dividir_renglon_recepcion", { lineaId: renglon915.lineaId, partes: SKYY(), localId: F.dep.id })
+  );
+  divididaPorMcp = d;
+  assert.equal(d.ok, true);
+  assert.equal(d.reemplazoUnaDivision, false);
+  assert.match(d.link, new RegExp(`/modulos/compras-proveedor/${r915.recepcion.pedidoId}$`));
+  const p = M915.productos;
+  const parte = (base) => d.partes.find((x) => x.producto?.productoId === base);
+  const esperado = [
+    // producto, unidades, bultos, factor, costo por unidad, por bulto, importe
+    [p.raspberry, 36, 6, 6, 8600, 51600, 309600],
+    [p.cosmic, 36, 6, 6, 8600, 51600, 309600],
+    [p.jungle, 12, 1, 12, 8600, 103200, 103200],
+  ];
+  assert.equal(d.partes.length, 3);
+  for (const [prod, unidades, bultos, factor, porUnidad, porBulto, importe] of esperado) {
+    const x = parte(prod.baseId);
+    assert.ok(x, prod.nombre);
+    assert.equal(x.cantidadEnUnidades, unidades, `${prod.nombre}: unidades`);
+    assert.equal(x.cantidadEnBultos, bultos, `${prod.nombre}: bultos, con SU factor`);
+    assert.equal(x.factor, factor, `${prod.nombre}: factor`);
+    assert.equal(x.costoPorUnidad, porUnidad, `${prod.nombre}: costo por unidad`);
+    assert.equal(x.costoPorBulto, porBulto, `${prod.nombre}: costo por bulto`);
+    assert.equal(x.importe, importe, `${prod.nombre}: importe`);
+  }
+  // La decisión de precio de siempre: Cosmic viene un 14,7 % más cara que en el ERP.
+  assert.ok(parte(p.cosmic.baseId).diferenciaContraElErpPct > 10, JSON.stringify(parte(p.cosmic.baseId)));
+  assert.equal(parte(p.raspberry.baseId).diferenciaContraElErpPct, 0);
+  assert.deepEqual(d.suma, { unidades: 84, importe: 722400, contraElRenglon: { unidades: 0, importe: 0 }, cierra: true });
+  assert.equal(d.renglonDelPapel.descripcion, "SKYY SABORIZADOS");
+  assert.equal(d.renglonDelPapel.codigoProveedor, M915.codigo);
+
+  // El renglón del papel se queda, marcado como dividido, y las partes lo nombran.
+  const lineas = await db.comprobanteLinea.findMany({ where: { comprobanteId: r915.recepcion.comprobanteId }, orderBy: { id: "asc" } });
+  const original = lineas.find((l) => l.id === renglon915.lineaId);
+  assert.ok(original.divididoEn, "el original queda marcado como dividido");
+  assert.equal(Number(original.subtotalImpreso), 722400);
+  const partes = lineas.filter((l) => l.divididaDeId === original.id);
+  assert.equal(partes.length, 3);
+  for (const l of partes) {
+    assert.equal(l.renglonOriginal.descripcion, "SKYY SABORIZADOS");
+    assert.equal(l.renglonOriginal.codigoProveedor, M915.codigo);
+    assert.equal(l.renglonOriginal.cantidad, 84);
+    assert.equal(l.renglonOriginal.subtotal, 722400);
+  }
+  // El comprobante sigue cerrando contra el papel: lo vigente suma el total.
+  const c = await db.comprobanteProveedor.findUnique({ where: { id: r915.recepcion.comprobanteId } });
+  assert.equal(c.estado, "CARGADO");
+  assert.equal(Number(c.totalLeido), 722400);
+  assert.equal(partes.reduce((s, l) => s + Number(l.subtotalImpreso), 0), Number(c.totalLeido));
+  // El reintento de la misma factura ve las partes, no el renglón entero.
+  const otraVez = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", datos915));
+  assert.equal(otraVez.yaEstaba, true);
+  assert.deepEqual(otraVez.renglones.map((x) => x.parteDe?.lineaId), [original.id, original.id, original.id]);
+  assert.equal(otraVez.renglones.reduce((s, x) => s + x.subtotalDelPapel, 0), 722400);
+  assert.equal(otraVez.pendientes.filter((x) => x.motivos.includes("SIN_PRODUCTO")).length, 0);
+
+  // Una línea del pedido por parte, y ningún efecto antes de confirmar.
+  const detalles = await db.pedidoProveedorDetalle.findMany({ where: { pedidoId: r915.recepcion.pedidoId } });
+  assert.deepEqual(detalles.map((x) => x.productoLocalId).sort(), [p.raspberry.plId, p.cosmic.plId, p.jungle.plId].sort());
+  assert.deepEqual(await loQueNoSeTocaAlDividir(), antes);
+  assert.equal((await db.pedidoProveedor.findUnique({ where: { id: r915.recepcion.pedidoId } })).estado, "ENVIADO");
+
+  // El código queda como surtido, y el vínculo exclusivo con Raspberry se da de baja.
+  const surtido = await db.codigoProveedorSurtido.findFirst({ where: { proveedorId: M915.prov.id } });
+  assert.deepEqual([...surtido.candidatos].sort(), [p.raspberry.baseId, p.cosmic.baseId, p.jungle.baseId].sort());
+  assert.equal((await db.productoCodigoProveedor.findUnique({ where: { id: M915.vinculoId } })).activo, false);
+});
+
+test("#915: el MCP y el motor dan lo mismo", async () => {
+  const delMotor = await dividirRenglon(prismaApp, { grupoId: M915.grupo.id, localId: F.dep.id, lineaId: renglon915.lineaId, partes: SKYY() });
+  assert.equal(delMotor.ok, true, delMotor.porque);
+  assert.equal(delMotor.reemplazoUnaDivision, true);
+  // Las partes se rehicieron: otros ids y otro número de renglón; lo demás, igual.
+  const comparable = (x) => ({
+    ...x,
+    reemplazoUnaDivision: null, link: undefined, mensaje: undefined,
+    partes: x.partes.map(({ lineaId: _l, renglon: _r, ...resto }) => resto),
+  });
+  const { link: _link, mensaje: _mensaje, ...delMcp } = divididaPorMcp;
+  assert.deepEqual(JSON.parse(JSON.stringify(comparable(delMotor))), JSON.parse(JSON.stringify(comparable(delMcp))));
+});
+
+test("#915: modificar la división la reemplaza, queda en la Bitácora con origen MCP, y deshacerla devuelve el renglón como estaba", async () => {
+  const { conAuditoriaPropia, getStore } = await import("@/lib/auditoria/contexto.js");
+  const { flushAuditoria } = await import("@/lib/auditoria/interceptor.js");
+  const p = M915.productos;
+  const cookie = await entrar(F.uAdmin);
+  const contexto = `erpazul_contexto_activo=${encodeURIComponent(JSON.stringify({ localId: F.dep.id, esDeposito: true }))}`;
+  // Por el comprobante, que es como agrupa la Bitácora las líneas: hasta el
+  // 2026-12-04 quedaban todas como "Comprobante #NaN".
+  const filasAntes = await db.auditoriaBitacora.count({ where: { origen: "MCP", entidad: "Comprobante", entidadId: String(r915.recepcion.comprobanteId) } });
+  // Por la ruta, como la corre el MCP, volcando la Bitácora a mano: `after()`
+  // no corre fuera de Next.
+  let res;
+  await conAuditoriaPropia(
+    async () => {
+      res = await dividirRuta.POST(
+        pedido("/api/compras-proveedor/comprobantes/dividir-renglon", {
+          metodo: "POST",
+          headers: { cookie: `${cookie}; ${contexto}` },
+          cuerpo: { lineaId: renglon915.lineaId, partes: [{ productoId: p.raspberry.baseId, cantidad: 42 }, { productoId: p.cosmic.baseId, cantidad: 42 }] },
+        })
+      );
+      await flushAuditoria(db, getStore());
+    },
+    { origen: "MCP" }
+  );
+  const d = await json(res);
+  assert.equal(res.status, 200, JSON.stringify(d));
+  assert.equal(d.reemplazoUnaDivision, true);
+  assert.deepEqual(d.partes.map((x) => x.cantidadEnUnidades), [42, 42]);
+  assert.deepEqual(d.partes.map((x) => x.importe), [361200, 361200]);
+  const vigentes = await db.comprobanteLinea.count({ where: { divididaDeId: renglon915.lineaId } });
+  assert.equal(vigentes, 2, "la división anterior se fue entera");
+  assert.ok(
+    (await db.auditoriaBitacora.count({ where: { origen: "MCP", entidad: "Comprobante", entidadId: String(r915.recepcion.comprobanteId) } })) > filasAntes,
+    "la división no quedó en la Bitácora con origen MCP"
+  );
+
+  const antes = await loQueNoSeTocaAlDividir();
+  const deshecha = datosDe(await herramienta(eAdmin.tokens.access_token, "deshacer_division_renglon", { lineaId: renglon915.lineaId, localId: F.dep.id }));
+  assert.equal(deshecha.ok, true);
+  assert.equal(deshecha.partesBorradas, 2);
+  const ahora = await estadoDeLaRecepcion(r915);
+  // El renglón, columna por columna, como antes de dividir; su línea del
+  // pedido se rearma (otro id, el mismo contenido); el vínculo vuelve y el surtido se va.
+  const sinMarcas = (l) => ({ ...l, updatedAt: undefined, pedidoDetalleId: l.pedidoDetalleId != null });
+  assert.deepEqual(ahora.renglones.map(sinMarcas), antesDeDividir.renglones.map(sinMarcas));
+  assert.deepEqual(ahora.detalles, antesDeDividir.detalles);
+  assert.deepEqual(ahora.vinculos, antesDeDividir.vinculos);
+  assert.equal(ahora.surtidos, 0);
+  assert.deepEqual(await loQueNoSeTocaAlDividir(), antes);
+
+  // Deshacer lo que no está dividido se rechaza.
+  const otra = await herramienta(eAdmin.tokens.access_token, "deshacer_division_renglon", { lineaId: renglon915.lineaId, localId: F.dep.id });
+  assert.equal(otra.isError, true);
+  assert.match(otra.content[0].text, /no está dividido/);
+});
+
+test("#915: el código queda como surtido y la factura siguiente no lo ata a ninguna variedad", async () => {
+  const d = datosDe(
+    await herramienta(eAdmin.tokens.access_token, "dividir_renglon_recepcion", { lineaId: renglon915.lineaId, partes: SKYY(), localId: F.dep.id })
+  );
+  assert.equal(d.suma.cierra, true);
+  const p = M915.productos;
+  const siguiente = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", factura915()));
+  assert.equal(siguiente.recepcionNueva, true);
+  const fila = siguiente.renglones[0];
+  assert.equal(fila.producto, null, "el surtido no se ata a Raspberry por el vínculo viejo");
+  assert.equal(fila.surtido, true);
+  const pendiente = siguiente.pendientes.find((x) => x.renglon === 1);
+  assert.ok(pendiente.motivos.includes("DIVIDIR_SURTIDO"), JSON.stringify(pendiente));
+  assert.equal(pendiente.hayQueDividir, true);
+  assert.deepEqual(pendiente.candidatos.map((c) => c.productoId).sort(), [p.raspberry.baseId, p.cosmic.baseId, p.jungle.baseId].sort());
+  assert.match(siguiente.mensaje, /dividir_renglon_recepcion/);
+  assert.equal((await db.productoCodigoProveedor.findUnique({ where: { id: M915.vinculoId } })).activo, false);
+  // La línea del pedido de un surtido no existe hasta dividirlo.
+  assert.equal(await db.pedidoProveedorDetalle.count({ where: { pedidoId: siguiente.recepcion.pedidoId } }), 0);
+});
+
+test("#915: confirmar por el camino de siempre mete una entrada de stock por parte", async () => {
+  const cookie = await entrar(F.uAdmin);
+  const contexto = `erpazul_contexto_activo=${encodeURIComponent(JSON.stringify({ localId: F.dep.id, esDeposito: true }))}`;
+  const pedidoId = r915.recepcion.pedidoId;
+  const p = M915.productos;
+  const antes = await loQueNoSeTocaAlDividir();
+  const movimientosAntes = await db.movimientoStock.count({ where: { productoLocalId: { in: [p.raspberry.plId, p.cosmic.plId, p.jungle.plId] } } });
+  const detalles = await db.pedidoProveedorDetalle.findMany({ where: { pedidoId } });
+  const recibidos = Object.fromEntries(detalles.map((x) => [x.id, Number(x.cantidad)]));
+  const res = await recibirRuta.POST(
+    pedido(`/api/compras-proveedor/recibir/${pedidoId}`, { metodo: "POST", headers: { cookie: `${cookie}; ${contexto}` }, cuerpo: { ...CIERRE_SIN_PAGO, recibidos } }),
+    { params: Promise.resolve({ id: String(pedidoId) }) }
+  );
+  assert.equal(res.status, 200, JSON.stringify(await json(res.clone())));
+  const despues = await loQueNoSeTocaAlDividir();
+  // Orden por id de StockLocal: Raspberry, Cosmic, Jungle.
+  assert.deepEqual(despues.stock, antes.stock.map((s, i) => s + [36, 36, 12][i]), "cada variedad entra con sus unidades");
+  const movimientos = await db.movimientoStock.findMany({
+    where: { productoLocalId: { in: [p.raspberry.plId, p.cosmic.plId, p.jungle.plId] } },
+    orderBy: { id: "asc" },
+    skip: movimientosAntes,
+  });
+  assert.deepEqual(movimientos.map((m) => m.productoLocalId).sort(), [p.raspberry.plId, p.cosmic.plId, p.jungle.plId].sort(), "un movimiento por parte");
+});
+
+test("#915: confirmada la recepción, no se puede dividir ni deshacer, y no cambia nada", async () => {
+  assert.equal((await db.pedidoProveedor.findUnique({ where: { id: r915.recepcion.pedidoId } })).estado, "RECIBIDO");
+  const antes = await estadoDeLaRecepcion(r915);
+  const dividir = await herramienta(eAdmin.tokens.access_token, "dividir_renglon_recepcion", { lineaId: renglon915.lineaId, partes: SKYY(), localId: F.dep.id });
+  assert.equal(dividir.isError, true);
+  assert.match(dividir.content[0].text, /ya se confirmó/);
+  const deshacer = await herramienta(eAdmin.tokens.access_token, "deshacer_division_renglon", { lineaId: renglon915.lineaId, localId: F.dep.id });
+  assert.equal(deshacer.isError, true);
+  assert.match(deshacer.content[0].text, /ya se confirmó/);
+  assert.deepEqual(await estadoDeLaRecepcion(r915), antes);
 });
 
 // ── SEGURIDAD DEL OAUTH ────────────────────────────────────────────────────

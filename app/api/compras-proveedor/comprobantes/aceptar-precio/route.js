@@ -56,6 +56,7 @@ import {
 import { guardarDecisionDePrecio } from "@/lib/compras-proveedor/comprobante/guardarDecisionDePrecio";
 import { conElVeredictoDeHoy } from "@/lib/compras-proveedor/comprobante/lecturaGuardada";
 import { QUE_TRAER_DE_CADA_HOJA } from "@/lib/compras-proveedor/comprobante/fusionarHojas";
+import { RENGLON_VIGENTE } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 import {
   DECISION_DE_PRECIO,
   esDecisionConocida,
@@ -164,12 +165,15 @@ export async function POST(req) {
             // una sola línea, el flete entero le caería a ella. Se piden los
             // campos que el reparto necesita y nada más.
             lineas: {
+              // El original de un renglón dividido no reparte: reparten sus partes.
+              where: RENGLON_VIGENTE,
               orderBy: { orden: "asc" },
               select: {
                 orden: true, cantidad: true, textoCrudo: true, codigoProveedor: true,
                 costoFinalRenglon: true, tipoRenglon: true,
-                // El descuento se reparte por importe entre los que nombra.
-                subtotalImpreso: true, descuentoAplicaA: true,
+                // El descuento se reparte por importe entre los que nombra; a
+                // una parte, por el renglón del papel de donde salió.
+                subtotalImpreso: true, descuentoAplicaA: true, renglonOriginal: true,
               },
             },
             proveedor: { select: { id: true, umbralRevisarPct: true, umbralSospechaBajaPct: true } },
@@ -198,7 +202,7 @@ export async function POST(req) {
     const papelDeHoy = conElVeredictoDeHoy(
       await prisma.comprobanteProveedor.findFirst({
         where: { id: linea.comprobante.id, grupoId },
-        select: { ...QUE_TRAER_DE_CADA_HOJA, explicacionLeida: true, lineas: { orderBy: { orden: "asc" } } },
+        select: { ...QUE_TRAER_DE_CADA_HOJA, explicacionLeida: true, lineas: { where: RENGLON_VIGENTE, orderBy: { orden: "asc" } } },
       })
     );
     if ((papelDeHoy?.estado ?? linea.comprobante.estado) === "MAL_LEIDO") {

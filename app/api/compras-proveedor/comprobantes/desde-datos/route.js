@@ -49,83 +49,13 @@ import { huellaDelComprobante } from "@/lib/compras-proveedor/comprobante/huella
 import { calcularVencimiento } from "@/lib/compras-proveedor/comprobante/retencionImagen";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { cargarConciliacion } from "@/lib/compras-proveedor/comprobante/conciliacionDelPedido";
-import { decisionDeCostoSugerida } from "@/lib/compras-proveedor/decisionDeCostoSugerida";
 import { buscarProductoLocalPorCodigo } from "@/lib/productos/busquedaCodigoBarra";
-
-/** Más de esto de diferencia contra el costo del ERP, el renglón queda marcado. */
-export const DIFERENCIA_QUE_SE_MARCA_PCT = 10;
+import { resumenDeLaRecepcion } from "@/lib/compras-proveedor/recepcion/resumenDeLaRecepcion";
 
 const no = (status, error, extra = {}) => NextResponse.json({ ok: false, error, ...extra }, { status });
-const redondear = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10 ** d) / 10 ** d);
 
 /** ¿La recepción de esta factura ya se confirmó? Entonces no se vuelve a preparar. */
 const yaConfirmada = (comprobante, pedido) => comprobante?.confirmadoEn != null || pedido?.estado === "RECIBIDO";
-
-/**
- * CÓMO QUEDÓ CADA RENGLÓN, para quien preparó la recepción: el producto, el
- * factor, las cantidades en unidades y en bultos, el costo por unidad y por
- * bulto, y la diferencia contra el costo del ERP. Sale de la conciliación, que
- * es lo que muestra Recibir mercadería: no hay un segundo cálculo.
- */
-export function resumenDeLaRecepcion({ conciliacion, comprobanteId, porBarra = new Map() }) {
-  // `analizados` son los papeles del pedido, cada uno con sus renglones ya analizados.
-  const papel = (conciliacion?.analizados ?? []).find((c) => Number(c.id) === Number(comprobanteId));
-  const lineas = [...(papel?.lineas ?? [])].sort((a, b) => a.orden - b.orden);
-  return lineas.map((l) => {
-    const unidad = l.unidad ?? null;
-    const factorPack = Number(unidad?.factorPack) > 0 ? Number(unidad.factorPack) : null;
-    const unidadesPorFacturada = Number(unidad?.unidadesPorFacturada) > 0 ? Number(unidad.unidadesPorFacturada) : null;
-    const cantidad = l.cantidad != null ? Number(l.cantidad) : null;
-    const unidades = cantidad != null && unidadesPorFacturada ? cantidad * unidadesPorFacturada : null;
-    const costoPorBulto = l.precio?.precioAEscribir != null ? Number(l.precio.precioAEscribir) : null;
-    const costoErp = l.precio?.costoAnterior != null ? Number(l.precio.costoAnterior) : null;
-    const decision = decisionDeCostoSugerida({ papel: costoPorBulto, tuyo: costoErp, factorPack });
-    const diferenciaPct = decision.diferenciaPct != null ? redondear(decision.diferenciaPct, 1) : null;
-    const factorDudoso = l.productoBaseId != null && (unidad?.requiereDecision === true || unidad?.unidad === "NO_SE_PUEDE_DECIDIR");
-    const barra = porBarra.get(l.orden) ?? null;
-
-    const pendiente = [];
-    if (l.productoBaseId == null) pendiente.push("SIN_PRODUCTO");
-    if (factorDudoso) pendiente.push("FACTOR_DUDOSO");
-    if (diferenciaPct != null && Math.abs(diferenciaPct) > DIFERENCIA_QUE_SE_MARCA_PCT) pendiente.push("DIFERENCIA_DE_COSTO");
-
-    const candidatos = [
-      ...(barra ? [{ productoId: barra.productoBaseId, nombre: barra.nombre, porque: "mismo código de barras" }] : []),
-      ...(l.candidatos ?? []).map((c) => ({ productoId: c.productoBaseId, nombre: c.nombre ?? null })),
-    ]
-      .filter((c, i, todos) => c.productoId != null && todos.findIndex((o) => o.productoId === c.productoId) === i)
-      .slice(0, 5);
-
-    return {
-      renglon: l.orden,
-      lineaId: l.id,
-      descripcion: l.textoCrudo ?? null,
-      producto: l.productoBaseId != null ? { productoId: l.productoBaseId, nombre: l.nombreDelProducto ?? null } : null,
-      vinculadoPor: l.origen ?? null,
-      factor: {
-        unidadesPorBultoDeLaFicha: factorPack,
-        unidadesPorCadaCosaDelPapel: unidadesPorFacturada,
-        lectura: unidad?.unidad ?? null,
-        dudoso: factorDudoso,
-        porque: unidad?.motivo ?? unidad?.porque ?? null,
-      },
-      cantidadDelPapel: cantidad,
-      cantidadEnUnidades: redondear(unidades, 3),
-      cantidadEnBultos: unidades != null && factorPack ? redondear(unidades / factorPack, 3) : null,
-      costoPorUnidad: costoPorBulto != null && factorPack ? redondear(costoPorBulto / factorPack) : null,
-      costoPorBulto: redondear(costoPorBulto),
-      subtotalDelPapel: l.subtotalImpreso != null ? Number(l.subtotalImpreso) : null,
-      costoFinalDelRenglon: l.costoFinalRenglon != null ? Number(l.costoFinalRenglon) : null,
-      costoDelErpPorBulto: redondear(costoErp),
-      diferenciaContraElErpPct: diferenciaPct,
-      // El precio del papel no pisa el costo solo: se propone y viene marcado
-      // el más alto. Decide Emanuel al confirmar.
-      precioPropuesto: decision.elMasAlto ? { marcado: decision.elMasAlto === "papel" ? "papel" : "erp", hayQueElegir: decision.exigeElegir === true } : null,
-      pendiente,
-      candidatos,
-    };
-  });
-}
 
 export async function POST(req) {
   let creadoId = null;

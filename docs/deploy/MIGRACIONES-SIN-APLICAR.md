@@ -17,7 +17,19 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **118 migraciones**, la última
-`20261204130000_comprobante_huella`. No falta ninguna.
+`20261204130000_comprobante_huella`. Falta **una**, que se aplica **ANTES de
+levantar la imagen nueva**:
+
+- `20261204140000_renglon_dividido_y_surtido` (2026-12-04) — de esquema y
+  aditiva. Tres columnas nulas en `ComprobanteLinea`: `divididoEn`
+  (TIMESTAMP), `divididaDeId` (INTEGER, con su índice) y `renglonOriginal`
+  (JSONB); y la tabla nueva `CodigoProveedorSurtido` con su índice único
+  `(grupoId, proveedorId, codigoInterno)` y el de `creadoPorLineaId`. No toca
+  ninguna fila existente. Es para dividir un renglón de la recepción en varias
+  variedades (recepción #915 Colombres) y anotar el código como surtido. La
+  imagen nueva lee esas columnas en la conciliación, la siembra y el cierre:
+  sin la migración aplicada, Recibir mercadería se cae. Con la migración y la
+  imagen vieja no pasa nada: la vieja no las nombra.
 
 ---
 

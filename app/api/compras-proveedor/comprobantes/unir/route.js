@@ -26,6 +26,7 @@ import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { puedenUnirse } from "@/lib/compras-proveedor/comprobante/pantalla";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
+import { TEXTO_PAPEL_DIVIDIDO } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 
 export async function POST(req) {
   try {
@@ -58,8 +59,18 @@ export async function POST(req) {
         createdAt: true,
         confirmadoEn: true,
         archivos: { select: { id: true, orden: true, ubicacion: true } },
+        // Si tiene un renglón dividido, o una parte de uno: unir borra los
+        // renglones, y la división se perdería sin aviso.
+        lineas: {
+          where: { OR: [{ divididoEn: { not: null } }, { divididaDeId: { not: null } }] },
+          select: { id: true },
+          take: 1,
+        },
       },
     });
+    if (comprobantes.some((c) => c.lineas.length > 0)) {
+      return NextResponse.json({ ok: false, error: TEXTO_PAPEL_DIVIDIDO, queHacer: TEXTO_PAPEL_DIVIDIDO }, { status: 409 });
+    }
 
     // Que falte alguno se dice, no se ignora: unir tres cuando se pidieron
     // cuatro sería hacer algo distinto de lo que pidieron sin avisar.

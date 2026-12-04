@@ -23,6 +23,7 @@ import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta
 import { comoVaLaLectura } from "@/lib/compras-proveedor/comprobante/lecturaEnSegundoPlano";
 import { conElVeredictoDeHoy, ESTADOS_QUE_SE_RECALCULAN } from "@/lib/compras-proveedor/comprobante/lecturaGuardada";
 import { QUE_TRAER_DE_CADA_HOJA } from "@/lib/compras-proveedor/comprobante/fusionarHojas";
+import { RENGLON_VIGENTE } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 
 export async function GET(req) {
   try {
@@ -109,7 +110,8 @@ export async function GET(req) {
       (paraJuzgar.length
         ? await prisma.comprobanteProveedor.findMany({
             where: { id: { in: paraJuzgar }, grupoId },
-            select: { ...QUE_TRAER_DE_CADA_HOJA, explicacionLeida: true, lineas: { orderBy: { orden: "asc" } } },
+            // Sin el original de un renglón dividido: sus partes ya suman lo mismo.
+            select: { ...QUE_TRAER_DE_CADA_HOJA, explicacionLeida: true, lineas: { where: RENGLON_VIGENTE, orderBy: { orden: "asc" } } },
           })
         : []
       ).map((p) => [p.id, conElVeredictoDeHoy(p)])
@@ -131,7 +133,7 @@ export async function GET(req) {
     const vinculadasPorComprobante = items.length
       ? await prisma.comprobanteLinea.groupBy({
           by: ["comprobanteId"],
-          where: { comprobanteId: { in: items.map((c) => c.id) }, pedidoDetalleId: { not: null } },
+          where: { comprobanteId: { in: items.map((c) => c.id) }, pedidoDetalleId: { not: null }, ...RENGLON_VIGENTE },
           _count: { _all: true },
         })
       : [];
@@ -142,7 +144,7 @@ export async function GET(req) {
     // contando todos los renglones: es lo que se lleva un borrado.
     const lineasDeLosPapeles = items.length
       ? await prisma.comprobanteLinea.findMany({
-          where: { comprobanteId: { in: items.map((c) => c.id) } },
+          where: { comprobanteId: { in: items.map((c) => c.id) }, ...RENGLON_VIGENTE },
           // Con el importe y el costo: un renglón negativo es un descuento.
           select: { comprobanteId: true, tipoRenglon: true, subtotalImpreso: true, costoFinalRenglon: true, productoLocalId: true },
         })
