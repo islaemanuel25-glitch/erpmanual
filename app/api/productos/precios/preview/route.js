@@ -8,6 +8,8 @@ import {
   hayReglaAutomatica,
 } from "@/lib/precios/precioDesdeMargen";
 import { redondear100 } from "@/lib/precios/redondeo";
+import { antesEnLaUbicacion, operaEnUnLocal } from "@/lib/precios/antesEnLaUbicacion";
+import { getDepositoIdDeGrupo } from "@/lib/visibilidad";
 
 function toNumber(value) {
   const n = Number(value);
@@ -84,17 +86,19 @@ export async function POST(req) {
     
     // Alcance seguro. Admin: usa su grupo activo (cookie). No-admin: se deriva de la
     // sesión y un body.localId ajeno se rechaza (→403), NO se ejecuta sobre otro grupo.
+    //
+    // La ubicación que opera se resuelve igual que en `apply` (`resolveScope`):
+    // en un local, el "antes" es el precio de ESE local (`antesEnLaUbicacion`).
+    // Un admin sin ubicación elegida previsualiza sobre la ficha, como siempre.
+    const scope = await resolveScope(req, { explicitLocalId: body?.localId });
     let grupoId = Number(session.grupoId) || 0;
-    if (!grupoId) {
-      const scope = await resolveScope(req, { explicitLocalId: body?.localId });
-      if (scope.error) {
-        return NextResponse.json(
-          { ok: false, error: scope.error, needsContexto: scope.needsContexto },
-          { status: scope.status }
-        );
-      }
-      grupoId = scope.grupoId;
+    if (scope.error && (!grupoId || body?.localId)) {
+      return NextResponse.json(
+        { ok: false, error: scope.error, needsContexto: scope.needsContexto },
+        { status: scope.status }
+      );
     }
+    if (!grupoId) grupoId = scope.grupoId;
 
     if (!grupoId) {
       return NextResponse.json(
@@ -102,6 +106,12 @@ export async function POST(req) {
         { status: 400 }
       );
     }
+    const localId = scope.error ? null : scope.localId;
+    const enLocal = localId ? operaEnUnLocal(localId, await getDepositoIdDeGrupo(grupoId)) : false;
+    // La fila del local, solo en un local: es lo que lee `antesEnLaUbicacion`.
+    const filaDelLocal = enLocal
+      ? { locales: { where: { localId }, take: 1, select: { precio_costo: true, precio_venta: true, margen: true } } }
+      : {};
     const proveedorId = toNumber(body?.proveedorId);
     const pricingMode = body?.pricingMode;
     const metodo = body?.metodo || "AUMENTO";
@@ -110,7 +120,7 @@ export async function POST(req) {
     // MARGEN_MASIVO: rama separada (proveedorId opcional via filtros)
     // ══════════════════════════════════════════════════════
     if (metodo === "MARGEN_MASIVO") {
-      return await handleMargenMasivoPreview({ body, grupoId });
+      return await handleMargenMasivoPreview({ body, grupoId, enLocal, filaDelLocal });
     }
 
     // Validación dura (evita proveedorId 0 / null)
@@ -145,6 +155,7 @@ export async function POST(req) {
         redondeo_100: true,
         unidad_medida: true,
         factor_pack: true,
+        ...filaDelLocal,
       },
       orderBy: { id: "asc" },
     });
@@ -206,8 +217,10 @@ export async function POST(req) {
     }
 
     const items = productos.map((p) => {
-      const costoAnterior = Number(p.precio_costo);
-      const ventaAnterior = Number(p.precio_venta);
+      // En un local, el costo, la venta y el margen de ESE local.
+      const antes = antesEnLaUbicacion(p, { enLocal });
+      const costoAnterior = antes.costo;
+      const ventaAnterior = antes.venta;
       let costoNuevo = costoAnterior;
       let ventaNueva = ventaAnterior;
 
@@ -254,7 +267,7 @@ export async function POST(req) {
         // Sin margen no hay regla automática: la venta anterior se respeta.
         const { aplica, precioFinal } = precioDesdeMargen({
           costo: costoNuevo,
-          margenConfigurado: hayReglaAutomatica(p.margen) ? p.margen : null,
+          margenConfigurado: hayReglaAutomatica(antes.margen) ? antes.margen : null,
           redondeo100: p.redondeo_100 === true,
         });
         if (aplica) ventaNueva = precioFinal;
@@ -270,7 +283,7 @@ export async function POST(req) {
         productoBaseId: p.id,
         nombre: p.nombre,
         codigoBarra: p.codigo_barra || null,
-        margen: p.margen !== null ? Number(p.margen) : null,
+        margen: antes.margen !== null ? Number(antes.margen) : null,
         costoAnterior,
         costoNuevo,
         ventaAnterior,
@@ -301,7 +314,7 @@ export async function POST(req) {
 // ══════════════════════════════════════════════════════
 // Preview para MARGEN_MASIVO
 // ══════════════════════════════════════════════════════
-async function handleMargenMasivoPreview({ body, grupoId }) {
+async function handleMargenMasivoPreview({ body, grupoId, enLocal, filaDelLocal }) {
   const margenPorcentaje = toNumber(body?.margenPorcentaje);
   if (margenPorcentaje === null || margenPorcentaje <= -100) {
     return NextResponse.json(
@@ -335,6 +348,7 @@ async function handleMargenMasivoPreview({ body, grupoId }) {
       precio_venta: true,
       unidad_medida: true,
       factor_pack: true,
+      ...filaDelLocal,
     },
     orderBy: { id: "asc" },
   });
@@ -344,8 +358,10 @@ async function handleMargenMasivoPreview({ body, grupoId }) {
   const items = [];
 
   for (const p of productos) {
-    const precioCosto = Number(p.precio_costo);
-    const ventaActual = Number(p.precio_venta);
+    // En un local, el costo y la venta de ESE local.
+    const antes = antesEnLaUbicacion(p, { enLocal });
+    const precioCosto = antes.costo;
+    const ventaActual = antes.venta;
 
     if (!Number.isFinite(precioCosto) || precioCosto <= 0) {
       ignoradosCostoCero += 1;
