@@ -23,6 +23,17 @@
 // cierre, que la puerta la acepte, que no esté cargada— sin escribir nada: la
 // herramienta lo usa antes de crear el pedido. Con `pedidoId` —un pedido nacido
 // de factura, vacío, de este proveedor— guarda la factura en él.
+//
+// ── UN PAPEL SIN NÚMERO ─────────────────────────────────────────────────
+//
+// El número es opcional: hay presupuestos, remitos internos y compras
+// informales sin numeración. Con número, la identidad es la de siempre
+// (proveedor, tipo y número). Sin número, el campo queda VACÍO —nunca se
+// inventa ni se completa uno— y lo que evita preparar dos veces el mismo papel
+// es su huella (`huellaDelComprobante`), guardada en el comprobante. Misma
+// huella todavía preparada: se devuelve esa. Ya confirmada: se rechaza como
+// duplicado. `esOtraCompra: true` —solo si el usuario confirmó que es otra
+// compra con el mismo contenido— la deja entrar como nueva.
 
 import { NextResponse } from "next/server";
 
@@ -33,6 +44,7 @@ import { pasarPorLaPuerta, ESTADO } from "@/lib/compras-proveedor/comprobante/le
 import { comprobanteConLaMismaIdentidad, textoDeDuplicado } from "@/lib/compras-proveedor/comprobante/facturaRepetida";
 import { guardarLaLectura, procesarLoGuardado } from "@/lib/compras-proveedor/comprobante/guardarLaLectura";
 import { cierreDeLosDatos, lecturaDesdeDatos } from "@/lib/compras-proveedor/comprobante/lecturaDesdeDatos";
+import { huellaDelComprobante } from "@/lib/compras-proveedor/comprobante/huellaDelComprobante";
 import { calcularVencimiento } from "@/lib/compras-proveedor/comprobante/retencionImagen";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { cargarConciliacion } from "@/lib/compras-proveedor/comprobante/conciliacionDelPedido";
@@ -138,39 +150,70 @@ export async function POST(req) {
     if (!cierre.cierra) return no(422, cierre.porque, { motivo: "NO_CIERRA", cierre });
 
     const lectura = lecturaDesdeDatos(datos);
-    if (!lectura.identidad.puntoVenta || !lectura.identidad.numero) {
-      return no(422, "Falta el número del comprobante (punto de venta y número, como \"0003-00012345\"): sin él no se puede evitar cargarlo dos veces.", {
-        motivo: "SIN_NUMERO",
-      });
+    // Un número que vino y no se entiende NO se toma por "sin número": se
+    // perdería la identidad que el papel sí tiene.
+    const trajoNumero = String(datos.numero ?? "").trim() !== "";
+    if (trajoNumero && (!lectura.identidad.puntoVenta || !lectura.identidad.numero)) {
+      return no(
+        422,
+        "El número del comprobante no tiene la forma de punto de venta y número (como \"0003-00012345\"). Mandalo así; si el papel no trae número, dejá el campo vacío.",
+        { motivo: "NUMERO_ILEGIBLE" }
+      );
     }
+    const huella = trajoNumero ? null : huellaDelComprobante({ proveedorId, localId, datos });
+    const numeroDelPapel = trajoNumero ? `${lectura.identidad.puntoVenta}-${lectura.identidad.numero}` : null;
     const puerta = pasarPorLaPuerta({ lectura, receta: null });
     if (puerta.estado !== ESTADO.CARGADO) {
       return no(422, puerta.porque ?? "La factura no pasó la verificación de la recepción.", { motivo: "NO_PASA_LA_PUERTA", cierre });
     }
 
     // ── SIN DUPLICADOS ─────────────────────────────────────────────────
-    const yaEsta = await comprobanteConLaMismaIdentidad(prisma, { grupoId, proveedorId, identidad: puerta.aGuardar });
+    const suPedido = (c) =>
+      c?.pedidoId ? prisma.pedidoProveedor.findFirst({ where: { id: c.pedidoId, grupoId }, select: { estado: true } }) : null;
+    let existente = null;
+    let confirmada = false;
+    let comoSeDice = null;
+    if (huella) {
+      if (body?.esOtraCompra !== true) {
+        // Puede haber más de uno con la misma huella (entraron con
+        // esOtraCompra): manda el último todavía preparado.
+        const mismos = await prisma.comprobanteProveedor.findMany({
+          where: { grupoId, proveedorId, huella, estado: { not: "ANULADO" } },
+          select: { id: true, pedidoId: true, confirmadoEn: true },
+          orderBy: { id: "desc" },
+        });
+        for (const c of mismos) {
+          const esConfirmada = yaConfirmada(c, await suPedido(c));
+          if (!esConfirmada || !existente) [existente, confirmada] = [c, esConfirmada];
+          if (!esConfirmada) break;
+        }
+        if (existente) comoSeDice = `Este papel sin número de este proveedor ya está cargado${existente.pedidoId ? ` en el pedido #${existente.pedidoId}` : ""}.`;
+      }
+    } else {
+      const yaEsta = await comprobanteConLaMismaIdentidad(prisma, { grupoId, proveedorId, identidad: puerta.aGuardar });
+      if (yaEsta) {
+        existente =
+          (await prisma.comprobanteProveedor.findFirst({ where: { id: yaEsta.id, grupoId }, select: { id: true, pedidoId: true, confirmadoEn: true } })) ??
+          { id: yaEsta.id, pedidoId: null, confirmadoEn: null };
+        confirmada = yaConfirmada(existente, await suPedido(existente));
+        comoSeDice = textoDeDuplicado(yaEsta);
+      }
+    }
     const totales = { papel: cierre.totalPapel, calculado: cierre.calculado, diferencia: cierre.diferencia, renglones: cierre.sumaRenglones, impuestos: cierre.impuestos };
-    if (yaEsta) {
-      const existente = await prisma.comprobanteProveedor.findFirst({
-        where: { id: yaEsta.id, grupoId },
-        select: { id: true, pedidoId: true, confirmadoEn: true },
-      });
-      const suPedido = existente?.pedidoId
-        ? await prisma.pedidoProveedor.findFirst({ where: { id: existente.pedidoId, grupoId }, select: { estado: true } })
-        : null;
-      if (yaConfirmada(existente, suPedido)) {
-        return no(409, `${textoDeDuplicado(yaEsta)} Esa recepción ya se confirmó: no se vuelve a preparar.`, {
+    if (existente) {
+      if (confirmada) {
+        return no(409, `${comoSeDice} Esa recepción ya se confirmó: no se vuelve a preparar.`, {
           motivo: "YA_CONFIRMADA",
-          comprobanteId: existente?.id ?? yaEsta.id,
-          pedidoId: existente?.pedidoId ?? null,
+          comprobanteId: existente.id,
+          pedidoId: existente.pedidoId ?? null,
         });
       }
       return NextResponse.json({
         ok: true,
         yaEstaba: true,
-        comprobanteId: existente?.id ?? yaEsta.id,
-        pedidoId: existente?.pedidoId ?? null,
+        comprobanteId: existente.id,
+        pedidoId: existente.pedidoId ?? null,
+        numeroDelPapel,
         totales,
         renglones: existente?.pedidoId
           ? resumenDeLaRecepcion({
@@ -182,7 +225,7 @@ export async function POST(req) {
     }
 
     if (body?.soloVerificar === true) {
-      return NextResponse.json({ ok: true, verificado: true, yaEstaba: false, proveedor, totales });
+      return NextResponse.json({ ok: true, verificado: true, yaEstaba: false, proveedor, numeroDelPapel, totales });
     }
 
     // ── EL PEDIDO NACIDO DE FACTURA, VACÍO, DE ESTE PROVEEDOR ──────────
@@ -210,6 +253,7 @@ export async function POST(req) {
         usuarioId: session?.id ?? session?.usuarioId ?? null,
         estado: "PENDIENTE_LECTURA",
         venceEn: calcularVencimiento(new Date()),
+        huella,
       },
       select: { id: true, proveedorId: true, pedidoId: true, intentosLectura: true, cerroEnIntento: true },
     });
@@ -246,6 +290,7 @@ export async function POST(req) {
       yaEstaba: false,
       comprobanteId: comprobante.id,
       pedidoId,
+      numeroDelPapel,
       sembrado: siembra?.ok !== false,
       totales,
       renglones: resumenDeLaRecepcion({ conciliacion, comprobanteId: comprobante.id, porBarra }),

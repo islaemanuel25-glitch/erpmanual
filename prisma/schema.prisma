@@ -5754,6 +5754,15 @@ model ComprobanteProveedor {
   numero     String?
   fecha      DateTime?
 
+  /// HUELLA DE UN PAPEL SIN NÚMERO (presupuesto, remito interno, compra
+  /// informal), que entró por `preparar_recepcion_factura` del MCP. Sin número
+  /// no hay identidad fiscal con qué evitar cargarlo dos veces, y el número no
+  /// se inventa: la huella resume proveedor, local, tipo, fecha, total y los
+  /// renglones (`huellaDelComprobante`). NULL en todo papel con número. No es
+  /// única a propósito: dos compras idénticas el mismo día pueden entrar las
+  /// dos si el usuario confirma que son distintas (`esOtraCompra`).
+  huella     String?
+
   /// CUIT leído del papel. SOLO se compara contra Proveedor.cuit y se avisa si
   /// difiere: NUNCA lo completa solo. Un CUIT mal leído que se autocompletara
   /// dejaría al proveedor con un dato falso que nadie volvería a mirar.
@@ -5928,6 +5937,7 @@ model ComprobanteProveedor {
   /// acá queda solo el de búsqueda. Prisma no sabe expresar un WHERE en
   /// @@unique; es la misma técnica que el índice de archivo de las listas.
   @@index([grupoId, proveedorId, puntoVenta, numero])
+  @@index([grupoId, proveedorId, huella])
   @@index([grupoId, pedidoId])
   @@index([grupoId, estado])
   /// Existe en producción desde `20260811200000_comprobante_subida_antes_de_leer`,

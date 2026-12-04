@@ -730,8 +730,11 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // en `McpLlamada` y la tabla `McpConfirmacion`. No toca transferencias.
   // Sube a 117 el 2026-12-04: `20261204120000_bitacora_origen`, una columna
   // nula en `AuditoriaBitacora`. No toca transferencias.
-  assert.equal(migraciones.length, 117,"aparecio una migracion que nadie declaro aca");
   assert.ok(migraciones.includes("20261204120000_bitacora_origen"));
+  // Sube a 118 el 2026-12-04: `20261204130000_comprobante_huella`, una columna
+  // nula y su índice en `ComprobanteProveedor`. No toca transferencias.
+  assert.equal(migraciones.length, 118,"aparecio una migracion que nadie declaro aca");
+  assert.ok(migraciones.includes("20261204130000_comprobante_huella"));
   assert.ok(migraciones.includes("20261204010000_mcp_escritura"));
   assert.ok(migraciones.includes("20261203230000_mcp_oauth"));
   assert.ok(migraciones.includes("20261203200000_costo_de_cada_llamada"));

@@ -17,7 +17,17 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **117 migraciones**, la última
-`20261204120000_bitacora_origen`. No falta ninguna.
+`20261204120000_bitacora_origen`. Falta una:
+
+- `20261204130000_comprobante_huella` —de esquema y aditiva: la columna nula
+  `ComprobanteProveedor.huella` (TEXT) y su índice
+  `(grupoId, proveedorId, huella)`. Es la huella de un papel SIN número que
+  entra por `preparar_recepcion_factura` del MCP, con la que se evita
+  prepararlo dos veces sin inventarle un número. No toca ninguna fila
+  existente. **Se aplica con `migrate deploy` ANTES de levantar la imagen
+  nueva**, nunca después: el código nuevo lee y escribe `huella` al preparar
+  cualquier recepción desde el MCP, y contra una base sin la columna esa
+  herramienta falla. Con ella aplicada el árbol tiene **118**.
 
 ---
 

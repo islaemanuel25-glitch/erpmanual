@@ -1150,6 +1150,10 @@ test("preparar_recepcion_factura: el #910 cierra contra el papel, renglón por r
   }
   preparada910 = r;
   assert.equal(r.preparada, true);
+  // Con número: se usa el del papel, como siempre, y la recepción es nueva.
+  assert.equal(r.numero, datos910.numero);
+  assert.equal(r.usoNumeroDelPapel, true);
+  assert.equal(r.recepcionNueva, true);
   assert.match(r.link, new RegExp(`/modulos/compras-proveedor/${r.recepcion.pedidoId}$`));
   assert.equal(r.totales.papel, 1426500);
   assert.equal(r.totales.calculado, 1426500);
@@ -1237,6 +1241,8 @@ test("preparar_recepcion_factura: el reintento devuelve la misma recepción, y l
 
   const otra = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", conPv));
   assert.equal(otra.yaEstaba, true);
+  assert.equal(otra.recepcionNueva, false);
+  assert.equal(otra.numero, datos910.numero);
   assert.equal(otra.recepcion.pedidoId, preparada910.recepcion.pedidoId);
   assert.equal(await db.pedidoProveedor.count({ where: { proveedorId: M910.prov.id } }), pedidosAntes, "el reintento no crea otro pedido");
   assert.equal(await db.comprobanteProveedor.count({ where: { proveedorId: M910.prov.id } }), papelesAntes, "ni otro papel");
@@ -1302,6 +1308,118 @@ test("preparar_recepcion_factura: confirmada la recepción, reintentar la misma 
   const r = await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", datos910);
   assert.equal(r.isError, true);
   assert.match(r.content[0].text, /ya se confirmó/);
+});
+
+// ── UN PAPEL SIN NÚMERO ────────────────────────────────────────────────────
+//
+// Presupuestos, remitos internos, compras informales. El número queda null
+// —nunca uno inventado— y el duplicado se controla por la huella del papel.
+
+/** El #910 sin número, el 5 de diciembre. Sin `numero`: la clave no viaja. */
+const sinNumero = (extra = {}) => {
+  const { numero: _sinNumero, ...resto } = factura910({ fecha: "2026-12-05" });
+  return { ...resto, ...extra };
+};
+/** El mismo papel otra vez: renglones al revés, con otros espacios y mayúsculas. */
+const mismoPapelDesordenado = (d) => ({
+  ...d,
+  tipo: ` ${d.tipo.toLowerCase()} `,
+  renglones: [...d.renglones].reverse().map((r) => ({ ...r, descripcion: `  ${r.descripcion.toLowerCase().replace(/ /g, "   ")} ` })),
+});
+const papelesDe910 = () => db.comprobanteProveedor.count({ where: { proveedorId: M910.prov.id } });
+const pedidosDe910 = () => db.pedidoProveedor.count({ where: { proveedorId: M910.prov.id } });
+let sinNumeroPreparada = null;
+
+test("sin número: queda null, nunca un número inventado, se ve como su pedido y no toca stock, costos ni deudas", async () => {
+  const antes = await loQueNoSeTocaAlPreparar();
+  const r = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", sinNumero()));
+  sinNumeroPreparada = r;
+  assert.equal(r.preparada, true);
+  assert.equal(r.recepcionNueva, true);
+  assert.equal(r.numero, null);
+  assert.equal(r.usoNumeroDelPapel, false);
+  assert.equal(r.identificadorInterno, `Pedido #${r.recepcion.pedidoId}`);
+  assert.match(r.mensaje, new RegExp(`Sin número en el papel: queda sin número y se identifica como Pedido #${r.recepcion.pedidoId}\\.`));
+  assert.doesNotMatch(JSON.stringify(r), /\d{4}-\d{8}/, "ningún número de comprobante en la respuesta");
+  assert.equal(r.totales.papel, 1426500);
+
+  const c = await db.comprobanteProveedor.findUnique({ where: { id: r.recepcion.comprobanteId } });
+  assert.equal(c.numero, null, "el número queda vacío en la base");
+  assert.equal(c.puntoVenta, null);
+  assert.match(c.huella, /^[0-9a-f]{64}$/, "la huella se guarda con la recepción");
+  assert.equal(c.estado, "CARGADO");
+  assert.deepEqual(await loQueNoSeTocaAlPreparar(), antes);
+});
+
+test("sin número: el mismo papel reintentado, desordenado y con otros espacios y mayúsculas, devuelve la misma recepción", async () => {
+  const [papeles, pedidos] = [await papelesDe910(), await pedidosDe910()];
+  const r = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", mismoPapelDesordenado(sinNumero())));
+  assert.equal(r.yaEstaba, true);
+  assert.equal(r.recepcionNueva, false);
+  assert.equal(r.numero, null);
+  assert.equal(r.recepcion.pedidoId, sinNumeroPreparada.recepcion.pedidoId);
+  assert.match(r.mensaje, /^Era una recepción que ya estaba preparada/);
+  assert.equal(await papelesDe910(), papeles, "no se creó otro papel");
+  assert.equal(await pedidosDe910(), pedidos, "ni otro pedido");
+});
+
+test("sin número: dos compras distintas del mismo proveedor el mismo día entran las dos", async () => {
+  const papeles = await papelesDe910();
+  // Otra compra: 40 Chester en vez de 50.
+  const otra = sinNumero();
+  otra.renglones[4] = { ...otra.renglones[4], cantidad: 40, subtotal: 186000 };
+  otra.total = 1426500 - 46500;
+  const r = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", otra));
+  assert.equal(r.recepcionNueva, true);
+  assert.notEqual(r.recepcion.pedidoId, sinNumeroPreparada.recepcion.pedidoId);
+  assert.equal(await papelesDe910(), papeles + 1);
+});
+
+test("sin número: el mismo contenido con esOtraCompra entra como recepción nueva", async () => {
+  const papeles = await papelesDe910();
+  const r = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", sinNumero({ esOtraCompra: true })));
+  assert.equal(r.recepcionNueva, true);
+  assert.equal(r.numero, null);
+  assert.notEqual(r.recepcion.pedidoId, sinNumeroPreparada.recepcion.pedidoId);
+  assert.equal(await papelesDe910(), papeles + 1);
+  const [a, b] = await db.comprobanteProveedor.findMany({ where: { id: { in: [sinNumeroPreparada.recepcion.comprobanteId, r.recepcion.comprobanteId] } } });
+  assert.equal(a.huella, b.huella, "la misma huella, dos compras");
+});
+
+test("sin número: confirmada la recepción, el mismo papel se rechaza como duplicado", async () => {
+  // Un papel propio para esta prueba: 20 OCB en vez de 5.
+  const papel = sinNumero();
+  papel.renglones[1] = { ...papel.renglones[1], cantidad: 20, subtotal: 348000 };
+  papel.total = 1426500 + 261000;
+  let r = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", papel));
+  assert.equal(r.recepcionNueva, true);
+  const sinProducto = r.pendientes.filter((p) => p.motivos.includes("SIN_PRODUCTO"));
+  if (sinProducto.length) {
+    r = datosDe(
+      await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", {
+        ...papel,
+        resoluciones: sinProducto.map((p) => ({ renglon: p.renglon, productoId: M910.productos.pacha.baseId })),
+      })
+    );
+  }
+  const pedidoId = r.recepcion.pedidoId;
+  const cookie = await entrar(F.uAdmin);
+  const contexto = `erpazul_contexto_activo=${encodeURIComponent(JSON.stringify({ localId: F.dep.id, esDeposito: true }))}`;
+  const detalles = await db.pedidoProveedorDetalle.findMany({ where: { pedidoId } });
+  const recibidos = Object.fromEntries(detalles.map((d) => [d.id, Number(d.cantidad)]));
+  const res = await recibirRuta.POST(
+    pedido(`/api/compras-proveedor/recibir/${pedidoId}`, { metodo: "POST", headers: { cookie: `${cookie}; ${contexto}` }, cuerpo: { ...CIERRE_SIN_PAGO, recibidos } }),
+    { params: Promise.resolve({ id: String(pedidoId) }) }
+  );
+  assert.equal(res.status, 200, JSON.stringify(await json(res.clone())));
+  assert.equal((await db.pedidoProveedor.findUnique({ where: { id: pedidoId } })).estado, "RECIBIDO");
+
+  const papeles = await papelesDe910();
+  const otraVez = await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", mismoPapelDesordenado(papel));
+  assert.equal(otraVez.isError, true);
+  assert.match(otraVez.content[0].text, /sin número/);
+  assert.match(otraVez.content[0].text, /ya se confirmó/);
+  assert.equal(await papelesDe910(), papeles, "no se preparó otra");
 });
 
 // ── SEGURIDAD DEL OAUTH ────────────────────────────────────────────────────
