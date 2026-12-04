@@ -784,13 +784,13 @@ test("ventas: sin los parámetros nuevos, las rutas contestan lo mismo que antes
 const DE_ESCRITURA = [
   "actualizar_costos_masivo", "actualizar_precios_masivo", "cambiar_costo", "cambiar_precio_venta",
   "crear_pedido_proveedor", "crear_producto", "editar_producto", "preparar_recepcion_factura",
-  "dividir_renglon_recepcion", "deshacer_division_renglon", "armar_pedido_deposito",
+  "dividir_renglon_recepcion", "deshacer_division_renglon", "armar_pedido_deposito", "preparar_pedido_deposito",
 ];
 
-test("tools/list con un token de escritura: las de lectura y las once de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las de lectura y las doce de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
-  assert.equal(tools.length, 20);
+  assert.equal(tools.length, 21);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -2317,4 +2317,368 @@ test("pedido al depósito: lo que carga queda en la Bitácora con origen MCP, la
   const porAceptar = await cargar([{ productoLocalId: P.agridulce.plId, cantidad: 1, huella: h2 }]);
   assert.equal(porAceptar.datos.porAceptar, true);
   assert.ok((await filas()) > antes, "lo por aceptar no quedó en la Bitácora con origen MCP");
+});
+
+// ── PREPARAR EL PEDIDO DE UN LOCAL EN EL DEPÓSITO, DESDE EL CHAT ──────────
+//
+// `preparar_pedido_deposito`. Cada caso arma SU pedido con la herramienta del
+// local y lo envía con la ruta de la pantalla; el depósito lo prepara por el
+// chat y se mira la base. Lo que hace la pantalla del depósito se ejerce con
+// SUS rutas y SUS funciones (`vaCompleto`, `cuerpoDeVa`, `NO_HAY`,
+// `cuerpoDelCambio`). El segundo depósito de la empresa (frío) se da de alta
+// adentro de la primera prueba, cuando ya corrieron las de arriba: así no le
+// cambia el depósito a ningún pedido anterior.
+
+const rutasPreparar = {
+  enviar: await import("@/app/api/pos-transferencias/enviar/route.js"),
+  buscar: await import("@/app/api/pos-transferencias/buscarProductos/route.js"),
+};
+const revision = await import("@/lib/pedidos/revisionDeLinea.js");
+const escritorio = await import("@/lib/pedidos/preparacionEscritorio.js");
+const cambio = await import("@/lib/pedidos/cambiarPorOtro.js");
+
+const preparar = (token, args) => herramienta(token, "preparar_pedido_deposito", args);
+/** Lo que sigue de la siembra de esta sección; lo llena la primera prueba. */
+const S = {};
+
+async function sembrarPreparar() {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  const frio = await db.local.create({ data: { nombre: `Depósito Frío ${SUFIJO}`, tipo: "deposito", es_deposito: true, activo: true } });
+  await db.grupoDeposito.create({ data: { grupoId: grupoA.id, localId: frio.id } });
+  const producto = async (nombre, codigo, extra = {}, { enFrio = false } = {}) => {
+    const base = await db.productoBase.create({
+      data: { grupoId: grupoA.id, creadoEnLocalId: F.dep.id, nombre, codigo_barra: codigo, precio_costo: 100, precio_venta: 150, unidad_medida: "unidad", ...extra },
+    });
+    const pl = await db.productoLocal.create({ data: { localId: F.dep.id, baseId: base.id, precio_costo: 100, precio_venta: 150 } });
+    await db.stockLocal.create({ data: { localId: F.dep.id, productoId: pl.id, cantidad: 100 } });
+    let plFrio = null;
+    if (enFrio) {
+      plFrio = (await db.productoLocal.create({ data: { localId: frio.id, baseId: base.id, precio_costo: 100, precio_venta: 150 } })).id;
+      await db.stockLocal.create({ data: { localId: frio.id, productoId: plFrio, cantidad: 50 } });
+    }
+    return { ...base, plId: pl.id, plFrio };
+  };
+  // Prefijo 787: el 786 es del pedido del local, más arriba.
+  const p = {
+    arroz: await producto(`${SUFIJO} Arroz prep`, `787${SUFIJO}01`),
+    fideo: await producto(`${SUFIJO} Fideo prep`, `787${SUFIJO}02`),
+    gaseosa: await producto(`${SUFIJO} Gaseosa prep`, `787${SUFIJO}03`, { unidad_medida: "pack", factor_pack: 10, modo_envio: "SOLO_BULTO" }),
+    verde: await producto(`${SUFIJO} Poett verde`, `787${SUFIJO}04`),
+    rosa: await producto(`${SUFIJO} Poett rosa`, `787${SUFIJO}05`),
+    lavanda: await producto(`${SUFIJO} Poett lavanda`, `787${SUFIJO}06`),
+    // A granel: se pide en kilos y el depósito lo pesa. Está también en el frío.
+    queso: await producto(`${SUFIJO} Queso cremoso`, `787${SUFIJO}07`, { unidad_medida: "kg" }, { enFrio: true }),
+    // Por pieza con peso de referencia: se pide contando piezas y se pesa.
+    salame: await producto(`${SUFIJO} Salame pieza`, `787${SUFIJO}08`, { unidad_medida: "kg", modoCompraProveedor: "UNIDAD", pesoReferenciaKg: 0.5 }),
+  };
+  const rol = await db.rol.create({ data: { nombre: `MCP preparar ${SUFIJO}`, permisos: ["pos_transferencias.ver", "pos_transferencias.enviar", "pos.usar"] } });
+  const usuario = async (nombre, localId) =>
+    db.usuario.create({ data: { nombre, email: `${nombre}.${SUFIJO}@prueba.invalid`, passwordHash: await bcrypt.hash(CLAVE, 4), rolId: rol.id, localId, activo: true } });
+  const uCentral = await usuario("prepara-central", F.dep.id);
+  const uFrio = await usuario("prepara-frio", frio.id);
+  return { frio, p, uCentral, uFrio };
+}
+
+/** Un local nuevo de la empresa con su pedido ENVIADO al depósito, armado y enviado como en la pantalla del local. */
+async function pedidoEnviado(nombre, renglones) {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  const local = await db.local.create({ data: { nombre: `Local ${nombre} ${SUFIJO}`, tipo: "local", activo: true } });
+  await db.grupoLocal.create({ data: { grupoId: grupoA.id, localId: local.id } });
+  const r = datosDe(await armar(tAdm, { localId: local.id, renglones: renglones.map(([prod, cantidad]) => ({ texto: prod.codigo_barra, cantidad })) }));
+  assert.equal(r.pendientes, 0, JSON.stringify(r.renglones));
+  const envio = await enviarComoLaPantalla(local, r.pedido);
+  assert.equal(envio.status, 200, JSON.stringify(envio.datos));
+  const pos = await db.posTransferencia.findUnique({ where: { id: r.pedido } });
+  assert.equal(pos.origenId, F.dep.id, "el pedido salió para otro depósito");
+  assert.equal(pos.estado, "Solicitado");
+  return { local, posId: r.pedido };
+}
+
+/** Las líneas del pedido como las guarda la base, por producto pedido. */
+async function lineasPreparadas(posId) {
+  const ds = await db.posTransferenciaDetalle.findMany({ where: { posTransferenciaId: posId }, include: { producto: true }, orderBy: { id: "asc" } });
+  return Object.fromEntries(
+    ds.map((d) => [
+      d.producto.baseId,
+      {
+        preparado: Number(d.preparado),
+        unidadPreparada: d.unidadPreparada,
+        revisado: d.revisadoEn != null,
+        revisadoEn: d.revisadoEn?.toISOString() ?? null,
+        reemplazoProductoId: d.reemplazoProductoId,
+        resueltoPorDepositoId: d.resueltoPorDepositoId,
+      },
+    ])
+  );
+}
+/** El stock de los dos depósitos, por productoLocal. */
+const stockDeLosDepositos = async () =>
+  Object.fromEntries((await db.stockLocal.findMany({ where: { localId: { in: [F.dep.id, S.frio.id] } } })).map((s) => [`${s.localId}:${s.productoId}`, Number(s.cantidad)]));
+/** Una ruta del depósito como la llama su pantalla, con la cookie del login real. */
+async function comoElDeposito(cookie, handler, ruta, { metodo = "GET", cuerpo } = {}) {
+  const res = await handler(pedido(ruta, { metodo, headers: { cookie }, cuerpo }));
+  return { status: res.status, datos: await json(res) };
+}
+
+test("preparar en el depósito: va completo, no hay y corregir en la presentación del renglón; no envía y no mueve stock", async () => {
+  Object.assign(S, await sembrarPreparar());
+  S.eCentral = await conectar(S.uCentral, { escritura: true });
+  S.eFrio = await conectar(S.uFrio, { escritura: true });
+  // Quien solo prepara en el depósito puede elegir "editar" al conectar el chat.
+  assert.match(S.eCentral.tokens.scope, /escritura/);
+  const { p } = S;
+  S.uno = await pedidoEnviado("prep uno", [[p.arroz, 3], [p.fideo, 2], [p.gaseosa, 2], [p.verde, 1], [p.queso, 2], [p.salame, 2]]);
+  S.renglonesUno = [
+    { texto: `${SUFIJO} Arroz prep`, accion: "va_completo" },
+    { texto: "fideo", accion: "no_hay" },
+    { texto: p.gaseosa.codigo_barra, accion: "corregir", cantidad: 1 },
+  ];
+  const stockAntes = await stockDeLosDepositos();
+
+  const r = datosDe(await preparar(S.eCentral.tokens.access_token, { pedido: S.uno.posId, renglones: S.renglonesUno }));
+  assert.equal(r.pedido, S.uno.posId);
+  assert.equal(r.local, S.uno.local.nombre);
+  assert.deepEqual(r.renglones.map((x) => [x.estado, x.producto.productoId, x.pidio, x.quedo, x.va ?? null]), [
+    ["hecho", p.arroz.id, "3 UNIDAD", "✓ Va completo", "3 UNIDAD"],
+    ["hecho", p.fideo.id, "2 UNIDAD", "No hay", "0 UNIDAD"],
+    // Pedido en packs, corregido en packs: lo dice como la pantalla.
+    ["hecho", p.gaseosa.id, "2 PACK x10", "✓ Corregido · va 1", "1 PACK x10"],
+  ]);
+  assert.equal(r.sinDefinir, 3);
+  assert.equal(r.listoParaEnviar, false);
+  assert.deepEqual(r.faltanDefinir.map((x) => x.productoId).sort(), [p.verde.id, p.queso.id, p.salame.id].sort());
+  assert.match(r.link, new RegExp(`/modulos/pos-transferencias/nueva\\?posId=${S.uno.posId}$`));
+
+  const l = await lineasPreparadas(S.uno.posId);
+  assert.deepEqual([l[p.arroz.id].preparado, l[p.arroz.id].unidadPreparada, l[p.arroz.id].revisado], [3, "UNIDAD", true]);
+  assert.deepEqual([l[p.fideo.id].preparado, l[p.fideo.id].revisado], [0, true]);
+  assert.deepEqual([l[p.gaseosa.id].preparado, l[p.gaseosa.id].unidadPreparada], [1, "BULTO"]);
+  assert.equal(l[p.verde.id].revisado, false);
+  assert.equal(l[p.arroz.id].resueltoPorDepositoId, F.dep.id);
+
+  assert.equal((await db.posTransferencia.findUnique({ where: { id: S.uno.posId } })).estado, "Solicitado", "el chat envió el pedido");
+  assert.deepEqual(await stockDeLosDepositos(), stockAntes, "preparar movió stock");
+});
+
+test("preparar en el depósito: marcar lo mismo dos veces no cambia nada", async () => {
+  assert.ok(S.uno, "falta la primera prueba");
+  const antes = await lineasPreparadas(S.uno.posId);
+  const r = datosDe(await preparar(S.eCentral.tokens.access_token, { pedido: S.uno.posId, renglones: S.renglonesUno }));
+  assert.deepEqual(r.renglones.map((x) => x.estado), ["ya estaba así", "ya estaba así", "ya estaba así"]);
+  assert.deepEqual(r.renglones.map((x) => x.quedo), ["✓ Va completo", "No hay", "✓ Corregido · va 1"]);
+  assert.deepEqual(await lineasPreparadas(S.uno.posId), antes, "el reintento reescribió renglones");
+});
+
+test("preparar en el depósito: un texto que da varios renglones vuelve con los candidatos y no toca nada", async () => {
+  const antes = await lineasPreparadas(S.uno.posId);
+  const r = datosDe(await preparar(S.eCentral.tokens.access_token, { pedido: S.uno.posId, renglones: [{ texto: "prep", accion: "va_completo" }] }));
+  assert.equal(r.renglones[0].estado, "pendiente");
+  assert.match(r.renglones[0].motivo, /3 renglones/);
+  assert.deepEqual(r.renglones[0].candidatos.map((c) => c.productoId).sort(), [S.p.arroz.id, S.p.fideo.id, S.p.gaseosa.id].sort());
+  // Lo que no está en el pedido no es un renglón.
+  const fuera = datosDe(await preparar(S.eCentral.tokens.access_token, { pedido: S.uno.posId, renglones: [{ texto: `${SUFIJO} Poett rosa`, accion: "no_hay" }] }));
+  assert.equal(fuera.renglones[0].estado, "pendiente");
+  assert.deepEqual(fuera.renglones[0].candidatos, []);
+  // Un productoId que no aparece buscando ese texto, tampoco.
+  const ajeno = datosDe(await preparar(S.eCentral.tokens.access_token, { pedido: S.uno.posId, renglones: [{ texto: "fideo", productoId: S.p.arroz.id, accion: "no_hay" }] }));
+  assert.equal(ajeno.renglones[0].estado, "pendiente");
+  assert.deepEqual(await lineasPreparadas(S.uno.posId), antes);
+});
+
+test("preparar en el depósito: lo que se pesa se corrige por peso, y pedido en piezas no tiene va completo", async () => {
+  const { p } = S;
+  const t = S.eCentral.tokens.access_token;
+  const sinPeso = datosDe(await preparar(t, { pedido: S.uno.posId, renglones: [{ texto: "queso", accion: "corregir", cantidad: 2 }] }));
+  assert.equal(sinPeso.renglones[0].estado, "pendiente");
+  assert.match(sinPeso.renglones[0].motivo, /peso/);
+  const enPiezas = datosDe(await preparar(t, { pedido: S.uno.posId, renglones: [{ texto: "salame", accion: "va_completo" }] }));
+  assert.equal(enPiezas.renglones[0].estado, "pendiente");
+  assert.match(enPiezas.renglones[0].motivo, /se pesa/);
+  const decimales = datosDe(await preparar(t, { pedido: S.uno.posId, renglones: [{ texto: "arroz", accion: "corregir", cantidad: 1.5 }] }));
+  assert.equal(decimales.renglones[0].estado, "pendiente");
+  assert.equal((await lineasPreparadas(S.uno.posId))[p.queso.id].revisado, false);
+
+  const r = datosDe(
+    await preparar(t, {
+      pedido: S.uno.posId,
+      renglones: [
+        { texto: "queso", accion: "corregir", peso: 1.853 },
+        { texto: "salame", accion: "corregir", peso: 0.98 },
+      ],
+    })
+  );
+  assert.deepEqual(r.renglones.map((x) => [x.estado, x.pidio, x.va]), [
+    ["hecho", "2,000 KG", "1,853 KG"],
+    ["hecho", "2 u", "0,980 KG"],
+  ]);
+  const l = await lineasPreparadas(S.uno.posId);
+  assert.deepEqual([l[p.queso.id].preparado, l[p.queso.id].unidadPreparada], [1.853, "UNIDAD"]);
+  assert.deepEqual([l[p.salame.id].preparado, l[p.salame.id].unidadPreparada], [0.98, "UNIDAD"]);
+  assert.equal(r.sinDefinir, 1);
+});
+
+test("preparar en el depósito: reemplazar por otro producto (el caso Poett), con la regla de candidatos de la hoja, y desmarcar", async () => {
+  const { p } = S;
+  const t = S.eCentral.tokens.access_token;
+  const verde = { pedido: S.uno.posId };
+  // Por nombre: la hoja lo muestra para elegir, aunque sea uno. No escribe.
+  const r1 = datosDe(await preparar(t, { ...verde, renglones: [{ texto: "poett", accion: "reemplazar", reemplazo: { texto: `${SUFIJO} poett rosa` } }] }));
+  assert.equal(r1.renglones[0].estado, "pendiente");
+  assert.deepEqual(r1.renglones[0].candidatos.map((c) => c.productoId), [p.rosa.id]);
+  assert.equal((await lineasPreparadas(S.uno.posId))[p.verde.id].revisado, false);
+
+  // Confirmado por el usuario: va el rosa, con lo pedido.
+  const r2 = datosDe(await preparar(t, { ...verde, renglones: [{ texto: "poett", accion: "reemplazar", reemplazo: { texto: `${SUFIJO} poett rosa`, productoId: p.rosa.id } }] }));
+  assert.equal(r2.renglones[0].estado, "hecho");
+  assert.equal(r2.renglones[0].quedo, "✓ Reemplazo");
+  assert.deepEqual(r2.renglones[0].vaEnLugar, { productoId: p.rosa.id, nombre: p.rosa.nombre });
+  assert.equal(r2.renglones[0].va, "1 UNIDAD");
+  let l = (await lineasPreparadas(S.uno.posId))[p.verde.id];
+  assert.deepEqual([l.reemplazoProductoId, l.preparado, l.unidadPreparada], [p.rosa.plId, 1, "UNIDAD"]);
+  // Marcar lo mismo otra vez no reescribe.
+  const otraVez = datosDe(await preparar(t, { ...verde, renglones: [{ texto: "poett", accion: "reemplazar", reemplazo: { texto: `${SUFIJO} poett rosa`, productoId: p.rosa.id } }] }));
+  assert.equal(otraVez.renglones[0].estado, "ya estaba así");
+  assert.equal((await lineasPreparadas(S.uno.posId))[p.verde.id].revisadoEn, l.revisadoEn);
+
+  // Por código exacto: ese producto, sin preguntar, con otra cantidad.
+  const r3 = datosDe(await preparar(t, { ...verde, renglones: [{ productoId: p.verde.id, accion: "reemplazar", cantidad: 2, reemplazo: { texto: p.lavanda.codigo_barra } }] }));
+  assert.equal(r3.renglones[0].estado, "hecho");
+  l = (await lineasPreparadas(S.uno.posId))[p.verde.id];
+  assert.deepEqual([l.reemplazoProductoId, l.preparado], [p.lavanda.plId, 2]);
+  // Un código que no es de nada: lo dice y no sigue.
+  const nada = datosDe(await preparar(t, { ...verde, renglones: [{ productoId: p.verde.id, accion: "reemplazar", reemplazo: { texto: "7799999999999" } }] }));
+  assert.equal(nada.renglones[0].estado, "pendiente");
+
+  // Desmarcar: el reemplazo se deshace y el renglón vuelve a pendiente.
+  const r4 = datosDe(await preparar(t, { ...verde, renglones: [{ productoId: p.verde.id, accion: "desmarcar" }] }));
+  assert.deepEqual([r4.renglones[0].estado, r4.renglones[0].quedo], ["hecho", "Pendiente"]);
+  l = (await lineasPreparadas(S.uno.posId))[p.verde.id];
+  assert.deepEqual([l.revisado, l.reemplazoProductoId, l.preparado], [false, null, 0]);
+  const yaPendiente = datosDe(await preparar(t, { ...verde, renglones: [{ productoId: p.verde.id, accion: "desmarcar" }] }));
+  assert.equal(yaPendiente.renglones[0].estado, "ya estaba así");
+
+  // "Reemplazar" por el mismo que pidieron es va completo, como en la hoja.
+  const mismo = datosDe(await preparar(t, { ...verde, renglones: [{ productoId: p.verde.id, accion: "reemplazar", reemplazo: { texto: p.verde.codigo_barra } }] }));
+  assert.deepEqual([mismo.renglones[0].estado, mismo.renglones[0].quedo], ["hecho", "✓ Va completo"]);
+  assert.equal((await lineasPreparadas(S.uno.posId))[p.verde.id].reemplazoProductoId, null);
+  // Con eso no queda nada sin definir.
+  assert.equal(mismo.sinDefinir, 0);
+  assert.equal(mismo.listoParaEnviar, true);
+  assert.equal((await db.posTransferencia.findUnique({ where: { id: S.uno.posId } })).estado, "Solicitado");
+});
+
+test("preparar en el depósito: dos depósitos arman el mismo pedido, queda listo cuando no queda nada sin definir, y el stock se mueve recién al enviar en la pantalla", async () => {
+  const { p } = S;
+  const dos = await pedidoEnviado("prep dos", [[p.arroz, 1], [p.queso, 2]]);
+  const stockAntes = await stockDeLosDepositos();
+
+  const central = datosDe(await preparar(S.eCentral.tokens.access_token, { localQuePidio: dos.local.id, renglones: [{ texto: "arroz", accion: "va_completo" }] }));
+  assert.equal(central.pedido, dos.posId, "no tomó el pedido pendiente del local");
+  assert.deepEqual([central.sinDefinir, central.listoParaEnviar], [1, false]);
+
+  // El frío encuentra el mismo pedido por el local y resuelve lo suyo.
+  const frio = datosDe(await preparar(S.eFrio.tokens.access_token, { localQuePidio: dos.local.id, renglones: [{ texto: "queso", accion: "corregir", peso: 2.1 }] }));
+  assert.equal(frio.pedido, dos.posId);
+  assert.equal(frio.renglones[0].loPreparo, S.frio.nombre);
+  assert.deepEqual([frio.sinDefinir, frio.listoParaEnviar], [0, true]);
+  const l = await lineasPreparadas(dos.posId);
+  assert.equal(l[p.arroz.id].resueltoPorDepositoId, F.dep.id);
+  assert.equal(l[p.queso.id].resueltoPorDepositoId, S.frio.id);
+
+  // Listo no es enviado: nada salió ni se movió.
+  assert.equal((await db.posTransferencia.findUnique({ where: { id: dos.posId } })).estado, "Solicitado");
+  assert.deepEqual(await stockDeLosDepositos(), stockAntes);
+
+  // "Enviar al local", por la ruta de la pantalla: recién ahí sale de cada depósito.
+  const cookie = await entrar(S.uCentral);
+  const envio = await comoElDeposito(cookie, rutasPreparar.enviar.POST, "/api/pos-transferencias/enviar", { metodo: "POST", cuerpo: { posId: dos.posId } });
+  assert.equal(envio.status, 200, JSON.stringify(envio.datos));
+  const despues = await stockDeLosDepositos();
+  assert.equal(despues[`${F.dep.id}:${p.arroz.plId}`], stockAntes[`${F.dep.id}:${p.arroz.plId}`] - 1);
+  assert.equal(despues[`${S.frio.id}:${p.queso.plFrio}`], Number((stockAntes[`${S.frio.id}:${p.queso.plFrio}`] - 2.1).toFixed(3)));
+
+  // Enviado, ya no se prepara.
+  const tarde = await preparar(S.eCentral.tokens.access_token, { pedido: dos.posId, renglones: [{ texto: "arroz", accion: "no_hay" }] });
+  assert.equal(tarde.isError, true);
+  // Y el local ya no tiene pedido pendiente.
+  const ninguno = await preparar(S.eCentral.tokens.access_token, { localQuePidio: dos.local.id, renglones: [{ texto: "arroz", accion: "no_hay" }] });
+  assert.equal(ninguno.isError, true);
+  assert.match(ninguno.content[0].text, /pendientes/);
+});
+
+test("preparar en el depósito: el MCP deja el pedido igual que la pantalla", async () => {
+  const { p } = S;
+  const lista = [[p.arroz, 3], [p.fideo, 2], [p.gaseosa, 2], [p.verde, 1], [p.queso, 2]];
+  const enPantalla = await pedidoEnviado("prep pantalla", lista);
+  const enChat = await pedidoEnviado("prep chat", lista);
+
+  // La pantalla: lee el pedido con su ruta y guarda con los cuerpos de sus botones.
+  const cookie = await entrar(S.uCentral);
+  const det = await comoElDeposito(cookie, rutasPedido.depositoDetalle.GET, `/api/pos-transferencias/detalle?posId=${enPantalla.posId}`);
+  const de = (prod) => det.datos.item.detalles.find((x) => x.baseId === prod.id);
+  const busca = await comoElDeposito(cookie, rutasPreparar.buscar.GET, `/api/pos-transferencias/buscarProductos?q=${p.rosa.codigo_barra}&origenId=${F.dep.id}`);
+  const rosa = busca.datos.items.find((x) => x.baseId === p.rosa.id);
+  const inicial = cambio.cantidadInicial(de(p.verde), rosa);
+  const cuerpos = [
+    [de(p.arroz), revision.vaCompleto(de(p.arroz))],
+    [de(p.fideo), revision.NO_HAY],
+    [de(p.gaseosa), escritorio.cuerpoDeVa(de(p.gaseosa), "1")],
+    [de(p.verde), cambio.cuerpoDelCambio(rosa, inicial, inicial.valor)],
+    [de(p.queso), escritorio.cuerpoDeVa(de(p.queso), "1,25")],
+  ];
+  for (const [linea, cuerpo] of cuerpos) {
+    const g = await comoElDeposito(cookie, rutasPedido.depositoEditar.POST, "/api/pos-transferencias/detalle/editar", { metodo: "POST", cuerpo: { detalleId: linea.detalleId, ...cuerpo } });
+    assert.equal(g.status, 200, JSON.stringify(g.datos));
+  }
+
+  // El chat, con lo mismo dicho en palabras.
+  const r = datosDe(
+    await preparar(S.eCentral.tokens.access_token, {
+      pedido: enChat.posId,
+      renglones: [
+        { texto: "arroz", accion: "va_completo" },
+        { texto: "fideo", accion: "no_hay" },
+        { texto: "gaseosa", accion: "corregir", cantidad: 1 },
+        { texto: "poett", accion: "reemplazar", reemplazo: { texto: p.rosa.codigo_barra } },
+        { texto: "queso", accion: "corregir", peso: 1.25 },
+      ],
+    })
+  );
+  assert.deepEqual(r.renglones.map((x) => x.estado), ["hecho", "hecho", "hecho", "hecho", "hecho"]);
+
+  const sinFecha = (ls) => Object.fromEntries(Object.entries(ls).map(([k, { revisadoEn, ...v }]) => [k, v]));
+  assert.deepEqual(sinFecha(await lineasPreparadas(enChat.posId)), sinFecha(await lineasPreparadas(enPantalla.posId)));
+  // Y la pantalla lo cuenta igual: lo que lee del pedido coincide.
+  const leer = async (posId) => (await comoElDeposito(cookie, rutasPedido.depositoDetalle.GET, `/api/pos-transferencias/detalle?posId=${posId}`)).datos.item.detalles;
+  const comoLoVe = (ds) => ds.map((d) => [d.baseId, escritorio.estadoEnTexto(d), d.reemplazo?.baseId ?? null]).sort((a, b) => a[0] - b[0]);
+  assert.deepEqual(comoLoVe(await leer(enChat.posId)), comoLoVe(await leer(enPantalla.posId)));
+});
+
+test("preparar en el depósito: sin el permiso de preparar no corre, y un local no prepara", async () => {
+  const antes = await lineasPreparadas(S.uno.posId);
+  // El usuario de un local, con el permiso de su pedido pero no el de preparar.
+  const r = await preparar(ePedidor.tokens.access_token, { pedido: S.uno.posId, renglones: [{ texto: "arroz", accion: "no_hay" }] });
+  assert.equal(r.isError, true);
+  assert.deepEqual(await lineasPreparadas(S.uno.posId), antes);
+});
+
+test("preparar en el depósito: lo que guarda queda en la Bitácora con origen MCP", async () => {
+  const { conAuditoriaPropia, getStore } = await import("@/lib/auditoria/contexto.js");
+  const { flushAuditoria } = await import("@/lib/auditoria/interceptor.js");
+  const tres = await pedidoEnviado("prep bitacora", [[S.p.arroz, 1]]);
+  const linea = (await db.posTransferenciaDetalle.findFirst({ where: { posTransferenciaId: tres.posId } }));
+  const cookie = await entrar(S.uCentral);
+  const filas = () => db.auditoriaBitacora.count({ where: { origen: "MCP", entidadId: String(tres.posId) } });
+  const antes = await filas();
+  // La ruta que llama la herramienta, corrida como la corre el MCP (`llamarRuta`), volcando la Bitácora a mano: `after()` no corre fuera de Next.
+  let res;
+  await conAuditoriaPropia(
+    async () => {
+      res = await comoElDeposito(cookie, rutasPedido.depositoEditar.POST, "/api/pos-transferencias/detalle/editar", { metodo: "POST", cuerpo: { detalleId: linea.id, ...revision.NO_HAY } });
+      await flushAuditoria(db, getStore());
+    },
+    { origen: "MCP" }
+  );
+  assert.equal(res.status, 200, JSON.stringify(res.datos));
+  assert.ok((await filas()) > antes, "lo preparado no quedó en la Bitácora con origen MCP");
 });
