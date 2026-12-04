@@ -1,20 +1,20 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-04 03:54
+**Fecha:** 2026-12-04 04:44
 
 ## Módulos modificados recientemente
+
+### transferencias
+- feat: la Bitácora dice cuándo una acción entró por el MCP, feat: el MCP escribe, por las mismas rutas que la pantalla
+- Archivos: 1 modificados (1 total)
+
+### auditoria
+- feat: la Bitácora dice cuándo una acción entró por el MCP, feat: el MCP escribe, por las mismas rutas que la pantalla
+- Archivos: 1 nuevos, 2 modificados (3 total)
 
 ### productos
 - refactor: se borran el hook y la tabla de previsualización de precios que nadie usaba, fix: en un local, la actualización masiva parte del precio de ese local (SIN VERIFICAR contra Postgres), fix: en un local el MCP toma precio y costo por unidad (SIN VERIFICAR contra Postgres ni de punta a punta)
 - Archivos: 4 modificados (4 total)
-
-### transferencias
-- feat: el MCP escribe, por las mismas rutas que la pantalla
-- Archivos: 1 modificados (1 total)
-
-### auditoria
-- feat: el MCP escribe, por las mismas rutas que la pantalla
-- Archivos: 1 modificados (1 total)
 
 ### reportes-ventas
 - feat: reportes de ventas filtran por franja horaria y operario
@@ -22,6 +22,7 @@
 
 
 ## Archivos nuevos desde última sincronización
+- lib/auditoria/origenEnLaBitacora.test.mjs
 - lib/reportes-ventas/franjaHoraria.js
 - lib/reportes-ventas/franjaHoraria.test.mjs
 - lib/reportes-ventas/porOperario.js
