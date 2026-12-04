@@ -21,12 +21,14 @@
 // `estadoDeLineaFacturada` y se calculan sobre las mismas filas que después se
 // muestran: el número del filtro y lo que el filtro muestra no pueden separarse.
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 
 import SunmiFiltroEstado from "@/components/sunmi/SunmiFiltroEstado";
 import SunmiPantallaDeTrabajo from "@/components/sunmi/SunmiPantallaDeTrabajo";
 import SunmiPill from "@/components/sunmi/SunmiPill";
 import TarjetaLineaFactura from "./TarjetaLineaFactura";
+import TarjetaRenglonDividido from "./TarjetaRenglonDividido";
+import { sePuedeDividir } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 import { formatearMoneda } from "@/lib/moneda";
 // El catálogo que dice el estado del papel en castellano. Sin esto, el último
 // `||` devolvía el nombre crudo del enum —"MAL_LEIDO"— al celular.
@@ -117,6 +119,19 @@ export default function ListaDeLaFactura({
    * Vuelve con un consumidor: el camino sin factura.
    */
   despuesDeLista = null,
+  /**
+   * ── DIVIDIR UN RENGLÓN (#915) ───────────────────────────────────────────
+   *
+   * `onDividir(fila)` abre la hoja sobre un renglón; `onModificarDivision(
+   * lineaId, partes)` la vuelve a abrir con las partes guardadas, y
+   * `onDeshacerDivision(lineaId)` deshace. Las tres llaman al motor de
+   * `dividirRenglon.js`; la lista solo decide dónde se ofrecen.
+   */
+  onDividir = null,
+  onModificarDivision = null,
+  onDeshacerDivision = null,
+  /** Mientras se deshace una división, sus botones quedan quietos. */
+  ocupado = false,
   // ── ACÁ ESTABAN `soloLectura` Y `despuesDeLista` ────────────────────────
   //
   // Los trajo el primer intento de mostrar un pedido ya recibido con esta misma
@@ -369,16 +384,41 @@ export default function ListaDeLaFactura({
               No hay productos que coincidan con este filtro.
             </p>
           )}
-          {visibles.map((f) => (
-            <TarjetaLineaFactura
-              sinPedidoPrevio={sinPedidoPrevio}
-              key={claveDeFila(f)}
-              fila={f}
-              revisada={yaRevisada(f)}
-              onCorregir={onCorregir}
-              onCoincide={onCoincide}
-            />
-          ))}
+          {visibles.map((f, i) => {
+            // ── UN RENGLÓN DIVIDIDO: EL PAPEL ARRIBA, LAS PARTES DEBAJO ──────
+            // El original ya no es una fila (no cuenta); lo que dice el papel
+            // viaja en cada parte (`renglonOriginal`) y se dibuja una vez,
+            // antes de la primera parte que se ve.
+            const division = f.divididaDeId;
+            const abreDivision =
+              division != null && f.renglonOriginal && !visibles.slice(0, i).some((g) => g.divididaDeId === division);
+            const partesDeLaDivision = abreDivision ? filas.filter((g) => g.divididaDeId === division) : [];
+            // Sin confirmar, la división se modifica o se deshace; confirmada,
+            // `correccionDelPapel` es null y no queda nada que hacer.
+            const divisionAbierta = sinPedidoPrevio && f.correccionDelPapel != null;
+            return (
+              <Fragment key={claveDeFila(f)}>
+                {abreDivision && (
+                  <TarjetaRenglonDividido
+                    renglon={f.renglonOriginal}
+                    cantidadDePartes={partesDeLaDivision.length}
+                    ocupado={ocupado}
+                    onModificar={divisionAbierta && onModificarDivision ? () => onModificarDivision(division, partesDeLaDivision) : null}
+                    onDeshacer={divisionAbierta && onDeshacerDivision ? () => onDeshacerDivision(division) : null}
+                  />
+                )}
+                <TarjetaLineaFactura
+                  sinPedidoPrevio={sinPedidoPrevio}
+                  fila={f}
+                  revisada={yaRevisada(f)}
+                  onCorregir={onCorregir}
+                  onCoincide={onCoincide}
+                  onDividir={onDividir && sePuedeDividir(f, { sinPedidoPrevio }) ? onDividir : null}
+                  dividirDestacado={f.surtido === true}
+                />
+              </Fragment>
+            );
+          })}
           {envases.some((f) => f.cargo) && (
             <>
               {/* El flete o el servicio logístico: no es producto, y su costo

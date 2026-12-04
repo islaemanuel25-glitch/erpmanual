@@ -76,6 +76,10 @@ import {
 // etiqueta chica y cuadrada.
 export { TEXTO_COINCIDE };
 export const TEXTO_CORREGIR = "Corregir";
+export const TEXTO_DIVIDIR_RENGLON = "Dividir renglón";
+
+/** "De: SKYY SABORIZADOS (factura)": de qué renglón del papel salió una parte. */
+export const textoDeDondeSale = (renglonOriginal) => `De: ${renglonOriginal?.descripcion || "—"} (factura)`;
 
 /**
  * CÓMO ESTÁ EL ERP CONTRA EL PAPEL, AL LADO DEL RENGLÓN ERP: "+2,9 %" en el
@@ -139,6 +143,14 @@ export default function TarjetaLineaFactura({
    * pedido normal tiene exactamente la misma forma, y ahí "sobra 8" es verdad.
    */
   sinPedidoPrevio = false,
+  /**
+   * "Dividir renglón": abre la hoja de dividir con esta fila. Null —el
+   * renglón no se puede dividir, o la recepción ya se confirmó— y no aparece.
+   * Quién lo pasa lo decide `sePuedeDividir`.
+   */
+  onDividir = null,
+  /** Un surtido: no es de ninguna variedad y hay que dividirlo. La acción va destacada. */
+  dividirDestacado = false,
 }) {
   const estado = estadoDeLinea(fila);
   // Los tres renglones —Factura, Papel y ERP— ya resueltos, con los dos
@@ -240,6 +252,13 @@ export default function TarjetaLineaFactura({
       nombre={fila?.producto || fila?.textoCrudo || "Sin nombre"}
       debajo={
         <>
+          {/* Una parte de un renglón dividido dice de cuál salió: el papel
+              no la trae impresa, trae el renglón entero (#915). */}
+          {fila?.renglonOriginal && (
+            <p className="text-sm2 sunmi-text-muted break-words" data-de-donde-sale>
+              {textoDeDondeSale(fila.renglonOriginal)}
+            </p>
+          )}
 
           {/* Mauro #298: un bloque que puede haberse leído corrido una fila y
               no se pudo acomodar con el pedido. Se dice acá, arriba, antes que
@@ -426,14 +445,40 @@ export default function TarjetaLineaFactura({
       // impuestos arriba la tarjeta mostraba dos bases (pedido 246). El
       // cálculo vive en `tarjetaDeRecepcion.js` con sus candados.
       accionAbajo={
-        <SunmiButton
-          type="button"
-          onClick={() => onCorregir?.(fila)}
-          disabled={guardando}
-          className={`shrink-0 ${CLASE_ACCION_CORREGIR}`}
-        >
-          {TEXTO_CORREGIR}
-        </SunmiButton>
+        onDividir ? (
+          // ── "DIVIDIR RENGLÓN" AL LADO DE CORREGIR ────────────────────────
+          // Un surtido no tiene otra salida que dividirse: ahí va destacada,
+          // con el color principal, y es lo primero que se ve.
+          <span className="flex items-center gap-2 flex-wrap">
+            <SunmiButton
+              type="button"
+              onClick={() => onCorregir?.(fila)}
+              disabled={guardando}
+              className={`shrink-0 ${CLASE_ACCION_CORREGIR}`}
+            >
+              {TEXTO_CORREGIR}
+            </SunmiButton>
+            <SunmiButton
+              type="button"
+              color={dividirDestacado ? "primary" : undefined}
+              onClick={() => onDividir(fila)}
+              disabled={guardando}
+              data-dividir={dividirDestacado ? "destacado" : "normal"}
+              className={dividirDestacado ? "shrink-0" : `shrink-0 ${CLASE_ACCION_CORREGIR}`}
+            >
+              {TEXTO_DIVIDIR_RENGLON}
+            </SunmiButton>
+          </span>
+        ) : (
+          <SunmiButton
+            type="button"
+            onClick={() => onCorregir?.(fila)}
+            disabled={guardando}
+            className={`shrink-0 ${CLASE_ACCION_CORREGIR}`}
+          >
+            {TEXTO_CORREGIR}
+          </SunmiButton>
+        )
       }
       alPie={
         renglones.total !== null ? (

@@ -20,6 +20,12 @@ import ConfirmarConNumeros from "@/components/compras-proveedor/ConfirmarConNume
 import { sePuedeAnular, textoDeAnular } from "@/lib/compras-proveedor/anularPedido";
 import HojaCorregirLinea from "@/components/compras-proveedor/HojaCorregirLinea";
 import HojaCerrarRecepcion from "@/components/compras-proveedor/HojaCerrarRecepcion";
+import HojaDividirRenglon from "@/components/compras-proveedor/HojaDividirRenglon";
+import {
+  partesGuardadas,
+  pedidoDeDeshacer,
+  textoDeSurtidoSinDividir,
+} from "@/lib/compras-proveedor/recepcion/renglonDividido";
 import PedidoRecibido from "@/components/compras-proveedor/PedidoRecibido";
 import {
   bajaQueDejaElTuyo,
@@ -162,6 +168,11 @@ export default function DetallePedidoProveedorPage({ params }) {
   // estado a un papel ("no cierra" → "cierra") sin pasar por el panel.
   const [recargarPapeles, setRecargarPapeles] = useState(0);
   const [lineaACorregir, setLineaACorregir] = useState(null);
+  // La hoja "Dividir renglón": `{ lineaId, fila, partesIniciales }`, o null.
+  const [dividiendo, setDividiendo] = useState(null);
+  const [deshaciendoDivision, setDeshaciendoDivision] = useState(false);
+  // Lo que contestó el motor si no se pudo deshacer: a la vista, sobre la lista.
+  const [falloDeLaDivision, setFalloDeLaDivision] = useState(null);
   // La línea en la que la hoja sigue abierta después de crear desde la lista.
   const [seguirEnLaLinea, setSeguirEnLaLinea] = useState(null);
   // La hoja que se abre antes de cerrar: pregunta por las líneas que ningún
@@ -1022,6 +1033,34 @@ export default function DetallePedidoProveedorPage({ params }) {
     }
   }, [id]);
 
+  // ── DIVIDIR UN RENGLÓN (#915) ─────────────────────────────────────────
+  //
+  // La hoja habla con el motor por su cuenta (vista previa y guardar); acá se
+  // abre, se recarga al guardar, y se deshace. Todo por la misma ruta que el MCP.
+  const abrirDivision = useCallback((fila) => {
+    setFalloDeLaDivision(null);
+    setDividiendo({ lineaId: fila?.lineaId, fila, partesIniciales: null });
+  }, []);
+  const modificarDivision = useCallback((lineaId, filas) => {
+    setFalloDeLaDivision(null);
+    setDividiendo({ lineaId, fila: null, partesIniciales: partesGuardadas(filas) });
+  }, []);
+  const deshacerDivisionDelRenglon = useCallback(async (lineaId) => {
+    setFalloDeLaDivision(null);
+    setDeshaciendoDivision(true);
+    try {
+      const { url, init } = pedidoDeDeshacer(lineaId);
+      const r = await fetch(url, init);
+      const d = await r.json().catch(() => null);
+      if (d?.ok) setRecargarConciliacion((n) => n + 1);
+      else setFalloDeLaDivision(d?.queHacer || d?.error || "No se pudo deshacer la división.");
+    } catch {
+      setFalloDeLaDivision("No se pudo deshacer la división: se cortó la conexión. Fijate si sigue dividido.");
+    } finally {
+      setDeshaciendoDivision(false);
+    }
+  }, []);
+
   // BORRADOR (PENDIENTE) se edita SOLO en /nueva. Si el pedido está en borrador,
   // redirigir al editor único en vez de mantener un editor duplicado acá.
   useEffect(() => {
@@ -1363,6 +1402,8 @@ export default function DetallePedidoProveedorPage({ params }) {
       )
     : [];
   const filasDeLaRecepcion = sinPapel ? filasSinPapel : filasDeFactura;
+  // Un renglón de surtido sin dividir: la recepción no se confirma hasta dividirlo.
+  const avisoDeSurtido = sinPapel ? null : textoDeSurtidoSinDividir(filasDeLaRecepcion);
   // La hoja de cierre cuenta las que faltan mirar con `revisada`. Con papel la
   // trae la base; sin papel vive en el eco de la pantalla.
   const filasDelCierre = sinPapel
@@ -1801,8 +1842,14 @@ export default function DetallePedidoProveedorPage({ params }) {
         {esRecepcion &&
           (sinPapel ? conciliacion != null : filasDeFactura.length > 0) && (
           <>
+            {falloDeLaDivision && <p className="text-sm2 sunmi-text-danger break-words">{falloDeLaDivision}</p>}
             <ListaDeLaFactura
               sinPapel={sinPapel}
+              // Dividir un renglón: solo con papel, y la lista decide en cuáles.
+              onDividir={sinPapel ? null : abrirDivision}
+              onModificarDivision={sinPapel ? null : modificarDivision}
+              onDeshacerDivision={sinPapel ? null : deshacerDivisionDelRenglon}
+              ocupado={deshaciendoDivision}
               // NACIÓ DE UNA FACTURA: no hubo pedido, así que la tarjeta no
               // puede decir "Pediste". Viaja desde acá porque es un hecho del
               // PEDIDO, y deducirlo en la tarjeta —"no tiene cantidad pedida"—
@@ -1844,10 +1891,14 @@ export default function DetallePedidoProveedorPage({ params }) {
                 )
               }
               accionDelPie={
+                <>
+                {/* Un surtido sin dividir no se recibe: lo frena el servidor
+                    (`renglonesDeSurtidoSinDividir`) y la pantalla lo dice antes. */}
+                {avisoDeSurtido && <p className="text-sm2 sunmi-text-warning break-words">{avisoDeSurtido}</p>}
                 <SunmiButton
                   color="amber"
                   type="button"
-                  disabled={acting}
+                  disabled={acting || avisoDeSurtido != null}
                   // ── ACÁ HABÍA UN `confirm()` DEL NAVEGADOR ──────────────
                   //
                   // "Solo continuar si la mercadería llegó físicamente", que se
@@ -1864,7 +1915,22 @@ export default function DetallePedidoProveedorPage({ params }) {
                 >
                   {acting ? "Procesando..." : "Recibir mercadería"}
                 </SunmiButton>
+                </>
               }
+            />
+            <HojaDividirRenglon
+              abierta={dividiendo != null}
+              lineaId={dividiendo?.lineaId ?? null}
+              fila={dividiendo?.fila ?? null}
+              partesIniciales={dividiendo?.partesIniciales ?? null}
+              contexto={`Recepción #${pedido.id} · ${pedido.proveedor?.nombre || "Proveedor"}`}
+              proveedorId={pedido.proveedor?.id ?? pedido.proveedorId ?? null}
+              proveedorNombre={pedido.proveedor?.nombre ?? null}
+              onCerrar={() => setDividiendo(null)}
+              onGuardada={() => {
+                setDividiendo(null);
+                setRecargarConciliacion((n) => n + 1);
+              }}
             />
             <HojaCorregirLinea
               sinPedidoPrevio={sinPedidoPrevio}
