@@ -16,18 +16,21 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **115 migraciones**, la última
-`20261203230000_mcp_oauth`. Falta una, que viaja con la rama `mcp-escritura`:
-
-- `20261204010000_mcp_escritura` —de esquema y aditiva: la columna nula
-  `McpLlamada.resultado` (JSONB) y la tabla nueva `McpConfirmacion` (los ids de
-  confirmación de las escrituras en dos pasos, DEC-0015), con su índice único y
-  su índice por vencimiento. No toca ninguna fila existente ni ninguna tabla del
-  ERP. Se aplica con `migrate deploy` antes de levantar la imagen, como siempre.
+Producción está en **116 migraciones**, la última
+`20261204010000_mcp_escritura`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261204010000_mcp_escritura` —de esquema y aditiva: la columna nula
+`McpLlamada.resultado` (JSONB) y la tabla nueva `McpConfirmacion`, con su índice
+único y su índice por vencimiento— se aplicó con el despliegue de `c72f974f`
+(2026-12-04 02:40 UTC), antes de levantar la imagen. El clasificador la dio
+aditiva y salió con 0, sin autorización manual. El contenedor informó las
+**116** del árbol e imprimió "Applying migration"; la tabla y la columna existen.
+El mismo despliegue prendió las herramientas que escriben (`MCP_ESCRITURA: "1"`
+en el `environment:` del servicio app del compose).
 
 `20261203230000_mcp_oauth` —de esquema: cuatro tablas nuevas (`McpClienteOauth`,
 `McpCodigoOauth`, `McpTokenOauth`, `McpLlamada`) con sus índices y dos claves
