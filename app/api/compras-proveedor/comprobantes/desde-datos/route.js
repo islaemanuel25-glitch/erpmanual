@@ -31,6 +31,7 @@ import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { pasarPorLaPuerta, ESTADO } from "@/lib/compras-proveedor/comprobante/lector/puerta";
 import { comprobanteConLaMismaIdentidad, textoDeDuplicado } from "@/lib/compras-proveedor/comprobante/facturaRepetida";
+import { comprobanteConLaMismaHuella } from "@/lib/compras-proveedor/comprobante/huellaSinNumero";
 import { guardarLaLectura, procesarLoGuardado } from "@/lib/compras-proveedor/comprobante/guardarLaLectura";
 import { cierreDeLosDatos, lecturaDesdeDatos } from "@/lib/compras-proveedor/comprobante/lecturaDesdeDatos";
 import { calcularVencimiento } from "@/lib/compras-proveedor/comprobante/retencionImagen";
@@ -137,10 +138,19 @@ export async function POST(req) {
     const cierre = cierreDeLosDatos(datos);
     if (!cierre.cierra) return no(422, cierre.porque, { motivo: "NO_CIERRA", cierre });
 
+    // ── EL NÚMERO ES OPCIONAL, Y NUNCA SE INVENTA ───────────────────────
+    //
+    // Un remito o una compra sin factura fiscal no traen número: el
+    // comprobante queda con el número vacío y se lo conoce por el id del ERP.
+    // Lo que SÍ se rechaza es un número que vino y no tiene forma de número
+    // de comprobante: guardarlo vacío sería tirar un dato del papel, y
+    // completarlo sería inventarlo.
     const lectura = lecturaDesdeDatos(datos);
-    if (!lectura.identidad.puntoVenta || !lectura.identidad.numero) {
-      return no(422, "Falta el número del comprobante (punto de venta y número, como \"0003-00012345\"): sin él no se puede evitar cargarlo dos veces.", {
-        motivo: "SIN_NUMERO",
+    const vinoNumero = String(datos.numero ?? "").trim() !== "";
+    const sinNumero = !lectura.identidad.puntoVenta || !lectura.identidad.numero;
+    if (vinoNumero && sinNumero) {
+      return no(422, "El número del comprobante no se entiende: mandalo con su punto de venta, como está impreso (\"0003-00012345\"), o sin número si el papel no lo trae.", {
+        motivo: "NUMERO_ILEGIBLE",
       });
     }
     const puerta = pasarPorLaPuerta({ lectura, receta: null });
@@ -149,7 +159,14 @@ export async function POST(req) {
     }
 
     // ── SIN DUPLICADOS ─────────────────────────────────────────────────
-    const yaEsta = await comprobanteConLaMismaIdentidad(prisma, { grupoId, proveedorId, identidad: puerta.aGuardar });
+    //
+    // Con número, por el número (o el CAE). Sin número, por la huella de sus
+    // datos: misma fecha, mismo total y mismos renglones. Es también lo que
+    // reconoce, en la segunda llamada de la herramienta, la recepción que ya
+    // preparó.
+    const yaEsta = sinNumero
+      ? await comprobanteConLaMismaHuella(prisma, { grupoId, proveedorId, lectura, aGuardar: puerta.aGuardar })
+      : await comprobanteConLaMismaIdentidad(prisma, { grupoId, proveedorId, identidad: puerta.aGuardar });
     const totales = { papel: cierre.totalPapel, calculado: cierre.calculado, diferencia: cierre.diferencia, renglones: cierre.sumaRenglones, impuestos: cierre.impuestos };
     if (yaEsta) {
       const existente = await prisma.comprobanteProveedor.findFirst({
