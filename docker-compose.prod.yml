@@ -79,6 +79,11 @@ services:
       # `env_file`. Decisión de Emanuel del 2026-12-03. Sin "1", las rutas del
       # MCP y del OAuth contestan 404.
       MCP_HABILITADO: "1"
+      # Herramientas de ESCRITURA del MCP (crear producto, cambiar costos y
+      # precios, crear pedido a proveedor). Mismo criterio que el de arriba.
+      # Sin "1", las herramientas de escritura no se listan y el consentimiento
+      # concede solo lectura aunque el cliente pida erp.escritura.
+      MCP_ESCRITURA: "1"
     volumes:
       - ./backups:/app/backups
       - erpazul_comprobantes:${COMPROBANTES_VOLUMEN_PATH:-/vol/comprobantes}

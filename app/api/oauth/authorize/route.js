@@ -19,7 +19,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
-import { mcpHabilitado } from "@/lib/mcp/config";
+import { ALCANCE_ESCRITURA, mcpHabilitado, tieneAlcance } from "@/lib/mcp/config";
 import { crearCodigo, leerUsuario } from "@/lib/mcp/oauthServidor";
 import { aQuery, parametrosDeAutorizacion, urlDeVuelta, validarPedidoDeAutorizacion } from "@/lib/mcp/autorizacion";
 import { noEncontrado } from "@/lib/mcp/http";
@@ -81,7 +81,14 @@ export async function POST(req) {
     if (decision === "consultar") {
       const usuario = await leerUsuario(prisma, session.id);
       return NextResponse.json(
-        { ok: true, cliente: v.cliente.nombre, usuario: usuario?.nombre ?? usuario?.email ?? null },
+        {
+          ok: true,
+          cliente: v.cliente.nombre,
+          usuario: usuario?.nombre ?? usuario?.email ?? null,
+          // Lo que se va a conceder si autoriza, ya normalizado: es lo que la
+          // pantalla tiene que mostrar, no lo que el chat dijo pedir.
+          escritura: tieneAlcance(v.alcance, ALCANCE_ESCRITURA),
+        },
         { headers: SIN_CACHE }
       );
     }

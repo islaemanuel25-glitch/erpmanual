@@ -17,7 +17,13 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **115 migraciones**, la última
-`20261203230000_mcp_oauth`. No falta ninguna.
+`20261203230000_mcp_oauth`. Falta una, que viaja con la rama `mcp-escritura`:
+
+- `20261204010000_mcp_escritura` —de esquema y aditiva: la columna nula
+  `McpLlamada.resultado` (JSONB) y la tabla nueva `McpConfirmacion` (los ids de
+  confirmación de las escrituras en dos pasos, DEC-0015), con su índice único y
+  su índice por vencimiento. No toca ninguna fila existente ni ninguna tabla del
+  ERP. Se aplica con `migrate deploy` antes de levantar la imagen, como siempre.
 
 ---
 

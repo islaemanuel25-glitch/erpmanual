@@ -6864,8 +6864,34 @@ model McpLlamada {
   /// El motivo, cuando no salió bien.
   error       String?
   duracionMs  Int?
+  /// Lo que contestó una herramienta que ESCRIBE (acotado). Las de lectura lo
+  /// dejan vacío: su respuesta se puede volver a pedir, la de un cambio no.
+  resultado   Json?
   creadoEn    DateTime @default(now())
 
   @@index([usuarioId, creadoEn])
   @@index([herramienta, creadoEn])
+}
+
+/// La previsualización de un cambio masivo del MCP, esperando que se aplique.
+///
+/// El chat recibe el id en claro una sola vez; acá se guarda su SHA-256. Vale
+/// 10 minutos y un solo uso, y solo para el mismo usuario y la misma conexión.
+/// Al aplicar se vuelve a previsualizar con los mismos argumentos y, si lo que
+/// cambiaría no es idéntico a `previsualizacion`, se rechaza: los datos se
+/// movieron desde que la persona miró.
+model McpConfirmacion {
+  id               Int       @id @default(autoincrement())
+  idHash           String    @unique
+  usuarioId        Int
+  clienteId        Int?
+  herramienta      String
+  localId          Int?
+  argumentos       Json
+  previsualizacion Json
+  venceEn          DateTime
+  usadaEn          DateTime?
+  creadoEn         DateTime  @default(now())
+
+  @@index([venceEn])
 }

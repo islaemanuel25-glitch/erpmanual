@@ -15,7 +15,14 @@
 
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import prisma from "@/lib/prisma";
-import { mcpHabilitado, recursoMcp, ALCANCE_LECTURA } from "@/lib/mcp/config";
+import {
+  ALCANCE_ESCRITURA,
+  ALCANCE_LECTURA,
+  mcpEscrituraHabilitada,
+  mcpHabilitado,
+  recursoMcp,
+  tieneAlcance,
+} from "@/lib/mcp/config";
 import { tokenBearer } from "@/lib/mcp/oauth";
 import { validarAcceso } from "@/lib/mcp/oauthServidor";
 import { crearServidorMcp } from "@/lib/mcp/servidorMcp";
@@ -27,7 +34,7 @@ export const dynamic = "force-dynamic";
 async function autenticar(req) {
   const acceso = await validarAcceso(prisma, { token: tokenBearer(req.headers.get("authorization")), recurso: recursoMcp() });
   if (!acceso.ok) return { rechazo: noAutorizado(acceso.motivo) };
-  if (!acceso.token.alcance.split(" ").includes(ALCANCE_LECTURA)) {
+  if (!tieneAlcance(acceso.token.alcance, ALCANCE_LECTURA)) {
     return { rechazo: jsonAbierto({ error: "insufficient_scope", error_description: "El token no tiene el alcance de lectura." }, 403) };
   }
   return { acceso };
@@ -40,6 +47,9 @@ export async function POST(req) {
     if (rechazo) return rechazo;
 
     const servidor = crearServidorMcp({
+      // Escribe solo con el interruptor prendido Y un token autorizado para
+      // escribir. Las conexiones de antes de la escritura quedan en lectura.
+      puedeEscribir: mcpEscrituraHabilitada() && tieneAlcance(acceso.token.alcance, ALCANCE_ESCRITURA),
       usuario: acceso.usuario,
       clienteId: acceso.token.clienteId,
       origen: new URL(req.url).origin,

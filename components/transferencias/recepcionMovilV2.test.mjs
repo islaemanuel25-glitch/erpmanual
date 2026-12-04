@@ -726,7 +726,10 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // Sube a 115 el 2026-12-03: `20261203230000_mcp_oauth`, cuatro tablas nuevas
   // del servidor MCP y su OAuth, sin tocar ninguna existente. No toca
   // transferencias.
-  assert.equal(migraciones.length, 115,"aparecio una migracion que nadie declaro aca");
+  // Sube a 116 el 2026-12-04: `20261204010000_mcp_escritura`, una columna nula
+  // en `McpLlamada` y la tabla `McpConfirmacion`. No toca transferencias.
+  assert.equal(migraciones.length, 116,"aparecio una migracion que nadie declaro aca");
+  assert.ok(migraciones.includes("20261204010000_mcp_escritura"));
   assert.ok(migraciones.includes("20261203230000_mcp_oauth"));
   assert.ok(migraciones.includes("20261203200000_costo_de_cada_llamada"));
   assert.ok(migraciones.includes("20261203120000_importes_venta_corregida"));

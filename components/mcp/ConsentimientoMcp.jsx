@@ -2,7 +2,9 @@
 
 // components/mcp/ConsentimientoMcp.jsx
 //
-// LA PANTALLA DE CONSENTIMIENTO DEL MCP: "¿dejás que este chat lea tu ERP?".
+// LA PANTALLA DE CONSENTIMIENTO DEL MCP: "¿dejás que este chat lea tu ERP?", o
+// "¿que lo lea y lo cambie?" cuando el pedido trae el alcance de escritura. Lo
+// que se muestra es lo que se va a conceder (`escritura`, que decide la ruta).
 //
 // MÍNIMA A PROPÓSITO Y SOLO CON PIEZAS DEL KIT: el diseño definitivo se hace en
 // Figma después. Ningún color, letra ni medida está escrito acá.
@@ -74,10 +76,17 @@ export default function ConsentimientoMcp({ parametros }) {
         {!error && !info && <SunmiLoader />}
         {!error && info && (
           <>
-            <SunmiAviso tono="neutral" titulo={info.cliente}>
-              Quiere consultar tu ERP con tus permisos, en modo solo lectura: productos, stock, ventas, compras, transferencias y
-              finanzas. No puede cambiar nada.
-            </SunmiAviso>
+            {info.escritura ? (
+              <SunmiAviso tono="warning" titulo={`${info.cliente} · Lectura y escritura`}>
+                Quiere consultar Y CAMBIAR tu ERP con tus permisos: dar de alta y editar productos, cambiar costos y precios, y
+                crear pedidos a proveedor. Cada cambio te lo va a pedir confirmar en el chat y queda en la Bitácora a tu nombre.
+              </SunmiAviso>
+            ) : (
+              <SunmiAviso tono="neutral" titulo={`${info.cliente} · Solo lectura`}>
+                Quiere consultar tu ERP con tus permisos, en modo solo lectura: productos, stock, ventas, compras, transferencias y
+                finanzas. No puede cambiar nada.
+              </SunmiAviso>
+            )}
             <SunmiSeparator />
             <SunmiBotonAncho tipo="primario" disabled={trabajando} onClick={() => decidir("autorizar")}>
               Autorizar
