@@ -273,7 +273,9 @@ async function conectar(usuario, { escritura = false } = {}) {
   const cliente = await registrarCliente();
   const cookie = await entrar(usuario);
   const { verificador, desafio } = pkce();
-  const code = await pedirCodigo(cookie, cliente, desafio, escritura ? { scope: "erp:escritura" } : {});
+  // Desde c72f974 el alcance lo elige el usuario en la pantalla de
+  // consentimiento ("Consultar y editar"), no el `scope` que pide el chat.
+  const code = await pedirCodigo(cookie, cliente, desafio, escritura ? { alcance: "editar" } : {});
   const res = await canjear(cliente, { grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: verificador });
   assert.equal(res.status, 200);
   return { cliente, cookie, tokens: await json(res) };
@@ -771,10 +773,13 @@ test("un token de lectura no puede escribir: las herramientas no existen para é
   assert.equal(Number(base.precio_costo), 100);
 });
 
-test("un token de escritura sin el permiso del ERP no puede escribir, y dice qué permiso falta", async () => {
+test("sin el permiso del ERP, elegir 'editar' en la pantalla concede solo lectura y no puede escribir", async () => {
+  // Desde c72f974 el alcance lo decide la ruta de autorización: a quien no
+  // tiene ningún permiso de escritura del MCP no le concede escritura.
+  assert.doesNotMatch(eA1.tokens.scope, /escritura/);
   const r = await herramienta(eA1.tokens.access_token, "cambiar_costo", { productoId: F.pA1.id, precioCosto: 1 });
   assert.equal(r.isError, true);
-  assert.match(r.content[0].text, /productos\.editar/);
+  assert.match(r.content[0].text, /not found|no existe/i);
   const base = await db.productoBase.findUnique({ where: { id: F.pA1.id } });
   assert.equal(Number(base.precio_costo), 100);
 });
