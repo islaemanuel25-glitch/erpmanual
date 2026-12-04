@@ -17,6 +17,8 @@ import {
   listasDeProductos,
   ORDEN_PRODUCTOS,
 } from "@/lib/reportes-ventas/rentabilidadProductos";
+import { filtrosDeFranjaYOperario } from "@/lib/reportes-ventas/franjaHoraria";
+import { totalesPorOperarioYTurno } from "@/lib/reportes-ventas/porOperario";
 import {
   fichasAConsultar,
   cadenasDesdeElLibro,
@@ -99,15 +101,27 @@ export async function GET(req) {
     }
 
     // Obtener ventas con detalles
+    // ── FILTROS OPCIONALES DEL MCP: FRANJA HORARIA Y OPERARIO ─────────────
+    //
+    // Sin `horaDesde`, `horaHasta`, `operadorId` ni `desglose`, esta ruta
+    // contesta exactamente lo mismo que antes: la pantalla no los manda.
+    const filtrosExtra = filtrosDeFranjaYOperario(searchParams, { fechaDesde, fechaHasta });
+    if (!filtrosExtra.ok) {
+      return NextResponse.json({ ok: false, error: filtrosExtra.error }, { status: 400 });
+    }
+    const conDesglosePorOperario = searchParams.get("desglose") === "operario";
+    const wherePeriodo = whereVentasDelPeriodo({
+      fechaDesde,
+      fechaHasta,
+      localId: where.localId,
+      formaPago: formaPagoParam,
+    });
+
     const ventas = await prisma.venta.findMany({
-      where: whereVentasDelPeriodo({
-        fechaDesde,
-        fechaHasta,
-        localId: where.localId,
-        formaPago: formaPagoParam,
-      }),
+      where: filtrosExtra.condiciones ? { ...wherePeriodo, AND: [...(wherePeriodo.AND ?? []), ...filtrosExtra.condiciones] } : wherePeriodo,
       select: {
         ...SELECT_RESUMEN_VENTA,
+        ...(conDesglosePorOperario ? { operadorId: true, turnoId: true } : {}),
         // Lo que la venta guarda entera y se reparte entre sus productos:
         // `rentabilidadProductos.js` explica por qué y cómo.
         recargoPagoImporte: true,
@@ -171,6 +185,26 @@ export async function GET(req) {
     );
     const topProductos = productosPorOrden[ORDEN_PRODUCTOS.VENDIDOS];
 
+    let desglosePorOperario = null;
+    if (conDesglosePorOperario) {
+      const idsOperador = [...new Set(ventas.map((v) => v.operadorId).filter(Boolean))];
+      const idsTurno = [...new Set(ventas.map((v) => v.turnoId).filter(Boolean))];
+      const turnos = idsTurno.length
+        ? await prisma.turno.findMany({
+            where: { id: { in: idsTurno } },
+            select: { id: true, apertura: true, cierre: true, operadorId: true, turnoOperativo: { select: { nombre: true } } },
+          })
+        : [];
+      for (const t of turnos) if (t.operadorId) idsOperador.push(t.operadorId);
+      const operadores = idsOperador.length
+        ? await prisma.operadorLocal.findMany({ where: { id: { in: [...new Set(idsOperador)] } }, select: { id: true, nombre: true } })
+        : [];
+      desglosePorOperario = totalesPorOperarioYTurno(ventas, {
+        operadores: new Map(operadores.map((o) => [o.id, o.nombre])),
+        turnos: new Map(turnos.map((t) => [t.id, t])),
+      });
+    }
+
     return NextResponse.json({
       ok: true,
       resumen: {
@@ -193,6 +227,7 @@ export async function GET(req) {
       hayClientes: ventas.some((v) => v.clienteId != null),
       topProductos,
       productosPorOrden,
+      ...(desglosePorOperario ?? {}),
     });
   } catch (error) {
     console.error("Error generando reporte:", error);

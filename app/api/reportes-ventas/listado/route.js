@@ -7,6 +7,7 @@ import { checkPerm } from "@/lib/authorize";
 import { getRangoArgentina } from "@/lib/fechas/rangoArgentina";
 import { resolveVistaOperativa, getGrupoIdDeLocal } from "@/lib/grupos";
 import { getContextoActivo } from "@/lib/contexto";
+import { filtrosDeFranjaYOperario } from "@/lib/reportes-ventas/franjaHoraria";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -106,6 +107,16 @@ export async function GET(req) {
     // bajo ninguno de sus medios aunque el resumen la contara (2026-12-02).
     Object.assign(where, condicionDeMedio(formaPagoParam));
 
+    // Filtros opcionales del MCP: franja horaria (hora de Argentina) y
+    // operario. Sin ellos no se agrega nada y el listado es el de siempre. Van
+    // ANTES del filtro comercial para que el where de las dos consultas siga
+    // saliendo de `whereVentaComercial`.
+    const filtrosExtra = filtrosDeFranjaYOperario(searchParams, { fechaDesde, fechaHasta });
+    if (!filtrosExtra.ok) {
+      return NextResponse.json({ ok: false, error: filtrosExtra.error }, { status: 400 });
+    }
+    if (filtrosExtra.condiciones) where.AND = [...(where.AND ?? []), ...filtrosExtra.condiciones];
+
     // ── QUÉ SE MUESTRA ACÁ, Y POR QUÉ NO ES LO MISMO QUE QUÉ SUMA ───────────
     //
     // Las ANULADAS se muestran, marcadas: si desaparecieran, quien anuló una por
@@ -120,12 +131,12 @@ export async function GET(req) {
     // Transferencias**, que es el documento que el local destino recibe y
     // revisa. Ventas no es el camino, así que el listado comercial no tiene por
     // qué mezclar operaciones que no son ventas.
-    const whereListado = whereVentaComercial(where, { incluirAnuladas: true });
+    const whereComercial = whereVentaComercial(where, { incluirAnuladas: true });
 
     const [total, ventas] = await Promise.all([
-      prisma.venta.count({ where: whereListado }),
+      prisma.venta.count({ where: whereComercial }),
       prisma.venta.findMany({
-        where: whereListado,
+        where: whereComercial,
         orderBy: { fecha: "desc" },
         skip,
         take: limit,
@@ -144,6 +155,9 @@ export async function GET(req) {
           cliente: { select: { id: true, nombre: true } },
           vendedor: { select: { id: true, nombre: true } },
           local: { select: { id: true, nombre: true } },
+          // El operario del POS (el del PIN), que no es el usuario del local.
+          operador: { select: { id: true, nombre: true } },
+          turnoId: true,
           _count: { select: { detalles: true } },
         },
       }),
@@ -163,6 +177,8 @@ export async function GET(req) {
         ? { id: v.vendedor.id, nombre: v.vendedor.nombre }
         : null,
       local: v.local ? { id: v.local.id, nombre: v.local.nombre } : null,
+      operador: v.operador ? { id: v.operador.id, nombre: v.operador.nombre } : null,
+      turnoId: v.turnoId ?? null,
       items: v._count?.detalles ?? 0,
       // Corrección: la card muestra "Corregida · vN" cuando corregida=true.
       corregida: !!v.corregida,
