@@ -62,12 +62,12 @@ import ModalPendientesOffline from "@/components/pos-ventas/ModalPendientesOffli
 import StatsDelDia from "@/components/pos-ventas/StatsDelDia";
 import HistorialDia from "@/components/pos-ventas/HistorialDia";
 import AvisoVentaInterna from "@/components/pos-ventas/AvisoVentaInterna";
-import HojaVentasEnEspera from "@/components/pos-ventas/HojaVentasEnEspera";
+import HojaVentasEnEspera, { ChipVentasEnEspera, useChipVentasEnEsperaEnElTitulo } from "@/components/pos-ventas/HojaVentasEnEspera";
+import { useVentasEnEspera } from "@/components/pos-ventas/useVentasEnEspera";
 import {
   PREGUNTA_REEMPLAZAR_CARRITO,
   carritoDeLaVentaEnEspera,
   hayQuePreguntarAntesDeRetomar,
-  textoDelChip,
 } from "@/lib/pos-ventas/ventaEnEspera";
 import { ClipboardList, Printer, Undo2 } from "lucide-react";
 import TurnoOperativoDeCaja from "@/components/caja/TurnoOperativoDeCaja";
@@ -236,8 +236,8 @@ export default function PosVentasPage() {
   const [previousCarrito, setPreviousCarrito] = useState(null);
 
   // Ventas en espera de esta ubicación (hoy las crea solo el chat). El chip
-  // "En espera · N" de la barra aparece solo si hay alguna.
-  const [ventasEnEspera, setVentasEnEspera] = useState([]);
+  // "En espera · N" aparece solo si hay alguna. La lista la trae
+  // `useVentasEnEspera`, más abajo, cuando ya se sabe el local.
   const [mostrarEnEspera, setMostrarEnEspera] = useState(false);
   const [trabajandoEnEspera, setTrabajandoEnEspera] = useState(false);
 
@@ -925,23 +925,18 @@ export default function PosVentasPage() {
   // ---------------------------------------------------------------------------
   // Ventas en espera: el chip, retomar y descartar
   // ---------------------------------------------------------------------------
-  const cargarVentasEnEspera = useCallback(async () => {
-    if (!localActual) return;
-    try {
-      const res = await fetch(`/api/pos-ventas/en-espera?localId=${localActual}`, { credentials: "include" });
-      const data = await res.json();
-      if (data.ok) setVentasEnEspera(data.items || []);
-    } catch {
-      // Sin conexión: el chip queda como estaba; se vuelve a pedir en un rato.
-    }
-  }, [localActual]);
-
-  // Al abrir el POS y cada minuto: las crea el chat, desde afuera de la caja.
-  useEffect(() => {
+  // Al abrir el POS, cada 30 s con la pestaña a la vista y al volver a ella:
+  // las crea el chat, desde afuera de la caja. Además, al cerrar la hoja,
+  // retomar o descartar (`cargarVentasEnEspera`, abajo).
+  const { ventas: ventasEnEspera, consultar: cargarVentasEnEspera } = useVentasEnEspera(localActual);
+  const abrirVentasEnEspera = useCallback(() => setMostrarEnEspera(true), []);
+  const cerrarVentasEnEspera = useCallback(() => {
+    setMostrarEnEspera(false);
     cargarVentasEnEspera();
-    const t = setInterval(cargarVentasEnEspera, 60_000);
-    return () => clearInterval(t);
   }, [cargarVentasEnEspera]);
+  // En el celular el chip va en la fila del título del shell; en la
+  // computadora, en la barra de la caja (abajo, desde md).
+  useChipVentasEnEsperaEnElTitulo(ventasEnEspera, abrirVentasEnEspera);
 
   const retomarVentaEnEspera = useCallback(async (venta) => {
     setTrabajandoEnEspera(true);
@@ -2123,17 +2118,7 @@ export default function PosVentasPage() {
             <span className="text-sm sunmi-pos-text-accent font-medium truncate">
               {localNombre || "Sin local"}
             </span>
-            {textoDelChip(ventasEnEspera) && (
-              <SunmiButton
-                type="button"
-                color="primary"
-                data-chip-en-espera
-                onClick={() => setMostrarEnEspera(true)}
-                className="text-sm2 min-h-0 px-2 py-1 rounded shrink-0"
-              >
-                {textoDelChip(ventasEnEspera)}
-              </SunmiButton>
-            )}
+            <ChipVentasEnEspera ventas={ventasEnEspera} onAbrir={abrirVentasEnEspera} className="hidden md:inline-flex" />
             <div className="hidden sm:block border-l pl-3 ml-1" style={{ borderColor: 'var(--pos-panel-border)' }}>
               <StatsDelDia localId={localActual} />
             </div>
@@ -2747,7 +2732,7 @@ export default function PosVentasPage() {
           local={localNombre}
           ventas={ventasEnEspera}
           trabajando={trabajandoEnEspera}
-          onCerrar={() => setMostrarEnEspera(false)}
+          onCerrar={cerrarVentasEnEspera}
           onRetomar={handleRetomarVentaEnEspera}
           onDescartar={handleDescartarVentaEnEspera}
         />

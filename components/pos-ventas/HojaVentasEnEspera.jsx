@@ -23,6 +23,8 @@
 // y el encabezado se arma con las mismas piezas del kit que el suyo
 // (`SunmiCardHeader` y el botón slate de 44), porque el botón de la derecha
 // cambia: "Cerrar" en la lista, "Volver" en una venta.
+//
+// Acá viven también el chip que la abre y su lugar en el celular (abajo).
 
 import { useState } from "react";
 
@@ -34,12 +36,55 @@ import SunmiCardHeader from "@/components/sunmi/SunmiCardHeader";
 import SunmiCifraGrande from "@/components/sunmi/SunmiCifraGrande";
 import SunmiModalLayout, { NIVEL_MODAL_GLOBAL } from "@/components/sunmi/SunmiModalLayout";
 import SunmiPill from "@/components/sunmi/SunmiPill";
+import { useAccionDePagina } from "@/app/context/AccionDePaginaContext";
 import { horaAR } from "@/lib/fechas/formatearFechaHora";
 import { formatearMoneda } from "@/lib/moneda";
-import { TEXTO_PRECIOS_AL_RETOMAR } from "@/lib/pos-ventas/ventaEnEspera";
+import { TEXTO_PRECIOS_AL_RETOMAR, textoDelChip } from "@/lib/pos-ventas/ventaEnEspera";
 
 /** El título de la lista. */
 export const TITULO_VENTAS_EN_ESPERA = "Ventas en espera";
+
+/**
+ * EL CHIP "En espera · N", el que abre esta hoja. Sin ventas en espera no se
+ * dibuja. Es uno solo para los dos lugares donde va —la barra de la caja en la
+ * computadora y la fila del título del shell en el celular— para que no
+ * difieran nunca.
+ */
+export function ChipVentasEnEspera({ ventas, onAbrir, className = "" }) {
+  const texto = textoDelChip(ventas);
+  if (!texto) return null;
+  return (
+    <SunmiButton
+      type="button"
+      color="primary"
+      data-chip-en-espera
+      onClick={onAbrir}
+      className={`text-sm2 min-h-0 px-2 py-1 rounded shrink-0 ${className}`}
+    >
+      {texto}
+    </SunmiButton>
+  );
+}
+
+/**
+ * EN EL CELULAR, EL CHIP VA A LA DERECHA DEL TÍTULO "POS Ventas", en la fila
+ * del shell (`LayoutBase`, que la dibuja solo debajo de md).
+ *
+ * Adentro de la barra de la caja no se ve en el teléfono: esa barra es una
+ * sola fila con los botones de la caja a la derecha, que no se encogen y miden
+ * más que la pantalla, así que el grupo de la izquierda —el local y el chip—
+ * queda en ancho cero, tapado por los botones. La fila del título está siempre
+ * a la vista y no se desplaza.
+ *
+ * Sin ventas en espera no registra nada: la fila del título queda como en
+ * cualquier otra pantalla.
+ */
+export function useChipVentasEnEsperaEnElTitulo(ventas, onAbrir) {
+  return useAccionDePagina(
+    () => (textoDelChip(ventas) ? <ChipVentasEnEspera ventas={ventas} onAbrir={onAbrir} /> : null),
+    [ventas, onAbrir]
+  );
+}
 
 /** Cómo se nombra una venta sin cliente: la cobra el cliente que pone el POS por defecto. */
 export const SIN_CLIENTE = "Sin cliente";
