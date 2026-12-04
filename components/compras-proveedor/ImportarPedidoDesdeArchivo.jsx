@@ -53,6 +53,7 @@ import {
 import {
   cambiarUnidadDelPapel,
   cambiarUnidadDeLinea,
+  escalaDeLaRecetaDeImpuestos,
   prepararLineasImportadas,
   recalcularLineaConProducto,
   recalcularPrecioDeLinea,
@@ -121,7 +122,10 @@ export default function ImportarPedidoDesdeArchivo() {
   const [proveedorId, setProveedorId] = useState(proveedorInicial);
   const [proveedorNombre, setProveedorNombre] = useState("");
   const [productos, setProductos] = useState([]);
-  const [facturaPor, setFacturaPor] = useState("UNIDAD");
+  // Lo que declara la receta de impuestos sobre la escala del precio: "BULTO", o
+  // null (`escalaDeLaRecetaDeImpuestos`). Con null, la escala de cada renglón la
+  // decide el preparador (`escalaDelPrecioDelRenglon`, pedido #910).
+  const [facturaPor, setFacturaPor] = useState(null);
   const [tieneReceta, setTieneReceta] = useState(false);
   // ── LA RECETA DE LECTURA, QUE ES OTRA COSA QUE LA DE IMPUESTOS ──────────
   //
@@ -133,6 +137,9 @@ export default function ImportarPedidoDesdeArchivo() {
   // La receta que se está usando AHORA. Puede venir de una guardada o de una
   // explicación de "usar solo esta vez", que no se guarda en ningún lado.
   const [recetaEnUso, setRecetaEnUso] = useState(null);
+  // La escala del precio de un renglón: la decidió el preparador y viaja en la
+  // línea. Una línea guardada antes de eso cae en la de la receta.
+  const escalaDelRenglon = (linea) => linea?.facturaPor ?? recetaEnUso?.facturaPor ?? facturaPor ?? "UNIDAD";
   const [recetaSoloEstaVez, setRecetaSoloEstaVez] = useState(false);
   const [explicando, setExplicando] = useState(false);
   const [explicacion, setExplicacion] = useState("");
@@ -334,10 +341,10 @@ export default function ImportarPedidoDesdeArchivo() {
         if (!vigente) return;
         setProductos(dataProductos.items || []);
         if (dataReceta?.ok) {
-          setFacturaPor(dataReceta.respuestas?.facturaPor === "BULTO" ? "BULTO" : "UNIDAD");
+          setFacturaPor(escalaDeLaRecetaDeImpuestos(dataReceta.respuestas));
           setTieneReceta(Boolean(dataReceta.tieneReceta));
         } else {
-          setFacturaPor("UNIDAD");
+          setFacturaPor(null);
           setTieneReceta(false);
         }
         const variantes = dataLectura?.ok ? dataLectura.items || [] : [];
@@ -991,7 +998,7 @@ export default function ImportarPedidoDesdeArchivo() {
             // del proveedor, una decisión de una deducción. Se marca acá porque
             // acá es donde una persona eligió, y en ningún otro lado consta.
             {
-              ...recalcularLineaConProducto(linea, producto, { facturaPor, hayColumnaSubtotal }),
+              ...recalcularLineaConProducto(linea, producto, { facturaPor: escalaDelRenglon(linea), hayColumnaSubtotal }),
               productoElegidoAMano: true,
             }
           : linea
@@ -1010,7 +1017,7 @@ export default function ImportarPedidoDesdeArchivo() {
         // líneas. Si la pantalla armara su propia versión, el día que la regla
         // de prioridad cambie mostraría un precio y guardaría otro.
         return recalcularPrecioDeLinea(siguiente, producto, {
-          facturaPor,
+          facturaPor: escalaDelRenglon(siguiente),
           hayColumnaSubtotal,
           papelManual,
         });
@@ -1034,7 +1041,7 @@ export default function ImportarPedidoDesdeArchivo() {
         const producto = productosPorId.get(String(linea.productoLocalId));
         return cambiarUnidadDeLinea(linea, producto, {
           unidadDestino,
-          facturaPor,
+          facturaPor: escalaDelRenglon(linea),
           hayColumnaSubtotal,
         });
       })
@@ -1054,7 +1061,7 @@ export default function ImportarPedidoDesdeArchivo() {
         const producto = productosPorId.get(String(linea.productoLocalId));
         return cambiarUnidadDeLinea(linea, producto, {
           unidadDestino: linea.conversionPendiente.hacia,
-          facturaPor,
+          facturaPor: escalaDelRenglon(linea),
           hayColumnaSubtotal,
           redondear: true,
         });
@@ -1080,12 +1087,12 @@ export default function ImportarPedidoDesdeArchivo() {
         const producto = productosPorId.get(String(linea.productoLocalId));
         const conLectura = cambiarUnidadDelPapel(linea, producto, {
           unidadPapel: opcion.lectura,
-          facturaPor,
+          facturaPor: escalaDelRenglon(linea),
           hayColumnaSubtotal,
         });
         return cambiarUnidadDeLinea(conLectura, producto, {
           unidadDestino: opcion.unidad,
-          facturaPor,
+          facturaPor: escalaDelRenglon(linea),
           hayColumnaSubtotal,
         });
       })
@@ -1338,7 +1345,7 @@ export default function ImportarPedidoDesdeArchivo() {
                 <div className="mt-3 flex flex-wrap gap-2">
                   <SunmiPill color="slate">{productos.length} productos disponibles</SunmiPill>
                   <SunmiPill color={tieneReceta ? "cyan" : "slate"}>
-                    Precio del papel por {facturaPor === "BULTO" ? "bulto" : "unidad"}
+                    {facturaPor ? `Precio del papel por ${facturaPor === "BULTO" ? "bulto" : "unidad"}` : "Precio del papel: por renglón"}
                   </SunmiPill>
                   {recetaEnUso && (
                     <SunmiPill color="cyan">
@@ -1891,7 +1898,7 @@ export default function ImportarPedidoDesdeArchivo() {
 
                               <label className="block mt-3">
                                 <span className="block text-sm2 font-semibold sunmi-text-muted mb-1">
-                                  Precio final del papel por {facturaPor === "BULTO" ? "bulto" : "unidad"}
+                                  Precio final del papel por {escalaDelRenglon(linea) === "BULTO" ? "bulto" : "unidad"}
                                 </span>
                                 <SunmiInput
                                   type="text"
