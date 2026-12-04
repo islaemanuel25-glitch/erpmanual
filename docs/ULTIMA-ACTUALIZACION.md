@@ -1,11 +1,11 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-04 10:08
+**Fecha:** 2026-12-04 12:15
 
 ## Módulos modificados recientemente
 
 ### transferencias
-- feat: la Bitácora dice cuándo una acción entró por el MCP, feat: el MCP escribe, por las mismas rutas que la pantalla
+- feat: preparar_recepcion_factura acepta papeles sin número, sin inventarles uno, feat: la Bitácora dice cuándo una acción entró por el MCP, feat: el MCP escribe, por las mismas rutas que la pantalla
 - Archivos: 1 modificados (1 total)
 
 ### auditoria

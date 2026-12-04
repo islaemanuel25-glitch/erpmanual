@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-04 04:44
+**Última actualización:** 2026-12-04 12:15
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,7 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-04: feat: preparar_recepcion_factura acepta papeles sin número, sin inventarles uno
 - 2026-12-04: feat: la Bitácora dice cuándo una acción entró por el MCP
 - 2026-12-04: feat: el MCP escribe, por las mismas rutas que la pantalla
 - 2026-12-03: feat: servidor MCP de solo lectura con OAuth propio, apagado por defecto
