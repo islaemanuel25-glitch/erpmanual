@@ -784,13 +784,13 @@ test("ventas: sin los parámetros nuevos, las rutas contestan lo mismo que antes
 const DE_ESCRITURA = [
   "actualizar_costos_masivo", "actualizar_precios_masivo", "cambiar_costo", "cambiar_precio_venta",
   "crear_pedido_proveedor", "crear_producto", "editar_producto", "preparar_recepcion_factura",
-  "dividir_renglon_recepcion", "deshacer_division_renglon",
+  "dividir_renglon_recepcion", "deshacer_division_renglon", "armar_pedido_deposito",
 ];
 
-test("tools/list con un token de escritura: las de lectura y las diez de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las de lectura y las once de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
-  assert.equal(tools.length, 19);
+  assert.equal(tools.length, 20);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -2024,4 +2024,297 @@ test("con MCP_HABILITADO apagado, todas las rutas nuevas contestan 404", async (
   } finally {
     process.env.MCP_HABILITADO = "1";
   }
+});
+
+// ── EL PEDIDO DEL LOCAL AL DEPÓSITO, DESDE UNA LISTA DEL CHAT ─────────────
+//
+// `armar_pedido_deposito`. Cada caso usa SU local, recién creado: el pedido es
+// uno por par depósito→local, y los casos no se pueden pisar entre sí. Lo que
+// hace el depósito —ver los pedidos enviados, empezar a preparar uno— y lo que
+// hace el local en la pantalla —enviar, aceptar lo sumado, descartarlo— se
+// ejerce con SUS rutas, no escribiendo en la base.
+
+const rutasPedido = {
+  carrito: await import("@/app/api/pedidos/carrito/route.js"),
+  cargarLista: await import("@/app/api/pedidos/cargar-lista/route.js"),
+  sumarAlEnviado: await import("@/app/api/pedidos/sumar-al-enviado/route.js"),
+  solicitar: await import("@/app/api/pos-transferencias/solicitar/route.js"),
+  depositoEditar: await import("@/app/api/pos-transferencias/detalle/editar/route.js"),
+  depositoDetalle: await import("@/app/api/pos-transferencias/detalle/route.js"),
+  depositoSolicitados: await import("@/app/api/pos-transferencias/solicitados/route.js"),
+};
+const { cambiosPorAceptar, juntarPorProducto } = await import("@/lib/pedidos/lineasDelPedido.js");
+const { huellasDeLaLista } = await import("@/lib/pedidos/listaDelChat.js");
+
+async function sembrarPedidos() {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  const local = async (n) => {
+    const l = await db.local.create({ data: { nombre: `Local pedido ${n} ${SUFIJO}`, tipo: "local", activo: true } });
+    await db.grupoLocal.create({ data: { grupoId: grupoA.id, localId: l.id } });
+    return l;
+  };
+  // Del depósito: es lo que el local le puede pedir (`/api/pedidos/catalogo`).
+  const paraPedir = async (nombre, codigo, extra = {}) => {
+    const base = await db.productoBase.create({
+      data: { grupoId: grupoA.id, creadoEnLocalId: F.dep.id, nombre, codigo_barra: codigo, precio_costo: 100, precio_venta: 150, unidad_medida: "unidad", ...extra },
+    });
+    const pl = await db.productoLocal.create({ data: { localId: F.dep.id, baseId: base.id, precio_costo: 100, precio_venta: 150 } });
+    await db.stockLocal.create({ data: { localId: F.dep.id, productoId: pl.id, cantidad: 100 } });
+    return { ...base, plId: pl.id };
+  };
+  // El sufijo adelante: "<sufijo> 9 de oro" es ambiguo SOLO entre los tres de
+  // esta corrida, no con los de las corridas anteriores que quedan en la base.
+  // Prefijo 786: el 782 es de los códigos de crear_producto, más arriba.
+  const clasica = await paraPedir(`${SUFIJO} 9 de oro clasica`, `786${SUFIJO}01`);
+  const agridulce = await paraPedir(`${SUFIJO} 9 de oro agridulce`, `786${SUFIJO}02`);
+  const azucarada = await paraPedir(`${SUFIJO} 9 de oro azucarada`, `786${SUFIJO}03`);
+  // Sale por bulto: la pantalla lo cuenta en PACK x10.
+  const gaseosa = await paraPedir(`${SUFIJO} Gaseosa pack`, `786${SUFIJO}04`, { unidad_medida: "pack", factor_pack: 10, modo_envio: "SOLO_BULTO" });
+
+  const lugares = {};
+  for (const n of ["claro", "ambiguo", "repetido", "enviado", "preparando", "propio", "bitacora", "descartar"]) lugares[n] = await local(n);
+  const rol = await db.rol.create({ data: { nombre: `MCP pedidos ${SUFIJO}`, permisos: ["pedidos.ver", "pedidos.editar", "pos.usar"] } });
+  const uPedidor = await db.usuario.create({
+    data: { nombre: "pedidor", email: `pedidor.${SUFIJO}@prueba.invalid`, passwordHash: await bcrypt.hash(CLAVE, 4), rolId: rol.id, localId: lugares.propio.id, activo: true },
+  });
+  return { clasica, agridulce, azucarada, gaseosa, uPedidor, ...lugares };
+}
+
+const P = await sembrarPedidos();
+const ePedidor = await conectar(P.uPedidor, { escritura: true });
+const cookieAdmin = await entrar(F.uAdmin);
+
+const armar = (token, args) => herramienta(token, "armar_pedido_deposito", args);
+const tAdm = eAdmin.tokens.access_token;
+/** El pedido vivo del local al depósito, con sus líneas y lo que espera aceptarse. */
+const pedidoDe = (local) =>
+  db.posTransferencia.findFirst({
+    where: { origenId: F.dep.id, destinoId: local.id, estado: { not: "Cancelado" } },
+    orderBy: { id: "desc" },
+    include: { detalles: true, porAceptar: true },
+  });
+/** productoLocalId → [cantidad, unidad]: lo que el depósito ve del pedido. */
+const lineasDe = (pos) => Object.fromEntries(pos.detalles.map((d) => [d.productoId, [Number(d.sugerido), d.unidadSugerida]]));
+const porAceptarDe = (pos) => Object.fromEntries(pos.porAceptar.map((p) => [p.productoId, [Number(p.agregar), p.unidad]]));
+/** Una ruta del ERP como la llama la pantalla, con la sesión del administrador y el local elegido. */
+async function comoLaPantallaEn(handler, ruta, localId, { metodo = "GET", cuerpo } = {}) {
+  const l = await db.local.findUnique({ where: { id: localId } });
+  const cookie = `${cookieAdmin}; erpazul_contexto_activo=${encodeURIComponent(JSON.stringify({ localId: l.id, esDeposito: l.es_deposito === true }))}`;
+  const res = await handler(pedido(ruta, { metodo, headers: { cookie }, cuerpo }));
+  return { status: res.status, datos: await json(res) };
+}
+const enviarComoLaPantalla = (local, posId) =>
+  comoLaPantallaEn(rutasPedido.solicitar.POST, "/api/pos-transferencias/solicitar", local.id, { metodo: "POST", cuerpo: { posId } });
+const loQueVeElDeposito = async (posId) =>
+  (await comoLaPantallaEn(rutasPedido.depositoDetalle.GET, `/api/pos-transferencias/detalle?posId=${posId}`, F.dep.id)).datos.item.detalles;
+
+const CLARA = () => [
+  { texto: `${SUFIJO} 9 de oro clasica`, cantidad: 5 },
+  // Por código de barras, como el buscador de la pantalla.
+  { texto: P.gaseosa.codigo_barra, cantidad: 2 },
+];
+let primeraClara = null;
+
+test("pedido al depósito: una lista clara queda EN ARMADO, sin enviar, y el depósito no ve nada", async () => {
+  const r = datosDe(await armar(tAdm, { localId: P.claro.id, renglones: CLARA() }));
+  primeraClara = r;
+  assert.equal(r.estado, "en armado, esperando que lo aceptes");
+  assert.equal(r.pendientes, 0);
+  assert.match(r.link, /\/modulos\/pedidos$/);
+  // La cantidad, en la presentación del − / + de la pantalla, y dicha.
+  assert.deepEqual(r.renglones.map((x) => [x.estado, x.producto.productoId, x.comoSeTomo]), [
+    ["cargado", P.clasica.id, "5 UNIDAD"],
+    ["cargado", P.gaseosa.id, "2 PACK x10"],
+  ]);
+  const pos = await pedidoDe(P.claro);
+  assert.equal(pos.id, r.pedido);
+  assert.equal(pos.estado, "Borrador", "el chat envió el pedido");
+  assert.deepEqual(lineasDe(pos), { [P.clasica.plId]: [5, "UNIDAD"], [P.gaseosa.plId]: [2, "BULTO"] });
+  // El depósito: entre sus pedidos no está.
+  const sol = await comoLaPantallaEn(rutasPedido.depositoSolicitados.GET, "/api/pos-transferencias/solicitados", F.dep.id);
+  assert.equal(sol.status, 200);
+  assert.ok(!sol.datos.items.some((i) => i.id === pos.id || i.destinoId === P.claro.id), "el depósito ve el pedido del chat sin aceptar");
+  // La pantalla de Pedidos lo trae como cualquier producto cargado.
+  const carrito = await comoLaPantallaEn(rutasPedido.carrito.GET, "/api/pedidos/carrito", P.claro.id);
+  assert.equal(carrito.datos.posId, pos.id);
+  assert.deepEqual(carrito.datos.items.map((i) => i.productoLocalId).sort(), [P.clasica.plId, P.gaseosa.plId].sort());
+});
+
+test("pedido al depósito: la misma lista reenviada no vuelve a sumar y devuelve lo mismo", async () => {
+  assert.ok(primeraClara, "falta la primera carga");
+  const r = datosDe(await armar(tAdm, { localId: P.claro.id, renglones: CLARA() }));
+  assert.equal(r.pedido, primeraClara.pedido);
+  assert.deepEqual(r.renglones.map((x) => x.estado), ["ya cargado", "ya cargado"]);
+  const sinEstado = (rs) => rs.map(({ estado, nota, ...x }) => x);
+  assert.deepEqual(sinEstado(r.renglones), sinEstado(primeraClara.renglones), "el reintento no contesta lo mismo");
+  assert.deepEqual(lineasDe(await pedidoDe(P.claro)), { [P.clasica.plId]: [5, "UNIDAD"], [P.gaseosa.plId]: [2, "BULTO"] });
+});
+
+test("pedido al depósito: un nombre ambiguo vuelve pendiente con los candidatos, los demás se cargan, y la segunda llamada lo resuelve", async () => {
+  const lista = [
+    { texto: `${SUFIJO} 9 de oro`, cantidad: 3 },
+    { texto: `${SUFIJO} 9 de oro clasica`, cantidad: 1 },
+  ];
+  const r1 = datosDe(await armar(tAdm, { localId: P.ambiguo.id, renglones: lista }));
+  assert.equal(r1.pendientes, 1);
+  assert.equal(r1.renglones[0].estado, "pendiente");
+  assert.deepEqual(r1.renglones[0].candidatos.map((c) => c.productoId).sort(), [P.clasica.id, P.agridulce.id, P.azucarada.id].sort());
+  assert.equal(r1.renglones[1].estado, "cargado");
+  assert.match(r1.mensaje, /faltan 1 por resolver/);
+  assert.deepEqual(lineasDe(await pedidoDe(P.ambiguo)), { [P.clasica.plId]: [1, "UNIDAD"] }, "el pendiente se cargó igual");
+
+  // Un producto que no es candidato de ese texto no se carga.
+  const ajeno = datosDe(await armar(tAdm, { localId: P.ambiguo.id, renglones: [{ ...lista[0], productoId: P.gaseosa.id }, lista[1]] }));
+  assert.equal(ajeno.renglones[0].estado, "pendiente");
+
+  // La segunda llamada, con el que eligió el usuario: se carga, y el ya cargado no se repite.
+  const r2 = datosDe(await armar(tAdm, { localId: P.ambiguo.id, renglones: [{ ...lista[0], productoId: P.agridulce.id }, lista[1]] }));
+  assert.equal(r2.pendientes, 0);
+  assert.deepEqual(r2.renglones.map((x) => [x.estado, x.comoSeTomo]), [["cargado", "3 UNIDAD"], ["ya cargado", "1 UNIDAD"]]);
+  assert.deepEqual(lineasDe(await pedidoDe(P.ambiguo)), { [P.clasica.plId]: [1, "UNIDAD"], [P.agridulce.plId]: [3, "UNIDAD"] });
+
+  // Excluido: no se carga y lo dice.
+  const r3 = datosDe(await armar(tAdm, { localId: P.ambiguo.id, renglones: [{ texto: `${SUFIJO} 9 de oro`, cantidad: 7, excluir: true }] }));
+  assert.deepEqual(r3.renglones.map((x) => x.estado), ["excluido"]);
+});
+
+test("pedido al depósito: un producto que ya estaba suma la cantidad, no repite el producto, y lo dice", async () => {
+  datosDe(await armar(tAdm, { localId: P.repetido.id, renglones: [{ texto: `${SUFIJO} 9 de oro clasica`, cantidad: 2 }] }));
+  const r = datosDe(await armar(tAdm, { localId: P.repetido.id, renglones: [{ texto: `${SUFIJO} 9 de oro clasica`, cantidad: 3 }] }));
+  assert.equal(r.renglones[0].sumadoAUnoExistente, true);
+  assert.equal(r.renglones[0].yaEstabaEnElPedido, "2 UNIDAD");
+  assert.equal(r.renglones[0].quedaEnElPedido, "5 UNIDAD");
+  // El mismo producto dos veces en una lista (por nombre y por código): una línea.
+  datosDe(
+    await armar(tAdm, {
+      localId: P.repetido.id,
+      renglones: [{ texto: `${SUFIJO} 9 de oro clasica`, cantidad: 1 }, { texto: P.clasica.codigo_barra, cantidad: 1 }],
+    })
+  );
+  const pos = await pedidoDe(P.repetido);
+  assert.equal(pos.detalles.length, 1, "el producto quedó dos veces en el pedido");
+  assert.deepEqual(lineasDe(pos), { [P.clasica.plId]: [7, "UNIDAD"] });
+});
+
+test("pedido al depósito: con el pedido ENVIADO sin preparar, lo sumado queda por aceptar, el depósito no lo ve, y aceptarlo en la pantalla lo suma", async () => {
+  const primera = datosDe(await armar(tAdm, { localId: P.enviado.id, renglones: [{ texto: `${SUFIJO} 9 de oro clasica`, cantidad: 2 }] }));
+  const envio = await enviarComoLaPantalla(P.enviado, primera.pedido);
+  assert.equal(envio.status, 200, JSON.stringify(envio.datos));
+
+  const r = datosDe(
+    await armar(tAdm, {
+      localId: P.enviado.id,
+      renglones: [{ texto: `${SUFIJO} 9 de oro clasica`, cantidad: 3 }, { texto: P.gaseosa.codigo_barra, cantidad: 1 }],
+    })
+  );
+  assert.equal(r.estado, "sumado al pedido enviado, esperando que lo aceptes");
+  assert.equal(r.pedido, primera.pedido, "abrió otro pedido al lado del enviado");
+  assert.equal(r.renglones[0].quedaEnElPedido, "5 UNIDAD");
+  let pos = await pedidoDe(P.enviado);
+  assert.equal(pos.estado, "Solicitado");
+  assert.deepEqual(lineasDe(pos), { [P.clasica.plId]: [2, "UNIDAD"] }, "lo sumado entró al pedido sin aceptar");
+  assert.deepEqual(porAceptarDe(pos), { [P.clasica.plId]: [3, "UNIDAD"], [P.gaseosa.plId]: [1, "BULTO"] });
+  assert.equal((await loQueVeElDeposito(pos.id)).length, 1, "el depósito ve lo que el local no aceptó");
+
+  // La pantalla: el carrito lo trae por aceptar, y "Agregar al pedido" lo acepta.
+  const carrito = (await comoLaPantallaEn(rutasPedido.carrito.GET, "/api/pedidos/carrito", P.enviado.id)).datos;
+  assert.equal(carrito.pendiente.porAceptar.length, 2);
+  const enPantalla = Object.fromEntries(juntarPorProducto(carrito.pendiente.items, (i) => i.productoLocalId).map((i) => [i.productoLocalId, i.cantidad]));
+  const cambios = cambiosPorAceptar(enPantalla, carrito.pendiente.porAceptar);
+  const acepta = await comoLaPantallaEn(rutasPedido.sumarAlEnviado.POST, "/api/pedidos/sumar-al-enviado", P.enviado.id, {
+    metodo: "POST",
+    cuerpo: { posId: pos.id, cambios: Object.entries(cambios).map(([id, c]) => ({ productoLocalId: Number(id), ...c })) },
+  });
+  assert.equal(acepta.status, 200, JSON.stringify(acepta.datos));
+  pos = await pedidoDe(P.enviado);
+  assert.deepEqual(lineasDe(pos), { [P.clasica.plId]: [5, "UNIDAD"], [P.gaseosa.plId]: [1, "BULTO"] });
+  assert.equal(pos.porAceptar.length, 0, "lo aceptado sigue esperando");
+  assert.equal((await loQueVeElDeposito(pos.id)).length, 2);
+});
+
+test("pedido al depósito: descartar en la pantalla lo que el chat dejó por aceptar no toca el pedido", async () => {
+  const primera = datosDe(await armar(tAdm, { localId: P.descartar.id, renglones: [{ texto: `${SUFIJO} 9 de oro clasica`, cantidad: 2 }] }));
+  assert.equal((await enviarComoLaPantalla(P.descartar, primera.pedido)).status, 200);
+  datosDe(await armar(tAdm, { localId: P.descartar.id, renglones: [{ texto: `${SUFIJO} 9 de oro azucarada`, cantidad: 4 }] }));
+  assert.equal((await pedidoDe(P.descartar)).porAceptar.length, 1);
+  const d = await comoLaPantallaEn(rutasPedido.sumarAlEnviado.DELETE, "/api/pedidos/sumar-al-enviado", P.descartar.id, {
+    metodo: "DELETE",
+    cuerpo: { posId: primera.pedido },
+  });
+  assert.equal(d.status, 200, JSON.stringify(d.datos));
+  const pos = await pedidoDe(P.descartar);
+  assert.equal(pos.porAceptar.length, 0);
+  assert.deepEqual(lineasDe(pos), { [P.clasica.plId]: [2, "UNIDAD"] });
+});
+
+test("pedido al depósito: con el pedido EN PREPARACIÓN, rechaza, lo dice y no toca nada", async () => {
+  const primera = datosDe(await armar(tAdm, { localId: P.preparando.id, renglones: [{ texto: `${SUFIJO} 9 de oro clasica`, cantidad: 2 }] }));
+  assert.equal((await enviarComoLaPantalla(P.preparando, primera.pedido)).status, 200);
+  // El depósito empieza: prepara la línea con su ruta.
+  const linea = (await pedidoDe(P.preparando)).detalles[0];
+  const prepara = await comoLaPantallaEn(rutasPedido.depositoEditar.POST, "/api/pos-transferencias/detalle/editar", F.dep.id, {
+    metodo: "POST",
+    cuerpo: { detalleId: linea.id, preparado: 2 },
+  });
+  assert.equal(prepara.status, 200, JSON.stringify(prepara.datos));
+  const huellasAntes = await db.pedidoRenglonDelChat.count({ where: { localId: P.preparando.id } });
+
+  const r = await armar(tAdm, { localId: P.preparando.id, renglones: [{ texto: `${SUFIJO} 9 de oro agridulce`, cantidad: 1 }] });
+  assert.equal(r.isError, true, "cargó sobre un pedido en preparación");
+  assert.match(r.content[0].text, /preparando/i);
+  const pos = await pedidoDe(P.preparando);
+  assert.equal(pos.detalles.length, 1);
+  assert.equal(pos.porAceptar.length, 0);
+  assert.equal(await db.pedidoRenglonDelChat.count({ where: { localId: P.preparando.id } }), huellasAntes);
+});
+
+test("pedido al depósito: un usuario de un local arma el de su local y no el de otro; el administrador tiene que decir el local; el depósito no pide", async () => {
+  const t = ePedidor.tokens.access_token;
+  const ajeno = await armar(t, { localId: P.claro.id, renglones: [{ texto: `${SUFIJO} 9 de oro azucarada`, cantidad: 1 }] });
+  assert.equal(ajeno.isError, true, "armó el pedido de otro local");
+  assert.ok(!(await pedidoDe(P.claro)).detalles.some((d) => d.productoId === P.azucarada.plId));
+
+  const propio = datosDe(await armar(t, { renglones: [{ texto: `${SUFIJO} 9 de oro azucarada`, cantidad: 1 }] }));
+  assert.equal(propio.estado, "en armado, esperando que lo aceptes");
+  assert.deepEqual(lineasDe(await pedidoDe(P.propio)), { [P.azucarada.plId]: [1, "UNIDAD"] });
+
+  const sinLocal = await armar(tAdm, { renglones: [{ texto: `${SUFIJO} 9 de oro azucarada`, cantidad: 1 }] });
+  assert.equal(sinLocal.isError, true);
+  assert.match(sinLocal.content[0].text, /localId/);
+  const deposito = await armar(tAdm, { localId: F.dep.id, renglones: [{ texto: `${SUFIJO} 9 de oro azucarada`, cantidad: 1 }] });
+  assert.equal(deposito.isError, true);
+  assert.match(deposito.content[0].text, /depósito/);
+});
+
+test("pedido al depósito: una cantidad que la pantalla no carga (con decimales) vuelve pendiente", async () => {
+  const r = datosDe(await armar(tAdm, { localId: P.ambiguo.id, renglones: [{ texto: `${SUFIJO} 9 de oro azucarada`, cantidad: 1.5 }] }));
+  assert.equal(r.renglones[0].estado, "pendiente");
+  assert.match(r.renglones[0].motivo, /enteras/);
+});
+
+test("pedido al depósito: lo que carga queda en la Bitácora con origen MCP, las líneas y lo por aceptar", async () => {
+  const { conAuditoriaPropia, getStore } = await import("@/lib/auditoria/contexto.js");
+  const { flushAuditoria } = await import("@/lib/auditoria/interceptor.js");
+  const cargar = async (renglones) => {
+    let res;
+    await conAuditoriaPropia(
+      async () => {
+        res = await comoLaPantallaEn(rutasPedido.cargarLista.POST, "/api/pedidos/cargar-lista", P.bitacora.id, { metodo: "POST", cuerpo: { renglones } });
+        await flushAuditoria(db, getStore());
+      },
+      { origen: "MCP" }
+    );
+    return res;
+  };
+  const [h1, h2] = huellasDeLaLista(P.bitacora.id, [{ texto: "uno", cantidad: 2 }, { texto: "dos", cantidad: 1 }]);
+  const borrador = await cargar([{ productoLocalId: P.clasica.plId, cantidad: 2, huella: h1 }]);
+  assert.equal(borrador.status, 200, JSON.stringify(borrador.datos));
+  const posId = borrador.datos.posId;
+  const filas = () => db.auditoriaBitacora.count({ where: { origen: "MCP", entidadId: String(posId) } });
+  assert.ok((await filas()) > 0, "la línea cargada no quedó en la Bitácora con origen MCP");
+  assert.equal((await enviarComoLaPantalla(P.bitacora, posId)).status, 200);
+  const antes = await filas();
+  const porAceptar = await cargar([{ productoLocalId: P.agridulce.plId, cantidad: 1, huella: h2 }]);
+  assert.equal(porAceptar.datos.porAceptar, true);
+  assert.ok((await filas()) > antes, "lo por aceptar no quedó en la Bitácora con origen MCP");
 });
