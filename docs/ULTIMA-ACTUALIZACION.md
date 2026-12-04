@@ -1,15 +1,19 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-04 21:50
+**Fecha:** 2026-12-04 22:50
 
 ## Módulos modificados recientemente
 
 ### transferencias
-- fix: los candados que cuentan migraciones y el del carrito, al día con el pedido desde el chat, feat(compras): dividir un renglón de la recepción en variedades, con surtido en el macheo y herramienta MCP, feat: preparar_recepcion_factura acepta papeles sin número, sin inventarles uno
+- fix: candados al día con la venta en espera, fix: los candados que cuentan migraciones y el del carrito, al día con el pedido desde el chat, feat(compras): dividir un renglón de la recepción en variedades, con surtido en el macheo y herramienta MCP
 - Archivos: 1 modificados (1 total)
 
+### pos-ventas
+- feat: venta en espera en el POS Ventas y herramienta MCP armar_carrito_pos
+- Archivos: 7 nuevos, 2 modificados (9 total)
+
 ### auditoria
-- feat: cargar una lista en el pedido del local al depósito, con lo sumado a un enviado por aceptar, fix(auditoria): una línea de comprobante se anota bajo su comprobante, no "Comprobante #NaN", feat: la Bitácora dice cuándo una acción entró por el MCP
+- feat: venta en espera en el POS Ventas y herramienta MCP armar_carrito_pos, feat: cargar una lista en el pedido del local al depósito, con lo sumado a un enviado por aceptar, fix(auditoria): una línea de comprobante se anota bajo su comprobante, no "Comprobante #NaN"
 - Archivos: 1 nuevos, 2 modificados (3 total)
 
 ### productos
@@ -22,6 +26,13 @@
 
 
 ## Archivos nuevos desde última sincronización
+- app/api/pos-ventas/en-espera/[id]/retomar/route.js
+- app/api/pos-ventas/en-espera/[id]/route.js
+- app/api/pos-ventas/en-espera/route.js
+- components/pos-ventas/HojaVentasEnEspera.jsx
+- lib/pos-ventas/ventaEnEspera.js
+- lib/pos-ventas/ventaEnEspera.test.mjs
+- lib/pos-ventas/ventaEnEsperaServidor.js
 - lib/auditoria/origenEnLaBitacora.test.mjs
 - lib/reportes-ventas/franjaHoraria.js
 - lib/reportes-ventas/franjaHoraria.test.mjs

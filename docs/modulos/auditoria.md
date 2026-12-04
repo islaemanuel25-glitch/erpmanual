@@ -1,6 +1,6 @@
 # Modulo: Bitácora de auditoría
 
-**Última actualización:** 2026-12-04 17:08
+**Última actualización:** 2026-12-04 22:50
 
 ## Ubicacion
 - UI: `app/modulos/auditoria/page.jsx`
@@ -38,6 +38,7 @@ paralelo a las islas existentes (AuditoriaStock, PrecioUpdate), que no reemplaza
 - `lib/authorize.js` (`requirePerm`)
 
 ## Cambios recientes
+- 2026-12-04: feat: venta en espera en el POS Ventas y herramienta MCP armar_carrito_pos
 - 2026-12-04: feat: cargar una lista en el pedido del local al depósito, con lo sumado a un enviado por aceptar
 - 2026-12-04: fix(auditoria): una línea de comprobante se anota bajo su comprobante, no "Comprobante #NaN"
 - 2026-12-04: feat: la Bitácora dice cuándo una acción entró por el MCP

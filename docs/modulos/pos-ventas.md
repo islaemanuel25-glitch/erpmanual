@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-03 13:29
+**Última actualización:** 2026-12-04 22:50
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-04: feat: venta en espera en el POS Ventas y herramienta MCP armar_carrito_pos
 - 2026-12-03: fix: corregir venta deja elegir la modalidad como la caja
 - 2026-12-03: fix: corregir venta guarda la venta con la misma cuenta que la caja
 - 2026-12-02: refactor: se borran las siete piezas del kit sin uso y siete archivos muertos
