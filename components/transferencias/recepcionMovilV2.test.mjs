@@ -741,7 +741,11 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // nuevas para el pedido del local armado desde el chat. Una cuelga de
   // `PosTransferencia` (lo por aceptar de un pedido enviado), sin cambiarle
   // ninguna columna; la recepción no la lee.
-  assert.equal(migraciones.length, 120,"aparecio una migracion que nadie declaro aca");
+  // Sube a 121 el 2026-12-04: `20261204221630_venta_en_espera`, dos tablas
+  // nuevas para la venta en espera del POS, sin claves foráneas a ninguna
+  // tabla existente. La recepción no las lee.
+  assert.equal(migraciones.length, 121,"aparecio una migracion que nadie declaro aca");
+  assert.ok(migraciones.includes("20261204221630_venta_en_espera"));
   assert.ok(migraciones.includes("20261204160000_pedido_desde_el_chat"));
   assert.ok(migraciones.includes("20261204140000_renglon_dividido_y_surtido"));
   assert.ok(migraciones.includes("20261204010000_mcp_escritura"));

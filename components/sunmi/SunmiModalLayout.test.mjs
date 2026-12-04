@@ -1002,6 +1002,13 @@ test("LOS FORMULARIOS NO SE CIERRAN AL TOCAR EL VELO, Y LOS DEMÁS SÍ", () => {
     // `setEstado(...)` que este modal no tiene, y declararla con otro nombre
     // sería escribirla para el candado.
     "components/pos-ventas/ModalPagar.jsx": true,
+    // ── "VENTAS EN ESPERA" DEL POS: `false` (2026-12-04) ──────────────────
+    //
+    // Una lista y el detalle de una venta, nada escrito. Cerrarla de un toque
+    // al costado no pierde nada: la venta en espera sigue en el servidor y el
+    // chip la vuelve a abrir. Retomar y descartar son botones, no se disparan
+    // al cerrar.
+    "components/pos-ventas/HojaVentasEnEspera.jsx": false,
     // ── CLASIFICAR UN PAGO EN TURNOS Y CIERRES: `false` ───────────────────
     //
     // Cinco botones, nada escrito: se toca el tipo y listo. Cerrarlo sin querer
