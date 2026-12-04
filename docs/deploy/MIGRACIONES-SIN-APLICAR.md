@@ -16,22 +16,20 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **117 migraciones**, la última
-`20261204120000_bitacora_origen`. Falta una:
-
-- `20261204130000_comprobante_huella` —de esquema y aditiva: la columna nula
-  `ComprobanteProveedor.huella` (TEXT) y su índice
-  `(grupoId, proveedorId, huella)`. Es la huella de un papel SIN número que
-  entra por `preparar_recepcion_factura` del MCP, con la que se evita
-  prepararlo dos veces sin inventarle un número. No toca ninguna fila
-  existente. **Se aplica con `migrate deploy` ANTES de levantar la imagen
-  nueva**, nunca después: el código nuevo lee y escribe `huella` al preparar
-  cualquier recepción desde el MCP, y contra una base sin la columna esa
-  herramienta falla. Con ella aplicada el árbol tiene **118**.
+Producción está en **118 migraciones**, la última
+`20261204130000_comprobante_huella`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261204130000_comprobante_huella` —de esquema y aditiva: la columna nula
+`ComprobanteProveedor.huella` (TEXT) y su índice `(grupoId, proveedorId,
+huella)`, para no preparar dos veces un papel sin número— se aplicó con el
+despliegue de `a58d0568` (2026-12-04 12:52 UTC), ANTES de levantar la imagen
+nueva. El clasificador la dio aditiva y salió con 0, sin autorización manual.
+El contenedor informó las **118** del árbol e imprimió "Applying migration"; la
+columna y el índice existen y la migración figura terminada y sin revertir.
 
 `20261204120000_bitacora_origen` —de esquema y aditiva: la columna nula
 `AuditoriaBitacora.origen` (TEXT), que dice "MCP" en lo que hizo la IA del
