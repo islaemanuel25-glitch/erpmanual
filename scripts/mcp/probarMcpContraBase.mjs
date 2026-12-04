@@ -1422,6 +1422,53 @@ test("sin número: confirmada la recepción, el mismo papel se rechaza como dupl
   assert.equal(await papelesDe910(), papeles, "no se preparó otra");
 });
 
+// ── UN NÚMERO QUE NO ES FISCAL ─────────────────────────────────────────────
+//
+// Presupuestos y remitos traen su propio número ("N° 456"): se usa tal cual y
+// con él se controla el duplicado (proveedor + tipo + número normalizado).
+
+const conNumeroPropio = (numero, extra = {}) => ({ ...sinNumero({ fecha: "2026-12-06" }), numero, ...extra });
+let numeroPropio = null;
+
+test("número no fiscal: 'N° 456' se acepta y se guarda tal cual, sin huella", async () => {
+  const r = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", conNumeroPropio("  N° 456 ")));
+  numeroPropio = r;
+  assert.equal(r.preparada, true);
+  assert.equal(r.recepcionNueva, true);
+  assert.equal(r.numero, "N° 456", "tal cual, recortando solo los bordes");
+  assert.equal(r.usoNumeroDelPapel, true);
+  assert.match(r.mensaje, /Con el número del papel N° 456\./);
+  const c = await db.comprobanteProveedor.findUnique({ where: { id: r.recepcion.comprobanteId } });
+  assert.equal(c.numero, "N° 456");
+  assert.equal(c.puntoVenta, null, "no se inventa un punto de venta");
+  assert.equal(c.tipo, "B");
+  assert.equal(c.huella, null, "con número no hay huella");
+});
+
+test("número no fiscal: '456' del mismo proveedor y tipo es el mismo papel y no duplica", async () => {
+  const [papeles, pedidos] = [await papelesDe910(), await pedidosDe910()];
+  // Otro contenido a propósito: lo que lo reconoce es el número, no la huella.
+  const otraVez = conNumeroPropio("456");
+  otraVez.renglones = [...otraVez.renglones].reverse();
+  const r = datosDe(await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", otraVez));
+  assert.equal(r.yaEstaba, true);
+  assert.equal(r.recepcionNueva, false);
+  assert.equal(r.recepcion.pedidoId, numeroPropio.recepcion.pedidoId);
+  assert.equal(await papelesDe910(), papeles, "no se creó otro papel");
+  assert.equal(await pedidosDe910(), pedidos, "ni otro pedido");
+});
+
+test("número no fiscal: el mismo número de otro proveedor es otro papel", async () => {
+  const otroProveedor = await db.proveedor.create({ data: { nombre: `Otro proveedor ${SUFIJO}`, creadoEnLocalId: F.dep.id } });
+  const r = datosDe(
+    await herramienta(eAdmin.tokens.access_token, "preparar_recepcion_factura", conNumeroPropio("N° 456", { proveedorId: otroProveedor.id }))
+  );
+  assert.equal(r.recepcionNueva, true);
+  assert.equal(r.numero, "N° 456");
+  assert.notEqual(r.recepcion.pedidoId, numeroPropio.recepcion.pedidoId);
+  assert.equal(await db.comprobanteProveedor.count({ where: { proveedorId: otroProveedor.id } }), 1);
+});
+
 // ── SEGURIDAD DEL OAUTH ────────────────────────────────────────────────────
 
 test("el registro tiene límite de pedidos por IP", async () => {

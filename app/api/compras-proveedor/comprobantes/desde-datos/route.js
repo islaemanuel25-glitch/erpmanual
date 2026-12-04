@@ -27,8 +27,9 @@
 // ── UN PAPEL SIN NÚMERO ─────────────────────────────────────────────────
 //
 // El número es opcional: hay presupuestos, remitos internos y compras
-// informales sin numeración. Con número, la identidad es la de siempre
-// (proveedor, tipo y número). Sin número, el campo queda VACÍO —nunca se
+// informales sin numeración. Con número —fiscal o no: "N° 456" también— se usa
+// tal cual y el duplicado se controla por el número
+// (`comprobanteConLaMismaIdentidad`). Sin número, el campo queda VACÍO —nunca se
 // inventa ni se completa uno— y lo que evita preparar dos veces el mismo papel
 // es su huella (`huellaDelComprobante`), guardada en el comprobante. Misma
 // huella todavía preparada: se devuelve esa. Ya confirmada: se rechaza como
@@ -150,18 +151,11 @@ export async function POST(req) {
     if (!cierre.cierra) return no(422, cierre.porque, { motivo: "NO_CIERRA", cierre });
 
     const lectura = lecturaDesdeDatos(datos);
-    // Un número que vino y no se entiende NO se toma por "sin número": se
-    // perdería la identidad que el papel sí tiene.
-    const trajoNumero = String(datos.numero ?? "").trim() !== "";
-    if (trajoNumero && (!lectura.identidad.puntoVenta || !lectura.identidad.numero)) {
-      return no(
-        422,
-        "El número del comprobante no tiene la forma de punto de venta y número (como \"0003-00012345\"). Mandalo así; si el papel no trae número, dejá el campo vacío.",
-        { motivo: "NUMERO_ILEGIBLE" }
-      );
-    }
-    const huella = trajoNumero ? null : huellaDelComprobante({ proveedorId, localId, datos });
-    const numeroDelPapel = trajoNumero ? `${lectura.identidad.puntoVenta}-${lectura.identidad.numero}` : null;
+    // El número que trae el papel se usa, tenga o no forma fiscal
+    // (`numeroDelComprobante`): con punto de venta si lo tiene, entero si no.
+    const { puntoVenta: pvLeido, numero: numeroLeido } = lectura.identidad;
+    const huella = numeroLeido ? null : huellaDelComprobante({ proveedorId, localId, datos });
+    const numeroDelPapel = numeroLeido ? (pvLeido ? `${pvLeido}-${numeroLeido}` : numeroLeido) : null;
     const puerta = pasarPorLaPuerta({ lectura, receta: null });
     if (puerta.estado !== ESTADO.CARGADO) {
       return no(422, puerta.porque ?? "La factura no pasó la verificación de la recepción.", { motivo: "NO_PASA_LA_PUERTA", cierre });

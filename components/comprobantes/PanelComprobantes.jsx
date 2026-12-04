@@ -92,7 +92,8 @@ function tamano(bytes) {
 
 function identidad(c) {
   if (!c.numero) return "Sin número todavía";
-  return `${c.tipo ?? ""} ${c.puntoVenta ?? ""}-${c.numero}`.trim();
+  // Un remito o presupuesto trae su número sin punto de venta: va tal cual.
+  return `${c.tipo ?? ""} ${c.puntoVenta ? `${c.puntoVenta}-` : ""}${c.numero}`.trim();
 }
 
 /** La tira de aviso: barra de color, frase corta en negrita, detalle chico. */
