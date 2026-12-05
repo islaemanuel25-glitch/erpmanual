@@ -1,5 +1,28 @@
 # Changelog
 
+## [2026-12-05] - Actualización: pos-ventas, transferencias, auditoria, productos, reportes-ventas
+
+### Modificado
+- **pos-ventas**: fix: el chip "En espera · N" se ve en el celular y se refresca solo
+- **pos-ventas**: feat: venta en espera en el POS Ventas y herramienta MCP armar_carrito_pos
+- **transferencias**: fix: candados al día con la venta en espera
+- **transferencias**: fix: los candados que cuentan migraciones y el del carrito, al día con el pedido desde el chat
+- **transferencias**: feat(compras): dividir un renglón de la recepción en variedades, con surtido en el macheo y herramienta MCP
+- **transferencias**: feat: preparar_recepcion_factura acepta papeles sin número, sin inventarles uno
+- **transferencias**: feat: la Bitácora dice cuándo una acción entró por el MCP
+- **transferencias**: feat: el MCP escribe, por las mismas rutas que la pantalla
+- **auditoria**: feat: venta en espera en el POS Ventas y herramienta MCP armar_carrito_pos
+- **auditoria**: feat: cargar una lista en el pedido del local al depósito, con lo sumado a un enviado por aceptar
+- **auditoria**: fix(auditoria): una línea de comprobante se anota bajo su comprobante, no "Comprobante #NaN"
+- **auditoria**: feat: la Bitácora dice cuándo una acción entró por el MCP
+- **auditoria**: feat: el MCP escribe, por las mismas rutas que la pantalla
+- **productos**: refactor: se borran el hook y la tabla de previsualización de precios que nadie usaba
+- **productos**: fix: en un local, la actualización masiva parte del precio de ese local (SIN VERIFICAR contra Postgres)
+- **productos**: fix: en un local el MCP toma precio y costo por unidad (SIN VERIFICAR contra Postgres ni de punta a punta)
+- **productos**: refactor: el armado del formulario de producto pasa a una función compartida
+- **reportes-ventas**: feat: reportes de ventas filtran por franja horaria y operario
+
+
 ## [2026-12-04] - Actualización: transferencias, auditoria, reportes-ventas, productos
 
 ### Modificado
