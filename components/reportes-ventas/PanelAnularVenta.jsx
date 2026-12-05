@@ -21,6 +21,10 @@
 // número sale del servidor —no se calcula acá— y se muestra antes de confirmar,
 // para que nadie se entere al cerrar la caja.
 //
+// Desde el 2026-12-05 dice también qué pasa con los puntos del cliente y avisa
+// si Tesorería ya verificó esa caja. Esos renglones vienen escritos del
+// servidor: el panel no los arma, así la herramienta anular_venta dice lo mismo.
+//
 // ── EN EL CELULAR ───────────────────────────────────────────────────────────
 //
 // Todo apilado en una columna, botones a ancho completo y el de confirmar en rojo
@@ -150,6 +154,14 @@ export default function PanelAnularVenta({ venta, onAnulada, onCerrar }) {
               <div className="sunmi-text-muted">
                 · El efectivo esperado no se mueve: la venta no se cobró en efectivo.
               </div>
+            )}
+            {/* Los puntos y Tesorería: el texto lo arma el servidor
+                (avisosDeLaAnulacion.js), el mismo que devuelve anular_venta. */}
+            {(preview.puntos?.renglones || []).map((r) => (
+              <div key={r}>· {r}</div>
+            ))}
+            {preview.tesoreria?.aviso && (
+              <div className="sunmi-text-accent font-medium">· {preview.tesoreria.aviso}</div>
             )}
           </div>
 

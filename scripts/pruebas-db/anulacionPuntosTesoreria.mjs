@@ -1,0 +1,368 @@
+// ANULAR UNA VENTA: LOS PUNTOS DEL CLIENTE Y LA CAJA YA VERIFICADA POR
+// TESORERÍA, CONTRA POSTGRES (2026-12-05).
+//
+//   DATABASE_URL=postgresql://…@localhost:5432/erpazul_al AUTH_SECRET=… \
+//     node --import ./scripts/alias-loader.mjs scripts/pruebas-db/anulacionPuntosTesoreria.mjs
+//
+// ── QUÉ SE PRUEBA ──────────────────────────────────────────────────────────
+//
+// Los dos arreglos de la anulación (`lib/pos-ventas/reversionVenta.js` +
+// `lib/pos-ventas/avisosDeLaAnulacion.js`), por el botón —la ruta llamada como
+// la pantalla— y por anular_venta —`ejecutarHerramienta`, como el servidor MCP—:
+//
+//   1. Una venta que sumó puntos: se descuentan, en la misma transacción, con
+//      la nota "Anulación de venta #N" y en la MISMA fila de Bitácora. El botón
+//      y la herramienta dejan lo mismo.
+//   2. Una venta pagada con puntos: se devuelven.
+//   3. Un cliente que ya gastó los puntos: la anulación se rechaza como la
+//      corrección completa, la vista previa lo dice con los números y no cambia
+//      nada.
+//   4. Una caja verificada por Tesorería: el aviso con fecha, quién, el
+//      esperado y la diferencia; la anulación se hace igual y la Bitácora queda
+//      marcada.
+//   5. Una caja sin verificar (abierta o cerrada): sin aviso.
+//
+// Siembra directa (grupo, local, rol, usuario, producto, clientes, la
+// configuración de puntos); cada OPERACIÓN por su ruta: abrir y cerrar la caja,
+// vender, canjear puntos desde la ficha del cliente, verificar en Tesorería.
+//
+// NO DESMONTA: una verificación no se borra (triggers). Corre en la base de
+// desarrollo; `clientePrisma.mjs` en ESCRITURA exige host local.
+
+import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
+
+const c = await crearClientePrisma({ nivel: ESCRITURA });
+const jwt = (await import("jsonwebtoken")).default;
+if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-anulacion-puntos-0123456789abcdef";
+const SECRETO = process.env.AUTH_SECRET;
+const { NextRequest } = await import("next/server");
+
+const { flushAuditoria } = await import("../../lib/auditoria/interceptor.js");
+const { getStore, conAuditoriaPropia } = await import("../../lib/auditoria/contexto.js");
+const { ejecutarHerramienta } = await import("../../lib/mcp/servidorMcp.js");
+const { HERRAMIENTAS_ESCRITURA } = await import("../../lib/mcp/herramientasEscritura.js");
+const { renglonesDelPanelDeAnular } = await import("../../lib/mcp/anulacionDelChat.js");
+const { leerUsuario } = await import("../../lib/mcp/oauthServidor.js");
+const { cookiesDelUsuario } = await import("../../lib/mcp/rutaDelErp.js");
+const { firmarTokenOperador, OperadorCookie } = await import("../../lib/operador.js");
+const { itemCrearPayload } = await import("../../lib/pos-ventas/payloadVenta.js");
+const { DENOMINACIONES } = await import("../../lib/caja/conteoBilletes.js");
+const { fechaHoraAR } = await import("../../lib/fechas/formatearFechaHora.js");
+const { CODIGOS_PUNTOS_ANULACION } = await import("../../lib/pos-ventas/avisosDeLaAnulacion.js");
+const { crearProductoVendible } = await import("./fixturePos.mjs");
+const { turnoOperativoDeSesion } = await import("./fixtureTurnoOperativo.mjs");
+
+const R = {
+  abrir: await import("../../app/api/pos-ventas/turnos/abrir/route.js"),
+  vender: await import("../../app/api/pos-ventas/crear/route.js"),
+  cierreIniciar: await import("../../app/api/pos-ventas/cierres/iniciar/route.js"),
+  cierreConfirmar: await import("../../app/api/pos-ventas/cierres/[token]/confirmar/route.js"),
+  anular: await import("../../app/api/pos-ventas/venta/[id]/anular/route.js"),
+  canjear: await import("../../app/api/clientes/[id]/puntos/route.js"),
+  verificar: await import("../../app/api/finanzas/tesoreria/verificaciones/route.js"),
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ARNÉS
+// ═══════════════════════════════════════════════════════════════════════════
+
+let pasadas = 0;
+const fallas = [];
+let seccionActual = "";
+const seccion = (t) => { seccionActual = t; console.log(`\n── ${t} ${"─".repeat(Math.max(0, 62 - t.length))}`); };
+function ok(t, cond, d = "falló") {
+  if (cond) { pasadas += 1; console.log(`  ✓ ${t}`); }
+  else { fallas.push(`[${seccionActual}] ${t} — ${d}`); console.log(`  ✗ ${t} — ${d}`); }
+}
+const json = (x) => JSON.stringify(x);
+const igual = (t, o, e) => ok(t, json(o) === json(e), `esperado ${json(e)}, obtenido ${json(o)}`);
+function requerir(t, cond, d = "") {
+  ok(t, cond, d);
+  if (!cond) throw new Error(`requisito: ${t} — ${d}`);
+}
+
+const ORIGEN = "http://ci";
+const HERRAMIENTA = Object.fromEntries(HERRAMIENTAS_ESCRITURA.map((h) => [h.nombre, h]));
+const leer = async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) });
+const pedido = (url, cookie, cuerpo) => {
+  const req = new Request(url, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(cuerpo ?? {}) });
+  Object.defineProperty(req, "nextUrl", { value: new URL(url), configurable: true });
+  return req;
+};
+const conToken = (t) => ({ params: Promise.resolve({ token: t }) });
+
+async function herramienta(nombre, usuario, args) {
+  const u = await leerUsuario(c, usuario.id);
+  const r = await ejecutarHerramienta(HERRAMIENTA[nombre], args, { usuario: u, clienteId: null, origen: ORIGEN, db: c });
+  const texto = r.content?.[0]?.text ?? "";
+  let datos = null;
+  try { datos = JSON.parse(texto); } catch { datos = null; }
+  return { error: r.isError === true, texto, datos };
+}
+
+/** La ruta de anular como la llama el panel, con la cookie de sesión del usuario. */
+async function comoPantalla(usuario, metodo, ventaId, cuerpo) {
+  const u = await leerUsuario(c, usuario.id);
+  const headers = { cookie: cookiesDelUsuario(u, null) };
+  if (cuerpo !== undefined) headers["content-type"] = "application/json";
+  const req = new NextRequest(new URL(`/api/pos-ventas/venta/${ventaId}/anular`, ORIGEN), { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+  let res;
+  await conAuditoriaPropia(async () => {
+    res = await R.anular[metodo](req, { params: Promise.resolve({ id: String(ventaId) }) });
+    await flushAuditoria(c, getStore());
+  });
+  return { status: res.status, ...(await res.json().catch(() => ({}))) };
+}
+
+function desgloseDe(monto) {
+  const d = {};
+  let resto = monto;
+  for (const { valor } of DENOMINACIONES) {
+    const n = Math.floor(resto / valor);
+    if (n > 0) { d[valor] = n; resto -= n * valor; }
+  }
+  if (resto !== 0) throw new Error(`desgloseDe: ${monto} no es múltiplo de 100`);
+  return d;
+}
+
+const marca = `ci-anul-pts-${Date.now()}`;
+let n = 0;
+const clave = (s = "") => `${marca}-${s}${(n += 1)}`;
+
+try {
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("Siembra");
+  // ═════════════════════════════════════════════════════════════════════════
+  const grupo = await c.grupo.create({ data: { nombre: `${marca}-grupo` } });
+  const local = await c.local.create({ data: { nombre: `${marca}-local`, tipo: "local" } });
+  await c.grupoLocal.create({ data: { grupoId: grupo.id, localId: local.id } });
+  await c.configuracionLocal.create({ data: { localId: local.id, exigirOperador: false, allowNegativeStock: false } });
+  const PERMISOS = [
+    "pos.usar", "ventas.ver", "ventas.corregir_completa", "ventas.corregir_turno_cerrado",
+    "clientes.puntos.canjear", "tesoreria.ver", "tesoreria.verificar_efectivo",
+  ];
+  const rol = await c.rol.create({ data: { nombre: `${marca}-rol`, permisos: PERMISOS } });
+  const uA = await c.usuario.create({ data: { nombre: `${marca}-Marta`, email: `${marca}@ci.local`, passwordHash: "x", rolId: rol.id, localId: local.id, activo: true } });
+  const sesion = jwt.sign({ id: uA.id, nombre: uA.nombre, email: uA.email, localId: local.id, permisos: PERMISOS }, SECRETO, { expiresIn: "1h" });
+  const producto = await crearProductoVendible(c, { grupoId: grupo.id, localId: local.id, nombre: `${marca}-p`, precioVenta: 1000, precioCosto: 600, stock: 100000 });
+  // 1 punto cada $100; cada punto vale $10 al canjear.
+  await c.puntosConfigLocal.create({ data: { grupoId: grupo.id, localId: local.id, activo: true, reglasJson: { puntosPorPeso: 0.01 }, redencionJson: { pesoPorPunto: 10 } } });
+  const cliente = (nombre) => c.cliente.create({ data: { grupoId: grupo.id, localId: local.id, nombre: `${marca}-${nombre}` } });
+  const [ana, beto, carla, dani] = [await cliente("Ana"), await cliente("Beto"), await cliente("Carla"), await cliente("Dani")];
+
+  const saldo = async (clienteId) => {
+    const agg = await c.clientePuntoMovimiento.groupBy({ by: ["direccion"], where: { clienteId, localId: local.id, grupoId: grupo.id }, _sum: { puntos: true } });
+    let s = 0;
+    for (const r of agg) s += (r.direccion === "CREDITO" ? 1 : -1) * Number(r._sum.puntos || 0);
+    return s;
+  };
+  const movsDeLaAnulacion = async (ventaId) =>
+    (await c.clientePuntoMovimiento.findMany({ where: { ventaId, correccionId: { gt: 0 } }, orderBy: { id: "asc" }, select: { clienteId: true, direccion: true, tipo: true, puntos: true, nota: true } }));
+  const filasBitacora = (ventaId) => c.auditoriaBitacora.findMany({ where: { accion: "venta.anular", entidadId: String(ventaId) }, orderBy: { id: "asc" } });
+  const campos = (fila) => (fila?.cambios ?? []).flatMap((x) => x.campos ?? []);
+  const sinCliente = (s) => s.replaceAll(`${marca}-`, "");
+
+  async function cajaNueva() {
+    const op = await c.operadorLocal.create({ data: { nombre: `${marca}-op${(n += 1)}`, pinHash: "x", localId: local.id } });
+    const cookie = `erpazul_sesion=${sesion}; ${OperadorCookie.nombre}=${firmarTokenOperador({ operadorId: op.id, nombre: op.nombre, localId: local.id })}`;
+    const r = await leer(await R.abrir.POST(pedido(`${ORIGEN}/api/pos-ventas/turnos/abrir`, cookie, { montoInicial: 1000, turnoOperativoId: await turnoOperativoDeSesion(c, sesion) })));
+    requerir("abre la caja", r.ok === true, `${r.status} ${r.error ?? ""}`);
+    return { cookie, turnoId: r.turno.id };
+  }
+  async function vender(caja, { unidades, clienteId = null, puntosCanje = 0 }) {
+    const r = await leer(await R.vender.POST(pedido(`${ORIGEN}/api/pos-ventas/crear`, caja.cookie, {
+      clientTxnId: clave("v"), localId: local.id, clienteId, turnoId: caja.turnoId, formaPago: "EFECTIVO",
+      esFiado: false, descuento: 0, descuentoPorPuntos: puntosCanje * 10, puntosCanje,
+      items: [itemCrearPayload({ productoBaseId: producto.baseId, nombre: "P", precio: 1000, cantidad: unidades, precioCosto: 600 })],
+    })));
+    requerir(`vende ${unidades} u.${clienteId ? " a un cliente" : ""}${puntosCanje ? ` canjeando ${puntosCanje} puntos` : ""}`, r.ok === true, `${r.status} ${r.error ?? ""}`);
+    return c.venta.findUnique({ where: { id: r.ventaId ?? r.venta?.id }, select: { id: true, numero: true, version: true, total: true } });
+  }
+  async function cerrar(caja, cambio, retiro) {
+    const ini = await leer(await R.cierreIniciar.POST(pedido(`${ORIGEN}/api/pos-ventas/cierres/iniciar`, caja.cookie, { turnoId: caja.turnoId, desgloseCambio: desgloseDe(cambio) })));
+    requerir("inicia el cierre", ini.ok === true, `${ini.status} ${ini.error ?? ""}`);
+    const fin = await leer(await R.cierreConfirmar.POST(pedido(`${ORIGEN}/api/pos-ventas/cierres/${ini.cierre.token}/confirmar`, caja.cookie, { desgloseRetiroContado: desgloseDe(retiro) }), conToken(ini.cierre.token)));
+    requerir("confirma el cierre", fin.ok === true, `${fin.status} ${fin.error ?? ""}`);
+  }
+  /** Lo que una anulación podría tocar. */
+  async function foto() {
+    const [anuladas, correcciones, puntos, bitacora, stock, turnos] = await Promise.all([
+      c.venta.count({ where: { localId: local.id, anuladaEn: { not: null } } }),
+      c.ventaCorreccion.count({ where: { localId: local.id } }),
+      c.clientePuntoMovimiento.count({ where: { localId: local.id } }),
+      c.auditoriaBitacora.count({ where: { localId: local.id } }),
+      c.stockLocal.aggregate({ where: { localId: local.id }, _sum: { cantidad: true } }),
+      c.turno.aggregate({ where: { localId: local.id }, _sum: { montoEsperadoEfectivo: true, diferenciaEfectivo: true } }),
+    ]);
+    return JSON.parse(JSON.stringify({ anuladas, correcciones, puntos, bitacora, stock: stock._sum, turnos: turnos._sum }));
+  }
+  /** La previsualización de anular_venta y el GET del panel: tienen que decir lo mismo. */
+  async function previas(venta, motivo = "prueba") {
+    const p = await herramienta("anular_venta", uA, { localId: local.id, venta: venta.numero, motivo });
+    const g = await comoPantalla(uA, "GET", venta.id);
+    return { p, g };
+  }
+
+  const caja = await cajaNueva();
+  ok("siembra lista", true);
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("1 · una venta que sumó puntos: se descuentan (botón y anular_venta)");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    // Dos ventas gemelas de $5.000 a dos clientes: 50 puntos cada una.
+    const vAna = await vender(caja, { unidades: 5, clienteId: ana.id });
+    const vBeto = await vender(caja, { unidades: 5, clienteId: beto.id });
+    igual("cada una sumó 50 puntos", [await saldo(ana.id), await saldo(beto.id)], [50, 50]);
+
+    const antes = await foto();
+    const { p, g } = await previas(vBeto, "cobrada dos veces");
+    ok("la previsualización da confirmacionId", typeof p.datos?.confirmacionId === "string", p.texto);
+    const esperado = `Puntos de Beto: se le descuentan los 50 puntos que sumó con esta venta. Su saldo pasa de 50 a 0.`;
+    igual("el GET del panel trae el renglón de los puntos", (g.puntos?.renglones ?? []).map(sinCliente), [esperado]);
+    igual("anular_venta dice exactamente lo mismo que el panel", p.datos?.alAnular, renglonesDelPanelDeAnular(g));
+    igual("y el campo puntos es ese renglón", (p.datos?.puntos ?? []).map(sinCliente), [esperado]);
+    igual("sin aviso de Tesorería: la caja está abierta y sin verificar", [g.tesoreria, p.datos?.verificadaPorTesoreria], [null, null]);
+    igual("previsualizar no escribe nada", await foto(), antes);
+
+    // Ana por el botón; Beto por la herramienta.
+    const b = await comoPantalla(uA, "POST", vAna.id, { motivo: "cobrada dos veces", version: vAna.version });
+    igual("el botón anula", [b.status, b.ok, b.movimientosPuntos], [200, true, 1]);
+    const r = await herramienta("anular_venta", uA, { localId: local.id, venta: vBeto.numero, motivo: "cobrada dos veces", confirmacionId: p.datos.confirmacionId });
+    ok("anular_venta anula", !r.error && r.datos?.aplicado === true, r.texto);
+    igual("los dos clientes quedan en 0", [await saldo(ana.id), await saldo(beto.id)], [0, 0]);
+    const mA = await movsDeLaAnulacion(vAna.id);
+    const mB = await movsDeLaAnulacion(vBeto.id);
+    igual("el botón deja UN débito AJUSTE de 50 con su nota", mA.map((m) => [m.direccion, m.tipo, m.puntos, m.nota]), [["DEBITO", "AJUSTE", 50, `Anulación de venta #${vAna.numero}`]]);
+    igual("y anular_venta deja lo mismo", mB.map((m) => [m.direccion, m.tipo, m.puntos]), mA.map((m) => [m.direccion, m.tipo, m.puntos]));
+    const corrDe = async (id) => (await c.ventaCorreccion.findFirst({ where: { ventaId: id, tipo: "ANULACION" }, select: { id: true, impactoCaja: true } }));
+    const cA = await corrDe(vAna.id);
+    const movA = await c.clientePuntoMovimiento.findFirst({ where: { ventaId: vAna.id, correccionId: { gt: 0 } } });
+    igual("el movimiento es de la corrección de la anulación (misma transacción)", movA.correccionId, cA.id);
+    const fA = await filasBitacora(vAna.id);
+    const fB = await filasBitacora(vBeto.id);
+    igual("UNA fila de Bitácora por anulación", [fA.length, fB.length], [1, 1]);
+    const ptsDe = (f) => campos(f).filter((x) => /^Puntos de /.test(x.label)).map((x) => [sinCliente(x.label), x.antes, x.despues]);
+    igual("con los puntos adentro de esa fila", ptsDe(fA[0]), [["Puntos de Ana", "50", "0"]]);
+    igual("igual por anular_venta (origen MCP)", [ptsDe(fB[0]), fB[0].origen], [[["Puntos de Beto", "50", "0"]], "MCP"]);
+    ok("sin marca de Tesorería", !campos(fA[0]).some((x) => x.label === "Caja verificada por Tesorería"));
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("2 · una venta pagada con puntos: se devuelven");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    await vender(caja, { unidades: 10, clienteId: carla.id }); // +100
+    const v = await vender(caja, { unidades: 2, clienteId: carla.id, puntosCanje: 40 }); // −40 y +20
+    igual("Carla quedó en 80 (100 − 40 + 20)", await saldo(carla.id), 80);
+    const { p, g } = await previas(v, "pagó con puntos");
+    const esperado = "Puntos de Carla: se le descuentan los 20 puntos que sumó con esta venta y se le devuelven los 40 puntos que usó para pagarla. Su saldo pasa de 80 a 100.";
+    igual("la vista previa lo dice", (g.puntos?.renglones ?? []).map(sinCliente), [esperado]);
+    igual("anular_venta igual", p.datos?.alAnular, renglonesDelPanelDeAnular(g));
+    const r = await herramienta("anular_venta", uA, { localId: local.id, venta: v.numero, motivo: "pagó con puntos", confirmacionId: p.datos.confirmacionId });
+    ok("anula", !r.error && r.datos?.aplicado === true, r.texto);
+    igual("los 40 usados vuelven y los 20 sumados se van: 100", await saldo(carla.id), 100);
+    igual("con UN crédito por el neto: 40 usados − 20 sumados = 20", (await movsDeLaAnulacion(v.id)).map((m) => [m.direccion, m.puntos, m.nota]), [["CREDITO", 20, `Anulación de venta #${v.numero}`]]);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("3 · el cliente ya gastó los puntos: se rechaza, como la corrección");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    const v = await vender(caja, { unidades: 5, clienteId: dani.id }); // +50
+    const canje = await leer(await R.canjear.POST(pedido(`${ORIGEN}/api/clientes/${dani.id}/puntos`, `erpazul_sesion=${sesion}`, { puntos: 45 }), { params: Promise.resolve({ id: String(dani.id) }) }));
+    requerir("Dani canjea 45 desde su ficha", canje.ok === true, `${canje.status} ${canje.error ?? ""}`);
+    igual("le quedan 5", await saldo(dani.id), 5);
+
+    const antes = await foto();
+    const { p, g } = await previas(v);
+    igual("el panel no ofrece anular", [g.anulable, g.codigo], [false, CODIGOS_PUNTOS_ANULACION.INSUFICIENTES]);
+    ok("y dice cuánto tiene, cuánto descuenta y cuánto falta", /tiene 5 puntos y anular le descuenta 50 puntos, así que le faltarían 45 puntos/.test(g.motivoBloqueo ?? ""), g.motivoBloqueo);
+    ok("anular_venta: rechazo sin confirmacionId, con el mismo motivo", p.error && !/confirmacionId":"/.test(p.texto) && p.texto.includes("le faltarían 45 puntos"), p.texto);
+    const b = await comoPantalla(uA, "POST", v.id, { motivo: "forzar", version: v.version });
+    igual("el POST directo también rechaza (409, mismo código)", [b.status, b.code], [409, CODIGOS_PUNTOS_ANULACION.INSUFICIENTES]);
+    igual("nada cambió: ni la venta, ni los puntos, ni la Bitácora", await foto(), antes);
+    igual("Dani sigue en 5", await saldo(dani.id), 5);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("4 · caja verificada por Tesorería: aviso, y se anula igual");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    const k = await cajaNueva();
+    const v1 = await vender(k, { unidades: 3 });
+    const v2 = await vender(k, { unidades: 3 });
+    await cerrar(k, 1000, 6000); // fondo 1.000 + ventas 6.000: contó justo
+    const t = await c.turno.findUnique({ where: { id: k.turnoId }, select: { retiroCierreMovimientoId: true, montoEsperadoEfectivo: true, montoRealEfectivo: true, diferenciaEfectivo: true } });
+    requerir("la caja cerró con su entrega", t.retiroCierreMovimientoId != null, json(t));
+    const ver = await leer(await R.verificar.POST(pedido(`${ORIGEN}/api/finanzas/tesoreria/verificaciones`, `erpazul_sesion=${sesion}`, { cajaMovimientoIds: [t.retiroCierreMovimientoId], importeVerificado: 6000, idempotencyKey: clave("verif") })));
+    requerir("Tesorería la verifica", ver.ok === true, `${ver.status} ${ver.error ?? ""} ${ver.codigo ?? ""}`);
+    const vf = await c.verificacionEfectivo.findFirst({ where: { localId: local.id, vigente: true }, orderBy: { id: "desc" } });
+
+    const esperadoAntes = Number(t.montoEsperadoEfectivo);
+    const contado = Number(t.montoRealEfectivo);
+    const plata = (x) => `$ ${x.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const palabras = (d) => (Math.round(d * 100) === 0 ? "sin diferencia" : `${d < 0 ? "faltante" : "sobrante"} ${plata(Math.abs(d))}`);
+    const aviso = (eAntes) =>
+      `Esta caja ya fue verificada por Tesorería el ${fechaHoraAR(vf.verificadaEn)} por ${uA.nombre}. Al anular, el esperado pasa de ${plata(eAntes)} a ${plata(eAntes - 3000)} y la diferencia de la verificación de ${palabras(contado - eAntes)} a ${palabras(contado - (eAntes - 3000))}.`;
+    igual("la caja esperaba 7.000 y contó 7.000", [esperadoAntes, contado], [7000, 7000]);
+
+    const antes = await foto();
+    const { p, g } = await previas(v1, "duplicada");
+    igual("el GET del panel trae el aviso con los números", g.tesoreria?.aviso, aviso(7000));
+    ok("dice 'de $ 7.000,00 a $ 4.000,00' y 'de sin diferencia a sobrante $ 3.000,00'", /de \$ 7\.000,00 a \$ 4\.000,00 y la diferencia de la verificación de sin diferencia a sobrante \$ 3\.000,00/.test(g.tesoreria?.aviso ?? ""), g.tesoreria?.aviso);
+    igual("el panel la sigue ofreciendo: avisa, no frena", g.anulable, true);
+    igual("anular_venta dice lo mismo que el panel", p.datos?.alAnular, renglonesDelPanelDeAnular(g));
+    igual("y devuelve el aviso aparte", p.datos?.verificadaPorTesoreria, aviso(7000));
+    igual("previsualizar no escribe", await foto(), antes);
+
+    const r = await herramienta("anular_venta", uA, { localId: local.id, venta: v1.numero, motivo: "duplicada", confirmacionId: p.datos.confirmacionId });
+    ok("anular_venta anula igual", !r.error && r.datos?.aplicado === true && r.datos?.cajaVerificadaPorTesoreria === true, r.texto);
+    const t1 = await c.turno.findUnique({ where: { id: k.turnoId }, select: { montoEsperadoEfectivo: true, diferenciaEfectivo: true } });
+    igual("el cierre quedó como dijo el aviso: esperado 4.000, sobrante 3.000", [Number(t1.montoEsperadoEfectivo), Number(t1.diferenciaEfectivo)], [4000, 3000]);
+    const marcaDe = (f) => campos(f).filter((x) => x.label === "Caja verificada por Tesorería").map((x) => x.despues);
+    const f1 = await filasBitacora(v1.id);
+    igual("UNA fila de Bitácora, marcada con la verificación", [f1.length, marcaDe(f1[0])], [1, [`Sí: verificación #${vf.id} del ${fechaHoraAR(vf.verificadaEn)} por ${uA.nombre}`]]);
+    const corr = await c.ventaCorreccion.findFirst({ where: { ventaId: v1.id, tipo: "ANULACION" }, select: { impactoCaja: true } });
+    igual("y la corrección guarda qué verificación tocó", corr.impactoCaja?.verificadaPorTesoreria?.verificacionId, vf.id);
+    igual("la verificación de Tesorería no se toca", (await c.verificacionEfectivo.findUnique({ where: { id: vf.id }, select: { vigente: true, diferencia: true } })), { vigente: true, diferencia: vf.diferencia });
+
+    // La segunda, por el botón: el aviso ya parte del esperado nuevo.
+    const g2 = await comoPantalla(uA, "GET", v2.id);
+    igual("la siguiente vista previa parte de 4.000", g2.tesoreria?.aviso, aviso(4000));
+    const vv2 = await c.venta.findUnique({ where: { id: v2.id }, select: { version: true } });
+    const b = await comoPantalla(uA, "POST", v2.id, { motivo: "duplicada", version: vv2.version });
+    igual("el botón también anula", [b.status, b.ok], [200, true]);
+    const f2 = await filasBitacora(v2.id);
+    igual("con la misma marca", marcaDe(f2[0]), [`Sí: verificación #${vf.id} del ${fechaHoraAR(vf.verificadaEn)} por ${uA.nombre}`]);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("5 · caja sin verificar: sin aviso");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    const v = await vender(caja, { unidades: 1 });
+    const g = await comoPantalla(uA, "GET", v.id);
+    igual("caja abierta sin verificar: tesoreria null", [g.anulable, g.tesoreria], [true, null]);
+    ok("y ningún renglón habla de Tesorería", !renglonesDelPanelDeAnular(g).some((x) => /Tesorería/.test(x)), json(renglonesDelPanelDeAnular(g)));
+    const k2 = await cajaNueva();
+    const v2 = await vender(k2, { unidades: 2 });
+    await cerrar(k2, 1000, 2000);
+    const g2 = await comoPantalla(uA, "GET", v2.id);
+    igual("caja cerrada sin verificar: con el ajuste del cierre, sin aviso", [g2.anulable, g2.cierreDelTurnoOriginal != null, g2.tesoreria], [true, true, null]);
+    const b = await comoPantalla(uA, "POST", v2.id, { motivo: "sin verificar", version: v2.version });
+    igual("se anula", [b.status, b.ok], [200, true]);
+    ok("sin marca en la Bitácora", !campos((await filasBitacora(v2.id))[0]).some((x) => x.label === "Caja verificada por Tesorería"));
+  }
+} catch (e) {
+  fallas.push(`[${seccionActual}] excepción: ${e.message}`);
+  console.error(e);
+} finally {
+  await c.$disconnect();
+}
+
+console.log(`\n${pasadas} afirmaciones en verde, ${fallas.length} en rojo.`);
+if (fallas.length) {
+  for (const f of fallas) console.log(`  ✗ ${f}`);
+  process.exit(1);
+}

@@ -51,8 +51,11 @@ import {
   veredictoAnulacionVentaComun,
   validarMotivoAnulacion,
   ajusteDelCierrePorAnulacion,
+  leerPuntosDeLaAnulacion,
+  leerVerificacionDeLaCaja,
   CODIGOS_ANULAR,
 } from "@/lib/pos-ventas/reversionVenta";
+import { avisoDeTesoreria } from "@/lib/pos-ventas/avisosDeLaAnulacion";
 
 const j = (body, status = 200) => NextResponse.json(body, { status });
 
@@ -177,15 +180,30 @@ export async function GET(req, { params }) {
       }
       cierreDelTurnoOriginal = { turnoId: ajuste.turnoId, efectivoAnulado: ajuste.efectivoAnulado, ...ajuste.cierre };
     }
+    const arqueo = impactoEnArqueo(venta);
+
+    // Los puntos y Tesorería, con las MISMAS lecturas que usa el motor al
+    // anular. Los renglones los muestran tal cual el panel y anular_venta.
+    const grupoId = await getGrupoIdDeLocal(venta.localId);
+    const planPuntos = await leerPuntosDeLaAnulacion(prisma, { venta, grupoId });
+    const verificacion = arqueo.contabaEnArqueo ? await leerVerificacionDeLaCaja(prisma, venta.turnoId) : null;
+    const tesoreria = avisoDeTesoreria({ verificacion, cierre: cierreDelTurnoOriginal, arqueo });
+
+    // Si los puntos frenan, se dice antes: el botón no ofrece lo que la ruta
+    // va a rechazar.
+    const frenanPuntos = veredicto.puede && planPuntos.bloqueo;
+    const anulable = veredicto.puede && !frenanPuntos;
     return j({
       ok: true,
-      anulable: veredicto.puede,
-      codigo: veredicto.codigo,
-      motivoBloqueo: veredicto.puede ? null : veredicto.error,
+      anulable,
+      codigo: frenanPuntos ? planPuntos.bloqueo.codigo : veredicto.codigo,
+      motivoBloqueo: anulable ? null : frenanPuntos ? planPuntos.bloqueo.error : veredicto.error,
       numero: venta.numero,
       turnoOriginalCerrado: veredicto.puede ? veredicto.turnoCerrado : null,
-      arqueo: impactoEnArqueo(venta),
+      arqueo,
       cierreDelTurnoOriginal,
+      puntos: { renglones: planPuntos.renglones, clientes: planPuntos.clientes },
+      tesoreria,
     });
   } catch (err) {
     console.error("ERROR en preview de anulación:", err);

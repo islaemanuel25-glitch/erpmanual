@@ -348,7 +348,11 @@ try {
     const pantalla = await previaDeLaPantalla(uAdmin, v.id);
     igual("y dice lo mismo que el panel (el cierre de ESE turno)", conPermiso.datos?.alAnular, renglonesDelPanelDeAnular(pantalla));
     ok("con el esperado que baja de X a Y", (conPermiso.datos?.alAnular ?? []).some((x) => /Su efectivo esperado BAJA \$ 3\.000,00: de/.test(x)), json(conPermiso.datos?.alAnular));
-    ok("Tesorería: la previsualización no dice si el cierre ya está verificado", !/[Tt]esorer|verific/.test(json(conPermiso.datos)), json(conPermiso.datos));
+    // Hasta el 2026-12-05 esto afirmaba que la previsualización no decía nada
+    // de Tesorería (el hallazgo de la tanda 7). Ahora lo dice cuando la caja
+    // está verificada; ésta no lo está, así que no hay aviso. El caso con
+    // verificación es `anulacionPuntosTesoreria.mjs`.
+    igual("Tesorería: caja sin verificar, sin aviso", [conPermiso.datos?.verificadaPorTesoreria, pantalla.tesoreria, (conPermiso.datos?.alAnular ?? []).some((x) => /Tesorería/.test(x))], [null, null, false]);
     const turnoAntes = await c.turno.findUnique({ where: { id: caja1.turno.id }, select: { montoEsperadoEfectivo: true, diferenciaEfectivo: true } });
     const r2 = await herramienta("anular_venta", uAdmin, { localId: localA.id, venta: v.numero, motivo: "turno cerrado", confirmacionId: conPermiso.datos.confirmacionId });
     ok("confirmar anula", !r2.error && r2.datos?.aplicado === true, r2.texto);
@@ -364,7 +368,7 @@ try {
   {
     const v = await vender(caja2, 2, { esFiado: true, clienteId: cliente.id, formaPago: "FIADO" });
     const p = await herramienta("anular_venta", uA, { localId: localA.id, venta: v.numero, motivo: "fiado por error" });
-    igual("la previsualización dice la cuenta corriente y los puntos", [p.datos?.cuentaCorriente, p.datos?.puntos], [`La deuda de ${cliente.nombre} en cuenta corriente baja $ 2.000,00 (se le acredita la venta).`, `No toca puntos: la venta no le sumó puntos a ${cliente.nombre}.`]);
+    igual("la previsualización dice la cuenta corriente y los puntos", [p.datos?.cuentaCorriente, p.datos?.puntos], [`La deuda de ${cliente.nombre} en cuenta corriente baja $ 2.000,00 (se le acredita la venta).`, ["No toca puntos: la venta no sumó ni usó puntos."]]);
     const cuentas = await c.movimientoCuenta.count({ where: { clienteId: cliente.id } });
     const puntos = await c.clientePuntoMovimiento.count();
     const r = await herramienta("anular_venta", uA, { localId: localA.id, venta: v.numero, motivo: "fiado por error", confirmacionId: p.datos.confirmacionId });
