@@ -538,11 +538,11 @@ test("desactivar al usuario le corta el MCP", async () => {
 
 // ── MCP ────────────────────────────────────────────────────────────────────
 
-test("tools/list con un token de lectura: las trece herramientas, todas marcadas de solo lectura", async () => {
+test("tools/list con un token de lectura: las catorce herramientas, todas marcadas de solo lectura", async () => {
   const r = await mcp(cA1.tokens.access_token, "tools/list");
   const nombres = r.cuerpo.result.tools.map((t) => t.name).sort();
   assert.deepEqual(nombres, [
-    "buscar_productos", "consultar_bitacora", "consultar_caja", "consultar_compras", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
+    "buscar_productos", "consultar_auditoria_caja", "consultar_bitacora", "consultar_caja", "consultar_compras", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
     "consultar_transferencias", "consultar_venta_en_espera", "consultar_ventas", "listar_ubicaciones", "listar_ventas_en_espera", "ver_producto",
   ]);
   for (const t of r.cuerpo.result.tools) assert.equal(t.annotations.readOnlyHint, true, t.name);
@@ -821,12 +821,12 @@ const DE_ESCRITURA = [
   "procesar_lista_precios",
 ];
 
-test("tools/list con un token de escritura: las trece de lectura y las dieciocho de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las catorce de lectura y las dieciocho de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
   // Dieciocho de escritura: contar_stock, registrar_gasto, registrar_pago_proveedor y procesar_lista_precios entraron el 2026-12-05.
-  // Trece de lectura: consultar_caja entró el 2026-12-05.
-  assert.equal(tools.length, 31);
+  // Catorce de lectura: consultar_caja y consultar_auditoria_caja entraron el 2026-12-05.
+  assert.equal(tools.length, 32);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -2026,8 +2026,8 @@ test("con MCP_ESCRITURA apagado, las herramientas de escritura no aparecen ni se
   try {
     const r = await mcp(eAdmin.tokens.access_token, "tools/list");
     const nombres = r.cuerpo.result.tools.map((t) => t.name);
-    // Las trece de lectura (con listar y consultar las ventas en espera y consultar_caja, 2026-12-05).
-    assert.equal(nombres.length, 13);
+    // Las catorce de lectura (con listar y consultar las ventas en espera, consultar_caja y consultar_auditoria_caja, 2026-12-05).
+    assert.equal(nombres.length, 14);
     for (const n of DE_ESCRITURA) assert.ok(!nombres.includes(n), n);
     const llamada = await mcp(eAdmin.tokens.access_token, "tools/call", { name: "cambiar_costo", arguments: { productoId: F.gemeloMcp.id, precioCosto: 1, localId: F.dep.id } });
     assert.ok(llamada.cuerpo.result?.isError || llamada.cuerpo.error);
@@ -5319,6 +5319,252 @@ test("consultar_caja: no escribe nada — las tablas del ERP tienen las mismas f
     datosDe(await consultarCaja(K.tLocal, args));
   }
   datosDe(await consultarCaja(K.tDep, { localId: K.dep.id, turnoId: K.cajaDep.id }));
+  assert.deepEqual(await filasDelErp(), antes);
+});
+
+// ── AUDITORÍA DE CAJA (consultar_auditoria_caja) ──────────────────────────
+//
+// Un local propio con dos operadores, y todo por las rutas de la app: el
+// operador 1 abre la caja A (cambio 1.000), vende 500 y 300 en efectivo, hace un
+// retiro con arqueo (deja 1.000 de cambio, entrega 800: sin diferencia) y corta
+// el cierre dejando 500 de cambio. Con la caja A cortada, el operador 2 abre la
+// caja B: ése es el relevo. El 1 confirma el cierre entregando 400 —esperado
+// 1.000, contado 900: falta 100—. Tesorería verifica esa entrega y cuenta 300
+// (diferencia −100). Con la caja ya cerrada se anula la venta de 500 (el cierre
+// guardado se ajusta: esperado 1.000 → 500, diferencia −100 → +400) y se hace una
+// corrección simple de la de 300. Los cambios después del cierre son ésos.
+
+const rutasAuditoria = {
+  abrir: await import("@/app/api/pos-ventas/turnos/abrir/route.js"),
+  retiroIniciar: await import("@/app/api/pos-ventas/retiros/iniciar/route.js"),
+  retiroConfirmar: await import("@/app/api/pos-ventas/retiros/[token]/confirmar/route.js"),
+  verificar: await import("@/app/api/finanzas/tesoreria/verificaciones/route.js"),
+  corregirSimple: await import("@/app/api/pos-ventas/corregir-simple/[id]/route.js"),
+};
+const { turnoOperativoDePrueba } = await import("../pruebas-db/fixtureTurnoOperativo.mjs");
+const { TIPO_EVENTO_AUDITORIA: TEA, ORIGEN_SIN_DATO } = await import("@/lib/turnosYCierres/auditoriaDeCaja.js");
+
+const Q = {};
+const auditoriaCaja = (t, args) => herramienta(t, "consultar_auditoria_caja", args);
+
+async function sembrarAuditoria() {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  Q.local = await db.local.create({ data: { nombre: `Local auditoría ${SUFIJO}`, tipo: "local", activo: true } });
+  Q.otro = await db.local.create({ data: { nombre: `Local auditoría otro ${SUFIJO}`, tipo: "local", activo: true } });
+  await db.grupoLocal.createMany({ data: [Q.local, Q.otro].map((l) => ({ grupoId: grupoA.id, localId: l.id })) });
+  const permisos = ["pos.usar", "posventas.turnos.ver", "turnos.ver_todos", "ventas.corregir_completa", "ventas.corregir_turno_cerrado", "ventas.corregir_simple", "finanzas.ver"];
+  const rol = await db.rol.create({ data: { nombre: `MCP auditoría caja ${SUFIJO}`, permisos: [...permisos, "tesoreria.ver", "tesoreria.verificar_efectivo"] } });
+  const rolSinTesoreria = await db.rol.create({ data: { nombre: `MCP auditoría caja sin tesorería ${SUFIJO}`, permisos } });
+  const hash = await bcrypt.hash(CLAVE, 4);
+  const usuario = (nombre, localId, rolId = rol.id) =>
+    db.usuario.create({ data: { nombre, email: `${nombre}.${SUFIJO}@prueba.invalid`, passwordHash: hash, rolId, localId, activo: true } });
+  Q.u = await usuario("auditoria-local", Q.local.id);
+  Q.uOtro = await usuario("auditoria-otro", Q.otro.id);
+  Q.uSinTes = await usuario("auditoria-sin-tesoreria", Q.local.id, rolSinTesoreria.id);
+  Q.prod = await crearProductoVendible(db, { grupoId: grupoA.id, localId: Q.local.id, nombre: `Alfajor auditoría ${SUFIJO}`, precioVenta: 50, precioCosto: 30, stock: 1000 });
+  Q.prod.nombre = `Alfajor auditoría ${SUFIJO}`;
+  Q.op1 = await crearOperadorDeCaja(db, { localId: Q.local.id, nombre: `Auditoría uno ${SUFIJO}` });
+  Q.op2 = await crearOperadorDeCaja(db, { localId: Q.local.id, nombre: `Auditoría dos ${SUFIJO}` });
+  Q.c = await entrar(Q.u);
+  Q.t = (await conectar(Q.u)).tokens.access_token;
+  Q.tOtro = (await conectar(Q.uOtro)).tokens.access_token;
+  Q.tSinTes = (await conectar(Q.uSinTes)).tokens.access_token;
+  const turnoOperativoId = await turnoOperativoDePrueba(db, Q.local.id);
+  const quien1 = conOperador(Q.c, Q.op1, Q.local.id);
+  const quien2 = conOperador(Q.c, Q.op2, Q.local.id);
+
+  const abrir = async (quien, montoInicial) => {
+    const r = await comoLaCaja(rutasAuditoria.abrir.POST, "/api/pos-ventas/turnos/abrir", quien, { metodo: "POST", cuerpo: { montoInicial, turnoOperativoId } });
+    assert.equal(r.status, 200, `abrir: ${JSON.stringify(r.datos)}`);
+    return db.turno.findUniqueOrThrow({ where: { id: r.datos.turno.id } });
+  };
+  Q.cajaA = await abrir(quien1, 1000);
+  const enA = { cookie: Q.c, op: Q.op1, localId: Q.local.id, turno: Q.cajaA, producto: Q.prod };
+  Q.v500 = await venderK({ ...enA, formaPago: "EFECTIVO", total: 500 });
+  Q.v300 = await venderK({ ...enA, formaPago: "EFECTIVO", total: 300 });
+
+  const ini = await comoLaCaja(rutasAuditoria.retiroIniciar.POST, "/api/pos-ventas/retiros/iniciar", quien1, { metodo: "POST", cuerpo: { turnoId: Q.cajaA.id, desgloseCambio: desgloseDe(1000) } });
+  assert.equal(ini.status, 200, `iniciar retiro: ${JSON.stringify(ini.datos)}`);
+  const tokRetiro = ini.datos.retiro?.token ?? ini.datos.preparacion?.token ?? ini.datos.token;
+  const ret = await comoLaCaja(rutasAuditoria.retiroConfirmar.POST, `/api/pos-ventas/retiros/${tokRetiro}/confirmar`, quien1, { metodo: "POST", cuerpo: { desgloseRetiroContado: desgloseDe(800) }, params: { token: tokRetiro } });
+  assert.equal(ret.status, 200, `confirmar retiro: ${JSON.stringify(ret.datos)}`);
+
+  const corte = await comoLaCaja(rutasCaja.cierreIniciar.POST, "/api/pos-ventas/cierres/iniciar", quien1, { metodo: "POST", cuerpo: { turnoId: Q.cajaA.id, desgloseCambio: desgloseDe(500) } });
+  assert.equal(corte.status, 200, `corte: ${JSON.stringify(corte.datos)}`);
+  Q.cajaB = await abrir(quien2, 400);
+  const token = corte.datos.cierre.token;
+  const fin = await comoLaCaja(rutasCaja.cierreConfirmar.POST, `/api/pos-ventas/cierres/${token}/confirmar`, quien1, { metodo: "POST", cuerpo: { desgloseRetiroContado: desgloseDe(400) }, params: { token } });
+  assert.equal(fin.status, 200, `confirmar cierre: ${JSON.stringify(fin.datos)}`);
+  Q.cerradaA = await db.turno.findUniqueOrThrow({ where: { id: Q.cajaA.id } });
+  assert.equal(Number(Q.cerradaA.diferenciaEfectivo), -100, "el caso no se armó: el cierre tenía que faltar 100");
+
+  const ver = await comoLaCaja(rutasAuditoria.verificar.POST, "/api/finanzas/tesoreria/verificaciones", Q.c, {
+    metodo: "POST", cuerpo: { cajaMovimientoIds: [Q.cerradaA.retiroCierreMovimientoId], importeVerificado: 300, idempotencyKey: `aud-ver-${SUFIJO}`, observacion: "Faltan 100" },
+  });
+  assert.equal(ver.status, 201, `verificar: ${JSON.stringify(ver.datos)}`);
+
+  const v500 = await db.venta.findUniqueOrThrow({ where: { id: Q.v500.id } });
+  const anul = await comoLaCaja(rutasCaja.anular.POST, `/api/pos-ventas/venta/${v500.id}/anular`, quien2, {
+    metodo: "POST", cuerpo: { motivo: "Se cobró dos veces", version: v500.version }, params: { id: String(v500.id) },
+  });
+  assert.equal(anul.status, 200, `anular con el turno cerrado: ${JSON.stringify(anul.datos)}`);
+  const v300 = await db.venta.findUniqueOrThrow({ where: { id: Q.v300.id } });
+  const simple = await comoLaCaja(rutasAuditoria.corregirSimple.POST, `/api/pos-ventas/corregir-simple/${v300.id}`, Q.c, {
+    metodo: "POST", cuerpo: { motivo: "Faltaba la observación", version: v300.version, observaciones: "Pagó con billetes chicos" }, params: { id: String(v300.id) },
+  });
+  assert.equal(simple.status, 200, `corrección simple: ${JSON.stringify(simple.datos)}`);
+}
+
+const eventosDe = (d, cajaId) => d.lineaDeTiempo.filter((e) => e.cajaId === cajaId);
+
+test("consultar_auditoria_caja: apertura, retiro, corte con relevo, cierre y verificación de Tesorería en orden y con autor", async () => {
+  await sembrarAuditoria();
+  const d = datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, turnoId: Q.cajaA.id }));
+  assert.equal(d.link, `${ORIGEN}/modulos/turnos-y-cierres/cajas/${Q.cajaA.id}`);
+  const tl = eventosDe(d, Q.cajaA.id);
+  assert.deepEqual(
+    tl.map((e) => e.tipo),
+    [TEA.APERTURA, TEA.RETIRO, TEA.CORTE, TEA.CIERRE, TEA.ENTREGA_AL_CERRAR, TEA.VERIFICACION_TESORERIA]
+  );
+  const [apertura, retiro, corte, cierre, , verif] = tl;
+  assert.deepEqual(apertura.autor, { usuario: Q.u.nombre, operador: Q.op1.nombre });
+  assert.equal(apertura.importe, 1000);
+  assert.equal(retiro.importe, 800);
+  assert.deepEqual(retiro.autor, { usuario: Q.u.nombre, operador: Q.op1.nombre });
+  assert.equal(tl.filter((e) => e.movimientoId === retiro.movimientoId).length, 1, "el retiro del arqueo va una sola vez");
+  assert.deepEqual(corte.autor, { usuario: Q.u.nombre, operador: Q.op1.nombre });
+  assert.equal(corte.relevadoPor?.cajaId, Q.cajaB.id, "el corte nombra la caja que lo relevó");
+  // Como se guardaron; la anulación posterior les reescribió el esperado, y eso va aparte.
+  const anulacion = await db.ventaCorreccion.findFirstOrThrow({ where: { ventaId: Q.v500.id, tipo: "ANULACION" } });
+  assert.equal(corte.esperado, 1000);
+  assert.deepEqual(corte.ajustadoDespues, { esperado: 500, porCorrecciones: [anulacion.id] });
+  assert.equal(Number((await db.cierrePreparacion.findFirstOrThrow({ where: { turnoId: Q.cajaA.id } })).efectivoEsperadoCorte), 500, "el caso no se armó: la anulación no ajustó el corte");
+  assert.deepEqual([cierre.esperado, cierre.contado, cierre.diferencia], [1000, 900, -100]);
+  assert.deepEqual(cierre.ajustadoDespues, { esperado: 500, diferencia: 400, porCorrecciones: [anulacion.id] });
+  assert.deepEqual(verif.autor, { usuario: Q.u.nombre, operador: null });
+  assert.deepEqual([verif.importe, verif.contado, verif.diferencia], [400, 300, -100]);
+  for (let i = 1; i < tl.length; i++) assert.ok(new Date(tl[i - 1].instante) <= new Date(tl[i].instante), "en orden");
+
+  const b = datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, turnoId: Q.cajaB.id }));
+  assert.equal(b.lineaDeTiempo[0].tipo, TEA.RELEVO);
+  assert.equal(b.lineaDeTiempo[0].relevaA.cajaId, Q.cajaA.id);
+  assert.deepEqual(b.lineaDeTiempo[0].autor, { usuario: Q.u.nombre, operador: Q.op2.nombre });
+});
+
+test("consultar_auditoria_caja: la anulación y la corrección con el turno cerrado, su impacto en la caja de la venta y los cambios después del cierre", async () => {
+  const d = datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, turnoId: Q.cajaA.id }));
+  const anul = d.correcciones.find((c) => c.tipo === "anulacion");
+  const simple = d.correcciones.find((c) => c.tipo === "correccion");
+  assert.equal(anul.ventaId, Q.v500.id);
+  assert.equal(anul.venta, Q.v500.numero);
+  assert.equal(anul.motivo, "Se cobró dos veces");
+  // Anuló el operador 2, pero la fila guarda el operador de la venta: el autor no lo inventa.
+  assert.deepEqual(anul.autor, { usuario: Q.u.nombre, operador: null });
+  assert.equal(anul.operadorDeLaVenta, Q.op1.nombre);
+  assert.deepEqual([anul.totalAntes, anul.totalDespues], [500, 0]);
+  assert.deepEqual([anul.turnoDeLaVenta, anul.turnoDondeImpacta, anul.turnoCerradoAlCorregir], [Q.cajaA.id, Q.cajaA.id, true]);
+  assert.equal(anul.esperado.delta, -500);
+  assert.deepEqual(
+    [anul.cierreAjustado.esperadoAntes, anul.cierreAjustado.esperadoDespues, anul.cierreAjustado.diferenciaAntes, anul.cierreAjustado.diferenciaDespues],
+    [1000, 500, -100, 400]
+  );
+  assert.equal(anul.posteriorAlCierre, true);
+  assert.equal(simple.ventaId, Q.v300.id);
+  assert.equal(simple.motivo, "Faltaba la observación");
+  assert.equal(simple.turnoCerradoAlCorregir, true);
+  assert.equal(simple.posteriorAlCierre, true);
+  assert.equal(simple.esperado.delta, 0);
+  assert.deepEqual([simple.totalAntes, simple.totalDespues], [300, 300]);
+  // Lo que cambió números después del cierre: la anulación; la simple no.
+  assert.deepEqual(d.posterioresAlCierre.map((p) => p.clase), ["anulacion"]);
+  assert.deepEqual(d.resumen, {
+    cajas: 1, correcciones: 1, anulaciones: 1, cambiosPosterioresAlCierre: 1, cajasConDiferencia: 1,
+    sumaDiferenciasAlCierre: 400, sumaDiferenciasTesoreria: -100,
+  });
+});
+
+test("consultar_auditoria_caja: las diferencias son las de consultar_caja, las del arqueo y las del cierre guardado", async () => {
+  const d = datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, turnoId: Q.cajaA.id }));
+  const dif = d.diferencias[0];
+  const caja = datosDe(await consultarCaja(Q.t, { localId: Q.local.id, turnoId: Q.cajaA.id })).caja;
+  assert.deepEqual([dif.esperado, dif.contado, dif.diferencia], [caja.efectivo.esperado, caja.efectivo.contado, caja.efectivo.diferencia]);
+  // Cerrada: el arqueo FINAL y el turno guardaron los mismos números (ya ajustados por la anulación).
+  const turno = await db.turno.findUniqueOrThrow({ where: { id: Q.cajaA.id } });
+  const final = await db.arqueoCaja.findFirstOrThrow({ where: { turnoId: Q.cajaA.id, tipo: "FINAL" } });
+  assert.deepEqual([dif.esperado, dif.contado, dif.diferencia], [Number(turno.montoEsperadoEfectivo), Number(turno.montoRealEfectivo), Number(turno.diferenciaEfectivo)]);
+  assert.deepEqual([dif.esperado, dif.contado, dif.diferencia], [Number(final.efectivoEsperado), Number(final.efectivoContado), Number(final.diferencia)]);
+  assert.deepEqual([dif.esperado, dif.contado, dif.diferencia], [500, 900, 400]);
+  assert.equal(dif.coincideConGuardada, true);
+  assert.deepEqual(dif.tesoreria.map((v) => [v.declaradoDeEstaCaja, v.verificado, v.diferencia, v.diferenciaEsDeEstaCaja]), [[400, 300, -100, true]]);
+  assert.equal(dif.conDiferencia, true);
+  // Abierta: el esperado es el que calcula el arqueo ahora.
+  const b = datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, turnoId: Q.cajaB.id })).diferencias[0];
+  assert.equal(b.esperado, (await calcularEsperadoDeTurno(Q.cajaB, db)).efectivoEsperado);
+  assert.equal(b.esperado, datosDe(await consultarCaja(Q.t, { localId: Q.local.id, turnoId: Q.cajaB.id })).caja.efectivo.esperado);
+  assert.deepEqual([b.esperado, b.contado, b.diferencia, b.conDiferencia], [400, null, null, false]);
+});
+
+test("consultar_auditoria_caja: el origen solo sale de la Bitácora — gasto del chat, pago de pantalla, y el resto 'sin dato'", async () => {
+  const a = datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, turnoId: Q.cajaA.id }));
+  for (const e of a.lineaDeTiempo) assert.equal(e.origen, ORIGEN_SIN_DATO, `${e.tipo}: la Bitácora no lo registra`);
+  for (const c of a.correcciones) assert.equal(c.origen, ORIGEN_SIN_DATO);
+  const k = datosDe(await auditoriaCaja(K.tLocal, { localId: K.local.id, turnoId: K.caja1.id }));
+  const origen = (tipo) => k.lineaDeTiempo.filter((e) => e.tipo === tipo).map((e) => e.origen);
+  assert.deepEqual(origen(TEA.GASTO), ["chat"]);
+  assert.deepEqual(origen(TEA.PAGO_PROVEEDOR), ["pantalla"]);
+  assert.deepEqual(origen(TEA.INGRESO), [ORIGEN_SIN_DATO]);
+  assert.deepEqual(origen(TEA.RETIRO), [ORIGEN_SIN_DATO]);
+  assert.deepEqual(origen(TEA.APERTURA), [ORIGEN_SIN_DATO]);
+});
+
+test("consultar_auditoria_caja: los filtros — rango, operador, tipo de evento, solo con diferencia y solo posteriores al cierre, y la página", async () => {
+  const hoy = hoyArgentinaISO();
+  const todo = datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, desde: hoy, hasta: hoy }));
+  assert.deepEqual(todo.diferencias.map((x) => x.cajaId).sort(), [Q.cajaA.id, Q.cajaB.id].sort());
+  assert.equal(todo.link, `${ORIGEN}/modulos/turnos-y-cierres`);
+  assert.deepEqual([todo.pagina, todo.totalPaginas, todo.totalEventos], [1, 1, todo.lineaDeTiempo.length]);
+  const ayer = new Date(Date.now() - 86400000).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+  assert.equal(datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, desde: ayer, hasta: ayer })).diferencias.length, 0);
+  assert.deepEqual(datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, operadorId: Q.op2.id })).diferencias.map((x) => x.cajaId), [Q.cajaB.id]);
+  const conDif = datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, soloConDiferencia: true }));
+  assert.deepEqual(conDif.diferencias.map((x) => x.cajaId), [Q.cajaA.id]);
+  const post = datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, soloPosterioresAlCierre: true }));
+  assert.deepEqual(post.diferencias.map((x) => x.cajaId), [Q.cajaA.id]);
+  assert.deepEqual(post.lineaDeTiempo.map((e) => e.tipo), [TEA.VERIFICACION_TESORERIA]);
+  assert.deepEqual(post.correcciones.map((c) => c.tipo).sort(), ["anulacion", "correccion"]);
+  const retiros = datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, tipoEvento: TEA.RETIRO }));
+  assert.deepEqual(retiros.lineaDeTiempo.map((e) => [e.tipo, e.cajaId]), [[TEA.RETIRO, Q.cajaA.id]]);
+  assert.equal(retiros.correcciones.length, 0);
+  const anul = datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, tipoEvento: "anulacion" }));
+  assert.deepEqual([anul.lineaDeTiempo.length, anul.correcciones.length], [0, 1]);
+  assert.equal(datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, pagina: 2 })).lineaDeTiempo.length, 0);
+});
+
+test("consultar_auditoria_caja: un local no ve las cajas de otro; sin permiso de Tesorería, la verificación no se muestra y lo dice", async () => {
+  const ajena = await auditoriaCaja(Q.tOtro, { localId: Q.otro.id, turnoId: Q.cajaA.id });
+  assert.equal(ajena.isError, true);
+  assert.match(ajena.content[0].text, new RegExp(`No existe la caja #${Q.cajaA.id} en este local`));
+  assert.equal((await auditoriaCaja(Q.tOtro, { localId: Q.local.id })).isError, true, "no puede elegir el local ajeno");
+  assert.equal(datosDe(await auditoriaCaja(Q.tOtro, { localId: Q.otro.id })).diferencias.length, 0);
+  const sin = datosDe(await auditoriaCaja(Q.tSinTes, { localId: Q.local.id, turnoId: Q.cajaA.id }));
+  assert.equal(sin.tesoreriaVisible, false);
+  assert.equal(sin.diferencias[0].tesoreria, null);
+  assert.equal(sin.lineaDeTiempo.filter((e) => e.tipo === TEA.VERIFICACION_TESORERIA).length, 0);
+  assert.equal(sin.resumen.sumaDiferenciasTesoreria, null);
+  assert.match(sin.nota, /tesoreria\.ver/);
+});
+
+test("consultar_auditoria_caja: no escribe nada — las tablas del ERP tienen las mismas filas antes y después", async () => {
+  const antes = await filasDelErp();
+  for (const args of [
+    { localId: Q.local.id },
+    { localId: Q.local.id, turnoId: Q.cajaA.id },
+    { localId: Q.local.id, turnoId: Q.cajaB.id, tipoEvento: TEA.RELEVO },
+    { localId: Q.local.id, soloConDiferencia: true, soloPosterioresAlCierre: true },
+  ]) {
+    datosDe(await auditoriaCaja(Q.t, args));
+  }
+  datosDe(await auditoriaCaja(Q.tSinTes, { localId: Q.local.id, turnoId: Q.cajaA.id }));
   assert.deepEqual(await filasDelErp(), antes);
 });
 }

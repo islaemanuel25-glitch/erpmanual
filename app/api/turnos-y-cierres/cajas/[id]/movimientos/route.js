@@ -24,7 +24,8 @@ export async function GET(req, { params }) {
       );
     }
     const { leida, localId } = acceso;
-    const movimientos = await leerMovimientosDeLaCaja(prisma, leida);    return NextResponse.json({
+    const movimientos = await leerMovimientosDeLaCaja(prisma, leida);
+    return NextResponse.json({
       ok: true,
       local: { id: localId, nombre: leida.caja.local?.nombre || "—" },
       caja: {
