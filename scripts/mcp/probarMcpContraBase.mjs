@@ -4577,6 +4577,12 @@ async function sembrarListas() {
   L.S1 = await producto("Chicle surtido menta lista");
   L.S2 = await producto("Chicle surtido frutilla lista");
   await db.codigoProveedorSurtido.create({ data: { grupoId: grupoA.id, proveedorId: L.prov.id, codigoInterno: normalizarCodigo("SKY1"), candidatos: [L.S1.id, L.S2.id] } });
+  // El vínculo que deja "Aplicar" cuando una lista vieja aplicó ese código a la
+  // menta (`vinculoAPersistirAlAplicar`): es por donde la carga por archivo lo
+  // ataba a la variedad antes del 2026-12-05.
+  await db.productoCodigoProveedor.create({
+    data: { grupoId: grupoA.id, productoBaseId: L.S1.id, proveedorId: L.prov.id, codigoInterno: normalizarCodigo("SKY1"), activo: true, origenAlta: "APLICACION_AUTOMATICA" },
+  });
   L.F = await producto("Fideo moño lista", { vinculo: "F100" });
   L.G = await producto("Galleta agua lista", { vinculo: "G100" });
   // Sin vínculo ni código de barras: pendiente hasta que el usuario lo resuelva.
@@ -4597,7 +4603,7 @@ const RENGLONES = () => [
   { codigoProveedor: L.codigoC.slice(-6), descripcion: "LATA X24 RARA", precio: 1000 }, // 4: terminación de un código de barras → pendiente
   { codigoProveedor: "D200", codigoBarra: L.barraD, descripcion: "DETERG LIM 750", precio: 1030 }, // 5: por barras exacto
   { codigoProveedor: "D201", codigoBarra: L.barraOtra, descripcion: "DETERG POMELO 750", precio: 1000 }, // 6: barras con un dígito distinto → pendiente
-  { codigoProveedor: "SKY1", descripcion: `Chicle surtido menta lista ${SUFIJO}`, precio: 900 }, // 7: surtido
+  { codigoProveedor: "SKY1", descripcion: `Chicle surtido menta lista ${SUFIJO}`, precio: 1040 }, // 7: surtido, dentro de la variación normal: atado a una variedad, "Aplicar" le escribiría el costo
   { codigoProveedor: "F100", descripcion: "FIDEO MOÑO 500", precio: 1300 }, // 8: +30 %, fuera de la variación normal
   { codigoProveedor: "G100", descripcion: "GALLETA AGUA", precio: 1000 }, // 9: igual
   { codigoProveedor: "H500", descripcion: "HARINA 0000 LEUD X1", precio: 1000 }, // 10: pendiente
@@ -4672,9 +4678,9 @@ test("procesar_lista_precios: la previsualización no cambia ningún costo ni pr
   // Renglones 5 y 6: el código de barras exacto vincula; con un dígito distinto, no.
   assert.equal(renglon(r, 5).producto?.productoId, L.D.id, JSON.stringify(renglon(r, 5)));
   assert.equal(renglon(r, 6).estado, "pendiente", JSON.stringify(renglon(r, 6)));
-  // Renglón 7: el surtido no entra a la conciliación ni se ata a una variedad.
-  assert.ok(!renglon(r, 7), "el surtido entró como fila de la lista");
-  assert.deepEqual(r.surtidos.map((s) => [s.renglon, s.variedades]), [[7, [L.S1.id, L.S2.id]]]);
+  // Renglón 7: el surtido queda como renglón sin vincular, sin atarse a una variedad.
+  assert.equal(renglon(r, 7).estado, "surtido", JSON.stringify(renglon(r, 7)));
+  assert.ok(!renglon(r, 7).producto);
   const filas = await db.importacionListaFila.findMany({ where: { importacionId: L.importacionId }, select: { productoBaseId: true, sugerenciaProductoBaseId: true } });
   assert.ok(filas.every((f) => ![L.S1.id, L.S2.id].includes(f.productoBaseId)), "una fila quedó atada a una variedad del surtido");
   // Renglón 8: fuera de la variación normal → se revisa en el módulo, no se aprueba.
@@ -4696,10 +4702,9 @@ test("procesar_lista_precios: la previsualización no cambia ningún costo ni pr
   assert.ok(r.resumen.paraAprobar >= 3, JSON.stringify(r.resumen));
 });
 
-test("procesar_lista_precios: la carga desde el ERP (subir el archivo en 'Importar lista') concilia igual que la lista del chat", async () => {
-  // El mismo papel en un CSV, sin el surtido: la carga por archivo no los separa.
-  const sinSurtido = RENGLONES().filter((x) => x.codigoProveedor !== "SKY1");
-  const csv = ["Codigo,Codigo de barras,Descripcion,Precio", ...sinSurtido.map((x) => [x.codigoProveedor, x.codigoBarra ?? "", x.descripcion, x.precio].join(","))].join("\n");
+test("procesar_lista_precios: la carga desde el ERP (subir el archivo en 'Importar lista') concilia igual que la lista del chat, surtido incluido", async () => {
+  // El mismo papel en un CSV, con el renglón del surtido.
+  const csv = ["Codigo,Codigo de barras,Descripcion,Precio", ...RENGLONES().map((x) => [x.codigoProveedor, x.codigoBarra ?? "", x.descripcion, x.precio].join(","))].join("\n");
   const subir = async () => {
     const form = new FormData();
     form.set("archivo", new File([csv], `lista-${SUFIJO}.csv`, { type: "text/csv" }));
@@ -4722,10 +4727,16 @@ test("procesar_lista_precios: la carga desde el ERP (subir el archivo en 'Import
   assert.equal(confirmada.status, 200, JSON.stringify(confirmada.datos));
   const subida = await subir();
   assert.equal(subida.status, 200, JSON.stringify(subida.datos).slice(0, 500));
-  const delArchivo = await filasDeLaImportacion(subida.datos.importacionId);
+  L.importacionArchivo = subida.datos.importacionId;
+  const delArchivo = await filasDeLaImportacion(L.importacionArchivo);
   const delChat = await filasDeLaImportacion(L.importacionId);
-  assert.equal(Object.keys(delArchivo).length, 9);
+  assert.equal(Object.keys(delArchivo).length, 10);
   assert.deepEqual(delArchivo, delChat);
+  // El surtido, en los dos: sin vincular, sin producto ni sugerencia, con motivo SURTIDO.
+  for (const importacionId of [L.importacionArchivo, L.importacionId]) {
+    const s = await db.importacionListaFila.findFirst({ where: { importacionId, codigoCrudo: "SKY1" } });
+    assert.deepEqual([s.estado, s.motivo, s.productoBaseId, s.sugerenciaProductoBaseId, s.seleccionada], ["NO_MACHEADO", "SURTIDO", null, null, false], `importación ${importacionId}`);
+  }
 });
 
 test("procesar_lista_precios: un pendiente resuelto por el usuario guarda el vínculo en el macheo único; un surtido no se vincula", async () => {
@@ -4738,7 +4749,9 @@ test("procesar_lista_precios: un pendiente resuelto por el usuario guarda el ví
   assert.equal(renglon(r, 10).producto?.productoId, L.H.id, JSON.stringify(renglon(r, 10)));
   const vinculo = await db.productoCodigoProveedor.findFirst({ where: { proveedorId: L.prov.id, codigoInterno: normalizarCodigo("H500"), activo: true } });
   assert.equal(vinculo?.productoBaseId, L.H.id, "el vínculo no quedó guardado");
-  assert.equal(await db.productoCodigoProveedor.count({ where: { proveedorId: L.prov.id, productoBaseId: { in: [L.S1.id, L.S2.id] } } }), 0, "se vinculó una variedad del surtido");
+  // Fuera del vínculo viejo SKY1 → S1 que se sembró, ninguno nuevo a una variedad.
+  const vinculosDelSurtido = await db.productoCodigoProveedor.findMany({ where: { proveedorId: L.prov.id, productoBaseId: { in: [L.S1.id, L.S2.id] } }, select: { productoBaseId: true, codigoInterno: true, origenAlta: true } });
+  assert.deepEqual(vinculosDelSurtido, [{ productoBaseId: L.S1.id, codigoInterno: normalizarCodigo("SKY1"), origenAlta: "APLICACION_AUTOMATICA" }], "se vinculó una variedad del surtido");
   // Y no cambió ningún costo.
   assert.deepEqual((await db.productoBase.findUnique({ where: { id: L.H.id } })).precio_costo.toString(), "1000");
 });
@@ -4823,5 +4836,19 @@ test("procesar_lista_precios: el vínculo resuelto se usa en la lista siguiente 
   assert.notEqual(Number(r.link.split("/").at(-1)), L.importacionId, "es otra lista");
   assert.equal(r.renglones[0].producto?.productoId, L.H.id, JSON.stringify(r.renglones[0]));
   assert.equal(r.renglones[0].estado, "para_aprobar");
+});
+
+test("procesar_lista_precios: aplicar la lista subida por archivo, con lo que el módulo deja tildado, no cambia el costo de ninguna variedad del surtido y aplica los códigos que no son surtido", async () => {
+  const costo = async (p) => Number((await db.productoBase.findUnique({ where: { id: p.id } })).precio_costo);
+  const variedadesAntes = [await costo(L.S1), await costo(L.S2)];
+  const apl = await comoLaCaja(rutasListas.aplicar.POST, `/api/proveedores/listas/${L.importacionArchivo}/aplicar`, L.cLocal, {
+    metodo: "POST", cuerpo: { modoPrecioVenta: MODO_PRECIO_VENTA_DEFAULT }, params: { id: String(L.importacionArchivo) },
+  });
+  assert.equal(apl.status, 200, JSON.stringify(apl.datos).slice(0, 500));
+  assert.deepEqual([await costo(L.S1), await costo(L.S2)], variedadesAntes, "el surtido cambió el costo de una variedad");
+  const surtido = await db.importacionListaFila.findFirst({ where: { importacionId: L.importacionArchivo, codigoCrudo: "SKY1" } });
+  assert.ok(!apl.datos.detalle.some((d) => d.filaId === surtido.id), "Aplicar tocó el renglón del surtido");
+  // Lo que no es surtido aplica como siempre: B por terminación y D por código de barras.
+  assert.deepEqual([await costo(L.B), await costo(L.D)], [1020, 1030]);
 });
 }

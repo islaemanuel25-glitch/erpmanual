@@ -10,15 +10,16 @@
 // la configuración del proveedor y una importación CONCILIADA. Nada de costos.
 //
 // Igual que `importar`: mismo permiso, mismo proveedor visible y editable,
-// misma ubicación. Las diferencias son tres y salen de que no hay archivo:
+// misma ubicación. Las diferencias son dos y salen de que no hay archivo:
 //
 //   · la identidad es el contenido (`hashDeLaListaDelChat`), y la misma lista
 //     mandada de nuevo con una importación abierta NO es un error: se devuelve
 //     la abierta (`reusada`), que es la que la herramienta vuelve a mostrar
 //     con los vínculos que se hayan resuelto en el medio;
-//   · la columna de precio no se elige: la IA leyó UN precio por renglón;
-//   · los renglones que nombran un surtido del proveedor no se concilian
-//     (`separarSurtidos`): vuelven aparte, sin atarse a ninguna variedad.
+//   · la columna de precio no se elige: la IA leyó UN precio por renglón.
+//
+// Los renglones que nombran un surtido del proveedor los trata el motor, igual
+// que en un archivo: quedan sin vincular, con motivo SURTIDO (`conciliarLista`).
 
 import { NextResponse } from "next/server";
 
@@ -33,7 +34,6 @@ import {
   hashDeLaListaDelChat,
   leerListaDelChat,
   nombreDeLaListaDelChat,
-  separarSurtidos,
 } from "@/lib/proveedores/listas/listaDelChat";
 
 const no = (status, error, extra = {}) => NextResponse.json({ ok: false, error, ...extra }, { status });
@@ -76,14 +76,11 @@ export async function POST(req) {
     // del lector genérico, que no supone columnas propias de un proveedor.
     const reg = resolverParserPorId(PARSER_LISTA.GENERICO);
 
-    const surtidosDelProveedor = await prisma.codigoProveedorSurtido.findMany({
-      where: { grupoId, proveedorId },
-      select: { id: true, codigoInterno: true, descripcionNormalizada: true, candidatos: true },
-    });
-    const { paraConciliar, surtidos } = separarSurtidos(renglones, surtidosDelProveedor);
-    const lectura = leerListaDelChat(paraConciliar);
+    // Los surtidos del proveedor NO se separan acá: los trata
+    // `procesarListaLeida`, igual que en un archivo.
+    const lectura = leerListaDelChat(renglones);
     const filas = [...lectura.renglonDeLaFila].map(([filaExcel, renglon]) => ({ filaExcel, renglon }));
-    const delChat = { filas, descartadas: lectura.descartadas, surtidos };
+    const delChat = { filas, descartadas: lectura.descartadas };
 
     const archivoHash = hashDeLaListaDelChat({ fecha, renglones });
     const previa = await importacionAbiertaDelArchivo(prisma, { grupoId, proveedorId, archivoHash });
