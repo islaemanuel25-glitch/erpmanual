@@ -4663,8 +4663,13 @@ model AuditoriaBitacora {
   // ERP, a nombre del usuario conectado. null = la pantalla del ERP (o una fila
   // de antes del 2026-12-04).
   origen        String?
+  // La fila de la operación que agrupa a ésta (2026-12-05): un masivo de
+  // precios o costos deja UNA fila con el resumen, y la fila de sus efectos
+  // sobre los productos (la del interceptor) apunta a ella. null = suelta.
+  operacionId   Int?
 
   @@index([createdAt])
+  @@index([operacionId])
   @@index([localId])
   @@index([usuarioId])
   @@index([operadorId])

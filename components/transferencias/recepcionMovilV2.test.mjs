@@ -747,7 +747,11 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // Sube a 122 el 2026-12-05: `20261205004808_venta_en_espera_version`, una
   // columna con default en `VentaEnEspera` para editarla desde el chat. La
   // recepción no la lee.
-  assert.equal(migraciones.length, 122,"aparecio una migracion que nadie declaro aca");
+  // Sube a 123 el 2026-12-05: `20261205180000_bitacora_operacion`, una columna
+  // nula y su índice en `AuditoriaBitacora` (a qué operación masiva pertenece
+  // una fila). No toca transferencias.
+  assert.equal(migraciones.length, 123,"aparecio una migracion que nadie declaro aca");
+  assert.ok(migraciones.includes("20261205180000_bitacora_operacion"));
   assert.ok(migraciones.includes("20261205004808_venta_en_espera_version"));
   assert.ok(migraciones.includes("20261204221630_venta_en_espera"));
   assert.ok(migraciones.includes("20261204160000_pedido_desde_el_chat"));
