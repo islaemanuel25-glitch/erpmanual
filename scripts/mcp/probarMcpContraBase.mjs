@@ -83,6 +83,7 @@ async function sembrar() {
   for (const prefijo of [
     "Depósito Frío", "Local espera", "Local espera vacío", "Local de la venta interna", "Local control", "Depósito control",
     "Local gasto", "Local gasto otro", "Depósito gasto",
+    "Local pago", "Local pago otro", "Depósito pago",
   ]) {
     await apagarLocalesDeCorridasViejas(prefijo);
   }
@@ -815,14 +816,14 @@ const DE_ESCRITURA = [
   "actualizar_costos_masivo", "actualizar_precios_masivo", "cambiar_costo", "cambiar_precio_venta",
   "crear_pedido_proveedor", "crear_producto", "editar_producto", "preparar_recepcion_factura",
   "dividir_renglon_recepcion", "deshacer_division_renglon", "armar_pedido_deposito", "preparar_pedido_deposito",
-  "armar_carrito_pos", "editar_venta_en_espera", "contar_stock", "registrar_gasto",
+  "armar_carrito_pos", "editar_venta_en_espera", "contar_stock", "registrar_gasto", "registrar_pago_proveedor",
 ];
 
-test("tools/list con un token de escritura: las doce de lectura y las dieciséis de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las doce de lectura y las diecisiete de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
-  // Dieciséis de escritura: contar_stock y registrar_gasto entraron el 2026-12-05.
-  assert.equal(tools.length, 28);
+  // Diecisiete de escritura: contar_stock, registrar_gasto y registrar_pago_proveedor entraron el 2026-12-05.
+  assert.equal(tools.length, 29);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -4197,3 +4198,301 @@ test("registrar_gasto: el gasto queda en la Bitácora con origen MCP, en criollo
     { label: "Pago", antes: null, despues: `700 · efectivo · Caja #${G.turno.id}` },
   ]);
 });
+
+// ── REGISTRAR PAGOS A PROVEEDORES (registrar_pago_proveedor) ──────────────
+//
+// Un local con su caja abierta, otro local y un depósito, de esta corrida. La
+// deuda nace como en el ERP: una compra RECIBIDA y su cuenta por
+// `crearCuentaPorPagarDesdeCompra`, la puerta que usa el cierre de la
+// recepción (el mismo armado que `scripts/pruebas-db/finanzas.mjs`). El rol
+// tiene los dos permisos de "Registrar pago": ningún rol del seed los tiene.
+
+const rutasPagos = {
+  pagar: await import("@/app/api/finanzas/pagos-proveedores/[cuentaId]/pagos/route.js"),
+};
+const { crearCuentaPorPagarDesdeCompra } = await import("@/lib/finanzas/pagosProveedoresServer.js");
+const { cuerpoDelPagoProveedor, estadoDeCuenta, ERROR_MONTO_MAYOR_AL_SALDO } = await import("@/lib/finanzas/pagosProveedores.js");
+
+// En su propio bloque: `P` ya es de la sección de pedidos, y acá es otra cosa.
+{
+const P = {};
+
+async function sembrarPagos() {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  const local = async (nombre, extra = {}) => db.local.create({ data: { nombre: `${nombre} ${SUFIJO}`, tipo: "local", activo: true, ...extra } });
+  P.local = await local("Local pago");
+  P.otro = await local("Local pago otro");
+  P.dep = await local("Depósito pago", { tipo: "deposito", es_deposito: true });
+  await db.grupoLocal.createMany({ data: [P.local, P.otro].map((l) => ({ grupoId: grupoA.id, localId: l.id })) });
+  await db.grupoDeposito.create({ data: { grupoId: grupoA.id, localId: P.dep.id } });
+
+  const rol = await db.rol.create({ data: { nombre: `MCP pagos ${SUFIJO}`, permisos: ["finanzas.ver", "finanzas.pagos_proveedores.registrar"] } });
+  const hash = await bcrypt.hash(CLAVE, 4);
+  const usuario = (nombre, localId) =>
+    db.usuario.create({ data: { nombre, email: `${nombre}.${SUFIJO}@prueba.invalid`, passwordHash: hash, rolId: rol.id, localId, activo: true } });
+  P.uLocal = await usuario("pagos-local", P.local.id);
+  P.uOtro = await usuario("pagos-otro", P.otro.id);
+  P.uDep = await usuario("pagos-deposito", P.dep.id);
+
+  const proveedor = (nombre) => db.proveedor.create({ data: { nombre: `${nombre} ${SUFIJO}` } });
+  P.bebidas = await proveedor("Acme pago Bebidas");
+  P.lacteos = await proveedor("Acme pago Lácteos");
+  P.limpieza = await proveedor("Limpieza pago");
+
+  const deuda = async (prov, localGastoId, total, { vence = null, factura = null } = {}) => {
+    const pedido = await db.pedidoProveedor.create({
+      data: { grupoId: grupoA.id, depositoId: P.dep.id, proveedorId: prov.id, estado: "RECIBIDO", nroFactura: factura },
+    });
+    const { cuenta } = await db.$transaction((tx) =>
+      crearCuentaPorPagarDesdeCompra(tx, { pedidoProveedorId: pedido.id, localGastoId, total, vencimientoProveedor: vence, usuarioId: P.uLocal.id })
+    );
+    return cuenta;
+  };
+  // Bebidas en el local: vencida, por vencer y sin vencimiento (el orden de Pendientes).
+  P.c1 = await deuda(P.bebidas, P.local.id, 10000, { vence: "2026-11-01", factura: "0001-00000101" });
+  P.c2 = await deuda(P.bebidas, P.local.id, 5000, { vence: "2026-12-31", factura: "0001-00000102" });
+  P.c3 = await deuda(P.bebidas, P.local.id, 3000, { factura: "0001-00000103" });
+  P.c4 = await deuda(P.lacteos, P.local.id, 2000, { factura: "0002-00000201" });
+  // Gemelas: una la paga el chat, la otra "Registrar pago" de la pantalla.
+  P.c5 = await deuda(P.limpieza, P.local.id, 8000, { factura: "0003-00000301" });
+  P.c6 = await deuda(P.limpieza, P.local.id, 8000, { factura: "0003-00000302" });
+  // La misma empresa le vende al otro local: esa deuda es del otro.
+  P.c7 = await deuda(P.bebidas, P.otro.id, 4000, { factura: "0001-00000701" });
+
+  P.op = await crearOperadorDeCaja(db, { localId: P.local.id, nombre: `Caja pago ${SUFIJO}` });
+  P.turno = await abrirTurnoDePrueba(db, { localId: P.local.id, vendedorId: P.uLocal.id, operadorId: P.op.id });
+
+  P.eLocal = await conectar(P.uLocal, { escritura: true });
+  P.eOtro = await conectar(P.uOtro, { escritura: true });
+  P.eDep = await conectar(P.uDep, { escritura: true });
+  P.cLocal = await entrar(P.uLocal);
+}
+
+const registrarPago = (t, args) => herramienta(t, "registrar_pago_proveedor", args);
+const esperadoDeLaCajaP = async () => (await calcularEsperadoDeTurno(await db.turno.findUnique({ where: { id: P.turno.id }, select: { id: true, montoInicial: true } }), db)).efectivoEsperado;
+const saldoDe = async (c) => estadoDeCuenta(await db.cuentaPorPagarProveedor.findUnique({ where: { id: c.id }, select: { total: true, pagos: { select: { monto: true } } } })).saldo;
+const pagarEnLaPantalla = (c, form, clave) =>
+  comoLaCaja(rutasPagos.pagar.POST, `/api/finanzas/pagos-proveedores/${c.id}/pagos`, P.cLocal, { metodo: "POST", cuerpo: cuerpoDelPagoProveedor(form, clave), params: { cuentaId: String(c.id) } });
+
+/** Los pagos de una cuenta como quedan en la base, con su retiro de caja. Sin ids, horas ni el texto del retiro. */
+async function fotoDeLosPagos(c) {
+  const pagos = await db.pagoProveedor.findMany({ where: { cuentaId: c.id }, orderBy: { id: "asc" }, include: { cajaMovimiento: true } });
+  return {
+    saldo: await saldoDe(c),
+    pagos: pagos.map((p) => ({
+      pago: [Number(p.monto), p.medio, p.localOrigenId, p.usuarioId, p.turnoId, p.nota],
+      retiro: p.cajaMovimiento ? [p.cajaMovimiento.turnoId, p.cajaMovimiento.usuarioId, p.cajaMovimiento.tipo, Number(p.cajaMovimiento.monto), p.cajaMovimiento.tipoEgreso] : null,
+    })),
+  };
+}
+
+const DOS_PAGOS = () => ({
+  localId: P.local.id,
+  pagos: [
+    { proveedor: `Acme pago Bebidas ${SUFIJO}`, importe: 12000, formaPago: "transferencia" },
+    { proveedor: "limpieza pago", importe: 3000, formaPago: "efectivo", comprobantes: ["3-302"], detalle: "op 55" },
+  ],
+});
+
+test("registrar_pago_proveedor: previsualizar no escribe nada — a qué cuentas se imputa (orden de Pendientes), cómo queda el saldo con el proveedor y la caja", async () => {
+  await sembrarPagos();
+  const ahora = await esperadoDeLaCajaP();
+  const antes = await filasDelErp();
+  const p = datosDe(await registrarPago(P.eLocal.tokens.access_token, DOS_PAGOS()));
+  assert.deepEqual(await filasDelErp(), antes, "la previsualización escribió en el ERP");
+
+  assert.equal(p.previsualizacion, true);
+  assert.equal(p.ubicacion, P.local.nombre);
+  assert.ok(p.confirmacionId);
+  assert.deepEqual([p.paraRegistrar, p.pendientes], [2, 0]);
+  const [beb, lim] = p.pagos;
+  assert.deepEqual([beb.estado, beb.proveedor.proveedorId, beb.fecha, beb.formaPago], ["listo", P.bebidas.id, hoyArgentinaISO(), "transferencia"]);
+  // La vencida primero, después la que vence; la sin vencimiento no se toca.
+  assert.deepEqual(beb.imputaciones.map((i) => [i.cuentaId, i.saldo, i.paga, i.saldoQueda, i.quedaPagada]), [
+    [P.c1.id, 10000, 10000, 0, true],
+    [P.c2.id, 5000, 2000, 3000, false],
+  ]);
+  assert.deepEqual(beb.saldoConElProveedor, { antes: 18000, despues: 6000 });
+  assert.match(beb.dondeImpacta, /transferencia: no toca ninguna caja/);
+  assert.deepEqual(lim.imputaciones.map((i) => [i.cuentaId, i.paga, i.saldoQueda]), [[P.c6.id, 3000, 5000]]);
+  assert.deepEqual(lim.saldoConElProveedor, { antes: 16000, despues: 13000 });
+  assert.match(lim.dondeImpacta, new RegExp(`Caja #${P.turno.id}`));
+  assert.deepEqual(p.efectivoDeLasCajas.map((c) => [c.turnoId, c.efectivoEsperadoAhora, c.saleEnEsteRegistro, c.efectivoEsperadoDespues]), [
+    [P.turno.id, ahora, 3000, ahora - 3000],
+  ]);
+  // La deuda de Bebidas con el otro local no entra en el saldo de éste.
+  assert.ok(!beb.imputaciones.some((i) => i.cuentaId === P.c7.id));
+  P.primera = p;
+});
+
+test("registrar_pago_proveedor: confirmar registra por la ruta de la pantalla — mismas filas, misma imputación y el mismo retiro de caja que 'Registrar pago'; reenviar no registra dos veces", async () => {
+  const t = P.eLocal.tokens.access_token;
+  const otro = DOS_PAGOS();
+  otro.pagos[0].importe = 12500;
+  const cambiado = await registrarPago(t, { ...otro, confirmacionId: P.primera.confirmacionId });
+  assert.equal(cambiado.isError, true);
+  assert.match(cambiado.content[0].text, /cambiaron/);
+  assert.equal(await db.pagoProveedor.count({ where: { cuentaId: { in: [P.c1.id, P.c2.id, P.c6.id] } } }), 0);
+
+  const p = datosDe(await registrarPago(t, DOS_PAGOS()));
+  const r = datosDe(await registrarPago(t, { ...DOS_PAGOS(), confirmacionId: p.confirmacionId }));
+  assert.equal(r.aplicado, true);
+  assert.equal(r.link, `${ORIGEN}/modulos/finanzas/pagos-proveedores`);
+  const [beb, lim] = r.pagos;
+  assert.equal(beb.registrado, true);
+  assert.deepEqual(beb.imputaciones.map((i) => [i.cuentaId, i.pagado, i.saldoQueda, i.estado]), [
+    [P.c1.id, 10000, 0, "Pagada"],
+    [P.c2.id, 2000, 3000, "Parcial"],
+  ]);
+  assert.ok(beb.imputaciones.every((i) => Number.isInteger(i.numero) && i.link === `${ORIGEN}/modulos/finanzas/pagos-proveedores/${i.cuentaId}`));
+  assert.equal(beb.saldoConElProveedor, 6000);
+  assert.equal(lim.saldoConElProveedor, 13000);
+  assert.match(lim.impacto, new RegExp(`Caja #${P.turno.id}`));
+  assert.deepEqual([await saldoDe(P.c1), await saldoDe(P.c2), await saldoDe(P.c3), await saldoDe(P.c7)], [0, 3000, 3000, 4000]);
+  assert.equal(await esperadoDeLaCajaP(), p.efectivoDeLasCajas[0].efectivoEsperadoDespues);
+
+  // El gemelo: la otra cuenta de Limpieza, pagada en "Registrar pago" con lo mismo.
+  const pantalla = await pagarEnLaPantalla(P.c5, { monto: "3000", medio: "EFECTIVO", turnoId: String(P.turno.id), fecha: hoyArgentinaISO(), nota: "op 55" }, `pantalla-${SUFIJO}`);
+  assert.equal(pantalla.status, 200, JSON.stringify(pantalla.datos));
+  assert.deepEqual(await fotoDeLosPagos(P.c6), await fotoDeLosPagos(P.c5));
+  assert.deepEqual((await fotoDeLosPagos(P.c6)).pagos, [
+    { pago: [3000, "EFECTIVO", P.local.id, P.uLocal.id, P.turno.id, "op 55"], retiro: [P.turno.id, P.uLocal.id, "RETIRO", 3000, "PROVEEDOR"] },
+  ]);
+  assert.deepEqual((await fotoDeLosPagos(P.c1)).pagos, [{ pago: [10000, "TRANSFERENCIA", P.local.id, P.uLocal.id, null, null], retiro: null }]);
+
+  const antes = await filasDelErp();
+  const otraVez = await registrarPago(t, { ...DOS_PAGOS(), confirmacionId: p.confirmacionId });
+  assert.equal(otraVez.isError, true);
+  assert.match(otraVez.content[0].text, /ya se usó/);
+  assert.deepEqual(await filasDelErp(), antes);
+});
+
+test("registrar_pago_proveedor: pago parcial, e imputación a los comprobantes indicados aunque haya otros antes en la lista", async () => {
+  const t = P.eLocal.tokens.access_token;
+  const args = {
+    localId: P.local.id,
+    pagos: [
+      { proveedor: "lácteos", importe: 500, formaPago: "otro", fecha: "2026-12-01" },
+      { proveedor: `Acme pago Bebidas ${SUFIJO}`, importe: 1000, formaPago: "mercado_pago", comprobantes: ["103"] },
+    ],
+  };
+  const p = datosDe(await registrarPago(t, args));
+  assert.deepEqual(p.pagos.map((x) => x.imputaciones.map((i) => [i.cuentaId, i.paga, i.saldoQueda])), [[[P.c4.id, 500, 1500]], [[P.c3.id, 1000, 2000]]]);
+  const r = datosDe(await registrarPago(t, { ...args, confirmacionId: p.confirmacionId }));
+  assert.ok(r.pagos.every((x) => x.registrado));
+  // La de la factura 103, no la 102 que la pantalla lista antes.
+  assert.deepEqual([await saldoDe(P.c4), await saldoDe(P.c3), await saldoDe(P.c2)], [1500, 2000, 3000]);
+  const [pago] = await db.pagoProveedor.findMany({ where: { cuentaId: P.c4.id } });
+  assert.deepEqual([pago.medio, pago.fecha.toISOString().slice(0, 10)], ["OTRO", "2026-12-01"]);
+});
+
+test("registrar_pago_proveedor: un importe mayor a la deuda se rechaza como en la pantalla, y no se registra nada", async () => {
+  const antes = await filasDelErp();
+  const p = datosDe(await registrarPago(P.eLocal.tokens.access_token, { localId: P.local.id, pagos: [{ proveedor: "lácteos", importe: 1500.01, formaPago: "transferencia" }] }));
+  assert.equal(p.confirmacionId, undefined);
+  assert.equal(p.pagos[0].estado, "pendiente");
+  assert.ok(p.pagos[0].motivo.startsWith(ERROR_MONTO_MAYOR_AL_SALDO), p.pagos[0].motivo);
+  assert.match(p.pagos[0].motivo, /\(1500\).*saldo a favor/);
+  assert.deepEqual(await filasDelErp(), antes);
+  // La pantalla, con lo mismo sobre esa cuenta: el mismo rechazo, y tampoco escribe.
+  const pantalla = await pagarEnLaPantalla(P.c4, { monto: "1500,01", medio: "TRANSFERENCIA", turnoId: "", fecha: hoyArgentinaISO(), nota: "" }, `pantalla-de-mas-${SUFIJO}`);
+  assert.equal(pantalla.status, 400);
+  assert.equal(pantalla.datos.error, ERROR_MONTO_MAYOR_AL_SALDO);
+  assert.deepEqual(await filasDelErp(), antes);
+});
+
+test("registrar_pago_proveedor: un local no paga en otro ni en el depósito, y el depósito ve las deudas de los locales pero no las paga — sin escribir nada", async () => {
+  const antes = await filasDelErp();
+  const pago = (localId) => ({ localId, pagos: [{ proveedor: `Acme pago Bebidas ${SUFIJO}`, importe: 100, formaPago: "transferencia" }] });
+  for (const [quien, localId] of [
+    [P.eLocal, P.otro.id],
+    [P.eLocal, P.dep.id],
+    [P.eOtro, P.local.id],
+    [P.eDep, P.local.id],
+  ]) {
+    const r = await registrarPago(quien.tokens.access_token, pago(localId));
+    assert.equal(r.isError, true, `pagó en ${localId}`);
+    assert.match(r.content[0].text, /No podés elegir un local distinto al asignado/);
+  }
+  // En su propia ubicación, el depósito no encuentra la deuda de los locales.
+  const dep = datosDe(await registrarPago(P.eDep.tokens.access_token, pago(P.dep.id)));
+  assert.match(dep.pagos[0].motivo, /No hay un proveedor .* con cuentas en Depósito pago/);
+  // Y el otro local paga SU cuenta de Bebidas, no la de éste.
+  const otro = datosDe(await registrarPago(P.eOtro.tokens.access_token, pago(P.otro.id)));
+  assert.deepEqual(otro.pagos[0].imputaciones.map((i) => i.cuentaId), [P.c7.id]);
+  assert.deepEqual(await filasDelErp(), antes);
+});
+
+test("registrar_pago_proveedor: un proveedor ambiguo vuelve con candidatos y no se elige ninguno", async () => {
+  const antes = await filasDelErp();
+  const p = datosDe(await registrarPago(P.eLocal.tokens.access_token, { localId: P.local.id, pagos: [{ proveedor: "acme pago", importe: 100, formaPago: "transferencia" }] }));
+  assert.equal(p.confirmacionId, undefined);
+  assert.match(p.pagos[0].motivo, /coincide con 2 proveedores/);
+  assert.deepEqual(p.pagos[0].candidatos.map((c) => c.proveedorId).sort(), [P.bebidas.id, P.lacteos.id].sort());
+  assert.deepEqual(await filasDelErp(), antes);
+});
+
+test("registrar_pago_proveedor: si falta un dato o es ambiguo (dos cajas abiertas para efectivo) no se registra y dice cuál; se confirman solo los completos", async () => {
+  const t = P.eLocal.tokens.access_token;
+  const op2 = await crearOperadorDeCaja(db, { localId: P.local.id, nombre: `Caja pago 2 ${SUFIJO}` });
+  const turno2 = await abrirTurnoDePrueba(db, { localId: P.local.id, vendedorId: P.uLocal.id, operadorId: op2.id });
+  const args = {
+    localId: P.local.id,
+    pagos: [
+      { proveedor: "lácteos", importe: 100 },
+      { proveedor: "lácteos", formaPago: "otro" },
+      { proveedor: "lácteos", importe: 100, formaPago: "efectivo" },
+      { proveedor: "lácteos", importe: 200, formaPago: "transferencia" },
+    ],
+  };
+  const p = datosDe(await registrarPago(t, args));
+  assert.deepEqual(p.pagos.map((x) => x.estado), ["pendiente", "pendiente", "pendiente", "listo"]);
+  assert.match(p.pagos[0].motivo, /forma de pago/);
+  assert.match(p.pagos[1].motivo, /importe/);
+  assert.match(p.pagos[2].motivo, /2 cajas abiertas/);
+  assert.deepEqual(p.pagos[2].candidatos.map((c) => c.turnoId).sort(), [P.turno.id, turno2.id].sort());
+  const r = datosDe(await registrarPago(t, { ...args, confirmacionId: p.confirmacionId }));
+  assert.equal(r.pagos.length, 1);
+  assert.equal(r.pendientes, 3);
+  assert.equal(await saldoDe(P.c4), 1300);
+  assert.equal(await db.pagoProveedor.count({ where: { cuentaId: P.c4.id, medio: "EFECTIVO" } }), 0);
+  await db.turno.update({ where: { id: turno2.id }, data: { cierre: new Date() } });
+});
+
+test("registrar_pago_proveedor: una confirmación vencida no registra", async () => {
+  const t = P.eLocal.tokens.access_token;
+  const args = { localId: P.local.id, pagos: [{ proveedor: "lácteos", importe: 50, formaPago: "otro" }] };
+  const p = datosDe(await registrarPago(t, args));
+  const { hashear } = await import("@/lib/mcp/oauth.js");
+  await db.mcpConfirmacion.update({ where: { idHash: hashear(p.confirmacionId) }, data: { venceEn: new Date(Date.now() - 1000) } });
+  const antes = await filasDelErp();
+  const r = await registrarPago(t, { ...args, confirmacionId: p.confirmacionId });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /venció/);
+  assert.deepEqual(await filasDelErp(), antes);
+});
+
+test("registrar_pago_proveedor: el pago queda en la Bitácora con origen MCP, en criollo (proveedor, compra y factura, importe, medio y caja)", async () => {
+  const { conAuditoriaPropia, getStore } = await import("@/lib/auditoria/contexto.js");
+  const { flushAuditoria } = await import("@/lib/auditoria/interceptor.js");
+  let g;
+  await conAuditoriaPropia(
+    async () => {
+      g = await pagarEnLaPantalla(P.c5, { monto: "250", medio: "EFECTIVO", turnoId: String(P.turno.id), fecha: null, nota: "op 77" }, `bitacora-${SUFIJO}`);
+      await flushAuditoria(db, getStore());
+    },
+    { origen: "MCP" }
+  );
+  assert.equal(g.status, 200, JSON.stringify(g.datos));
+  const fila = await db.auditoriaBitacora.findFirst({ where: { entidad: "Pago a proveedor", entidadId: String(g.datos.pago.id) }, orderBy: { id: "desc" } });
+  assert.ok(fila, "el pago no quedó en la Bitácora");
+  assert.deepEqual([fila.origen, fila.usuarioId, fila.accion], ["MCP", P.uLocal.id, "pago_proveedor.registrar"]);
+  assert.deepEqual(fila.cambios[0].campos, [
+    { label: "Proveedor", antes: null, despues: P.limpieza.nombre },
+    { label: "Compra", antes: null, despues: `#${P.c5.pedidoProveedorId} · factura 0003-00000301` },
+    { label: "Importe", antes: null, despues: "250" },
+    { label: "Medio", antes: null, despues: `efectivo · Caja #${P.turno.id}` },
+    { label: "Nota", antes: null, despues: "op 77" },
+  ]);
+});
+}

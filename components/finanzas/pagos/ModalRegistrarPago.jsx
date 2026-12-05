@@ -28,6 +28,7 @@ import { formatearMoneda } from "@/lib/moneda";
 import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import {
   MEDIO_PAGO_PROVEEDOR,
+  cuerpoDelPagoProveedor,
   medioTocaLaCaja,
   nuevaClaveDePago,
 } from "@/lib/finanzas/pagosProveedores";
@@ -98,16 +99,10 @@ export default function ModalRegistrarPago({
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          // Tal cual se escribió: "185.300,50" lo interpreta `leerImporte` en
-          // el servidor, que es donde vive la regla.
-          monto,
-          medio,
-          turnoId: efectivo && turnoId ? Number(turnoId) : null,
-          fecha: efectivo ? null : fecha,
-          nota,
-          idempotencyKey: claveRef.current,
-        }),
+        // Tal cual se escribió: "185.300,50" lo interpreta `leerImporte` en
+        // el servidor, que es donde vive la regla. El cuerpo lo arma
+        // `cuerpoDelPagoProveedor`, el mismo que usa el MCP (`registrar_pago_proveedor`).
+        body: JSON.stringify(cuerpoDelPagoProveedor({ monto, medio, turnoId, fecha, nota }, claveRef.current)),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !j.ok) throw new Error(j?.error || "No se pudo registrar el pago.");
