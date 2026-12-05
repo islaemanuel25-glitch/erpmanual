@@ -80,7 +80,10 @@ async function sembrar() {
   // Con 30 "Depósito Frío <sufijo>" acumulados, "Local 1" quedó en el puesto
   // 31 y las dos pruebas "sin local" dieron rojo sin que el ERP cambiara
   // (2026-12-04).
-  for (const prefijo of ["Depósito Frío", "Local espera", "Local espera vacío", "Local de la venta interna", "Local control", "Depósito control"]) {
+  for (const prefijo of [
+    "Depósito Frío", "Local espera", "Local espera vacío", "Local de la venta interna", "Local control", "Depósito control",
+    "Local gasto", "Local gasto otro", "Depósito gasto",
+  ]) {
     await apagarLocalesDeCorridasViejas(prefijo);
   }
   const dep = await db.local.findFirstOrThrow({ where: { nombre: "Depósito Central" } });
@@ -812,14 +815,14 @@ const DE_ESCRITURA = [
   "actualizar_costos_masivo", "actualizar_precios_masivo", "cambiar_costo", "cambiar_precio_venta",
   "crear_pedido_proveedor", "crear_producto", "editar_producto", "preparar_recepcion_factura",
   "dividir_renglon_recepcion", "deshacer_division_renglon", "armar_pedido_deposito", "preparar_pedido_deposito",
-  "armar_carrito_pos", "editar_venta_en_espera", "contar_stock",
+  "armar_carrito_pos", "editar_venta_en_espera", "contar_stock", "registrar_gasto",
 ];
 
-test("tools/list con un token de escritura: las doce de lectura y las quince de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las doce de lectura y las dieciséis de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
-  // Quince de escritura: contar_stock entró el 2026-12-05.
-  assert.equal(tools.length, 27);
+  // Dieciséis de escritura: contar_stock y registrar_gasto entraron el 2026-12-05.
+  assert.equal(tools.length, 28);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -3921,5 +3924,276 @@ test("contar_stock: el conteo queda en la Bitácora con origen MCP, en criollo (
     { label: "Producto", antes: null, despues: K.alfajorBlanco.nombre },
     { label: "Stock", antes: "6", despues: "4" },
     { label: "Diferencia", antes: null, despues: "-2" },
+  ]);
+});
+
+// ── REGISTRAR GASTOS EN FINANZAS (registrar_gasto) ────────────────────────
+//
+// Un local con su caja abierta, otro local y un depósito, todos de esta
+// corrida, y un rol con los dos permisos que pide "Nuevo gasto"
+// (`finanzas.ver` y `finanzas.gastos.registrar`): ningún rol del seed los
+// tiene. Cada usuario opera SU ubicación, como en la pantalla.
+
+const rutasGastos = {
+  lista: await import("@/app/api/finanzas/gastos/route.js"),
+};
+const { cuerpoDelNuevoGasto: cuerpoDeLaPantalla, PAGO_AL_CREAR } = await import("@/lib/finanzas/nuevoGasto.js");
+const { calcularEsperadoDeTurno } = await import("@/lib/caja/arqueoServer.js");
+const { hoyArgentinaISO } = await import("@/lib/fechas/rangoArgentina.js");
+
+const G = {};
+
+async function sembrarGastos() {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  const local = async (nombre, extra = {}) => db.local.create({ data: { nombre: `${nombre} ${SUFIJO}`, tipo: "local", activo: true, ...extra } });
+  G.local = await local("Local gasto");
+  G.otro = await local("Local gasto otro");
+  G.dep = await local("Depósito gasto", { tipo: "deposito", es_deposito: true });
+  await db.grupoLocal.createMany({ data: [G.local, G.otro].map((l) => ({ grupoId: grupoA.id, localId: l.id })) });
+  await db.grupoDeposito.create({ data: { grupoId: grupoA.id, localId: G.dep.id } });
+
+  const rol = await db.rol.create({ data: { nombre: `MCP gastos ${SUFIJO}`, permisos: ["finanzas.ver", "finanzas.gastos.registrar"] } });
+  const hash = await bcrypt.hash(CLAVE, 4);
+  const usuario = (nombre, localId) =>
+    db.usuario.create({ data: { nombre, email: `${nombre}.${SUFIJO}@prueba.invalid`, passwordHash: hash, rolId: rol.id, localId, activo: true } });
+  G.uLocal = await usuario("gastos-local", G.local.id);
+  G.uOtro = await usuario("gastos-otro", G.otro.id);
+  G.uDep = await usuario("gastos-deposito", G.dep.id);
+
+  G.op = await crearOperadorDeCaja(db, { localId: G.local.id, nombre: `Caja gasto ${SUFIJO}` });
+  G.turno = await abrirTurnoDePrueba(db, { localId: G.local.id, vendedorId: G.uLocal.id, operadorId: G.op.id });
+
+  G.eLocal = await conectar(G.uLocal, { escritura: true });
+  G.eOtro = await conectar(G.uOtro, { escritura: true });
+  G.eDep = await conectar(G.uDep, { escritura: true });
+  G.cLocal = await entrar(G.uLocal);
+  G.categorias = await db.categoriaGasto.findMany({ select: { id: true, nombre: true } });
+  G.cat = (nombre) => G.categorias.find((c) => c.nombre === nombre).id;
+}
+
+const registrarGasto = (t, args) => herramienta(t, "registrar_gasto", args);
+const esperadoDeLaCaja = async () => (await calcularEsperadoDeTurno(await db.turno.findUnique({ where: { id: G.turno.id }, select: { id: true, montoInicial: true } }), db)).efectivoEsperado;
+const gastosDe = (localId) => db.gasto.count({ where: { localId } });
+
+/** Un gasto como queda en la base: la fila, su pago y el retiro de la caja. Sin ids ni horas. */
+async function fotoDelGasto(id) {
+  const g = await db.gasto.findUnique({ where: { id }, include: { pagos: { include: { cajaMovimiento: true } } } });
+  return {
+    gasto: [g.grupoId, g.localId, g.categoriaId, g.concepto, Number(g.total), g.fecha.toISOString().slice(0, 10), g.beneficiario, g.comprobanteNumero, g.vencimiento, g.creadoPorId],
+    pagos: g.pagos.map((p) => ({
+      pago: [Number(p.monto), p.medio, p.localOrigenId, p.usuarioId, p.turnoId],
+      retiro: p.cajaMovimiento ? [p.cajaMovimiento.turnoId, p.cajaMovimiento.usuarioId, p.cajaMovimiento.tipo, Number(p.cajaMovimiento.monto), p.cajaMovimiento.tipoEgreso] : null,
+    })),
+  };
+}
+
+const DOS_GASTOS = () => ({
+  localId: G.local.id,
+  gastos: [
+    { categoria: "servicios", importe: 1200, formaPago: "efectivo", detalle: "Luz de noviembre", comprobante: "B-0001-123" },
+    { categoria: "Alquiler", importe: 50000, formaPago: "pendiente" },
+  ],
+});
+
+test("registrar_gasto: previsualizar no escribe nada — categoría, importe, forma de pago, de qué caja sale y cómo queda su efectivo esperado", async () => {
+  await sembrarGastos();
+  const ahora = await esperadoDeLaCaja();
+  const antes = await filasDelErp();
+  const p = datosDe(await registrarGasto(G.eLocal.tokens.access_token, DOS_GASTOS()));
+  assert.deepEqual(await filasDelErp(), antes, "la previsualización escribió en el ERP");
+
+  assert.equal(p.previsualizacion, true);
+  assert.equal(p.ubicacion, G.local.nombre);
+  assert.ok(p.confirmacionId);
+  assert.deepEqual([p.paraRegistrar, p.pendientes], [2, 0]);
+  assert.deepEqual(
+    p.gastos.map((g) => [g.estado, g.categoria.categoriaId, g.importe, g.formaPago, g.fecha, g.detalle]),
+    [
+      ["listo", G.cat("Servicios"), 1200, "efectivo", hoyArgentinaISO(), "Luz de noviembre"],
+      ["listo", G.cat("Alquiler"), 50000, "pendiente", hoyArgentinaISO(), "Alquiler"],
+    ]
+  );
+  assert.match(p.gastos[0].dondeImpacta, new RegExp(`Caja #${G.turno.id}`));
+  assert.match(p.gastos[1].dondeImpacta, /Queda pendiente/);
+  // El efectivo esperado con el cálculo del arqueo, antes y después de este registro.
+  assert.deepEqual(p.efectivoDeLasCajas.map((c) => [c.turnoId, c.efectivoEsperadoAhora, c.saleEnEsteRegistro, c.efectivoEsperadoDespues]), [
+    [G.turno.id, ahora, 1200, ahora - 1200],
+  ]);
+  G.primera = p;
+});
+
+test("registrar_gasto: confirmar registra por la ruta de la pantalla — la misma fila, el mismo pago y el mismo retiro de la caja que 'Nuevo gasto'; reenviar no registra dos veces", async () => {
+  const t = G.eLocal.tokens.access_token;
+  // Otros datos con ese id: no registra.
+  const otro = DOS_GASTOS();
+  otro.gastos[0].importe = 1300;
+  const cambiado = await registrarGasto(t, { ...otro, confirmacionId: G.primera.confirmacionId });
+  assert.equal(cambiado.isError, true);
+  assert.match(cambiado.content[0].text, /cambiaron/);
+  assert.equal(await gastosDe(G.local.id), 0);
+
+  // Con otros datos la confirmación ya se consumió: se previsualiza de nuevo.
+  const p = datosDe(await registrarGasto(t, DOS_GASTOS()));
+  const r = datosDe(await registrarGasto(t, { ...DOS_GASTOS(), confirmacionId: p.confirmacionId }));
+  assert.equal(r.aplicado, true);
+  assert.deepEqual(r.gastos.map((g) => [g.registrado, g.categoria, g.importe]), [
+    [true, "Servicios", 1200],
+    [true, "Alquiler", 50000],
+  ]);
+  assert.ok(r.gastos.every((g) => Number.isInteger(g.numero) && g.link === `${ORIGEN}/modulos/finanzas/gastos/${g.numero}`));
+  assert.equal(r.link, `${ORIGEN}/modulos/finanzas/gastos`);
+  assert.match(r.gastos[0].impacto, new RegExp(`Caja #${G.turno.id}`));
+  assert.equal(r.gastos[0].comprobante, "B-0001-123");
+  // La caja quedó como dijo la previsualización.
+  assert.equal(await esperadoDeLaCaja(), p.efectivoDeLasCajas[0].efectivoEsperadoDespues);
+
+  // El gemelo: el mismo gasto cargado en "Nuevo gasto", con su cuerpo y su cookie.
+  const form = {
+    categoriaId: String(G.cat("Servicios")), concepto: "Luz de noviembre", total: 1200, fecha: hoyArgentinaISO(), beneficiario: "",
+    comprobante: "B-0001-123", vencimiento: "", pago: PAGO_AL_CREAR.AHORA, monto: 1200, medio: "EFECTIVO", turnoId: String(G.turno.id), fechaPago: hoyArgentinaISO(),
+  };
+  const pantalla = await comoLaCaja(rutasGastos.lista.POST, "/api/finanzas/gastos", G.cLocal, { metodo: "POST", cuerpo: cuerpoDeLaPantalla(form, `pantalla-${SUFIJO}`) });
+  assert.equal(pantalla.status, 200, JSON.stringify(pantalla.datos));
+  assert.deepEqual(await fotoDelGasto(r.gastos[0].numero), await fotoDelGasto(pantalla.datos.gasto.id));
+  const foto = await fotoDelGasto(r.gastos[0].numero);
+  assert.deepEqual(foto.pagos.map((x) => x.retiro?.slice(0, 4)), [[G.turno.id, G.uLocal.id, "RETIRO", 1200]]);
+  assert.deepEqual((await fotoDelGasto(r.gastos[1].numero)).pagos, [], "el pendiente no tiene pago");
+
+  // Reenviar la misma confirmación no registra otra vez.
+  const antes = await filasDelErp();
+  const otraVez = await registrarGasto(t, { ...DOS_GASTOS(), confirmacionId: p.confirmacionId });
+  assert.equal(otraVez.isError, true);
+  assert.match(otraVez.content[0].text, /ya se usó/);
+  assert.deepEqual(await filasDelErp(), antes);
+});
+
+test("registrar_gasto: el depósito no registra en un local, un local no registra en otro, ni un local en el depósito — sin escribir nada", async () => {
+  const antes = await filasDelErp();
+  const args = (localId) => ({ localId, gastos: [{ categoria: "servicios", importe: 100, formaPago: "transferencia" }] });
+  for (const [quien, localId] of [
+    [G.eDep, G.local.id],
+    [G.eOtro, G.local.id],
+    [G.eLocal, G.dep.id],
+    [G.eLocal, G.otro.id],
+  ]) {
+    const r = await registrarGasto(quien.tokens.access_token, args(localId));
+    assert.equal(r.isError, true, `registró en ${localId}`);
+    // La regla de la pantalla: quien no es administrador opera solo su ubicación
+    // (`/api/contexto-activo/set`). El chequeo de `ubicacionOperada` de la
+    // herramienta es la segunda capa, por si se la llamara sin elegir el local.
+    assert.match(r.content[0].text, /No podés elegir un local distinto al asignado/);
+  }
+  assert.deepEqual(await filasDelErp(), antes);
+  assert.equal(await gastosDe(G.local.id), 3);
+});
+
+test("registrar_gasto: una categoría ambigua o que no existe vuelve con candidatas y no crea ninguna", async () => {
+  const t = G.eLocal.tokens.access_token;
+  const antes = await filasDelErp();
+  const p = datosDe(
+    await registrarGasto(t, {
+      localId: G.local.id,
+      gastos: [
+        { categoria: "s", importe: 100, formaPago: "transferencia" },
+        { categoria: "luz", importe: 100, formaPago: "transferencia" },
+      ],
+    })
+  );
+  assert.deepEqual(await filasDelErp(), antes, "se creó algo (¿una categoría?)");
+  assert.equal(p.confirmacionId, undefined);
+  assert.deepEqual(p.gastos.map((g) => g.estado), ["pendiente", "pendiente"]);
+  assert.match(p.gastos[0].motivo, /coincide con/);
+  assert.ok(p.gastos[0].candidatos.length > 1);
+  assert.match(p.gastos[1].motivo, /No se crean categorías/);
+  const ids = new Set(G.categorias.map((c) => c.id));
+  assert.ok(p.gastos[1].candidatos.every((c) => ids.has(c.categoriaId)), "una candidata que no es de Gastos");
+  assert.ok(!p.gastos[1].candidatos.some((c) => /sueldo|consumo del personal/i.test(c.nombre)), "las que la pantalla no ofrece");
+});
+
+test("registrar_gasto: si falta un dato obligatorio no se registra y dice cuál", async () => {
+  const t = G.eLocal.tokens.access_token;
+  const antes = await filasDelErp();
+  const p = datosDe(
+    await registrarGasto(t, {
+      localId: G.local.id,
+      gastos: [
+        { categoria: "servicios", importe: 500 },
+        { categoria: "servicios", formaPago: "transferencia" },
+      ],
+    })
+  );
+  assert.equal(p.confirmacionId, undefined);
+  assert.match(p.gastos[0].motivo, /forma de pago/);
+  assert.match(p.gastos[1].motivo, /importe/);
+  assert.match(p.mensaje, /No se registró nada/);
+  assert.deepEqual(await filasDelErp(), antes);
+});
+
+test("registrar_gasto: varios gastos con uno incompleto — se confirman solo los completos", async () => {
+  const t = G.eLocal.tokens.access_token;
+  const args = {
+    localId: G.local.id,
+    gastos: [
+      { categoria: "impuestos", importe: 3000, formaPago: "transferencia", fecha: "2026-12-01" },
+      { categoria: "luz", importe: 100, formaPago: "otro" },
+      { categoria: "mantenimiento", importe: 800, formaPago: "mercado_pago" },
+    ],
+  };
+  const p = datosDe(await registrarGasto(t, args));
+  assert.deepEqual([p.paraRegistrar, p.pendientes], [2, 1]);
+  assert.deepEqual(p.gastos.map((g) => g.estado), ["listo", "pendiente", "listo"]);
+  assert.equal(p.efectivoDeLasCajas, undefined, "nada sale en efectivo");
+  const antes = await gastosDe(G.local.id);
+  const r = datosDe(await registrarGasto(t, { ...args, confirmacionId: p.confirmacionId }));
+  assert.deepEqual(r.gastos.map((g) => [g.registrado, g.categoria, g.importe]), [
+    [true, "Impuestos", 3000],
+    [true, "Mantenimiento", 800],
+  ]);
+  assert.equal(r.pendientes, 1);
+  assert.equal(await gastosDe(G.local.id), antes + 2);
+  const f = await fotoDelGasto(r.gastos[0].numero);
+  assert.equal(f.gasto[5], "2026-12-01");
+  assert.deepEqual(f.pagos, [{ pago: [3000, "TRANSFERENCIA", G.local.id, G.uLocal.id, null], retiro: null }]);
+});
+
+test("registrar_gasto: una confirmación vencida no registra", async () => {
+  const t = G.eLocal.tokens.access_token;
+  const args = { localId: G.local.id, gastos: [{ categoria: "otros", importe: 50, formaPago: "pendiente" }] };
+  const p = datosDe(await registrarGasto(t, args));
+  const { hashear } = await import("@/lib/mcp/oauth.js");
+  await db.mcpConfirmacion.update({ where: { idHash: hashear(p.confirmacionId) }, data: { venceEn: new Date(Date.now() - 1000) } });
+  const antes = await filasDelErp();
+  const r = await registrarGasto(t, { ...args, confirmacionId: p.confirmacionId });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /venció/);
+  assert.deepEqual(await filasDelErp(), antes);
+});
+
+test("registrar_gasto: el gasto queda en la Bitácora con origen MCP, en criollo (categoría, concepto, importe, fecha, pago y caja)", async () => {
+  const { conAuditoriaPropia, getStore } = await import("@/lib/auditoria/contexto.js");
+  const { flushAuditoria } = await import("@/lib/auditoria/interceptor.js");
+  const form = {
+    categoriaId: String(G.cat("Insumos y limpieza")), concepto: "Lavandina", total: 700, fecha: "2026-12-02", beneficiario: "",
+    comprobante: "", vencimiento: "", pago: PAGO_AL_CREAR.AHORA, monto: 700, medio: "EFECTIVO", turnoId: String(G.turno.id), fechaPago: "2026-12-02",
+  };
+  let g;
+  await conAuditoriaPropia(
+    async () => {
+      g = await comoLaCaja(rutasGastos.lista.POST, "/api/finanzas/gastos", G.cLocal, { metodo: "POST", cuerpo: cuerpoDeLaPantalla(form, `bitacora-${SUFIJO}`) });
+      await flushAuditoria(db, getStore());
+    },
+    { origen: "MCP" }
+  );
+  assert.equal(g.status, 200, JSON.stringify(g.datos));
+  const id = g.datos.gasto.id;
+  const fila = await db.auditoriaBitacora.findFirst({ where: { entidad: "Gasto", entidadId: String(id) }, orderBy: { id: "desc" } });
+  assert.ok(fila, "el gasto no quedó en la Bitácora");
+  assert.deepEqual([fila.origen, fila.usuarioId, fila.accion], ["MCP", G.uLocal.id, "gasto.crear"]);
+  assert.deepEqual(fila.cambios[0].campos, [
+    { label: "Categoría", antes: null, despues: "Insumos y limpieza" },
+    { label: "Concepto", antes: null, despues: "Lavandina" },
+    { label: "Importe", antes: null, despues: "700" },
+    { label: "Fecha", antes: null, despues: "2026-12-02" },
+    { label: "Pago", antes: null, despues: `700 · efectivo · Caja #${G.turno.id}` },
   ]);
 });

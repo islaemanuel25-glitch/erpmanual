@@ -48,52 +48,21 @@ import CamposDeOrigenDelPago, { Campo } from "@/components/finanzas/pagos/Campos
 import { hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import { MEDIO_PAGO_GASTO, MEDIOS_PAGO_GASTO, ROTULO_MEDIO_GASTO, nuevaClaveDeGasto } from "@/lib/finanzas/gastos";
 import { medioTocaLaCaja } from "@/lib/finanzas/pagosProveedores";
+import { PAGO_AL_CREAR, cuerpoDelNuevoGasto, faltaAlgoDelNuevoGasto } from "@/lib/finanzas/nuevoGasto";
 import CampoFotoOArchivo from "@/components/pos-ventas/CampoFotoOArchivo";
 import { subirArchivoDeGasto } from "@/lib/finanzas/subirArchivoDeGasto";
 import { showError } from "@/components/sunmi/SunmiToast";
 import useEsEscritorio from "@/hooks/useEsEscritorio";
 import { CATEGORIA_CONSUMO_PERSONAL } from "@/lib/pos-ventas/consumoPersonal";
 
-export const PAGO_AL_CREAR = Object.freeze({ PENDIENTE: "PENDIENTE", AHORA: "AHORA" });
+// El cuerpo del POST y lo que le falta viven en `lib/finanzas/nuevoGasto.js`:
+// el MCP registra gastos con el mismo pedido, y no puede importar este módulo.
+export { PAGO_AL_CREAR, cuerpoDelNuevoGasto, faltaAlgoDelNuevoGasto };
 const OPCIONES_PAGO = Object.freeze([
   { clave: PAGO_AL_CREAR.PENDIENTE, texto: "Queda pendiente" },
   { clave: PAGO_AL_CREAR.AHORA, texto: "Pagar ahora" },
 ]);
 const MEDIOS = MEDIOS_PAGO_GASTO.map((m) => ({ valor: m, texto: ROTULO_MEDIO_GASTO[m] }));
-
-/**
- * EL CUERPO DEL POST, con los campos que acepta la ruta y ninguno más. Sin
- * `localId` —lo pone el servidor— y sin clave del pago inicial.
- */
-export function cuerpoDelNuevoGasto(form, clave) {
-  const pagaAhora = form.pago === PAGO_AL_CREAR.AHORA;
-  const efectivo = medioTocaLaCaja(form.medio);
-  return {
-    categoriaId: form.categoriaId ? Number(form.categoriaId) : null,
-    concepto: form.concepto,
-    total: form.total,
-    fecha: form.fecha,
-    beneficiario: form.beneficiario,
-    comprobanteNumero: form.comprobante,
-    vencimiento: form.vencimiento || null,
-    idempotencyKey: clave,
-    pagoInicial: pagaAhora
-      ? {
-          monto: form.monto,
-          medio: form.medio,
-          turnoId: efectivo && form.turnoId ? Number(form.turnoId) : null,
-          fecha: efectivo ? null : form.fechaPago,
-        }
-      : null,
-  };
-}
-
-/** ¿Falta algo para poder mandarlo? El servidor igual lo vuelve a mirar. */
-export function faltaAlgoDelNuevoGasto(form) {
-  if (!form.categoriaId || !String(form.concepto || "").trim() || !form.total || !form.fecha) return true;
-  if (form.pago !== PAGO_AL_CREAR.AHORA) return false;
-  return !form.monto || (medioTocaLaCaja(form.medio) && !form.turnoId);
-}
 
 const vacio = () => ({
   categoriaId: "",
