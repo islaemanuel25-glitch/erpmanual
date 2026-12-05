@@ -45,7 +45,7 @@ import {
   textoDelPapelSinTotal,
 } from "@/lib/compras-proveedor/comprobante/pantalla";
 import { hayMasHojasProbables } from "@/lib/compras-proveedor/comprobante/lector/lecturaInterpretada";
-import { sePuedeBorrar, textoDeBorrado } from "@/lib/compras-proveedor/comprobante/borrado";
+import { identidadDelComprobante, sePuedeBorrar, textoDeBorrado } from "@/lib/compras-proveedor/comprobante/borrado";
 import { pedirLaLectura, esperarLaLectura } from "@/lib/compras-proveedor/comprobante/leerConTurno";
 import { ORIGEN_DE_LECTURA } from "@/lib/compras-proveedor/comprobante/origenDeLectura";
 import {
@@ -90,11 +90,7 @@ function tamano(bytes) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function identidad(c) {
-  if (!c.numero) return "Sin número todavía";
-  // Un remito o presupuesto trae su número sin punto de venta: va tal cual.
-  return `${c.tipo ?? ""} ${c.puntoVenta ? `${c.puntoVenta}-` : ""}${c.numero}`.trim();
-}
+const identidad = identidadDelComprobante;
 
 /** La tira de aviso: barra de color, frase corta en negrita, detalle chico. */
 function Aviso({ estado }) {
