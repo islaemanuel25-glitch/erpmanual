@@ -11,6 +11,7 @@ import {
   CANCELADO_EN_EL_MEDIO,
   MENSAJE_CANCELADO_EN_EL_MEDIO,
 } from "@/lib/pedidos/bloqueoDelPedido";
+import { descartarSiElDepositoEmpezo } from "@/lib/pedidos/loPorAceptar";
 
 export async function POST(req) {
   try {
@@ -209,6 +210,8 @@ export async function POST(req) {
           unidadPreparada
         }
       });
+      // Si con esto el depósito empezó, lo por aceptar ya no se puede aceptar.
+      if (esDeposito) await descartarSiElDepositoEmpezo(tx, fila);
       return { detalle: creado };
     });
 

@@ -11,6 +11,7 @@ import { DESCONTAR_Y_TRANSITO } from "@/lib/transferencias/politicasStock";
 import { comoViene } from "@/lib/unidades/reglaDeUnidades";
 import { ESTADO_PEDIDO, sinCancelados } from "@/lib/pedidos/estados";
 import { bloquearParDelPedido, bloquearFilaDelPedido } from "@/lib/pedidos/bloqueoDelPedido";
+import { descartarLoPorAceptar, MOTIVO_DESCARTE_POR_ACEPTAR } from "@/lib/pedidos/loPorAceptar";
 import { cantidadQueViaja, estaRevisada } from "@/lib/pedidos/revisionDeLinea";
 import { esDepositoDelPedido, mensajeNoEstaEnElCatalogo, productoDelDeposito } from "@/lib/pedidos/depositosDelPedido";
 import {
@@ -467,6 +468,9 @@ export async function POST(req) {
         where: { id: pos.id },
         data: { estado: "Enviado" },
       });
+      // Lo que el chat dejó por aceptar ya no se puede aceptar
+      // (`lib/pedidos/loPorAceptar.js`).
+      await descartarLoPorAceptar(tx, pos.id, MOTIVO_DESCARTE_POR_ACEPTAR.ENVIADO);
 
       return nuevas;
     });

@@ -5,6 +5,7 @@ import { checkPerm } from "@/lib/authorize";
 import { defaultModoEnvio, esProductoFiambre } from "@/lib/conversiones/stock";
 import { ESTADO_PEDIDO, sinCancelados } from "@/lib/pedidos/estados";
 import { DATOS_LINEA_PENDIENTE } from "@/lib/pedidos/revisionDeLinea";
+import { descartarSiElDepositoEmpezo } from "@/lib/pedidos/loPorAceptar";
 import { INCLUDE_REEMPLAZO, reemplazoDeLinea } from "@/lib/pedidos/reemplazoDeLinea";
 import { productoDelCatalogoLocal } from "@/lib/productos/buscarCatalogoLocal";
 import { esDepositoDelPedido, mensajeNoEstaEnElCatalogo, productoDelDeposito } from "@/lib/pedidos/depositosDelPedido";
@@ -274,7 +275,7 @@ export async function POST(req) {
       // Cancelado: el local lo canceló entre la lectura de arriba y el bloqueo.
       if (fila?.estado === ESTADO_PEDIDO.CANCELADO) return CANCELADO_EN_EL_MEDIO;
       if (!fila || fila.estado === "Enviado" || fila.estado === "Enviando") return null;
-      return tx.posTransferenciaDetalle.update({
+      const actualizado = await tx.posTransferenciaDetalle.update({
         where: { id: detalleId },
         data,
         include: {
@@ -284,6 +285,9 @@ export async function POST(req) {
           ...INCLUDE_REEMPLAZO,
         },
       });
+      // Si con esto el depósito empezó, lo por aceptar ya no se puede aceptar.
+      if (esDeposito) await descartarSiElDepositoEmpezo(tx, fila);
+      return actualizado;
     });
 
     if (updated === CANCELADO_EN_EL_MEDIO) {

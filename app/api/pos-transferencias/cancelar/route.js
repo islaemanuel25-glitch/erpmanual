@@ -6,6 +6,7 @@ import { getGrupoIdDeLocal } from "@/lib/grupos";
 import { requireOperadorSegunConfig } from "@/lib/operador";
 import { ESTADO_PEDIDO, sinCancelados } from "@/lib/pedidos/estados";
 import { bloquearParDelPedido, bloquearFilaDelPedido, depositoEmpezo } from "@/lib/pedidos/bloqueoDelPedido";
+import { descartarLoPorAceptar, MOTIVO_DESCARTE_POR_ACEPTAR } from "@/lib/pedidos/loPorAceptar";
 import { esDepositoDelPedido } from "@/lib/pedidos/depositosDelPedido";
 import { checkPerm } from "@/lib/authorize";
 
@@ -207,6 +208,9 @@ export async function POST(req) {
           canceladoPorUserId: session.id,
         },
       });
+      // Lo que el chat dejó por aceptar ya no se puede aceptar
+      // (`lib/pedidos/loPorAceptar.js`).
+      if (r.count > 0) await descartarLoPorAceptar(tx, posId, MOTIVO_DESCARTE_POR_ACEPTAR.CANCELADO);
       return r.count;
     });
 

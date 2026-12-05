@@ -13,6 +13,7 @@ import {
   CANCELADO_EN_EL_MEDIO,
   MENSAJE_CANCELADO_EN_EL_MEDIO,
 } from "@/lib/pedidos/bloqueoDelPedido";
+import { descartarSiElDepositoEmpezo } from "@/lib/pedidos/loPorAceptar";
 
 export async function POST(req) {
   try {
@@ -185,8 +186,9 @@ export async function POST(req) {
         },
       });
 
+      let escrito;
       if (existente) {
-        return tx.posTransferenciaDetalle.update({
+        escrito = await tx.posTransferenciaDetalle.update({
           where: { id: existente.id },
           data: {
             preparado: Number(existente.preparado || 0) + cantidad,
@@ -195,20 +197,24 @@ export async function POST(req) {
           },
           include: { resueltoPorDeposito: { select: { nombre: true } } },
         });
+      } else {
+        escrito = await tx.posTransferenciaDetalle.create({
+          data: {
+            posTransferenciaId: posId,
+            productoId: productoLocalId,
+            sugerido: tipo === "sugerido" ? cantidad : 0,
+            preparado: cantidad,
+            tipo,
+            unidadSugerida,
+            unidadPreparada,
+            resueltoPorDepositoId: resuelve,
+          },
+          include: { resueltoPorDeposito: { select: { nombre: true } } },
+        });
       }
-      return tx.posTransferenciaDetalle.create({
-        data: {
-          posTransferenciaId: posId,
-          productoId: productoLocalId,
-          sugerido: tipo === "sugerido" ? cantidad : 0,
-          preparado: cantidad,
-          tipo,
-          unidadSugerida,
-          unidadPreparada,
-          resueltoPorDepositoId: resuelve,
-        },
-        include: { resueltoPorDeposito: { select: { nombre: true } } },
-      });
+      // Lo preparado empieza el pedido: lo por aceptar ya no se puede aceptar.
+      await descartarSiElDepositoEmpezo(tx, fila);
+      return escrito;
     });
 
     if (detalle === CANCELADO_EN_EL_MEDIO) {
