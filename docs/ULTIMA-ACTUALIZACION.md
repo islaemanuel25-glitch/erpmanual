@@ -1,8 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-05 09:47
+**Fecha:** 2026-12-05 10:56
 
 ## Módulos modificados recientemente
+
+### proveedores
+- feat: herramienta MCP procesar_lista_precios sobre el módulo de listas de proveedor
+- Archivos: 1 nuevos, 1 modificados (2 total)
 
 ### auditoria
 - feat: herramienta MCP registrar_pago_proveedor (Pagos a proveedores desde el chat), feat: herramienta MCP registrar_gasto (Finanzas → Gastos desde el chat), feat: herramienta MCP contar_stock — contar por dictado dentro del Control de stock
@@ -17,6 +21,8 @@
 - Archivos: 6 modificados (6 total)
 
 
+## Archivos nuevos desde última sincronización
+- app/api/proveedores/listas/desde-datos/route.js
 
 ## Acción recomendada
 ✅ Subir archivos nuevos al Proyecto Claude en claude.ai
