@@ -38,7 +38,10 @@
 // Nivel ESCRITURA: host local y NODE_ENV distinto de production.
 
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const ANTES = process.env.RUTA_ANTES_DEL_BLOQUEO === "1";
 
@@ -508,6 +511,40 @@ try {
     // Lo dejó la ruta de antes, de verdad, en una corrida con
     // RUTA_ANTES_DEL_BLOQUEO=1. Se busca el último, y con la ruta de hoy se le
     // cambia la cantidad a un producto repetido y se le saca otro.
+    //
+    // Antes la 8c dependía de que alguien hubiera corrido a mano, alguna vez,
+    // la corrida con RUTA_ANTES_DEL_BLOQUEO=1 sobre la misma base: en una base
+    // recién armada no había borrador viejo y la 8c daba rojo siempre. Ahora la
+    // corrida lo produce ella misma con la ruta de antes del bloqueo, sacada
+    // del historial (`git show e4505d0:…`): sigue siendo un borrador hecho por
+    // la ruta, no escrito a mano, y no depende de lo que haya en la base.
+    if (!ANTES) {
+      const RUTA_VIEJA = "e4505d0:app/api/pedidos/set-cantidad/route.js";
+      let rutaVieja = null;
+      try {
+        const fuente = execFileSync("git", ["show", RUTA_VIEJA], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+        // Adentro del repo para que `next/server` se resuelva desde su
+        // node_modules; bajo node_modules/.cache, que git ignora.
+        const dir = path.resolve("node_modules/.cache/pruebas-db");
+        mkdirSync(dir, { recursive: true });
+        const archivo = path.join(dir, "set-cantidad-antes-del-bloqueo.mjs");
+        writeFileSync(archivo, fuente);
+        rutaVieja = await import(pathToFileURL(archivo).href);
+      } catch (e) {
+        ok(`8c: se puede leer la ruta de antes del bloqueo (${RUTA_VIEJA}); con un clon superficial, git fetch --unshallow`, false, e.message.split("\n")[0]);
+      }
+      if (rutaVieja) {
+        const V = await armarLocal("Grupo duplicados viejos", nombres);
+        let repetidosHechos = 0;
+        for (const nombre of nombres) {
+          const toque = (cantidad) => pedir(rutaVieja, "POST", `${B}/pedidos/set-cantidad`, V.sPin, { productoLocalId: V.ids[nombre], cantidad, unidad: "UNIDAD" });
+          const [uno, dos] = await Promise.all([toque(1), toque(2)]);
+          const pos = dos.cuerpo.posId ?? uno.cuerpo.posId;
+          if (pos && (await lineasDelProducto(pos, V.ids[nombre])).length > 1) repetidosHechos += 1;
+        }
+        console.log(`  · 8c: la ruta de antes dejó ${repetidosHechos} de ${VECES} productos repetidos`);
+      }
+    }
     if (!ANTES) {
       const [viejo] = await c.$queryRaw`
         SELECT d."posTransferenciaId" AS "posId", p."destinoId" AS "localId"
