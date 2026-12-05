@@ -16,24 +16,22 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **122 migraciones**, la última
-`20261205004808_venta_en_espera_version`. Falta **una**:
-
-- `20261205180000_bitacora_operacion` —de esquema y aditiva: la columna
-  `operacionId INTEGER` (nula, sin default) en `AuditoriaBitacora` y su índice
-  `AuditoriaBitacora_operacionId_idx`. Vincula las filas de los productos de
-  una actualización masiva de precios o de una lista de proveedor con la fila
-  de la operación (tanda 3, "Bitácora completa", 2026-12-05). **Se aplica
-  ANTES de levantar la imagen nueva**: el código nuevo escribe la columna en
-  cada flush de la Bitácora, y con la imagen arriba y la columna sin crear
-  toda escritura de la Bitácora fallaría (P2022). El clasificador debería
-  darla aditiva (ADD COLUMN nula y CREATE INDEX), sin autorización manual.
-  Aplicada en la base de desarrollo de la sesión con `prisma migrate dev`;
-  en producción, no.
+Producción está en **123 migraciones**, la última
+`20261205180000_bitacora_operacion`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261205180000_bitacora_operacion` —de esquema y aditiva: la columna
+`operacionId INTEGER` (nula, sin default) en `AuditoriaBitacora` y su índice
+`AuditoriaBitacora_operacionId_idx`, para vincular las filas de los productos
+de un masivo de precios o de una lista de proveedor con la fila de la
+operación— se aplicó con el despliegue de `df235d49` (2026-12-05 17:22 UTC),
+ANTES de levantar la imagen nueva. El clasificador la dio aditiva y salió con
+0, sin autorización manual. El contenedor informó las **123** del árbol y la
+aplicó; la columna existe nula y entera, el índice existe, y la migración
+figura terminada y sin revertir.
 
 `20261205004808_venta_en_espera_version` —de esquema y aditiva: la columna
 `version INTEGER NOT NULL DEFAULT 1` en `VentaEnEspera`, para editar una venta
