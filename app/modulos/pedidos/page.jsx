@@ -655,7 +655,7 @@ function PedidosCatalogoPage() {
         </>
       }
     >
-      <p className="text-sm2 sunmi-text-muted leading-snug">¿Cancelar el pedido solicitado? Se eliminarán todos los items.</p>
+      <p className="text-sm2 sunmi-text-muted leading-snug">¿Cancelar el pedido solicitado? El pedido queda cancelado y no le llega al depósito.</p>
     </SunmiModalLayout>
   );
 

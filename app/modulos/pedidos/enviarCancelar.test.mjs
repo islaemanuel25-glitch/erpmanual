@@ -100,7 +100,10 @@ test("2: cancelar se confirma en un modal del kit; Volver no cancela", async () 
 
   await tocar(boton("Cancelar pedido"));
   assert.ok(modal(), "tiene que abrir el modal");
-  assert.match(modal().textContent, /¿Cancelar el pedido solicitado\? Se eliminarán todos los items\./);
+  // Cancelar no borra las líneas desde la tanda de cancelados (el pedido queda
+  // en estado Cancelado): el cartel no puede prometer que se eliminan.
+  assert.match(modal().textContent, /¿Cancelar el pedido solicitado\? El pedido queda cancelado y no le llega al depósito\./);
+  assert.doesNotMatch(modal().textContent, /eliminar/i);
   const delModal = [...modal().querySelectorAll("button")].map((b) => b.textContent.trim()).filter((t) => t === "Volver" || t === "Cancelar pedido");
   assert.deepEqual(delModal, ["Volver", "Cancelar pedido"]);
   assert.equal(llamadas(pedidos, "/api/pos-transferencias/cancelar").length, 0, "abrir el modal no cancela");
