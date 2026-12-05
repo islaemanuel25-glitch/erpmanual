@@ -32,11 +32,9 @@ import prisma from "@/lib/prisma";
 import { requirePerm } from "@/lib/authorize";
 import { getCookieValue } from "@/lib/auth";
 import { getGrupoIdDeLocal } from "@/lib/grupos";
-// `toUnidades` se importaba acá para convertir lo enviado con las columnas
-// crudas. Lo reemplazó `fisicasEnviadasDe`, que lee el snapshot; un import que
-// solo sostenía código borrado deja el módulo diciendo que depende de algo que ya
-// no usa.
-import { fisicasEnviadasDe } from "@/lib/transferencias/recepcionUI";
+// Qué renglón vuelve al origen y cuál se saltea: una sola regla, que también
+// lee la previsualización del MCP (tanda 7 del relevamiento, 2026-12-05).
+import { renglonesDeLaCancelacion, SELECT_DETALLE_DE_LA_CANCELACION } from "@/lib/transferencias/renglonesDeLaCancelacion";
 import {
   reversionStockOrigen,
   politicaDeLaTransferencia,
@@ -60,18 +58,8 @@ const SELECT_TRANSFERENCIA = {
   ventaId: true,
   origen: { select: { id: true, nombre: true } },
   destino: { select: { id: true, nombre: true } },
-  detalle: {
-    select: {
-      id: true,
-      cantidad: true,
-      recibido: true,
-      unidadEnviada: true,
-      sueltosPorUnidadCongelado: true,
-      producto: {
-        select: { base: { select: { id: true, nombre: true, factor_pack: true } } },
-      },
-    },
-  },
+  // Lo que decide qué renglón vuelve al origen (`renglonesDeLaCancelacion`).
+  detalle: { select: SELECT_DETALLE_DE_LA_CANCELACION },
   venta: {
     select: {
       id: true,
@@ -243,45 +231,42 @@ export async function POST(req) {
       // A nombre de esta transferencia. Si nació de una venta, la reversión de
       // abajo declara ANULACION_VENTA para lo suyo: cada tramo con su documento.
       await declararOrigenDeStock(tx, { origen: ORIGEN_STOCK.TRANSFERENCIA_CANCELACION, referencia: String(t.id) });
-      for (const d of t.detalle) {
-        const enviada = Number(d.cantidad || 0);
-        if (enviada <= 0) continue;
-        // ── LAS FÍSICAS SALEN DE LA PUERTA CANÓNICA, NO DE LAS COLUMNAS ────
-        //
-        // Decía `toUnidades({cantidad: d.cantidad, unidad: d.unidadEnviada ||
-        // "BULTO", factorPack: base.factor_pack})`. Hoy acertaba, y por los datos y
-        // no por construcción: cero líneas en producción combinan un snapshot
-        // agrupado con `unidadEnviada = BULTO` y `cantidad > 0` —medido el
-        // 2026-09-13—. El día que apareciera una, esto multiplicaba una cantidad
-        // que YA es física por el factor del catálogo y le devolvía al origen el
-        // doble de lo que salió.
-        //
-        // `fisicasEnviadasDe` lee el snapshot con el factor congelado y entiende
-        // esta fila de Prisma. Devuelve `null` cuando el dato no es representable,
-        // y acá eso se saltea igual que un cero: esta ruta devuelve stock y no
-        // puede inventar cuánto.
-        // Con el N CONGELADO al despachar (tercer nivel de empaque): el origen
-        // descontó factor × N por bulto, y es eso lo que vuelve. Null = 1.
-        const unidades = fisicasEnviadasDe(d, { sueltosPorUnidad: d.sueltosPorUnidadCongelado });
-        if (unidades == null || unidades <= 0) continue;
-
-        // El detalle apunta al ProductoLocal del DESTINO; el del origen se
-        // resuelve por baseId.
-        const productoOrigen = await tx.productoLocal.findUnique({
-          where: { localId_baseId: { localId: t.origenId, baseId: d.producto.base.id } },
-          select: { id: true },
-        });
-        if (!productoOrigen) continue;
-
-        const { update } = reversionStockOrigen(politica, unidades);
+      // ── QUÉ RENGLÓN VUELVE, EN `renglonesDeLaCancelacion` ─────────────
+      //
+      // Lo que sigue explica las tres reglas que viven ahí: sin cantidad, con
+      // una cantidad que no se puede leer, o sin el producto en el origen, el
+      // renglón se saltea.
+      //
+      // ── LAS FÍSICAS SALEN DE LA PUERTA CANÓNICA, NO DE LAS COLUMNAS ────
+      //
+      // Decía `toUnidades({cantidad: d.cantidad, unidad: d.unidadEnviada ||
+      // "BULTO", factorPack: base.factor_pack})`. Hoy acertaba, y por los datos y
+      // no por construcción: cero líneas en producción combinan un snapshot
+      // agrupado con `unidadEnviada = BULTO` y `cantidad > 0` —medido el
+      // 2026-09-13—. El día que apareciera una, esto multiplicaba una cantidad
+      // que YA es física por el factor del catálogo y le devolvía al origen el
+      // doble de lo que salió.
+      //
+      // `fisicasEnviadasDe` lee el snapshot con el factor congelado y entiende
+      // esta fila de Prisma. Devuelve `null` cuando el dato no es representable,
+      // y eso se saltea igual que un cero: esta ruta devuelve stock y no puede
+      // inventar cuánto. Con el N CONGELADO al despachar (tercer nivel de
+      // empaque): el origen descontó factor × N por bulto, y es eso lo que
+      // vuelve. Null = 1.
+      //
+      // El detalle apunta al ProductoLocal del DESTINO; el del origen se
+      // resuelve por baseId.
+      for (const r of await renglonesDeLaCancelacion(tx, t)) {
+        if (r.saltea) continue;
+        const { update } = reversionStockOrigen(politica, r.unidades);
         await tx.stockLocal.updateMany({
-          where: { localId: t.origenId, productoId: productoOrigen.id },
+          where: { localId: t.origenId, productoId: r.productoOrigenId },
           data: update,
         });
         impactoTransito.push({
-          baseId: d.producto.base.id,
-          nombre: d.producto.base.nombre,
-          unidades,
+          baseId: r.baseId,
+          nombre: r.nombre,
+          unidades: r.unidades,
           politica,
         });
       }
