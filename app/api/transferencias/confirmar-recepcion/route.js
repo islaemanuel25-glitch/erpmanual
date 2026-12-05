@@ -27,6 +27,7 @@ import {
 } from "@/lib/transferencias/recepcionServidor";
 import { rotuloConSueltas } from "@/lib/transferencias/presentacionEnvio";
 import { aplicarCorreccionEconomica } from "@/lib/transferencias/aplicarCorreccionEconomica";
+import { motivoVentaAnuladaDelRemito } from "@/lib/transferencias/cancelarTransferencia";
 import { getConfigLocalEfectiva } from "@/lib/config/local";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
@@ -341,6 +342,28 @@ export async function POST(req) {
       // bloquea acá y después vuelve a evaluar su WHERE contra lo que dejamos:
       // ve "Confirmando" y empareja cero.
       await reclamarOFallar(tx, transferenciaId, "Confirmando");
+
+      // ── 1.bis · EL REMITO DE UNA VENTA ANULADA NO SE CONFIRMA ───────────
+      //
+      // Es la misma verificación que usa cancelar (`motivoVentaAnuladaDelRemito`).
+      // Anular la venta ya devolvió su stock al origen: confirmar sumaría la
+      // mercadería otra vez en el destino y reescribiría las líneas de una venta
+      // anulada. Va antes de mover nada, y el `throw` revierte también el
+      // "Confirmando" de arriba.
+      if (transferencia.ventaId) {
+        const ventaDelRemito = await tx.venta.findUnique({
+          where: { id: transferencia.ventaId },
+          select: { id: true, numero: true, anuladaEn: true },
+        });
+        const anulada = motivoVentaAnuladaDelRemito(ventaDelRemito);
+        if (anulada) {
+          throw new ErrorRecepcion(
+            "VENTA_ANULADA",
+            `${anulada} No se confirma: al anular la venta la mercadería ya volvió al origen.`,
+            409
+          );
+        }
+      }
 
       // Metadata para el Libro de Costos: más abajo se puede crear el
       // ProductoLocal del destino con un costo. No cambia qué costo se escribe.
