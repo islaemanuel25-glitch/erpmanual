@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { pedidoEnAlcance } from "@/lib/compras/scope";
+import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 
 export async function POST(req, { params }) {
   try {
@@ -95,6 +96,38 @@ export async function POST(req, { params }) {
           pedidoEliminado = true;
         }
       }
+
+      // La Bitácora, en la misma transacción (2026-12-05): el renglón que se
+      // fue, con lo que hace falta para volver a cargarlo, y si con él se fue
+      // el borrador entero.
+      const pl = await tx.productoLocal.findUnique({
+        where: { id: detalle.productoLocalId },
+        select: { nombre: true, base: { select: { nombre: true } } },
+      });
+      await registrarEnBitacora(tx, {
+        accion: pedidoEliminado ? "pedido.borrar_borrador" : "pedido.quitar_renglon",
+        entidad: "Pedido",
+        entidadId: pedidoId,
+        entidadNombre: `Pedido #${pedidoId}`,
+        localId: localId ?? pedido.creadoEnLocalId ?? null,
+        grupoId,
+        cambios: [
+          {
+            entidad: "Pedido",
+            nombre: `Pedido #${pedidoId}`,
+            id: String(pedidoId),
+            renglon: { id: detalle.id, productoLocalId: detalle.productoLocalId, cantidad: String(detalle.cantidad), unidad: detalle.unidad, precioCosto: detalle.precioCosto != null ? String(detalle.precioCosto) : null },
+            campos: [
+              {
+                label: `Producto ${pl?.nombre || pl?.base?.nombre || `#${detalle.productoLocalId}`}`,
+                antes: `${String(detalle.cantidad)} ${detalle.unidad}${detalle.precioCosto != null ? ` · costo ${String(detalle.precioCosto)}` : ""}`,
+                despues: null,
+              },
+              ...(pedidoEliminado ? [{ label: "Pedido", antes: "BORRADOR", despues: "Borrado (era su último producto)" }] : []),
+            ],
+          },
+        ],
+      });
     });
 
     return NextResponse.json({ ok: true, pedidoEliminado });

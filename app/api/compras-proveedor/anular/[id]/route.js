@@ -5,6 +5,7 @@ import { checkPerm } from "@/lib/authorize";
 import { pedidoEnAlcance } from "@/lib/compras/scope";
 import { sePuedeAnular, frenoPorPagos } from "@/lib/compras-proveedor/anularPedido";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
+import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 
 export async function POST(req, { params }) {
   try {
@@ -89,9 +90,43 @@ export async function POST(req, { params }) {
           fechaAnulado: new Date(),
         },
       });
+      // Las facturas que pasan a Anulado, con el estado que tenían: es lo que
+      // hace falta para deshacerlo.
+      const facturas = await tx.comprobanteProveedor.findMany({
+        where: { pedidoId, grupoId, estado: { not: "ANULADO" } },
+        select: { id: true, estado: true, tipo: true, puntoVenta: true, numero: true },
+        orderBy: { id: "asc" },
+      });
       const c = await tx.comprobanteProveedor.updateMany({
         where: { pedidoId, grupoId, estado: { not: "ANULADO" } },
         data: { estado: "ANULADO" },
+      });
+      // La Bitácora, en la misma transacción (2026-12-05). El `update` del
+      // pedido lo bufferea el interceptor ("pedido.anular"): esta fila lo
+      // cuenta, con las facturas, y el flush no lo repite.
+      await registrarEnBitacora(tx, {
+        accion: "pedido.anular",
+        entidad: "Pedido",
+        entidadId: pedidoId,
+        entidadNombre: `Pedido #${pedidoId}`,
+        localId: localId ?? pedido.creadoEnLocalId ?? null,
+        grupoId,
+        absorbe: ["PedidoProveedor"],
+        cambios: [
+          {
+            entidad: "Pedido",
+            nombre: `Pedido #${pedidoId}`,
+            id: String(pedidoId),
+            campos: [
+              { label: "Estado", antes: vigente.estado, despues: "ANULADO" },
+              ...facturas.map((f) => ({
+                label: `Factura #${f.id}${f.numero ? ` · ${[f.tipo, f.puntoVenta, f.numero].filter(Boolean).join(" ")}` : ""}`,
+                antes: f.estado,
+                despues: "ANULADO",
+              })),
+            ],
+          },
+        ],
       });
       return { pedido: p, comprobantes: c.count };
     });

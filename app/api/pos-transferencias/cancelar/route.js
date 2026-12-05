@@ -9,6 +9,7 @@ import { bloquearParDelPedido, bloquearFilaDelPedido, depositoEmpezo } from "@/l
 import { descartarLoPorAceptar, MOTIVO_DESCARTE_POR_ACEPTAR } from "@/lib/pedidos/loPorAceptar";
 import { esDepositoDelPedido } from "@/lib/pedidos/depositosDelPedido";
 import { checkPerm } from "@/lib/authorize";
+import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 
 /** El permiso con que el depósito cancela: el mismo que pide `enviar` para despachar. */
 const PERMISO_DEL_DEPOSITO = "pos_transferencias.enviar";
@@ -200,6 +201,13 @@ export async function POST(req) {
       if (!esAdmin && !esDelDeposito && fila?.estado === ESTADO_PEDIDO.SOLICITADO && (await depositoEmpezo(tx, fila))) {
         return "EMPEZADO";
       }
+      // Los productos del pedido, para la Bitácora: se leen ANTES de cancelar,
+      // con el pedido todavía vivo y por el filtro de siempre.
+      const lineas = await tx.posTransferenciaDetalle.findMany({
+        where: { posTransferenciaId: posId, pos: sinCancelados() },
+        select: { id: true, sugerido: true, unidadSugerida: true, preparado: true, producto: { select: { nombre: true, base: { select: { nombre: true } } } } },
+        orderBy: { id: "asc" },
+      });
       const r = await tx.posTransferencia.updateMany({
         where: { id: posId, estado: ESTADO_PEDIDO.SOLICITADO },
         data: {
@@ -210,7 +218,37 @@ export async function POST(req) {
       });
       // Lo que el chat dejó por aceptar ya no se puede aceptar
       // (`lib/pedidos/loPorAceptar.js`).
-      if (r.count > 0) await descartarLoPorAceptar(tx, posId, MOTIVO_DESCARTE_POR_ACEPTAR.CANCELADO);
+      if (r.count > 0) {
+        // La Bitácora, en la misma transacción (2026-12-05): quién lo canceló
+        // —el local, el depósito o un admin— y los renglones que tenía. Las
+        // líneas no se borran (quedan con el pedido Cancelado): con el id del
+        // pedido se deshace.
+        const quien = esAdmin ? "Admin" : esDelDeposito ? "Depósito" : "Local";
+        await registrarEnBitacora(tx, {
+          accion: "pos_transferencia.cancelar",
+          entidad: "Transferencia POS",
+          entidadId: posId,
+          entidadNombre: `Transferencia POS #${posId}`,
+          localId: localDeSesion ?? pos.destinoId,
+          cambios: [
+            {
+              entidad: "Transferencia POS",
+              nombre: `Transferencia POS #${posId}`,
+              id: String(posId),
+              campos: [
+                { label: "Estado", antes: ESTADO_PEDIDO.SOLICITADO, despues: ESTADO_PEDIDO.CANCELADO },
+                { label: "Canceló", antes: null, despues: quien },
+                ...lineas.map((l) => ({
+                  label: `Producto ${l.producto?.nombre || l.producto?.base?.nombre || `#${l.id}`}`,
+                  antes: `${Number(l.sugerido)} ${l.unidadSugerida ?? ""}`.trim() + (Number(l.preparado) > 0 ? ` · preparado ${Number(l.preparado)}` : ""),
+                  despues: null,
+                })),
+              ],
+            },
+          ],
+        });
+        await descartarLoPorAceptar(tx, posId, MOTIVO_DESCARTE_POR_ACEPTAR.CANCELADO);
+      }
       return r.count;
     });
 

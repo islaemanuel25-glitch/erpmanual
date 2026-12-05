@@ -71,7 +71,8 @@ import { MODO_LISTA, modoDeImportacion } from "@/lib/proveedores/listas/modoDeLa
 import { cargarLecturasRecordadas, conLoRecordado } from "@/lib/proveedores/listas/cajaRecordada";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { escribirEnLote } from "@/lib/proveedores/listas/escrituraEnLote";
-import { leerAntesParaAuditar, registrarEscriturasEnLote } from "@/lib/auditoria/interceptor";
+import { leerAntesParaAuditar, registrarEscriturasEnLote, registrarEnBitacora } from "@/lib/auditoria/interceptor";
+import { seedAuditoria } from "@/lib/auditoria/contexto";
 
 /** Un Decimal de Prisma como número, o null. Null no es cero: es "sin cargar". */
 function numeroONull(v) {
@@ -698,8 +699,42 @@ export async function POST(req, context) {
         },
       });
 
-      return { resumen, detalle, pendientes, vinculosGuardados };
+      // ── LA FILA DE LA OPERACIÓN, EN LA MISMA TRANSACCIÓN (2026-12-05) ──
+      //
+      // El antes y el después de cada producto ya los registra el interceptor
+      // (`registrarEscriturasEnLote`, arriba). Faltaba la aplicación misma: una
+      // fila con el resumen, a la que las de los productos apuntan por
+      // `operacionId` (se siembra abajo, con la transacción confirmada).
+      const nombreOp = `Lista de ${importacion.proveedor?.nombre ?? "proveedor"} #${importacionId}`;
+      const fila = await registrarEnBitacora(tx, {
+        accion: "lista_proveedor.aplicar",
+        entidad: "Lista de proveedor",
+        entidadId: importacionId,
+        entidadNombre: nombreOp,
+        localId: Number(localId),
+        grupoId,
+        cambios: [
+          {
+            entidad: "Lista de proveedor",
+            nombre: nombreOp,
+            id: String(importacionId),
+            motivosOmision: resumen.motivos.map((m) => ({ motivo: m.motivo, cantidad: m.cantidad })),
+            campos: [
+              { label: "Archivo", antes: null, despues: importacion.archivoNombre ?? null },
+              { label: "Precio de venta", antes: null, despues: modoPrecioVenta ?? null },
+              { label: "Productos aplicados", antes: null, despues: String(resumen.aplicadas) },
+              { label: "Omitidos", antes: null, despues: String(resumen.omitidas) },
+              { label: "Pendientes", antes: null, despues: String(pendientes) },
+            ],
+          },
+        ],
+      });
+
+      return { resumen, detalle, pendientes, vinculosGuardados, bitacoraId: fila.id };
     }, TX_APLICAR);
+    // Las filas de los productos (las escribe el flush, después de la
+    // respuesta) quedan vinculadas a la de la operación.
+    if (salida.bitacoraId) seedAuditoria({ bitacoraOperacionId: salida.bitacoraId });
 
     if (salida.carrera) {
       return NextResponse.json({

@@ -33,6 +33,8 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
+import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
+import { campoDeRecepcionConDiferencia } from "@/lib/auditoria/camposDeBitacora";
 import { checkPerm } from "@/lib/authorize";
 import { motivoExigeDetalle } from "@/lib/stock/motivosDeDiferencia";
 import {
@@ -238,6 +240,34 @@ export async function POST(req) {
         },
         select: seleccion,
       });
+
+      // La Bitácora, en la misma transacción (2026-12-05): lo cargado como
+      // recibido CON diferencia, con su motivo y lo que había antes. Sin
+      // diferencia, o repitiendo lo mismo, no deja fila.
+      const campo = campoDeRecepcionConDiferencia({
+        nombre: d.producto?.base?.nombre || d.producto?.nombre || `#${d.productoId}`,
+        antes: d,
+        despues: actualizado,
+        hayDiferencia: plan.hayDiferencia,
+      });
+      if (campo) {
+        await registrarEnBitacora(tx, {
+          accion: "transferencia.recibido_con_diferencia",
+          entidad: "Transferencia",
+          entidadId: transferenciaId,
+          entidadNombre: `Transferencia #${transferenciaId}`,
+          localId: transferencia.destinoId,
+          cambios: [
+            {
+              entidad: "Transferencia",
+              nombre: `Transferencia #${transferenciaId}`,
+              id: String(transferenciaId),
+              renglon: { id: d.id, productoId: d.productoId, enviado: String(d.cantidad) },
+              campos: [campo],
+            },
+          ],
+        });
+      }
 
       // Cuánto falta, para que la pantalla no tenga que recargar la
       // transferencia entera después de cada producto.

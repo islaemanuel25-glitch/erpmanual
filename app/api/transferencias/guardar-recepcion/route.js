@@ -2,6 +2,8 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
+import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
+import { campoDeRecepcionConDiferencia } from "@/lib/auditoria/camposDeBitacora";
 import { checkPerm } from "@/lib/authorize";
 import { motivoExigeDetalle } from "@/lib/stock/motivosDeDiferencia";
 import {
@@ -147,8 +149,9 @@ export async function POST(req) {
 
       // Se valida TODO antes de escribir nada: si un item falla, no se guarda
       // ninguno. Ahora además lo garantiza la transacción y no el orden.
+      const camposConDiferencia = [];
       for (const { id, plan, it } of planes) {
-        await tx.transferenciaDetalle.update({
+        const escrito = await tx.transferenciaDetalle.update({
           where: { id },
           data: {
             recibido: plan.recibida,
@@ -172,6 +175,35 @@ export async function POST(req) {
             // por controlado un producto que nadie terminó de contar, y la
             // guarda de confirmación dejaría de significar algo.
           },
+        });
+        const d = porId.get(id);
+        const campo = campoDeRecepcionConDiferencia({
+          nombre: d.producto?.base?.nombre || d.producto?.nombre || `#${d.productoId}`,
+          antes: d,
+          despues: escrito,
+          hayDiferencia: plan.hayDiferencia,
+        });
+        if (campo) camposConDiferencia.push(campo);
+      }
+
+      // La Bitácora, en la misma transacción (2026-12-05): lo cargado como
+      // recibido CON diferencia, renglón por renglón, en una sola fila por
+      // guardado. Un guardado sin diferencias nuevas no deja fila.
+      if (camposConDiferencia.length) {
+        await registrarEnBitacora(tx, {
+          accion: "transferencia.recibido_con_diferencia",
+          entidad: "Transferencia",
+          entidadId: transferenciaId,
+          entidadNombre: `Transferencia #${transferenciaId}`,
+          localId: transferencia.destinoId,
+          cambios: [
+            {
+              entidad: "Transferencia",
+              nombre: `Transferencia #${transferenciaId}`,
+              id: String(transferenciaId),
+              campos: camposConDiferencia,
+            },
+          ],
         });
       }
     });

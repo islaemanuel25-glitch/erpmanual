@@ -42,6 +42,7 @@ import {
 } from "@/lib/caja/retiroRelevoServer";
 import { bloquearTurno, OPCIONES_TX } from "@/lib/caja/cierreRelevoServer";
 import { autorizarResolucionDeCorte } from "@/lib/caja/llaveDeCorte";
+import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 
 export async function POST(req, context) {
   try {
@@ -224,6 +225,32 @@ export async function POST(req, context) {
           },
         });
         movimientoId = mov.id;
+        // La Bitácora, en la misma transacción (2026-12-05): el retiro a mano
+        // que efectivamente saca plata del cajón. Uno de $0 no mueve nada y no
+        // deja fila, igual que no deja movimiento.
+        await registrarEnBitacora(tx, {
+          accion: "caja.retiro_recaudacion",
+          entidad: "Caja",
+          entidadId: vigente.id,
+          entidadNombre: `Caja #${vigente.id}`,
+          localId: vigente.localId,
+          cambios: [
+            {
+              entidad: "Movimiento de caja",
+              nombre: `Movimiento #${mov.id}`,
+              id: String(mov.id),
+              retiroId: retiro.id,
+              arqueoId: arqueo.id,
+              campos: [
+                { label: "Tipo", antes: null, despues: "Retiro de recaudación" },
+                { label: "Importe", antes: null, despues: String(cuentas.totalRetiroContado) },
+                { label: "Turno", antes: null, despues: `Caja #${vigente.id}` },
+                { label: "Motivo", antes: null, despues: mov.motivo },
+                ...(cuentas.diferencia ? [{ label: "Diferencia del conteo", antes: null, despues: String(cuentas.diferencia) }] : []),
+              ],
+            },
+          ],
+        });
       }
 
       // ── 3) El vínculo 1:1 con el movimiento ──────────────────────────────

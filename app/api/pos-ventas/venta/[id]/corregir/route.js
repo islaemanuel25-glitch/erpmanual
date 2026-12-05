@@ -35,6 +35,8 @@ import {
 } from "@/lib/pos-ventas/correccionCompletaServer";
 import { reconstruirConsumoOriginal } from "@/lib/pos-ventas/motorCorreccion";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
+import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
+import { camposDeLaCorreccion } from "@/lib/auditoria/camposDeBitacora";
 
 const j = (b, s = 200) => NextResponse.json(b, { status: s });
 
@@ -312,17 +314,19 @@ export async function POST(req, { params }) {
 
       await tx.ventaCorreccion.update({ where: { id: correccionId }, data: { impactoCaja: { cuentaCorriente: ccMovs, puntos: puntosMovs, diferencia } } });
 
-      // Bitácora compacta.
-      await tx.auditoriaBitacora.create({
-        data: {
-          usuarioId: session.id ?? null, operadorId: venta.operadorId ?? null, localId, grupoId: grupoId ?? null,
-          accion: "venta.corregir_completa", entidad: "Venta", entidadId: String(ventaId), entidadNombre: `Ticket #${venta.numero}`,
-          cambios: [{ entidad: "Venta", nombre: `Ticket #${venta.numero}`, id: String(ventaId), motivo: vm.motivo, campos: [
-            { campo: "total", label: "Total", antes: totalAnterior, despues: totalNuevo },
-            { campo: "recargoPagoImporte", label: "Recargo", antes: Number(venta.recargoPagoImporte || 0), despues: cuenta.recargoPagoImporte },
-            { campo: "lineas", label: "Líneas", antes: `${evalr.clasificacion.preservadas + evalr.clasificacion.modificadas + evalr.clasificacion.eliminadas}`, despues: `${evalr.clasificacion.preservadas + evalr.clasificacion.modificadas + evalr.clasificacion.agregadas}` },
-          ] }],
-        },
+      // Bitácora, en la misma transacción: los totales y, renglón por renglón y
+      // pago por pago, el antes y el después (2026-12-05: antes solo contaba
+      // las líneas). Lo que hace falta para deshacerla entera está en la
+      // corrección (`correccionId`).
+      await registrarEnBitacora(tx, {
+        accion: "venta.corregir_completa", entidad: "Venta", entidadId: ventaId, entidadNombre: `Ticket #${venta.numero}`,
+        localId, grupoId: grupoId ?? null,
+        cambios: [{ entidad: "Venta", nombre: `Ticket #${venta.numero}`, id: String(ventaId), motivo: vm.motivo, correccionId, campos: [
+          { campo: "total", label: "Total", antes: totalAnterior, despues: totalNuevo },
+          { campo: "recargoPagoImporte", label: "Recargo", antes: Number(venta.recargoPagoImporte || 0), despues: cuenta.recargoPagoImporte },
+          { campo: "lineas", label: "Líneas", antes: `${evalr.clasificacion.preservadas + evalr.clasificacion.modificadas + evalr.clasificacion.eliminadas}`, despues: `${evalr.clasificacion.preservadas + evalr.clasificacion.modificadas + evalr.clasificacion.agregadas}` },
+          ...camposDeLaCorreccion(evalr.diffProductos, evalr.diffPagos),
+        ] }],
       });
 
       return { correccionId, version: expectedVersion + 1, totalNuevo, diferencia, impactoStock: evalr.deltaStock, cuentaCorriente: ccMovs, puntos: puntosMovs };

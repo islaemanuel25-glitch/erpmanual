@@ -8,6 +8,7 @@ import { bloquearTurno } from "@/lib/caja/cierreRelevoServer";
 import { LIMITES_TRANSACCION_DEL_LOCAL } from "@/lib/pos-ventas/candadoDelLocal";
 // Por qué un turno no admite un movimiento: la misma regla que "Pagar".
 import { SELECT_TURNO, rechazoDelTurno } from "@/lib/caja/turnoParaMover";
+import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 
 export async function POST(req) {
   try {
@@ -133,6 +134,30 @@ export async function POST(req) {
           monto: montoNum,
           motivo: motivo || null,
         },
+      });
+      // La Bitácora, en la misma transacción (2026-12-05): el Caja +/− a mano,
+      // con su importe, la caja y el turno donde pegó y el motivo. El id del
+      // movimiento es lo que hace falta para encontrarlo y deshacerlo.
+      await registrarEnBitacora(tx, {
+        accion: tipo === "INGRESO" ? "caja.ingreso_manual" : "caja.retiro_manual",
+        entidad: "Caja",
+        entidadId: turnoId,
+        entidadNombre: `Caja #${turnoId}`,
+        localId,
+        grupoId: scope.grupoId ?? null,
+        cambios: [
+          {
+            entidad: "Movimiento de caja",
+            nombre: `Movimiento #${creado.id}`,
+            id: String(creado.id),
+            campos: [
+              { label: "Tipo", antes: null, despues: tipo === "INGRESO" ? "Ingreso (Caja +)" : "Retiro (Caja −)" },
+              { label: "Importe", antes: null, despues: String(montoNum) },
+              { label: "Turno", antes: null, despues: `Caja #${turnoId}` },
+              { label: "Motivo", antes: null, despues: motivo.trim() },
+            ],
+          },
+        ],
       });
       return { movimiento: creado };
     }, LIMITES_TRANSACCION_DEL_LOCAL);

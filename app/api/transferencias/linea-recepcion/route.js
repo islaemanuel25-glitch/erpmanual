@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
+import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 import { checkPerm } from "@/lib/authorize";
 import { esComboBase } from "@/lib/combos/guards";
 import { productoDelCatalogoLocal } from "@/lib/productos/buscarCatalogoLocal";
@@ -357,6 +358,31 @@ export async function POST(req) {
         select: { id: true },
       });
 
+      // La Bitácora, en la misma transacción (2026-12-05): un renglón que no
+      // venía en el remito y se agregó al recibir.
+      await registrarEnBitacora(tx, {
+        accion: "transferencia.agregar_renglon",
+        entidad: "Transferencia",
+        entidadId: transferencia.id,
+        entidadNombre: `Transferencia #${transferencia.id}`,
+        localId: transferencia.destinoId,
+        cambios: [
+          {
+            entidad: "Transferencia",
+            nombre: `Transferencia #${transferencia.id}`,
+            id: String(transferencia.id),
+            renglon: { id: creado.id, productoId: producto.id },
+            campos: [
+              {
+                label: `Producto ${producto.nombre || producto.base?.nombre || `#${producto.id}`}`,
+                antes: null,
+                despues: `Agregado al recibir${body?.recibido == null ? "" : ` · recibido ${String(body.recibido)} ${unidadAutoritativa}`}`,
+              },
+            ],
+          },
+        ],
+      });
+
       return { ok: true, yaExistia: false, detalleId: creado.id };
     });
 
@@ -412,7 +438,11 @@ export async function DELETE(req) {
       // no aparece, así que no se puede borrar una línea ajena pasando su número.
       const detalle = await tx.transferenciaDetalle.findFirst({
         where: { id: detalleId, transferenciaId: transferencia.id },
-        select: { id: true, agregadoEnRecepcion: true },
+        select: {
+          id: true, agregadoEnRecepcion: true, productoId: true, recibido: true,
+          recibidoUnidadesSueltas: true, unidadEnviada: true,
+          producto: { select: { nombre: true, base: { select: { nombre: true } } } },
+        },
       });
 
       if (!detalle) {
@@ -433,6 +463,35 @@ export async function DELETE(req) {
       }
 
       await tx.transferenciaDetalle.delete({ where: { id: detalle.id } });
+
+      // La Bitácora, en la misma transacción (2026-12-05): el renglón agregado
+      // que se sacó, con lo que tenía cargado.
+      await registrarEnBitacora(tx, {
+        accion: "transferencia.quitar_renglon",
+        entidad: "Transferencia",
+        entidadId: transferencia.id,
+        entidadNombre: `Transferencia #${transferencia.id}`,
+        localId: transferencia.destinoId,
+        cambios: [
+          {
+            entidad: "Transferencia",
+            nombre: `Transferencia #${transferencia.id}`,
+            id: String(transferencia.id),
+            renglon: {
+              id: detalle.id, productoId: detalle.productoId,
+              recibido: detalle.recibido != null ? String(detalle.recibido) : null,
+              recibidoUnidadesSueltas: detalle.recibidoUnidadesSueltas != null ? String(detalle.recibidoUnidadesSueltas) : null,
+            },
+            campos: [
+              {
+                label: `Producto ${detalle.producto?.nombre || detalle.producto?.base?.nombre || `#${detalle.productoId}`}`,
+                antes: `Agregado al recibir${detalle.recibido == null ? "" : ` · recibido ${String(detalle.recibido)} ${detalle.unidadEnviada ?? ""}`.trimEnd()}`,
+                despues: null,
+              },
+            ],
+          },
+        ],
+      });
     });
 
     return NextResponse.json({ ok: true, eliminada: true });

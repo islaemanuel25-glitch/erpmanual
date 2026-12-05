@@ -7,6 +7,8 @@ import { getDepositoIdDeGrupo } from "@/lib/visibilidad";
 import { alcanceEdicionProducto } from "@/lib/productos/propiedadCosto";
 import { cambioElPrecioEfectivo } from "@/lib/productos/revisionDePrecio";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
+import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
+import { seedAuditoria } from "@/lib/auditoria/contexto";
 
 function toNumber(value) {
   const n = Number(value);
@@ -88,6 +90,10 @@ export async function POST(req) {
       let applied = 0;
       let soloVenta = 0;
       const saltados = [];
+      // Lo que cambió en cada producto, con el "antes" de la BASE (no el que
+      // informa la pantalla), para la fila de la operación.
+      const porProducto = [];
+      const txt = (v) => (v == null ? null : String(Number(v)));
       for (const item of items) {
         const productoBaseId = toNumber(item?.productoBaseId);
         const costoAnterior = toNumber(item?.costoAnterior);
@@ -130,6 +136,9 @@ export async function POST(req) {
             grupoId: true,
             proveedor_id: true,
             precio_venta: true,
+            // Para la Bitácora: el nombre y el costo de ANTES, leídos de la base.
+            nombre: true,
+            precio_costo: true,
           },
         });
         if (!baseInfo || baseInfo.grupoId !== grupoId) {
@@ -209,6 +218,11 @@ export async function POST(req) {
               ventaAnterior,
               ventaNueva,
             },
+          });
+          porProducto.push({
+            label: `Producto ${baseInfo.nombre}`,
+            antes: `venta ${txt(localAntes?.precio_venta ?? ventaEnLaFicha)} (solo este local)`,
+            despues: `venta ${txt(ventaNueva)} (solo este local)`,
           });
           soloVenta += 1;
           applied += 1;
@@ -307,14 +321,59 @@ export async function POST(req) {
           },
         });
 
+        porProducto.push({
+          label: `Producto ${baseInfo.nombre}`,
+          antes: `costo ${txt(baseInfo.precio_costo)} · venta ${txt(ventaEnLaFicha)}`,
+          despues: `costo ${txt(costoNuevo)} · venta ${txt(ventaNueva)}`,
+        });
         applied += 1;
       }
 
-      return { updateId: update.id, applied, soloVenta, saltados };
+      // ── LA FILA DE LA OPERACIÓN, EN LA MISMA TRANSACCIÓN (2026-12-05) ──
+      //
+      // El antes y el después de cada producto ya los registra el interceptor
+      // (ProductoBase y ProductoLocal están en su lista) y `PrecioUpdateItem`
+      // los guarda renglón por renglón. Lo que faltaba es la aplicación misma:
+      // una fila con el resumen, a la que las de los productos apuntan por
+      // `operacionId` (se siembra abajo, recién con la transacción confirmada).
+      const proveedor = proveedorIdParaUpdate
+        ? await tx.proveedor.findUnique({ where: { id: proveedorIdParaUpdate }, select: { nombre: true } })
+        : null;
+      const fila = await registrarEnBitacora(tx, {
+        accion: "precios.aplicar_masivo",
+        entidad: "Actualización de precios",
+        entidadId: update.id,
+        entidadNombre: `Actualización de precios #${update.id}`,
+        localId: operatingLocalId,
+        grupoId,
+        cambios: [
+          {
+            entidad: "Actualización de precios",
+            nombre: `Actualización de precios #${update.id}`,
+            id: String(update.id),
+            precioUpdateId: update.id,
+            saltados,
+            campos: [
+              { label: "Método", antes: null, despues: metodo },
+              { label: "Precio de venta", antes: null, despues: pricingMode },
+              { label: "Proveedor", antes: null, despues: proveedor?.nombre ?? (proveedorIdParaUpdate ? `#${proveedorIdParaUpdate}` : "Todos") },
+              { label: "Productos aplicados", antes: null, despues: String(applied) },
+              ...(soloVenta ? [{ label: "Solo precio de venta del local", antes: null, despues: String(soloVenta) }] : []),
+              ...(saltados.length ? [{ label: "Salteados", antes: null, despues: String(saltados.length) }] : []),
+              ...porProducto,
+            ],
+          },
+        ],
+      });
+
+      return { updateId: update.id, applied, soloVenta, saltados, bitacoraId: fila.id };
     }, {
       maxWait: 10000,
       timeout: 120000,
     });
+    // Las filas de los productos (las escribe el flush, después de la
+    // respuesta) quedan vinculadas a la de la operación.
+    seedAuditoria({ bitacoraOperacionId: result.bitacoraId });
 
     const soloVentaMsg =
       result.soloVenta > 0

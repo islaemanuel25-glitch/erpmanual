@@ -34,6 +34,7 @@ import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { sePuedeBorrar, MOTIVO_NO_BORRAR } from "@/lib/compras-proveedor/comprobante/borrado";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
+import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 
 export async function DELETE(req, { params }) {
   try {
@@ -82,6 +83,43 @@ export async function DELETE(req, { params }) {
       if (!puede.ok) return { puede };
 
       // Primero la base. Las líneas y los archivos caen por cascada.
+      // La Bitácora, en la misma transacción (2026-12-05): qué comprobante era,
+      // de qué proveedor y pedido, el total y cada renglón, porque el borrado
+      // se los lleva. Es lo que hace falta para saber qué se tocó.
+      const papel = await tx.comprobanteProveedor.findUnique({
+        where: { id: comprobante.id },
+        select: {
+          tipo: true, puntoVenta: true, numero: true, totalLeido: true, localOperativoId: true, proveedorId: true,
+          proveedor: { select: { nombre: true } },
+          lineas: { select: { id: true, orden: true, textoCrudo: true, codigoProveedor: true, cantidad: true, netoUnitario: true, subtotalImpreso: true }, orderBy: { orden: "asc" } },
+        },
+      });
+      const nombre = `Comprobante #${comprobante.id}${papel?.numero ? ` · ${[papel.tipo, papel.puntoVenta, papel.numero].filter(Boolean).join(" ")}` : ""}`;
+      await registrarEnBitacora(tx, {
+        accion: "comprobante.borrar",
+        entidad: "Comprobante",
+        entidadId: comprobante.id,
+        entidadNombre: nombre,
+        localId: papel?.localOperativoId ?? null,
+        grupoId,
+        cambios: [
+          {
+            entidad: "Comprobante",
+            nombre,
+            id: String(comprobante.id),
+            campos: [
+              { label: "Proveedor", antes: papel?.proveedor?.nombre ?? `Proveedor #${papel?.proveedorId}`, despues: null },
+              { label: "Pedido", antes: comprobante.pedidoId != null ? `#${comprobante.pedidoId}` : "Sin pedido", despues: null },
+              { label: "Total", antes: papel?.totalLeido != null ? String(papel.totalLeido) : "Sin total impreso", despues: null },
+              ...(papel?.lineas ?? []).map((l) => ({
+                label: `Producto ${l.orden}${l.codigoProveedor ? ` (${l.codigoProveedor})` : ""}`,
+                antes: `${l.textoCrudo} · ${String(l.cantidad)} × ${String(l.netoUnitario)} = ${String(l.subtotalImpreso)}`,
+                despues: null,
+              })),
+            ],
+          },
+        ],
+      });
       await tx.comprobanteProveedor.delete({ where: { id: comprobante.id } });
       return { puede, comprobante };
     });
