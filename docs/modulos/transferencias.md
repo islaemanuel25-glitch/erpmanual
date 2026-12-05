@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-05 01:09
+**Última actualización:** 2026-12-05 15:37
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,8 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-05: fix: confirmar lee la venta del remito por la transferencia, no con tx.venta
+- 2026-12-05: fix: confirmar el remito de una venta anulada frena como cancelar
 - 2026-12-05: fix: los censos de migraciones declaran la versión de la venta en espera
 - 2026-12-04: fix: candados al día con la venta en espera
 - 2026-12-04: fix: los candados que cuentan migraciones y el del carrito, al día con el pedido desde el chat
