@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-04 23:31
+**Última actualización:** 2026-12-05 01:09
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-05: feat: listar, consultar y editar ventas en espera desde el chat
 - 2026-12-04: fix: el chip "En espera · N" se ve en el celular y se refresca solo
 - 2026-12-04: feat: venta en espera en el POS Ventas y herramienta MCP armar_carrito_pos
 - 2026-12-03: fix: corregir venta deja elegir la modalidad como la caja
