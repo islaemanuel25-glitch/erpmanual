@@ -538,11 +538,11 @@ test("desactivar al usuario le corta el MCP", async () => {
 
 // ── MCP ────────────────────────────────────────────────────────────────────
 
-test("tools/list con un token de lectura: las doce herramientas, todas marcadas de solo lectura", async () => {
+test("tools/list con un token de lectura: las trece herramientas, todas marcadas de solo lectura", async () => {
   const r = await mcp(cA1.tokens.access_token, "tools/list");
   const nombres = r.cuerpo.result.tools.map((t) => t.name).sort();
   assert.deepEqual(nombres, [
-    "buscar_productos", "consultar_bitacora", "consultar_compras", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
+    "buscar_productos", "consultar_bitacora", "consultar_caja", "consultar_compras", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
     "consultar_transferencias", "consultar_venta_en_espera", "consultar_ventas", "listar_ubicaciones", "listar_ventas_en_espera", "ver_producto",
   ]);
   for (const t of r.cuerpo.result.tools) assert.equal(t.annotations.readOnlyHint, true, t.name);
@@ -821,11 +821,12 @@ const DE_ESCRITURA = [
   "procesar_lista_precios",
 ];
 
-test("tools/list con un token de escritura: las doce de lectura y las dieciocho de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las trece de lectura y las dieciocho de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
   // Dieciocho de escritura: contar_stock, registrar_gasto, registrar_pago_proveedor y procesar_lista_precios entraron el 2026-12-05.
-  assert.equal(tools.length, 30);
+  // Trece de lectura: consultar_caja entró el 2026-12-05.
+  assert.equal(tools.length, 31);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -2025,8 +2026,8 @@ test("con MCP_ESCRITURA apagado, las herramientas de escritura no aparecen ni se
   try {
     const r = await mcp(eAdmin.tokens.access_token, "tools/list");
     const nombres = r.cuerpo.result.tools.map((t) => t.name);
-    // Las doce de lectura (con listar y consultar las ventas en espera, 2026-12-05).
-    assert.equal(nombres.length, 12);
+    // Las trece de lectura (con listar y consultar las ventas en espera y consultar_caja, 2026-12-05).
+    assert.equal(nombres.length, 13);
     for (const n of DE_ESCRITURA) assert.ok(!nombres.includes(n), n);
     const llamada = await mcp(eAdmin.tokens.access_token, "tools/call", { name: "cambiar_costo", arguments: { productoId: F.gemeloMcp.id, precioCosto: 1, localId: F.dep.id } });
     assert.ok(llamada.cuerpo.result?.isError || llamada.cuerpo.error);
@@ -5025,5 +5026,299 @@ test("releer propuestas: un renglón atado a una variedad antes de que su códig
   const apl = await comoLaCaja(rutasListas.aplicar.POST, `/api/proveedores/listas/${id}/aplicar`, L.cLocal, { metodo: "POST", cuerpo: { modoPrecioVenta: MODO_PRECIO_VENTA_DEFAULT }, params: { id: String(id) } });
   assert.ok(!(apl.datos.detalle ?? []).some((d) => d.filaId === desatada.id), `Aplicar tocó el renglón del surtido: ${JSON.stringify(apl.datos).slice(0, 300)}`);
   assert.deepEqual([await costoDe(L.S1), await costoDe(L.S2)], [RECONCILIAR.variedades[0], costoVariedad], "el surtido cambió el costo de una variedad");
+});
+}
+
+// ── CONSULTAR CAJAS, CIERRES Y MOVIMIENTOS (consultar_caja) ───────────────
+//
+// Un local con dos cajas de esta corrida, un depósito con la suya y otro local.
+// Todo lo que pasa en las cajas es una acción de la app, por su ruta: vender
+// (/pos-ventas/crear), anular una venta, un ingreso y un retiro de caja, un
+// gasto y un pago a proveedor en efectivo desde Finanzas, y el cierre con su
+// conteo. El gasto corre como lo corre el chat (la ruta de la pantalla con
+// origen MCP, que es lo que hace `llamarRuta`) y el pago como la pantalla; la
+// Bitácora se vuelca a mano porque acá no hay `after()` de Next, igual que en
+// las secciones de gastos y pagos.
+//
+// Caja 1 (abierta, cambio 1.000): efectivo 500, Mercado Pago 300, efectivo 400
+// anulada, ingreso 200, retiro 100, gasto 300, pago a proveedor 250 → esperado
+// 1.050. Caja 2 (cambio 500): efectivo 700 → esperado 1.200; cierra dejando 500
+// de cambio y entregando 600 → contado 1.100, falta 100. Depósito (cambio 0):
+// efectivo 250 y una interna en efectivo de 600 → esperado 250.
+
+const rutasCaja = {
+  crear: await import("@/app/api/pos-ventas/crear/route.js"),
+  anular: await import("@/app/api/pos-ventas/venta/[id]/anular/route.js"),
+  mover: await import("@/app/api/pos-ventas/caja-movimientos/crear/route.js"),
+  cierreIniciar: await import("@/app/api/pos-ventas/cierres/iniciar/route.js"),
+  cierreConfirmar: await import("@/app/api/pos-ventas/cierres/[token]/confirmar/route.js"),
+  detalle: await import("@/app/api/turnos-y-cierres/cajas/[id]/route.js"),
+  lista: await import("@/app/api/turnos-y-cierres/route.js"),
+};
+const { DENOMINACIONES } = await import("@/lib/caja/conteoBilletes.js");
+const { TIPO_MOVIMIENTO_CAJA: TMC } = await import("@/lib/turnosYCierres/lecturaTurnosYCierres.js");
+
+{
+const K = {};
+
+/** Un desglose de billetes que suma exactamente `monto` (múltiplo de 100), como en tesoreriaLectura.mjs. */
+function desgloseDe(monto) {
+  const d = {};
+  let resto = monto;
+  for (const { valor } of DENOMINACIONES) {
+    const n = Math.floor(resto / valor);
+    if (n > 0) { d[valor] = n; resto -= n * valor; }
+  }
+  if (resto !== 0) throw new Error(`desgloseDe: ${monto} no es múltiplo de 100`);
+  return d;
+}
+
+const conOperador = (cookie, op, localId) => `${cookie}; ${OperadorCookie.nombre}=${firmarTokenOperador({ operadorId: op.id, nombre: op.nombre, localId })}`;
+
+/** Una venta del POS: el producto de $50 la unidad, las unidades que dan el total. */
+async function venderK({ cookie, op, localId, turno, producto, formaPago, total, clienteId = null }) {
+  const r = await comoLaCaja(rutasCaja.crear.POST, "/api/pos-ventas/crear", conOperador(cookie, op, localId), {
+    metodo: "POST",
+    cuerpo: {
+      clientTxnId: `caja-${SUFIJO}-${randomBytes(4).toString("hex")}`, localId, clienteId, turnoId: turno.id, formaPago,
+      esFiado: false, descuento: 0, descuentoPorPuntos: 0, puntosCanje: 0,
+      items: itemsCrearPayload([{ productoBaseId: producto.baseId, nombre: producto.nombre, precio: 50, cantidad: total / 50, precioCosto: 30 }]),
+    },
+  });
+  assert.equal(r.status, 200, `venta ${formaPago} ${total}: ${JSON.stringify(r.datos)}`);
+  return db.venta.findFirst({ where: { turnoId: turno.id }, orderBy: { id: "desc" } });
+}
+
+async function sembrarCaja() {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  const local = async (nombre, extra = {}) => db.local.create({ data: { nombre: `${nombre} ${SUFIJO}`, tipo: "local", activo: true, ...extra } });
+  K.local = await local("Local caja");
+  K.otro = await local("Local caja otro");
+  K.destino = await local("Local caja destino");
+  K.dep = await local("Depósito caja", { tipo: "deposito", es_deposito: true });
+  await db.grupoLocal.createMany({ data: [K.local, K.otro, K.destino].map((l) => ({ grupoId: grupoA.id, localId: l.id })) });
+  await db.grupoDeposito.create({ data: { grupoId: grupoA.id, localId: K.dep.id } });
+
+  // Quien ve el local entero (`turnos.ver_todos`) y opera la caja; los permisos
+  // de las acciones de Finanzas y de anular, para armar el caso por sus rutas.
+  const rol = await db.rol.create({
+    data: {
+      nombre: `MCP consultar caja ${SUFIJO}`,
+      permisos: ["pos.usar", "posventas.turnos.ver", "turnos.ver_todos", "ventas.corregir_completa", "finanzas.ver", "finanzas.gastos.registrar", "finanzas.pagos_proveedores.registrar", "transferencias.crear", "transferencias.ver"],
+    },
+  });
+  const hash = await bcrypt.hash(CLAVE, 4);
+  const usuario = (nombre, localId) =>
+    db.usuario.create({ data: { nombre, email: `${nombre}.${SUFIJO}@prueba.invalid`, passwordHash: hash, rolId: rol.id, localId, activo: true } });
+  K.uLocal = await usuario("caja-local", K.local.id);
+  K.uOtro = await usuario("caja-otro", K.otro.id);
+  K.uDep = await usuario("caja-deposito", K.dep.id);
+
+  K.prod = await crearProductoVendible(db, { grupoId: grupoA.id, localId: K.local.id, nombre: `Galleta caja ${SUFIJO}`, precioVenta: 50, precioCosto: 30, stock: 1000 });
+  K.prod.nombre = `Galleta caja ${SUFIJO}`;
+  K.prodDep = await crearProductoVendible(db, { grupoId: grupoA.id, localId: K.dep.id, nombre: `Harina caja ${SUFIJO}`, precioVenta: 50, precioCosto: 30, stock: 1000 });
+  K.prodDep.nombre = `Harina caja ${SUFIJO}`;
+  K.interno = await db.cliente.create({ data: { grupoId: grupoA.id, localId: K.dep.id, nombre: `Cliente interno caja ${SUFIJO}`, activo: true, localVinculadoId: K.destino.id } });
+
+  K.op1 = await crearOperadorDeCaja(db, { localId: K.local.id, nombre: `Caja uno ${SUFIJO}` });
+  K.op2 = await crearOperadorDeCaja(db, { localId: K.local.id, nombre: `Caja dos ${SUFIJO}` });
+  K.opDep = await crearOperadorDeCaja(db, { localId: K.dep.id, nombre: `Caja depósito ${SUFIJO}` });
+  K.caja1 = await abrirTurnoDePrueba(db, { localId: K.local.id, vendedorId: K.uLocal.id, operadorId: K.op1.id, montoInicial: 1000 });
+  K.caja2 = await abrirTurnoDePrueba(db, { localId: K.local.id, vendedorId: K.uLocal.id, operadorId: K.op2.id, montoInicial: 500 });
+  K.cajaDep = await abrirTurnoDePrueba(db, { localId: K.dep.id, vendedorId: K.uDep.id, operadorId: K.opDep.id, montoInicial: 0 });
+
+  K.cLocal = await entrar(K.uLocal);
+  K.cDep = await entrar(K.uDep);
+  K.tLocal = (await conectar(K.uLocal)).tokens.access_token;
+  K.tOtro = (await conectar(K.uOtro)).tokens.access_token;
+  K.tDep = (await conectar(K.uDep)).tokens.access_token;
+
+  // ── Caja 1 ──
+  const enCaja1 = { cookie: K.cLocal, op: K.op1, localId: K.local.id, turno: K.caja1, producto: K.prod };
+  await venderK({ ...enCaja1, formaPago: "EFECTIVO", total: 500 });
+  await venderK({ ...enCaja1, formaPago: "MERCADOPAGO", total: 300 });
+  K.anulada = await venderK({ ...enCaja1, formaPago: "EFECTIVO", total: 400 });
+  K.esperadoConLaAnulada = (await calcularEsperadoDeTurno(K.caja1, db)).efectivoEsperado;
+  const anul = await comoLaCaja(rutasCaja.anular.POST, `/api/pos-ventas/venta/${K.anulada.id}/anular`, conOperador(K.cLocal, K.op1, K.local.id), {
+    metodo: "POST", cuerpo: { motivo: "El cliente devolvió todo en el momento", version: K.anulada.version }, params: { id: String(K.anulada.id) },
+  });
+  assert.equal(anul.status, 200, `anular: ${JSON.stringify(anul.datos)}`);
+  for (const [tipo, monto] of [["INGRESO", 200], ["RETIRO", 100]]) {
+    const r = await comoLaCaja(rutasCaja.mover.POST, "/api/pos-ventas/caja-movimientos/crear", conOperador(K.cLocal, K.op1, K.local.id), {
+      metodo: "POST", cuerpo: { turnoId: K.caja1.id, tipo, monto, motivo: `${tipo === "INGRESO" ? "Cambio del dueño" : "Para el flete"}` },
+    });
+    assert.equal(r.status, 200, `${tipo}: ${JSON.stringify(r.datos)}`);
+  }
+  const { conAuditoriaPropia, getStore } = await import("@/lib/auditoria/contexto.js");
+  const { flushAuditoria } = await import("@/lib/auditoria/interceptor.js");
+  const categoria = await db.categoriaGasto.findFirstOrThrow({ where: { nombre: "Insumos y limpieza" } });
+  let gasto;
+  await conAuditoriaPropia(
+    async () => {
+      gasto = await comoLaCaja(rutasGastos.lista.POST, "/api/finanzas/gastos", K.cLocal, {
+        metodo: "POST",
+        cuerpo: cuerpoDeLaPantalla({
+          categoriaId: String(categoria.id), concepto: "Lavandina caja", total: 300, fecha: hoyArgentinaISO(), beneficiario: "", comprobante: "", vencimiento: "",
+          pago: PAGO_AL_CREAR.AHORA, monto: 300, medio: "EFECTIVO", turnoId: String(K.caja1.id), fechaPago: hoyArgentinaISO(),
+        }, `caja-gasto-${SUFIJO}`),
+      });
+      await flushAuditoria(db, getStore());
+    },
+    { origen: "MCP" }
+  );
+  assert.equal(gasto.status, 200, `gasto: ${JSON.stringify(gasto.datos)}`);
+  K.gastoId = gasto.datos.gasto.id;
+  K.proveedor = await db.proveedor.create({ data: { nombre: `Proveedor caja ${SUFIJO}` } });
+  const pedidoCompra = await db.pedidoProveedor.create({ data: { grupoId: grupoA.id, depositoId: K.dep.id, proveedorId: K.proveedor.id, estado: "RECIBIDO", nroFactura: "0009-00000001" } });
+  const { cuenta } = await db.$transaction((tx) =>
+    crearCuentaPorPagarDesdeCompra(tx, { pedidoProveedorId: pedidoCompra.id, localGastoId: K.local.id, total: 5000, vencimientoProveedor: null, usuarioId: K.uLocal.id })
+  );
+  let pago;
+  await conAuditoriaPropia(
+    async () => {
+      pago = await comoLaCaja(rutasPagos.pagar.POST, `/api/finanzas/pagos-proveedores/${cuenta.id}/pagos`, K.cLocal, {
+        metodo: "POST", cuerpo: cuerpoDelPagoProveedor({ monto: "250", medio: "EFECTIVO", turnoId: String(K.caja1.id), fecha: null, nota: "" }, `caja-pago-${SUFIJO}`), params: { cuentaId: String(cuenta.id) },
+      });
+      await flushAuditoria(db, getStore());
+    },
+    {}
+  );
+  assert.equal(pago.status, 200, `pago: ${JSON.stringify(pago.datos)}`);
+
+  // ── Caja 2: vende y cierra con faltante ──
+  await venderK({ cookie: K.cLocal, op: K.op2, localId: K.local.id, turno: K.caja2, producto: K.prod, formaPago: "EFECTIVO", total: 700 });
+  const quien2 = conOperador(K.cLocal, K.op2, K.local.id);
+  const ini = await comoLaCaja(rutasCaja.cierreIniciar.POST, "/api/pos-ventas/cierres/iniciar", quien2, { metodo: "POST", cuerpo: { turnoId: K.caja2.id, desgloseCambio: desgloseDe(500) } });
+  assert.equal(ini.status, 200, `iniciar cierre: ${JSON.stringify(ini.datos)}`);
+  const token = ini.datos.cierre.token;
+  const fin = await comoLaCaja(rutasCaja.cierreConfirmar.POST, `/api/pos-ventas/cierres/${token}/confirmar`, quien2, { metodo: "POST", cuerpo: { desgloseRetiroContado: desgloseDe(600) }, params: { token } });
+  assert.equal(fin.status, 200, `confirmar cierre: ${JSON.stringify(fin.datos)}`);
+
+  // ── Depósito: una venta común y una interna, las dos en efectivo ──
+  const enDep = { cookie: K.cDep, op: K.opDep, localId: K.dep.id, turno: K.cajaDep, producto: K.prodDep };
+  await venderK({ ...enDep, formaPago: "EFECTIVO", total: 250 });
+  K.interna = await venderK({ ...enDep, formaPago: "EFECTIVO", total: 600, clienteId: K.interno.id });
+  assert.ok(await db.transferencia.findFirst({ where: { ventaId: K.interna.id } }), "el caso no se armó: la venta al cliente interno no generó su transferencia");
+}
+
+const consultarCaja = (t, args) => herramienta(t, "consultar_caja", args);
+const cajaEn = (d, turnoId) => d.cajas.find((c) => c.turnoId === turnoId);
+const deTipo = (d, tipo) => d.movimientos.filter((m) => m.tipo === tipo);
+
+test("consultar_caja: la lista de hoy trae la caja abierta y la cerrada, con el esperado del arqueo y el del cierre, el contado y la diferencia", async () => {
+  await sembrarCaja();
+  const d = datosDe(await consultarCaja(K.tLocal, { localId: K.local.id }));
+  assert.deepEqual(d.cajas.map((c) => c.turnoId).sort(), [K.caja1.id, K.caja2.id].sort());
+  assert.equal(d.link, `${ORIGEN}/modulos/turnos-y-cierres`);
+
+  const c1 = cajaEn(d, K.caja1.id);
+  assert.equal(c1.estado, "abierta");
+  assert.equal(c1.cierre, null);
+  assert.deepEqual([c1.caja, c1.operadorId, c1.apertura.quien], [K.op1.nombre, K.op1.id, K.op1.nombre]);
+  // El esperado es el del arqueo, calculado ahora por su función: la anulada ya no cuenta.
+  const arqueo = await calcularEsperadoDeTurno(K.caja1, db);
+  assert.deepEqual(c1.efectivo, { inicial: 1000, esperado: arqueo.efectivoEsperado, contado: null, diferencia: null });
+  assert.equal(c1.efectivo.esperado, 1050);
+  // Antes de anular: cambio 1.000 + efectivo 500 + la de 400 = 1.900.
+  assert.equal(K.esperadoConLaAnulada, 1900, "el caso no se armó: antes de anular, la venta de 400 contaba");
+  assert.deepEqual(c1.formasDePago.map((m) => [m.medio, m.importe]), [["Efectivo", 500], ["Mercado Pago", 300]]);
+  assert.equal(c1.link, `${ORIGEN}/modulos/turnos-y-cierres/cajas/${K.caja1.id}`);
+
+  const c2 = cajaEn(d, K.caja2.id);
+  const turno2 = await db.turno.findUnique({ where: { id: K.caja2.id } });
+  assert.equal(c2.estado, "cerrada");
+  assert.ok(c2.cierre?.instante, "la cerrada no trae cuándo cerró");
+  assert.deepEqual(c2.efectivo, { inicial: 500, esperado: Number(turno2.montoEsperadoEfectivo), contado: Number(turno2.montoRealEfectivo), diferencia: Number(turno2.diferenciaEfectivo) });
+  assert.deepEqual(c2.efectivo, { inicial: 500, esperado: 1200, contado: 1100, diferencia: -100 });
+  assert.equal(c2.cierre.cuentaQueConfirmo, turno2.cerradoPorId ? K.uLocal.nombre : null);
+
+  // Lo mismo que la pantalla: el detalle de Turnos y cierres dice el mismo esperado.
+  const pantalla = await directo((req) => rutasCaja.detalle.GET(req, { params: Promise.resolve({ id: String(K.caja1.id) }) }), `/api/turnos-y-cierres/cajas/${K.caja1.id}`, K.cLocal, K.local.id);
+  assert.equal(pantalla.status, 200, JSON.stringify(pantalla.datos));
+  assert.equal(pantalla.datos.caja.efectivo.teniaQueHaber, c1.efectivo.esperado);
+});
+
+test("consultar_caja: con turnoId, los movimientos con su signo suman el esperado; gasto, pago a proveedor y retiro restan; la anulada no cuenta", async () => {
+  const d = datosDe(await consultarCaja(K.tLocal, { localId: K.local.id, turnoId: K.caja1.id }));
+  assert.equal(d.cuadra, true);
+  assert.equal(d.esperado.efectivoEsperado, 1050);
+  assert.equal(d.caja.efectivo.esperado, 1050);
+  assert.equal(d.link, `${ORIGEN}/modulos/turnos-y-cierres/cajas/${K.caja1.id}`);
+  const fila = (m) => [m.tipo, m.importe, m.signo];
+  assert.deepEqual(fila(deTipo(d, TMC.CAMBIO_INICIAL)[0]), [TMC.CAMBIO_INICIAL, 1000, 1]);
+  assert.deepEqual(deTipo(d, TMC.VENTAS).map((m) => [m.medio, m.cantidad, m.importe, m.signo]), [["EFECTIVO", 1, 500, 1], ["MERCADOPAGO", 1, 300, 0]]);
+  assert.deepEqual(deTipo(d, TMC.INGRESO).map(fila), [[TMC.INGRESO, 200, 1]]);
+  assert.deepEqual(deTipo(d, TMC.RETIRO).map(fila), [[TMC.RETIRO, 100, -1]]);
+  assert.deepEqual(deTipo(d, TMC.GASTO).map(fila), [[TMC.GASTO, 300, -1]]);
+  assert.deepEqual(deTipo(d, TMC.PAGO_PROVEEDOR).map(fila), [[TMC.PAGO_PROVEEDOR, 250, -1]]);
+  assert.deepEqual(deTipo(d, TMC.VENTA_ANULADA).map((m) => [m.id, m.importe, m.signo, m.autor]), [[K.anulada.id, 400, 0, K.uLocal.nombre]]);
+  // Hora, autor y concepto en cada movimiento de la caja; el origen, donde la Bitácora lo anotó.
+  for (const m of [...deTipo(d, TMC.INGRESO), ...deTipo(d, TMC.RETIRO), ...deTipo(d, TMC.GASTO), ...deTipo(d, TMC.PAGO_PROVEEDOR)]) {
+    assert.ok(m.instante && m.concepto, JSON.stringify(m));
+    assert.equal(m.autor, K.uLocal.nombre, JSON.stringify(m));
+  }
+  assert.equal(deTipo(d, TMC.GASTO)[0].concepto, "Gasto · Lavandina caja");
+  assert.equal(deTipo(d, TMC.GASTO)[0].origen, "chat");
+  assert.equal(deTipo(d, TMC.PAGO_PROVEEDOR)[0].concepto, `Pago a proveedor · ${K.proveedor.nombre}`);
+  assert.equal(deTipo(d, TMC.PAGO_PROVEEDOR)[0].origen, "pantalla");
+  assert.equal(deTipo(d, TMC.RETIRO)[0].origen, null);
+
+  // La cerrada: la entrega del cierre aparece, sin entrar al esperado; el esperado es el que guardó el cierre.
+  const d2 = datosDe(await consultarCaja(K.tLocal, { localId: K.local.id, turnoId: K.caja2.id }));
+  assert.equal(d2.cuadra, true);
+  assert.equal(d2.esperado.efectivoEsperado, Number((await db.turno.findUnique({ where: { id: K.caja2.id } })).montoEsperadoEfectivo));
+  assert.deepEqual(deTipo(d2, TMC.ENTREGA_AL_CERRAR).map((m) => [m.importe, m.signo]), [[600, 0]]);
+});
+
+test("consultar_caja: en el depósito, la venta interna con transferencia aparece y no entra al esperado", async () => {
+  const d = datosDe(await consultarCaja(K.tDep, { localId: K.dep.id, turnoId: K.cajaDep.id }));
+  assert.equal(d.esperado.efectivoEsperado, 250);
+  assert.equal(d.esperado.efectivoEsperado, (await calcularEsperadoDeTurno(K.cajaDep, db)).efectivoEsperado);
+  assert.equal(d.cuadra, true);
+  assert.deepEqual(deTipo(d, TMC.VENTA_INTERNA).map((m) => [m.id, m.importe, m.signo, m.autor]), [[K.interna.id, 600, 0, K.opDep.nombre]]);
+  assert.deepEqual(deTipo(d, TMC.VENTAS).map((m) => [m.medio, m.cantidad, m.importe]), [["EFECTIVO", 1, 250]]);
+});
+
+test("consultar_caja: los filtros — fechas, turno, operador, turno operativo y tipo de movimiento", async () => {
+  const hoy = hoyArgentinaISO();
+  const conFechas = datosDe(await consultarCaja(K.tLocal, { localId: K.local.id, desde: hoy, hasta: hoy }));
+  assert.equal(conFechas.total, 2);
+  const ayer = new Date(Date.now() - 86400000).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+  assert.equal(datosDe(await consultarCaja(K.tLocal, { localId: K.local.id, desde: ayer, hasta: ayer })).total, 0);
+  assert.deepEqual(datosDe(await consultarCaja(K.tLocal, { localId: K.local.id, operadorId: K.op2.id })).cajas.map((c) => c.turnoId), [K.caja2.id]);
+  // Estas cajas no tienen turno operativo: un filtro por uno las deja afuera.
+  assert.equal(datosDe(await consultarCaja(K.tLocal, { localId: K.local.id, turnoOperativoId: 999999 })).total, 0);
+  const soloGastos = datosDe(await consultarCaja(K.tLocal, { localId: K.local.id, turnoId: K.caja1.id, tipo: TMC.GASTO }));
+  assert.deepEqual(soloGastos.movimientos.map((m) => [m.tipo, m.importe]), [[TMC.GASTO, 300]]);
+  assert.equal(soloGastos.total, 1);
+  const sinTurno = await consultarCaja(K.tLocal, { localId: K.local.id, tipo: TMC.GASTO });
+  assert.equal(sinTurno.isError, true);
+  assert.match(sinTurno.content[0].text, /turnoId/);
+});
+
+test("consultar_caja: un local no ve las cajas de otro, ni por la lista ni por el número de caja", async () => {
+  const lista = await consultarCaja(K.tOtro, { localId: K.local.id });
+  assert.equal(lista.isError, true, JSON.stringify(lista).slice(0, 300));
+  const propia = datosDe(await consultarCaja(K.tOtro, { localId: K.otro.id }));
+  assert.equal(propia.total, 0);
+  const ajena = await consultarCaja(K.tOtro, { localId: K.otro.id, turnoId: K.caja1.id });
+  assert.equal(ajena.isError, true);
+  assert.match(ajena.content[0].text, new RegExp(`No existe la caja #${K.caja1.id} en este local`));
+  // Y el depósito no ve la caja del local con su propio número.
+  assert.equal((await consultarCaja(K.tDep, { localId: K.dep.id, turnoId: K.caja1.id })).isError, true);
+});
+
+test("consultar_caja: no escribe nada — las tablas del ERP tienen las mismas filas antes y después", async () => {
+  const antes = await filasDelErp();
+  for (const args of [
+    { localId: K.local.id },
+    { localId: K.local.id, turnoId: K.caja1.id },
+    { localId: K.local.id, turnoId: K.caja2.id, tipo: TMC.ENTREGA_AL_CERRAR },
+    { localId: K.local.id, operadorId: K.op1.id },
+  ]) {
+    datosDe(await consultarCaja(K.tLocal, args));
+  }
+  datosDe(await consultarCaja(K.tDep, { localId: K.dep.id, turnoId: K.cajaDep.id }));
+  assert.deepEqual(await filasDelErp(), antes);
 });
 }
