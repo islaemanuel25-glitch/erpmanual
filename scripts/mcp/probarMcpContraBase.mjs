@@ -80,7 +80,7 @@ async function sembrar() {
   // Con 30 "Depósito Frío <sufijo>" acumulados, "Local 1" quedó en el puesto
   // 31 y las dos pruebas "sin local" dieron rojo sin que el ERP cambiara
   // (2026-12-04).
-  for (const prefijo of ["Depósito Frío", "Local espera", "Local espera vacío", "Local de la venta interna"]) {
+  for (const prefijo of ["Depósito Frío", "Local espera", "Local espera vacío", "Local de la venta interna", "Local control", "Depósito control"]) {
     await apagarLocalesDeCorridasViejas(prefijo);
   }
   const dep = await db.local.findFirstOrThrow({ where: { nombre: "Depósito Central" } });
@@ -812,13 +812,14 @@ const DE_ESCRITURA = [
   "actualizar_costos_masivo", "actualizar_precios_masivo", "cambiar_costo", "cambiar_precio_venta",
   "crear_pedido_proveedor", "crear_producto", "editar_producto", "preparar_recepcion_factura",
   "dividir_renglon_recepcion", "deshacer_division_renglon", "armar_pedido_deposito", "preparar_pedido_deposito",
-  "armar_carrito_pos", "editar_venta_en_espera",
+  "armar_carrito_pos", "editar_venta_en_espera", "contar_stock",
 ];
 
-test("tools/list con un token de escritura: las doce de lectura y las catorce de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las doce de lectura y las quince de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
-  assert.equal(tools.length, 26);
+  // Quince de escritura: contar_stock entró el 2026-12-05.
+  assert.equal(tools.length, 27);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -3607,4 +3608,318 @@ test("armar_carrito_pos: la misma lista para dos clientes distintos son dos vent
   const otraVez = datosDe(await armarCarrito(t, { localId: V.local.id, clienteId: V.perezJuan.id, renglones: lista }));
   assert.equal(otraVez.ventaEnEspera, a.ventaEnEspera);
   assert.match(otraVez.nota, /no se creó otra/);
+});
+
+// ── CONTAR STOCK EN EL CONTROL DE STOCK (contar_stock) ────────────────────
+//
+// Con un local y un depósito propios de esta corrida: hay un solo control
+// abierto por ubicación, y sobre "Local 1" lo dejarían abierto las corridas
+// anteriores. Quien cuenta es el DUEÑO de cada uno (la pantalla pide el PIN del
+// operario; sin PIN pueden el admin o el dueño en su local).
+
+const rutasControl = {
+  estado: await import("@/app/api/stock_locales/control/route.js"),
+  conteos: await import("@/app/api/stock_locales/control/conteos/route.js"),
+  listar: await import("@/app/api/stock_locales/listar/route.js"),
+  buscarPos: await import("@/app/api/pos-ventas/buscar-producto/route.js"),
+};
+const { RUTA_CONTROL_STOCK, ACCION_AUDITORIA_CONTROL } = await import("@/lib/stock/control/controlStock.js");
+
+const K = {};
+
+async function sembrarControl() {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  K.local = await db.local.create({ data: { nombre: `Local control ${SUFIJO}`, tipo: "local", activo: true } });
+  await db.grupoLocal.create({ data: { grupoId: grupoA.id, localId: K.local.id } });
+  K.dep = await db.local.create({ data: { nombre: `Depósito control ${SUFIJO}`, tipo: "deposito", es_deposito: true, activo: true } });
+  await db.grupoDeposito.create({ data: { grupoId: grupoA.id, localId: K.dep.id } });
+
+  const rolDueno = await db.rol.findUniqueOrThrow({ where: { nombre: "DUEÑO_LOCAL" } });
+  const rolEncargado = await db.rol.findUniqueOrThrow({ where: { nombre: "ENCARGADO" } });
+  const hash = await bcrypt.hash(CLAVE, 4);
+  const usuario = (nombre, rolId, localId) =>
+    db.usuario.create({ data: { nombre, email: `${nombre}.${SUFIJO}@prueba.invalid`, passwordHash: hash, rolId, localId, activo: true } });
+  K.uDueno = await usuario("dueno-control", rolDueno.id, K.local.id);
+  K.uDuenoDep = await usuario("dueno-control-deposito", rolDueno.id, K.dep.id);
+  K.uEncargado = await usuario("encargado-control", rolEncargado.id, K.local.id);
+
+  let n = 0;
+  const producto = async (localId, nombre, stock, base = {}) => {
+    const p = await crearProductoVendible(db, { grupoId: grupoA.id, localId, nombre: `${nombre} ${SUFIJO}`, precioVenta: 1000, stock });
+    const codigo = `786${SUFIJO}${String((n += 1)).padStart(2, "0")}`;
+    await db.productoBase.update({ where: { id: p.baseId }, data: { codigo_barra: codigo, creadoEnLocalId: localId, ...base } });
+    return { ...p, nombre: `${nombre} ${SUFIJO}`, codigo };
+  };
+  K.galleta = await producto(K.local.id, "Galleta control", 10);
+  K.queso = await producto(K.local.id, "Queso control", 2.5, { unidad_medida: "kg" });
+  K.gaseosa = await producto(K.local.id, "Gaseosa control", 20);
+  K.alfajorNegro = await producto(K.local.id, "Alfajor control negro", 6);
+  K.alfajorBlanco = await producto(K.local.id, "Alfajor control blanco", 6);
+  K.gemeloChat = await producto(K.local.id, "Gemelo control chat", 10);
+  K.gemeloPantalla = await producto(K.local.id, "Gemelo control pantalla", 10);
+  K.agua = await producto(K.dep.id, "Agua control", 40, { unidad_medida: "pack", factor_pack: 6 });
+  K.harina = await producto(K.dep.id, "Harina control", 15);
+
+  K.op = await crearOperadorDeCaja(db, { localId: K.local.id, nombre: `Caja control ${SUFIJO}` });
+  K.turno = await abrirTurnoDePrueba(db, { localId: K.local.id, vendedorId: K.uDueno.id, operadorId: K.op.id });
+
+  K.eDueno = await conectar(K.uDueno, { escritura: true });
+  K.eDuenoDep = await conectar(K.uDuenoDep, { escritura: true });
+  K.eEncargado = await conectar(K.uEncargado, { escritura: true });
+  K.cDueno = await entrar(K.uDueno);
+}
+
+const contar = (t, args) => herramienta(t, "contar_stock", args);
+const stockK = async (p, localId) => Number((await db.stockLocal.findFirst({ where: { localId, productoId: p.productoLocalId } })).cantidad);
+const controlDe = (localId) => db.controlStock.findFirst({ where: { localId, estado: "ABIERTO" } });
+const conteosVigentesDe = (p) => db.conteoControlStock.findMany({ where: { productoLocalId: p.productoLocalId, borradoEn: null } });
+
+test("contar_stock: sin control abierto previsualiza sin escribir nada — stock del sistema, contado y diferencia (local en unidades, por peso en kilos)", async () => {
+  await sembrarControl();
+  assert.equal(await controlDe(K.local.id), null);
+  const antes = await filasDelErp();
+  const p = datosDe(
+    await contar(K.eDueno.tokens.access_token, {
+      localId: K.local.id,
+      renglones: [
+        { texto: K.galleta.nombre, cantidad: 12 },
+        { texto: K.queso.nombre, kg: 2 },
+      ],
+    })
+  );
+  // Ninguna tabla del ERP cambió (la confirmación vive en McpConfirmacion).
+  assert.deepEqual(await filasDelErp(), antes);
+  assert.equal(await controlDe(K.local.id), null);
+  assert.deepEqual([await stockK(K.galleta, K.local.id), await stockK(K.queso, K.local.id)], [10, 2.5]);
+
+  assert.equal(p.previsualizacion, true);
+  assert.equal(p.controlAbierto, null);
+  assert.match(p.mensaje, /no hay un control abierto: al confirmar se abre uno/);
+  assert.ok(p.confirmacionId);
+  assert.deepEqual(
+    p.renglones.map((r) => [r.estado, r.producto.productoId, r.stockSistemaAhora, r.contado, r.diferencia, r.diferenciaTexto]),
+    [
+      ["listo", K.galleta.baseId, 10, 12, 2, "sobran 2 un"],
+      ["listo", K.queso.baseId, 2.5, 2, -0.5, "faltan 0,5 kg"],
+    ]
+  );
+  K.primera = p;
+});
+
+test("contar_stock: confirmar abre el control como 'Empezar control', acepta cada conteo y corrige el stock; reenviar el mismo id no aplica de nuevo", async () => {
+  const t = K.eDueno.tokens.access_token;
+  const args = { localId: K.local.id, renglones: [{ texto: K.galleta.nombre, cantidad: 12 }, { texto: K.queso.nombre, kg: 2 }] };
+  const r = datosDe(await contar(t, { ...args, confirmacionId: K.primera.confirmacionId }));
+  assert.equal(r.abrioControl, true);
+  const control = await controlDe(K.local.id);
+  assert.ok(control, "no se abrió el control");
+  assert.equal(control.abiertoPorUsuarioId, K.uDueno.id);
+  assert.equal(r.controlId, control.id);
+  assert.deepEqual(
+    r.contados.map((c) => [c.aceptado, c.producto.productoId, c.stockSistemaAntes, c.contado, c.stockAhora, c.diferencia]),
+    [
+      [true, K.galleta.baseId, 10, 12, 12, 2],
+      [true, K.queso.baseId, 2.5, 2, 2, -0.5],
+    ]
+  );
+  assert.deepEqual([await stockK(K.galleta, K.local.id), await stockK(K.queso, K.local.id)], [12, 2]);
+  assert.equal(r.contadosEnElControl, 2);
+  assert.equal(r.link, `${ORIGEN}${RUTA_CONTROL_STOCK}`);
+  assert.match(r.mensaje, /terminarlo lo hace el usuario en la pantalla/);
+  // La fila del conteo es la de la pantalla: quién, contra qué stock, en qué control.
+  const [fila] = await conteosVigentesDe(K.galleta);
+  assert.deepEqual(
+    [fila.controlId, Number(fila.cantidad), Number(fila.sistemaAntes), Number(fila.sistemaAlContar), fila.fijo, fila.usuarioId, fila.operadorId],
+    [control.id, 12, 10, 10, true, K.uDueno.id, null]
+  );
+
+  // Reenviar la misma confirmación no aplica de nuevo: el stock no se mueve.
+  const antes = await filasDelErp();
+  const otraVez = await contar(t, { ...args, confirmacionId: K.primera.confirmacionId });
+  assert.equal(otraVez.isError, true);
+  assert.match(otraVez.content[0].text, /ya se usó/);
+  assert.deepEqual(await filasDelErp(), antes);
+  assert.equal(await stockK(K.galleta, K.local.id), 12);
+});
+
+test("contar_stock: la diferencia se mide contra el stock AL CONTAR — una venta entre la apertura y el conteo no aparece como faltante", async () => {
+  const t = K.eDueno.tokens.access_token;
+  assert.ok(await controlDe(K.local.id), "el control de la prueba anterior sigue abierto");
+  // Una venta de 3 en la caja, con el control ya abierto.
+  const b = await comoLaCaja(rutasControl.buscarPos.GET, `/api/pos-ventas/buscar-producto?q=${encodeURIComponent(K.gaseosa.codigo)}`, K.cDueno);
+  assert.equal(b.status, 200, JSON.stringify(b.datos));
+  const carrito = carritoDeLaVentaEnEspera([{ producto: b.datos.items[0], cantidad: 3 }]);
+  const v = await cobrar(K.cDueno, { localId: K.local.id, turno: K.turno, operador: K.op, carrito });
+  assert.equal(v.status, 200, JSON.stringify(v.datos));
+  assert.equal(await stockK(K.gaseosa, K.local.id), 17);
+
+  // Se cuentan 17: lo vendido ya bajó el stock vivo, no hay faltante.
+  const args = { localId: K.local.id, renglones: [{ texto: K.gaseosa.nombre, cantidad: 17 }] };
+  const p = datosDe(await contar(t, args));
+  assert.deepEqual([p.renglones[0].stockSistemaAhora, p.renglones[0].diferencia, p.renglones[0].diferenciaTexto], [17, 0, "igual"]);
+  const r = datosDe(await contar(t, { ...args, confirmacionId: p.confirmacionId }));
+  assert.equal(r.abrioControl, false);
+  assert.deepEqual([r.contados[0].stockSistemaAntes, r.contados[0].diferencia, r.contados[0].stockAhora], [17, 0, 17]);
+  const [fila] = await conteosVigentesDe(K.gaseosa);
+  assert.deepEqual([Number(fila.sistemaAlContar), Number(fila.cantidad)], [17, 17]);
+});
+
+test("contar_stock: un producto ya contado dice 'ya contado' y confirmar lo REEMPLAZA, como volver a contarlo en la pantalla", async () => {
+  const t = K.eDueno.tokens.access_token;
+  const args = { localId: K.local.id, renglones: [{ texto: K.galleta.nombre, cantidad: 11 }] };
+  const p = datosDe(await contar(t, args));
+  assert.deepEqual([p.renglones[0].yaContado, p.renglones[0].yaContadoTexto, p.renglones[0].stockSistemaAhora, p.renglones[0].diferencia], [12, "ya contado: 12 un", 12, -1]);
+  assert.equal(p.controlAbierto.contados, 3);
+  const r = datosDe(await contar(t, { ...args, confirmacionId: p.confirmacionId }));
+  assert.deepEqual([r.contados[0].contado, r.contados[0].stockAhora, r.contados[0].reemplazoA], [11, 11, 12]);
+  // Un solo total vigente; el anterior queda como historia.
+  const vigentes = await conteosVigentesDe(K.galleta);
+  assert.deepEqual(vigentes.map((c) => [Number(c.cantidad), c.fijo]), [[11, false]]);
+  assert.equal(await db.conteoControlStock.count({ where: { productoLocalId: K.galleta.productoLocalId } }), 2);
+  const ajustes = await db.auditoriaStock.findMany({ where: { productoLocalId: K.galleta.productoLocalId }, orderBy: { id: "asc" }, select: { accion: true } });
+  assert.deepEqual(ajustes.map((a) => a.accion), [ACCION_AUDITORIA_CONTROL.CONTEO, ACCION_AUDITORIA_CONTROL.RECUENTO]);
+  assert.equal(r.contadosEnElControl, 3);
+  assert.equal(await stockK(K.galleta, K.local.id), 11);
+});
+
+test("contar_stock: un código de barras es SOLO ese producto; un nombre ambiguo vuelve con candidatos y se confirma solo lo resuelto", async () => {
+  const t = K.eDueno.tokens.access_token;
+  // El buscador de la pantalla, tal cual: el código da uno solo.
+  const lista = await directo(rutasControl.listar.GET, `/api/stock_locales/listar?control=todos&q=${K.alfajorNegro.codigo}`, K.cDueno);
+  assert.deepEqual(lista.datos.items.map((i) => i.id), [K.alfajorNegro.productoLocalId]);
+
+  const args = {
+    localId: K.local.id,
+    renglones: [
+      { texto: K.alfajorNegro.codigo, cantidad: 5 },
+      { texto: "Alfajor control", cantidad: 4 },
+      { texto: K.agua.nombre, cantidad: 1 },
+      { texto: K.gaseosa.nombre, bultos: 2 },
+    ],
+  };
+  const p = datosDe(await contar(t, args));
+  assert.deepEqual(p.renglones.map((r) => r.estado), ["listo", "pendiente", "pendiente", "pendiente"]);
+  assert.equal(p.renglones[0].producto.productoId, K.alfajorNegro.baseId);
+  assert.deepEqual(p.renglones[1].candidatos.map((c) => c.productoId).sort(), [K.alfajorBlanco.baseId, K.alfajorNegro.baseId].sort());
+  // Un producto de otra ubicación no se encuentra acá; en un local no hay bultos.
+  assert.match(p.renglones[2].motivo, /No encontré/);
+  assert.match(p.renglones[3].motivo, /se cuenta en unidades: mandá 'cantidad'/);
+  assert.deepEqual([p.paraContar, p.pendientes], [1, 3]);
+
+  // Confirmar con los MISMOS renglones cuenta solo el resuelto.
+  const r = datosDe(await contar(t, { ...args, confirmacionId: p.confirmacionId }));
+  assert.deepEqual(r.contados.map((c) => [c.producto.productoId, c.stockAhora]), [[K.alfajorNegro.baseId, 5]]);
+  assert.equal(await stockK(K.alfajorBlanco, K.local.id), 6);
+
+  // El usuario elige: con el productoId, ése; el otro, excluido.
+  const elegido = {
+    localId: K.local.id,
+    renglones: [
+      { texto: "Alfajor control", cantidad: 4, productoId: K.alfajorBlanco.baseId },
+      { texto: K.agua.nombre, excluir: true },
+    ],
+  };
+  const p2 = datosDe(await contar(t, elegido));
+  assert.deepEqual(p2.renglones.map((x) => x.estado), ["listo", "excluido"]);
+  // Otros renglones con ese id: no aplica (los datos cambiaron).
+  const cambiado = await contar(t, { ...elegido, renglones: [{ ...elegido.renglones[0], cantidad: 3 }, elegido.renglones[1]], confirmacionId: p2.confirmacionId });
+  assert.equal(cambiado.isError, true);
+  assert.match(cambiado.content[0].text, /cambiaron/);
+  assert.equal(await stockK(K.alfajorBlanco, K.local.id), 6);
+});
+
+test("contar_stock: en el depósito un pack se cuenta en bultos + sueltas (una cantidad suelta vuelve pendiente), y lo demás en una cantidad", async () => {
+  const t = K.eDuenoDep.tokens.access_token;
+  assert.equal(await controlDe(K.dep.id), null);
+  const mal = datosDe(await contar(t, { localId: K.dep.id, renglones: [{ texto: K.agua.nombre, cantidad: 32 }] }));
+  assert.equal(mal.renglones[0].estado, "pendiente");
+  assert.match(mal.renglones[0].motivo, /bultos \(de 6\) y sueltas/);
+  assert.equal(mal.confirmacionId, undefined);
+
+  const args = { localId: K.dep.id, renglones: [{ texto: K.agua.nombre, bultos: 5, sueltas: 2 }, { texto: K.harina.nombre, cantidad: 14 }] };
+  const p = datosDe(await contar(t, args));
+  assert.deepEqual(
+    p.renglones.map((r) => [r.contado, r.contadoTexto, r.stockSistemaAhora, r.diferencia]),
+    [
+      [32, "5 bultos + 2 sueltas (32 un)", 40, -8],
+      [14, "14 un", 15, -1],
+    ]
+  );
+  const r = datosDe(await contar(t, { ...args, confirmacionId: p.confirmacionId }));
+  assert.equal(r.abrioControl, true);
+  assert.deepEqual([await stockK(K.agua, K.dep.id), await stockK(K.harina, K.dep.id)], [32, 14]);
+  assert.equal(r.contados[0].stockAhoraTexto, "5 bultos + 2 sueltas (32 un)");
+});
+
+test("contar_stock: el resultado es el mismo que aceptar en la pantalla (gemelos: uno por el chat, otro por la ruta de la tarjeta)", async () => {
+  const t = K.eDueno.tokens.access_token;
+  const args = { localId: K.local.id, renglones: [{ texto: K.gemeloChat.nombre, cantidad: 7 }] };
+  const p = datosDe(await contar(t, args));
+  datosDe(await contar(t, { ...args, confirmacionId: p.confirmacionId }));
+  const pantalla = await comoLaCaja(rutasControl.conteos.PUT, "/api/stock_locales/control/conteos", K.cDueno, {
+    metodo: "PUT",
+    cuerpo: { productoLocalId: K.gemeloPantalla.productoLocalId, total: 7 },
+  });
+  assert.equal(pantalla.status, 200, JSON.stringify(pantalla.datos));
+  const foto = async (p) => {
+    const [c] = await conteosVigentesDe(p);
+    const a = await db.auditoriaStock.findMany({ where: { productoLocalId: p.productoLocalId }, select: { accion: true, cantidadAnterior: true, cantidadNueva: true, motivo: true, userId: true, controlStockId: true } });
+    return {
+      stock: await stockK(p, K.local.id),
+      conteo: [c.controlId, Number(c.cantidad), Number(c.sistemaAntes), Number(c.sistemaAlContar), c.fijo, c.usuarioId, c.operadorId, c.contadoPor],
+      ajustes: a.map((x) => ({ ...x, cantidadAnterior: Number(x.cantidadAnterior), cantidadNueva: Number(x.cantidadNueva) })),
+    };
+  };
+  assert.deepEqual(await foto(K.gemeloChat), await foto(K.gemeloPantalla));
+  assert.equal((await foto(K.gemeloChat)).stock, 7);
+});
+
+test("contar_stock: una confirmación vencida no aplica", async () => {
+  const t = K.eDueno.tokens.access_token;
+  const args = { localId: K.local.id, renglones: [{ texto: K.gaseosa.nombre, cantidad: 1 }] };
+  const p = datosDe(await contar(t, args));
+  const { hashear } = await import("@/lib/mcp/oauth.js");
+  await db.mcpConfirmacion.update({ where: { idHash: hashear(p.confirmacionId) }, data: { venceEn: new Date(Date.now() - 1000) } });
+  const r = await contar(t, { ...args, confirmacionId: p.confirmacionId });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /venció/);
+  assert.equal(await stockK(K.gaseosa, K.local.id), 17);
+});
+
+test("contar_stock: sin PIN cuenta solo quien puede trabajar sin operario — un encargado recibe por qué y no se escribe nada", async () => {
+  const antes = await filasDelErp();
+  const r = await contar(K.eEncargado.tokens.access_token, { localId: K.local.id, renglones: [{ texto: K.galleta.nombre, cantidad: 1 }] });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /quién cuenta/);
+  assert.deepEqual(await filasDelErp(), antes);
+  // Y un dueño no cuenta en un local que no es el suyo.
+  const ajeno = await contar(K.eDuenoDep.tokens.access_token, { localId: K.local.id, renglones: [{ texto: K.galleta.nombre, cantidad: 1 }] });
+  assert.equal(ajeno.isError, true);
+});
+
+test("contar_stock: el conteo queda en la Bitácora con origen MCP, en criollo (producto, stock al contar → contado, diferencia)", async () => {
+  const { conAuditoriaPropia, getStore } = await import("@/lib/auditoria/contexto.js");
+  const { flushAuditoria } = await import("@/lib/auditoria/interceptor.js");
+  // La ruta como la corre el MCP, volcando la Bitácora a mano: `after()` no corre fuera de Next.
+  let g;
+  await conAuditoriaPropia(
+    async () => {
+      g = await comoLaCaja(rutasControl.conteos.PUT, "/api/stock_locales/control/conteos", K.cDueno, {
+        metodo: "PUT",
+        cuerpo: { productoLocalId: K.alfajorBlanco.productoLocalId, total: 4 },
+      });
+      await flushAuditoria(db, getStore());
+    },
+    { origen: "MCP" }
+  );
+  assert.equal(g.status, 200, JSON.stringify(g.datos));
+  const control = await controlDe(K.local.id);
+  const fila = await db.auditoriaBitacora.findFirst({ where: { entidad: "Control de stock", entidadId: String(control.id) }, orderBy: { id: "desc" } });
+  assert.ok(fila, "el conteo no quedó en la Bitácora");
+  assert.deepEqual([fila.origen, fila.usuarioId, fila.accion, fila.localId], ["MCP", K.uDueno.id, "control_stock.contar", K.local.id]);
+  assert.deepEqual(fila.cambios[0].campos, [
+    { label: "Producto", antes: null, despues: K.alfajorBlanco.nombre },
+    { label: "Stock", antes: "6", despues: "4" },
+    { label: "Diferencia", antes: null, despues: "-2" },
+  ]);
 });
