@@ -25,6 +25,13 @@
 //
 // Las líneas y los archivos se van solos: las dos relaciones son `onDelete:
 // Cascade` en el esquema. No se borran a mano acá para no tener dos criterios.
+//
+// ── LOS RENGLONES DIVIDIDOS (tanda 6 del relevamiento, 2026-12-05) ────────
+//
+// Antes de borrar, en la MISMA transacción, se deshacen las divisiones del
+// comprobante con la misma función que el botón de deshacer
+// (`deshacerDivisionesDelComprobante`). Sin eso, el surtido que anotó una
+// división quedaba huérfano y los vínculos de código que dio de baja, de baja.
 
 import { NextResponse } from "next/server";
 import { unlink } from "node:fs/promises";
@@ -33,6 +40,7 @@ import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { sePuedeBorrar, MOTIVO_NO_BORRAR } from "@/lib/compras-proveedor/comprobante/borrado";
+import { deshacerDivisionesDelComprobante } from "@/lib/compras-proveedor/recepcion/dividirRenglon";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 
@@ -40,7 +48,7 @@ export async function DELETE(req, { params }) {
   try {
     const ctx = await resolveLocalAndGrupo(req);
     if (ctx.error) return NextResponse.json({ ok: false, error: ctx.error }, { status: ctx.status });
-    const { grupoId, session } = ctx;
+    const { grupoId, session, localId } = ctx;
 
     // Borrar un comprobante es parte de recibir mercadería, no de mirarla.
     const perm = checkPerm(session, "compras.recibir");
@@ -91,7 +99,9 @@ export async function DELETE(req, { params }) {
         select: {
           tipo: true, puntoVenta: true, numero: true, totalLeido: true, localOperativoId: true, proveedorId: true,
           proveedor: { select: { nombre: true } },
-          lineas: { select: { id: true, orden: true, textoCrudo: true, codigoProveedor: true, cantidad: true, netoUnitario: true, subtotalImpreso: true }, orderBy: { orden: "asc" } },
+          // Los renglones del papel: las partes de una división se van al
+          // deshacerla, y su renglón del papel vuelve a ser el que cuenta.
+          lineas: { where: { divididaDeId: null }, select: { id: true, orden: true, textoCrudo: true, codigoProveedor: true, cantidad: true, netoUnitario: true, subtotalImpreso: true }, orderBy: { orden: "asc" } },
         },
       });
       const nombre = `Comprobante #${comprobante.id}${papel?.numero ? ` · ${[papel.tipo, papel.puntoVenta, papel.numero].filter(Boolean).join(" ")}` : ""}`;
@@ -120,8 +130,11 @@ export async function DELETE(req, { params }) {
           },
         ],
       });
+      // Después de la fila del borrado —que es la operación que se pidió, y la
+      // que lleva el motivo si lo hay— cada división deshecha deja la suya.
+      const divisionesDeshechas = await deshacerDivisionesDelComprobante(tx, { comprobanteId: comprobante.id, pedidoId: comprobante.pedidoId, localId, grupoId });
       await tx.comprobanteProveedor.delete({ where: { id: comprobante.id } });
-      return { puede, comprobante };
+      return { puede, comprobante, divisionesDeshechas };
     });
 
     if (!resultado.puede.ok) {
@@ -131,9 +144,10 @@ export async function DELETE(req, { params }) {
       );
     }
 
-    const { comprobante } = resultado;
+    const { comprobante, divisionesDeshechas } = resultado;
     const rutas = comprobante.archivos.map((a) => a.ubicacion).filter(Boolean);
-    const lineas = comprobante._count.lineas;
+    // Los productos del papel: las partes de una división no cuentan aparte.
+    const lineas = comprobante._count.lineas - divisionesDeshechas.reduce((s, d) => s + d.partes, 0);
 
     // Y ahora el disco. Un archivo que no se pudo borrar NO hace fallar esto: la
     // fila ya no está, y contestar un error haría que alguien lo intentara de
@@ -156,9 +170,13 @@ export async function DELETE(req, { params }) {
       queHacer:
         `Comprobante borrado, con sus ${lineas === 1 ? "1 producto" : `${lineas} productos`} y ` +
         `${rutas.length === 1 ? "su foto" : `sus ${rutas.length} fotos`}.` +
+        (divisionesDeshechas.length
+          ? ` Antes se ${divisionesDeshechas.length === 1 ? "deshizo la división de 1 renglón" : `deshicieron las divisiones de ${divisionesDeshechas.length} renglones`}.`
+          : "") +
         (huerfanos ? " Quedó un archivo sin borrar en el servidor; avisá para que lo limpien." : ""),
       lineas,
       fotos: rutas.length,
+      divisionesDeshechas: divisionesDeshechas.length,
     });
   } catch (err) {
     console.error("Error comprobantes/borrar:", err);

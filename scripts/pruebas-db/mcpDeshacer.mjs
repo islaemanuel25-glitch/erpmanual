@@ -23,6 +23,16 @@
 //   · un local no actúa sobre otro;
 //   · la Bitácora queda UNA vez, con origen MCP y el motivo en la misma fila.
 //
+// Y la sección 5 (tanda 6, 2026-12-05), el ciclo de vida del surtido al
+// deshacer una división, por las tres puertas que usan la misma función —la
+// herramienta, el botón (DELETE dividir-renglon) y el borrado de la recepción,
+// por el tacho y por borrar_recepcion_preparada—: los vínculos que apagó una
+// división sobre un surtido que ya existía vuelven; deshacer un renglón no
+// borra el surtido que usa otro; el último lo borra solo si nació con una
+// división; borrar no deja surtidos huérfanos ni vínculos de baja; y la
+// próxima factura con ese código machea, por la cascada de la conciliación,
+// igual que antes de dividir.
+//
 // Lo que NO se puede ver acá: la fila de la Bitácora de DESCARTAR una venta en
 // espera. Esa ruta no escribe la suya en una transacción; la escribe el flush
 // del interceptor en `after()`, que fuera de un pedido de Next no corre (lo
@@ -67,7 +77,9 @@ const R = {
   solicitar: await import("../../app/api/pos-transferencias/solicitar/route.js"),
   cancelar: await import("../../app/api/pos-transferencias/cancelar/route.js"),
   editarLinea: await import("../../app/api/pos-transferencias/detalle/editar/route.js"),
+  dividir: await import("../../app/api/compras-proveedor/comprobantes/dividir-renglon/route.js"),
 };
+const { cargarContexto, buscarProductoDeLaLinea } = await import("../../lib/compras-proveedor/comprobante/analisisDeComprobante.js");
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ARNÉS
@@ -489,16 +501,16 @@ try {
       data: { comprobanteId, orden: 1, textoCrudo: `${codigo} SURTIDO X 12`, codigoProveedor: codigo, cantidad: 12, netoUnitario: 1000, subtotalImpreso: 12000 },
     });
     // Un vínculo de código que la división va a dar de baja.
-    await c.productoCodigoProveedor.create({ data: { grupoId: grupo.id, productoBaseId: rojo.baseId, proveedorId: proveedor.id, codigoInterno: codigo, descripcionProveedor: "SURTIDO" } });
+    const vinculo = await c.productoCodigoProveedor.create({ data: { grupoId: grupo.id, productoBaseId: rojo.baseId, proveedorId: proveedor.id, codigoInterno: codigo, descripcionProveedor: "SURTIDO" } });
     const d = await herramienta("dividir_renglon_recepcion", uDep, { lineaId: linea.id, partes: [{ productoId: rojo.baseId, cantidad: 6 }, { productoId: azul.baseId, cantidad: 6 }], localId: dep.id });
     requerir("se divide el renglón", !d.error, d.texto);
     const surtido = await c.codigoProveedorSurtido.findFirst({ where: { creadoPorLineaId: linea.id } });
     requerir("la división anotó el surtido", surtido != null, "sin surtido");
-    return { pedidoId: p, comprobanteId, lineaId: linea.id, surtidoId: surtido.id };
+    return { pedidoId: p, comprobanteId, lineaId: linea.id, surtidoId: surtido.id, vinculoId: vinculo.id };
   };
-  const fotoDelComprobante = async ({ pedidoId, comprobanteId, lineaId, surtidoId }) => {
+  const fotoDelComprobante = async ({ pedidoId, comprobanteId, lineaId, surtidoId, vinculoId }) => {
     const s = await c.codigoProveedorSurtido.findUnique({ where: { id: surtidoId } });
-    const vinculos = await c.productoCodigoProveedor.findMany({ where: { id: { in: s?.vinculosDesactivados ?? [] } }, select: { activo: true } });
+    const vinculos = await c.productoCodigoProveedor.findMany({ where: { id: vinculoId }, select: { activo: true } });
     return {
       comprobante: await c.comprobanteProveedor.count({ where: { id: comprobanteId } }),
       lineas: await c.comprobanteLinea.count({ where: { comprobanteId } }),
@@ -516,11 +528,14 @@ try {
     const fotoAntes = await fotoDelComprobante(r);
     const pv = await herramienta("borrar_recepcion_preparada", uDep, { recepcion: r.pedidoId, localId: dep.id, motivo: "foto equivocada" });
     ok("previsualiza con confirmacionId", !pv.error && typeof pv.datos?.confirmacionId === "string", pv.texto);
-    ok("dice que el renglón dividido y sus partes se borran", /renglón dividido en partes/.test(pv.datos?.renglonesDivididos ?? ""), pv.datos?.renglonesDivididos);
-    ok("y AVISA que el surtido queda huérfano, con el vínculo de baja", /queda huérfano/.test(pv.datos?.surtidos ?? "") && /dio de baja sigue de baja/.test(pv.datos?.surtidos ?? "") && /deshacer_division_renglon/.test(pv.datos?.surtidos ?? ""), pv.datos?.surtidos);
-    ok("el aviso va también en el mensaje", /queda huérfano/.test(pv.datos?.mensaje ?? ""), pv.datos?.mensaje);
+    // Desde la tanda 6: borrar deshace la división antes, y la previsualización lo dice.
+    const deshace = pv.datos?.divisionesQueSeDeshacen ?? "";
+    ok("dice qué división se deshace antes de borrar", /se deshace la división de 1 renglón/.test(deshace) && /en 2 partes/.test(deshace), deshace);
+    ok("y qué le pasa al surtido y al vínculo", /se borra, porque nació con la división/.test(deshace) && /vuelve a estar activo el vínculo/.test(deshace), deshace);
+    ok("ya no avisa de ningún huérfano", !/huérfano/.test(pv.texto), pv.texto);
+    ok("el aviso va también en el mensaje", pv.datos?.mensaje?.includes(deshace), pv.datos?.mensaje);
     igual("y no escribe nada", await conteo(), antes);
-    console.log(`    aviso: ${pv.datos?.surtidos}`);
+    console.log(`    aviso: ${deshace}`);
 
     const ajeno = await herramienta("borrar_recepcion_preparada", uB, { recepcion: r.pedidoId, localId: localB.id });
     ok("el local B no ve la recepción", ajeno.error, ajeno.texto);
@@ -536,7 +551,7 @@ try {
 
     // Vencida.
     const pv2 = await herramienta("borrar_recepcion_preparada", uDep, { recepcion: r.pedidoId, localId: dep.id });
-    ok("sin la división, ya no avisa del surtido", !pv2.error && pv2.datos?.surtidos === undefined, pv2.texto);
+    ok("sin la división, ya no dice que deshace nada", !pv2.error && pv2.datos?.divisionesQueSeDeshacen === undefined, pv2.texto);
     await vencerUltima("borrar_recepcion_preparada", uDep);
     const vencida = await herramienta("borrar_recepcion_preparada", uDep, { recepcion: r.pedidoId, localId: dep.id, confirmacionId: pv2.datos?.confirmacionId });
     ok("vencida no aplica", vencida.error && vencida.texto === MOTIVO_CONFIRMACION.VENCIDA, vencida.texto);
@@ -572,18 +587,192 @@ try {
     const g = await recepcionConSurtido(`SG${nCodigo}`, [ginRojo, ginAzul]);
     const pv4 = await herramienta("borrar_recepcion_preparada", uDep, { recepcion: m.pedidoId, localId: dep.id, motivo: "foto equivocada" });
     const a = await herramienta("borrar_recepcion_preparada", uDep, { recepcion: m.pedidoId, localId: dep.id, motivo: "foto equivocada", confirmacionId: pv4.datos?.confirmacionId });
-    ok("confirmar borra, y repite el aviso del surtido", !a.error && a.datos?.aplicado === true && /quedó huérfano/.test(a.datos?.mensaje ?? ""), a.texto);
+    ok("confirmar borra, y dice que antes deshizo la división", !a.error && a.datos?.aplicado === true && a.datos?.divisionesDeshechas === 1 && /Antes se deshizo la división de 1 renglón/.test(a.datos?.mensaje ?? ""), a.texto);
     const t = await comoPantalla(uDep, R.borrar, "DELETE", `/api/compras-proveedor/comprobantes/borrar/${g.comprobanteId}`, { params: { id: String(g.comprobanteId) }, contexto: enDep });
     requerir("el tacho borra el gemelo", t.ok === true, json(t));
+    igual("el tacho también deshizo la división, y cuenta los productos del papel", [t.divisionesDeshechas, t.lineas, /Antes se deshizo la división de 1 renglón/.test(t.queHacer ?? "")], [1, 1, true]);
     const fM = await fotoDelComprobante(m);
     igual("el MCP deja la base igual que el tacho", fM, await fotoDelComprobante(g));
-    igual("lo que el aviso dijo: el comprobante y sus renglones se van; el surtido queda, apuntando a un renglón que no existe, con el vínculo de baja",
-      [fM.comprobante, fM.lineas, fM.lineaDelPapel, fM.surtidoSigue, fM.vinculosDeBaja], [0, 0, 0, true, 1]);
+    igual("lo que la previsualización dijo: el comprobante y sus renglones se van, el surtido que nació con la división también, y el vínculo vuelve a estar activo",
+      [fM.comprobante, fM.lineas, fM.lineaDelPapel, fM.surtidoSigue, fM.vinculosDeBaja], [0, 0, 0, false, 0]);
     const fb = await filas("comprobante.borrar", m.comprobanteId);
     igual("UNA fila comprobante.borrar, origen MCP y el motivo", [fb.length, fb[0]?.origen, motivoDe(fb[0])], [1, MCP, ["foto equivocada"]]);
+    const fdd = await filas("comprobante.deshacer_division", m.comprobanteId);
+    igual("y UNA de deshacer la división, MCP, sin repetir el motivo, con el surtido y el vínculo",
+      [fdd.length, fdd[0]?.origen, motivoDe(fdd[0]), campos(fdd[0]).some((x) => x.label.startsWith("Surtido ") && x.despues === null), campos(fdd[0]).some((x) => x.label === `Vínculo de código #${m.vinculoId}` && x.despues === "Activo")],
+      [1, MCP, [], true, true]);
+    igual("el producto del papel, una sola vez en la fila del borrado (sin las partes)", campos(fb[0]).filter((x) => x.label.startsWith("Producto ")).length, 1);
     const reenviada = await herramienta("borrar_recepcion_preparada", uDep, { recepcion: m.pedidoId, localId: dep.id, motivo: "foto equivocada", confirmacionId: pv4.datos?.confirmacionId });
     ok("reenviar el mismo id dice que ya se usó", reenviada.error && reenviada.texto === MOTIVO_CONFIRMACION.USADA, reenviada.texto);
     igual("y no deja otra fila", (await filas("comprobante.borrar", m.comprobanteId)).length, 1);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("5 · el ciclo de vida del surtido al deshacer (tanda 6)");
+  // ═════════════════════════════════════════════════════════════════════════
+  //
+  // Una sola función deshace (`deshacerLaDivision`): la usan la herramienta
+  // deshacer_division_renglon, el DELETE de dividir-renglon (el botón) y el
+  // borrado de la recepción (el tacho y borrar_recepcion_preparada).
+  {
+    /** Un renglón del papel con este código, en una recepción nueva o en un comprobante dado. */
+    const renglon = async (codigo, { comprobanteId = null, orden = 1 } = {}) => {
+      let pedidoId = null;
+      if (comprobanteId == null) {
+        pedidoId = await pedidoProveedor("ENVIADO", { extra: { nacidoDeFactura: true } });
+        await c.pedidoProveedorDetalle.deleteMany({ where: { pedidoId } });
+        comprobanteId = await subirFoto(pedidoId);
+      } else {
+        pedidoId = (await c.comprobanteProveedor.findUnique({ where: { id: comprobanteId }, select: { pedidoId: true } })).pedidoId;
+      }
+      const l = await c.comprobanteLinea.create({
+        data: { comprobanteId, orden, textoCrudo: `${codigo} SURTIDO X 12`, codigoProveedor: codigo, cantidad: 12, netoUnitario: 1000, subtotalImpreso: 12000 },
+      });
+      return { pedidoId, comprobanteId, lineaId: l.id };
+    };
+    const vinculo = (codigo, prod, activo = true) =>
+      c.productoCodigoProveedor.create({ data: { grupoId: grupo.id, productoBaseId: prod.baseId, proveedorId: proveedor.id, codigoInterno: codigo, descripcionProveedor: "SURTIDO", activo } });
+    const dividir = async (lineaId, [a, b]) => {
+      const d = await herramienta("dividir_renglon_recepcion", uDep, { lineaId, partes: [{ productoId: a.baseId, cantidad: 6 }, { productoId: b.baseId, cantidad: 6 }], localId: dep.id });
+      requerir(`se divide el renglón ${lineaId}`, !d.error, d.texto);
+    };
+    const deshacerConLaHerramienta = async (lineaId) => {
+      const r = await herramienta("deshacer_division_renglon", uDep, { lineaId, localId: dep.id });
+      requerir(`la herramienta deshace el renglón ${lineaId}`, !r.error, r.texto);
+      return r;
+    };
+    const deshacerConElBoton = async (lineaId) => {
+      const r = await comoPantalla(uDep, R.dividir, "DELETE", "/api/compras-proveedor/comprobantes/dividir-renglon", { cuerpo: { lineaId }, contexto: enDep });
+      requerir(`el botón deshace el renglón ${lineaId}`, r.ok === true, json(r));
+      return r;
+    };
+    const surtidoDe = (codigo) => c.codigoProveedorSurtido.findFirst({ where: { proveedorId: proveedor.id, codigoInterno: codigo } });
+    const activo = async (id) => (await c.productoCodigoProveedor.findUnique({ where: { id }, select: { activo: true } })).activo;
+    /** El renglón y sus partes, como está. */
+    const fotoDelRenglon = async (lineaId) => {
+      const l = await c.comprobanteLinea.findUnique({ where: { id: lineaId }, select: { divididoEn: true } });
+      const partes = await c.comprobanteLinea.findMany({ where: { divididaDeId: lineaId }, select: { id: true, productoLocalId: true, cantidad: true }, orderBy: { id: "asc" } });
+      return { dividido: l?.divididoEn != null, partes: partes.map((p) => [p.id, p.productoLocalId, String(p.cantidad)]) };
+    };
+    /** Cómo machea hoy la próxima factura con este código: la cascada de vínculo de la conciliación. */
+    const machea = async (codigo) => {
+      const contexto = await cargarContexto(c, { grupoId: grupo.id, localId: dep.id, proveedorId: proveedor.id });
+      const r = buscarProductoDeLaLinea({ linea: { codigoProveedor: codigo, descripcion: `${codigo} SURTIDO X 12` }, contexto });
+      return { origen: r.origen, productos: (r.candidatos ?? []).map((x) => Number(x.productoBaseId)).sort((a, b) => a - b) };
+    };
+
+    // Un vínculo de código solo machea con un producto del proveedor
+    // (`productoDelProveedorWhere`): sin esto la cascada no ve ninguno y
+    // "machea como antes" compararía nada contra nada.
+    await c.productoBase.updateMany({ where: { id: { in: [vodkaRojo, vodkaAzul, ginRojo, ginAzul].map((p) => p.baseId) } }, data: { proveedor_id: proveedor.id } });
+
+    // ── A · el código YA ERA surtido antes de dividir ─────────────────────
+    const cA = `PA${nCodigo++}`;
+    const vA = await vinculo(cA, vodkaRojo); // aprendido después del surtido: lo apaga la división
+    // Uno por código (es único): los que la división no toca son de otros códigos,
+    // uno dado de baja a mano y uno activo.
+    const vAMano = await vinculo(`${cA}M`, ginRojo, false);
+    const vOtro = await vinculo(`${cA}X`, ginAzul);
+    const previo = await c.codigoProveedorSurtido.create({
+      data: { grupoId: grupo.id, proveedorId: proveedor.id, codigoInterno: cA, candidatos: [vodkaRojo.baseId, vodkaAzul.baseId], creadoPorLineaId: null, vinculosDesactivados: [] },
+    });
+    const macheaAntesA = await machea(cA);
+    const rA = await renglon(cA);
+    await dividir(rA.lineaId, [vodkaRojo, vodkaAzul]);
+    igual("A · dividir sobre un surtido existente apaga el vínculo y LO ANOTA", [await activo(vA.id), (await surtidoDe(cA))?.vinculosDesactivados], [false, [vA.id]]);
+    const dA = await deshacerConLaHerramienta(rA.lineaId);
+    const sA = await surtidoDe(cA);
+    igual("A · al deshacer el vínculo apagado vuelve; el surtido queda (existía antes), sin vínculos anotados",
+      [await activo(vA.id), sA?.id, sA?.creadoPorLineaId, sA?.vinculosDesactivados], [true, previo.id, null, []]);
+    igual("A · los vínculos que la división no tocó quedan como estaban", [await activo(vAMano.id), await activo(vOtro.id)], [false, true]);
+    igual("A · la herramienta lo cuenta", [dA.datos?.surtido?.borrado, dA.datos?.surtido?.vinculosReactivados], [false, [vA.id]]);
+    const fA = (await filas("comprobante.deshacer_division", rA.comprobanteId)).at(-1);
+    ok("A · la Bitácora registra el vínculo reactivado y que el surtido existía antes",
+      campos(fA).some((x) => x.label === `Vínculo de código #${vA.id}` && x.antes === "De baja" && x.despues === "Activo") &&
+        campos(fA).some((x) => x.label === `Surtido ${cA}` && /existía antes de dividir/.test(x.despues ?? "")),
+      json(campos(fA)));
+    igual("A · la siguiente factura con ese código machea como antes de dividir", await machea(cA), macheaAntesA);
+
+    // ── B · dos renglones de dos recepciones comparten el surtido ─────────
+    const cB = `PB${nCodigo++}`;
+    const vB = await vinculo(cB, ginRojo);
+    const macheaAntesB = await machea(cB);
+    const b1 = await renglon(cB);
+    const b2 = await renglon(cB);
+    await dividir(b1.lineaId, [ginRojo, ginAzul]);
+    await dividir(b2.lineaId, [ginRojo, ginAzul]);
+    const sB = await surtidoDe(cB);
+    igual("B · antes de dividir machea por el código, al gin rojo; dividido, como surtido",
+      [macheaAntesB.productos, macheaAntesB.origen !== "SURTIDO", (await machea(cB)).origen], [[ginRojo.baseId], true, "SURTIDO"]);
+    igual("B · el surtido nació con la primera división y anota el vínculo", [sB?.creadoPorLineaId, sB?.vinculosDesactivados, await activo(vB.id)], [b1.lineaId, [vB.id], false]);
+    const fotoB2 = await fotoDelRenglon(b2.lineaId);
+    const dB1 = await deshacerConElBoton(b1.lineaId);
+    igual("B · deshacer uno con el botón NO borra el surtido que usa el otro, ni reactiva el vínculo",
+      [(await surtidoDe(cB))?.id, (await surtidoDe(cB))?.vinculosDesactivados, await activo(vB.id), dB1.surtido?.sigueUsandolo], [sB.id, [vB.id], false, [b2.lineaId]]);
+    igual("B · el otro renglón no cambia", await fotoDelRenglon(b2.lineaId), fotoB2);
+    igual("B · y el deshecho quedó sin partes", await fotoDelRenglon(b1.lineaId), { dividido: false, partes: [] });
+    const fB1 = (await filas("comprobante.deshacer_division", b1.comprobanteId)).at(-1);
+    ok("B · la Bitácora dice que el surtido sigue porque lo usa el otro renglón", campos(fB1).some((x) => x.label === `Surtido ${cB}` && x.despues?.includes(`lo sigue usando el renglón ${b2.lineaId}`)), json(campos(fB1)));
+    await deshacerConLaHerramienta(b2.lineaId);
+    igual("B · deshacer el último borra el surtido que nació con la división y reactiva el vínculo", [await surtidoDe(cB), await activo(vB.id)], [null, true]);
+    const fB2 = (await filas("comprobante.deshacer_division", b2.comprobanteId)).at(-1);
+    ok("B · y la Bitácora registra la baja del surtido y el vínculo reactivado",
+      campos(fB2).some((x) => x.label === `Surtido ${cB}` && x.despues === null) && campos(fB2).some((x) => x.label === `Vínculo de código #${vB.id}` && x.despues === "Activo"),
+      json(campos(fB2)));
+    igual("B · la siguiente factura con ese código machea como antes de dividir", await machea(cB), macheaAntesB);
+
+    // ── C · borrar recepciones con renglones divididos ────────────────────
+    // X e Y comparten el surtido; Z tiene dos renglones con el mismo código.
+    const cC = `PC${nCodigo++}`;
+    const vC = await vinculo(cC, vodkaAzul);
+    const macheaAntesC = await machea(cC);
+    const x = await renglon(cC);
+    const y = await renglon(cC);
+    await dividir(x.lineaId, [vodkaRojo, vodkaAzul]);
+    await dividir(y.lineaId, [vodkaRojo, vodkaAzul]);
+    const sC = await surtidoDe(cC);
+    const fotoY = await fotoDelRenglon(y.lineaId);
+
+    // X por el tacho de la pantalla: su división se deshace; el surtido lo sigue usando Y.
+    const tX = await comoPantalla(uDep, R.borrar, "DELETE", `/api/compras-proveedor/comprobantes/borrar/${x.comprobanteId}`, { params: { id: String(x.comprobanteId) }, contexto: enDep });
+    requerir("C · el tacho borra X", tX.ok === true, json(tX));
+    igual("C · borrar X por la pantalla deshace su división; el surtido y el vínculo siguen porque Y lo usa",
+      [tX.divisionesDeshechas, await c.comprobanteLinea.count({ where: { comprobanteId: x.comprobanteId } }), (await surtidoDe(cC))?.id, await activo(vC.id)], [1, 0, sC.id, false]);
+    igual("C · Y no cambia", await fotoDelRenglon(y.lineaId), fotoY);
+    igual("C · la Bitácora: UNA fila de borrar y UNA de deshacer para X", [(await filas("comprobante.borrar", x.comprobanteId)).length, (await filas("comprobante.deshacer_division", x.comprobanteId)).length], [1, 1]);
+
+    // Y por borrar_recepcion_preparada: ya nadie usa el surtido.
+    const pvY = await herramienta("borrar_recepcion_preparada", uDep, { recepcion: y.pedidoId, localId: dep.id, motivo: "se cargó dos veces" });
+    ok("C · la previsualización de Y dice que el surtido se borra y el vínculo vuelve",
+      /se borra, porque nació con la división/.test(pvY.datos?.divisionesQueSeDeshacen ?? "") && /vuelve a estar activo/.test(pvY.datos?.divisionesQueSeDeshacen ?? ""), pvY.texto);
+    const aY = await herramienta("borrar_recepcion_preparada", uDep, { recepcion: y.pedidoId, localId: dep.id, motivo: "se cargó dos veces", confirmacionId: pvY.datos?.confirmacionId });
+    ok("C · borrar_recepcion_preparada borra Y", !aY.error && aY.datos?.divisionesDeshechas === 1, aY.texto);
+    igual("C · sin surtido huérfano y sin vínculos de baja", [await surtidoDe(cC), await activo(vC.id)], [null, true]);
+    const fbY = await filas("comprobante.borrar", y.comprobanteId);
+    const fdY = await filas("comprobante.deshacer_division", y.comprobanteId);
+    igual("C · Bitácora de Y: una de borrar con el motivo, una de deshacer sin repetirlo", [fbY.length, motivoDe(fbY[0]), fdY.length, motivoDe(fdY[0]), fdY[0]?.origen], [1, ["se cargó dos veces"], 1, [], MCP]);
+    igual("C · la siguiente factura con ese código machea como antes de dividir", await machea(cC), macheaAntesC);
+
+    // Z: dos renglones con el mismo código en el MISMO comprobante.
+    const cZ = `PZ${nCodigo++}`;
+    const vZ = await vinculo(cZ, ginAzul);
+    const macheaAntesZ = await machea(cZ);
+    const z1 = await renglon(cZ);
+    const z2 = await renglon(cZ, { comprobanteId: z1.comprobanteId, orden: 2 });
+    await dividir(z1.lineaId, [ginRojo, ginAzul]);
+    await dividir(z2.lineaId, [ginRojo, ginAzul]);
+    const pvZ = await herramienta("borrar_recepcion_preparada", uDep, { recepcion: z1.pedidoId, localId: dep.id });
+    ok("C · con dos renglones del mismo comprobante, la previsualización cuenta los dos y dice que el surtido se borra",
+      /se deshacen las divisiones de 2 renglones/.test(pvZ.datos?.divisionesQueSeDeshacen ?? "") && /se borra, porque nació con la división/.test(pvZ.datos?.divisionesQueSeDeshacen ?? ""), pvZ.texto);
+    const aZ = await herramienta("borrar_recepcion_preparada", uDep, { recepcion: z1.pedidoId, localId: dep.id, confirmacionId: pvZ.datos?.confirmacionId });
+    ok("C · y lo borra", !aZ.error && aZ.datos?.divisionesDeshechas === 2, aZ.texto);
+    igual("C · sin surtido huérfano y sin vínculos de baja", [await surtidoDe(cZ), await activo(vZ.id), (await filas("comprobante.deshacer_division", z1.comprobanteId)).length], [null, true, 2]);
+    igual("C · la siguiente factura con ese código machea como antes de dividir", await machea(cZ), macheaAntesZ);
+
+    // Ningún surtido del proveedor apunta a un renglón que ya no existe.
+    const nacidos = await c.codigoProveedorSurtido.findMany({ where: { proveedorId: proveedor.id, creadoPorLineaId: { not: null } }, select: { codigoInterno: true, creadoPorLineaId: true } });
+    const vivos = new Set((await c.comprobanteLinea.findMany({ where: { id: { in: nacidos.map((s) => s.creadoPorLineaId) } }, select: { id: true } })).map((l) => l.id));
+    igual("ningún surtido huérfano en todo el proveedor", nacidos.filter((s) => !vivos.has(s.creadoPorLineaId)).map((s) => s.codigoInterno), []);
   }
 } catch (e) {
   fallas.push(`[excepción] ${e.stack || e.message}`);
