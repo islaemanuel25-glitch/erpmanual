@@ -36,6 +36,7 @@ const { ESTADO_LINEA, costoPropioParaDecidir, estadoDeLinea, hayQueDecidirElPrec
   "../../lib/compras-proveedor/estadoDeLineaFacturada.js"
 );
 const { PERMISO_REGISTRAR_PAGOS } = await import("../../lib/finanzas/pagosProveedores.js");
+const { totalDeLasFacturasDelCierre } = await import("../../lib/compras-proveedor/pagoDelCierre.js");
 const { DECISION_DE_PRECIO, decisionVigente } = await import("../../lib/compras-proveedor/decisionDePrecio.js");
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -175,14 +176,25 @@ async function pedidoCon(f, { nombre, base, catalogo, linea }) {
  * no debe quedar.
  */
 async function cerrar(f, p, extra = {}) {
+  // ── EL TOTAL ESCRITO, SOLO CUANDO LA PANTALLA LO PIDE ─────────────────
+  //
+  // Como `HojaCerrarRecepcion`: con los totales de cada papel que da la
+  // conciliación real, el total escrito viaja solo si las facturas no lo traen
+  // (`pideTotal`). Antes viajaba siempre "1000", y desde que un papel sin total
+  // paga la suma de sus productos (2026-10-26) y el cierre recalcula el
+  // veredicto del papel (2026-11-25), cada caso con papel frenaba con "el total
+  // a pagar no coincide": la prueba mandaba un número que la pantalla nunca
+  // habría mandado.
+  const totales = (await gruposDeLaConciliacion(f, p)).map((g) => g?.comprobante?.totalAPagar ?? null);
+  const pideTotal = !totalDeLasFacturasDelCierre(totales).completo;
   return leer(
     rutaRecibir.POST(
       conCuerpo(`http://ci/api/compras-proveedor/recibir/${p.pedidoId}`, f.sesion, {
         recibidos: { [p.detId]: p.cantidad },
         pagoAlProveedor: {
           estado: "PAGADA",
-          totalAPagar: "1000",
-          totalConfirmado: true,
+          totalAPagar: pideTotal ? "1000" : undefined,
+          totalConfirmado: pideTotal ? true : undefined,
           pago: { medio: "TRANSFERENCIA", localOrigenId: f.deposito.id },
         },
         ...(typeof extra === "function" ? extra(p.detId) : extra),
@@ -227,6 +239,29 @@ async function frenaSinDejarNada(f, p, titulo, extra) {
     pagos: 0,
   });
   return r;
+}
+
+/**
+ * CON PAPEL Y SIN UNA ACEPTACIÓN VIGENTE, EL CIERRE CIERRA Y NO TOCA EL COSTO.
+ *
+ * Desde 2026-11-07 (`298011f8`) el costo que escribe un cierre con factura es
+ * el que alguien aceptó para ESE precio y ESE catálogo
+ * (`costoMaestroDeLaLectura`: "sin aceptación no se escribe nada"), y desde
+ * 2026-11-27 (`d25a277a`) subir o bajar al recibir nunca queda bloqueado. Una
+ * aceptación vieja ya no frena con 409: la mercadería entra, se debe y se paga,
+ * y el costo maestro queda exactamente donde estaba. Es lo que el freno
+ * defendía —que no se escriba un costo que nadie aceptó—, afirmado sobre el
+ * contrato de hoy.
+ */
+async function cierraSinTocarElCosto(f, p, titulo, extra) {
+  const antes = await foto(f, p);
+  const r = await cerrar(f, p, extra);
+  ok(`${titulo}: cierra`, r.status === 200 && r.ok, `${r.status} ${r.error || ""}`);
+  const despues = await foto(f, p);
+  igual(`${titulo}: el costo maestro NO se toca (${antes.costo})`, despues.costo, antes.costo);
+  igual(`${titulo}: RECIBIDO, una cuenta y un pago`, [despues.estado, despues.cuentas, despues.pagos], ["RECIBIDO", 1, 1]);
+  ok(`${titulo}: el stock se movió`, despues.stock > antes.stock, `${antes.stock} → ${despues.stock}`);
+  return { r, antes, despues };
 }
 
 /** Cierra bien, y devuelve lo que quedó. */
@@ -319,6 +354,11 @@ async function excluidosDeLaPantalla(f, p) {
 
 /** Las filas del papel tal como las recibe la pantalla: `grupos[].filas`. */
 async function filasDeLaPantalla(f, p) {
+  return (await gruposDeLaConciliacion(f, p)).filter((g) => (g.filas || []).length > 0).flatMap((g) => g.filas);
+}
+
+/** Los grupos de la conciliación real, uno por papel, como los recibe la pantalla. */
+async function gruposDeLaConciliacion(f, p) {
   const c = await leer(
     rutaConciliacion.GET(
       new Request(`http://ci/api/compras-proveedor/conciliacion/${p.pedidoId}`, {
@@ -328,7 +368,7 @@ async function filasDeLaPantalla(f, p) {
     )
   );
   if (c.status !== 200) throw new Error(`la conciliación contestó ${c.status}: ${c.error}`);
-  return (c.grupos || []).filter((g) => (g.filas || []).length > 0).flatMap((g) => g.filas);
+  return c.grupos || [];
 }
 
 /** El catálogo se mueve DESPUÉS de armar el pedido, como lo haría una lista. */
@@ -372,7 +412,10 @@ async function correr(f) {
   const renglonC2 = await papelCon(f, c2, { cantidad: 2, netoUnitario: 950.41 });
   const aceptadoC2 = await aceptarPrecio(f, c2, renglonC2);
   ok("C2: aceptar-precio contesta 200", aceptadoC2.status === 200 && aceptadoC2.ok, `${aceptadoC2.status} ${aceptadoC2.error || ""}`);
-  await frenaSinDejarNada(f, c2, "C2 aceptado 1.150 pero el cierre trae 30.000", (id) => ({ costos: { [id]: 30000 } }));
+  // Con papel, el costo que se escribe es el aceptado en el papel: un 30.000
+  // que llegue en el cuerpo no se escribe nunca. Antes frenaba; desde
+  // 2026-11-07 el papel manda y escribe lo aceptado.
+  await cierraYEscribe(f, c2, "C2 aceptado 1.150 pero el cierre trae 30.000: escribe 1.150", 1150, (id) => ({ costos: { [id]: 30000 } }));
 
   seccion("D. UNIDAD 1.000 → 1.050, dentro de la variación");
   const d = await pedidoCon(f, { nombre: "D", base: UNIDAD, catalogo: 1000, linea: { cantidad: 2, unidad: "UNIDAD", precioCosto: 1050 } });
@@ -397,15 +440,15 @@ async function correr(f) {
   await cierraYEscribe(f, f2, "F costo unitario en línea UNIDAD", 63000, (id) => ({ fisicas: { [id]: 90 } }));
 
   seccion("F3. Regla única de unidades: $21.000 por UNIDAD contra el pack de 12 a $38.400");
-  // Ni la unidad (+556 %) ni el bulto (−45 %). Con el 50 % propio del cierre se
-  // tomaba por el bulto; ahora la escala la decide la regla única, y lo que no
-  // sabe lo pregunta — aunque quien llama diga que lo acepta: aceptar un costo
-  // no dice de qué escala es.
+  // Ni la unidad (+556 %) ni el bulto (−45 %). Desde 2026-11-07 (`555185a3`)
+  // gana la menor diferencia: se lee como el bulto, −45 %, y eso pasa la
+  // variación. Sin aceptar, frena; aceptado, escribe el bulto a 21.000.
   const f3 = await pedidoCon(f, { nombre: "F3", base: PACK12, catalogo: 38400, linea: { cantidad: 12, unidad: "UNIDAD", precioCosto: 21000 } });
-  const r21 = await frenaSinDejarNada(f, f3, "F3 escala sin saber", (id) => ({ costosAceptados: [id] }));
-  ok("F3: dice qué no se sabe", /no se sabe si .* es el costo de la unidad o del pack de 12/.test(r21.error || ""), r21.error);
+  await frenaSinDejarNada(f, f3, "F3 baja de 45 % sin aceptar");
   // Y si alguien decide no tocar el costo, la mercadería entra igual.
   await cierraYEscribe(f, f3, "F3 dejado sin tocar", 38400, (id) => ({ costosExcluidos: [id] }));
+  const f3b = await pedidoCon(f, { nombre: "F3b", base: PACK12, catalogo: 38400, linea: { cantidad: 12, unidad: "UNIDAD", precioCosto: 21000 } });
+  await cierraYEscribe(f, f3b, "F3 aceptado: escribe el bulto a 21.000", 21000, (id) => ({ costosAceptados: [id] }));
 
   seccion("G. Fiambre por PESO: las dos puntas por kilo");
   const g1 = await pedidoCon(f, { nombre: "G1", base: PESO, catalogo: 5000, linea: { cantidad: 3, unidad: "UNIDAD", precioCosto: 5200 } });
@@ -497,7 +540,7 @@ async function correr(f) {
   igual("L3: la decisión del producto sigue siendo DEJA_EL_MIO", decisionL3?.decision, DECISION_DE_PRECIO.DEJA_EL_MIO);
   const excluidosL3 = await excluidosDeLaPantalla(f, l3);
   igual("L3: con otros números no está vigente y no se excluye", excluidosL3, []);
-  await frenaSinDejarNada(f, l3, "L3", { costosExcluidos: excluidosL3 });
+  await cierraSinTocarElCosto(f, l3, "L3", { costosExcluidos: excluidosL3 });
 
   seccion("L4. Dos líneas: una dejada, otra fuera de rango sin decidir");
   const l4a = await pedidoCon(f, { nombre: "L4a", base: UNIDAD, catalogo: 1000, linea: { cantidad: 2, unidad: "UNIDAD", precioCosto: 1000 } });
@@ -518,13 +561,13 @@ async function correr(f) {
     recibidos: { [l4a.detId]: 2, [l4b.detId]: 3 },
     costosExcluidos: excluidosL4,
   });
-  ok("L4: B sigue frenando el pedido entero (409)", r4.status === 409, `${r4.status} ${r4.error || ""}`);
-  ok("L4: y el aviso nombra a B", (r4.error || "").includes("L4b"), r4.error);
-  igual(
-    "L4: rollback total: nada de A ni de B",
-    [await foto(f, l4a), await foto(f, { ...l4b, pedidoId: l4a.pedidoId })],
-    antesL4.map((x) => ({ ...x, estado: "ENVIADO", cuentas: 0, pagos: 0 }))
-  );
+  // B sin decidir ya no frena (2026-11-27): entra sin escribir su costo.
+  ok("L4: cierra", r4.status === 200 && r4.ok, `${r4.status} ${r4.error || ""}`);
+  const despuesL4 = [await foto(f, l4a), await foto(f, { ...l4b, pedidoId: l4a.pedidoId })];
+  igual("L4: ni A (dejada) ni B (sin decidir) tocan el catálogo", despuesL4.map((x) => x.costo), antesL4.map((x) => x.costo));
+  igual("L4: RECIBIDO", despuesL4[0].estado, "RECIBIDO");
+  igualStock("L4: A sumó 2", despuesL4[0].stock - antesL4[0].stock, 2);
+  igualStock("L4: B sumó 3", despuesL4[1].stock - antesL4[1].stock, 3);
 
   // ── EL PAPEL COINCIDE CON LA LÍNEA, PERO EL CATÁLOGO SE MOVIÓ ──────────
   //
@@ -545,14 +588,16 @@ async function correr(f) {
   igual("M-A: el precio propio que muestra es el catálogo de hoy", costoPropioParaDecidir(filaMA), 1300);
   const excluidosMA = await excluidosDeLaPantalla(f, ma);
   igual("M-A: sin decidir no se excluye", excluidosMA, []);
-  await frenaSinDejarNada(f, ma, "M-A", { costosExcluidos: excluidosMA });
+  await cierraSinTocarElCosto(f, ma, "M-A", { costosExcluidos: excluidosMA });
 
   seccion("M-B. Dejar el que tenía: cierra sin escribir 1.000");
   const mb = await pedidoCon(f, { nombre: "MB", base: UNIDAD, catalogo: 1000, linea: { cantidad: 2, unidad: "UNIDAD", precioCosto: 1000 } });
   await moverCatalogo(mb, 1300);
   const renglonMB = await papelCon(f, mb, { cantidad: 2, netoUnitario: NETO_DE_MIL });
   const aceptaMB = await aceptarPrecio(f, mb, renglonMB, DECISION_DE_PRECIO.ACEPTA_FACTURA);
-  ok("M-B: aceptar una baja de 23 % lo frena la regla de siempre", aceptaMB.status === 409, `${aceptaMB.status} ${aceptaMB.error || ""}`);
+  // Desde 2026-11-27 (`d25a277a`) una baja grande se puede aceptar; acá la
+  // persona después cambia de idea y deja el suyo: manda la última decisión.
+  ok("M-B: aceptar una baja de 23 % contesta 200", aceptaMB.status === 200 && aceptaMB.ok, `${aceptaMB.status} ${aceptaMB.error || ""}`);
   const dejaMB = await aceptarPrecio(f, mb, renglonMB, DECISION_DE_PRECIO.DEJA_EL_MIO);
   ok("M-B: dejar el que tenía contesta 200", dejaMB.status === 200 && dejaMB.ok, `${dejaMB.status} ${dejaMB.error || ""}`);
   const [filaMB] = await filasDeLaPantalla(f, mb);
@@ -563,6 +608,18 @@ async function correr(f) {
   igualStock("M-B: el stock sumó 2", cierreMB.despues.stock - cierreMB.antes.stock, 2);
   const lineaMB = await prisma.pedidoProveedorDetalle.findUnique({ where: { id: mb.detId }, select: { precioCosto: true } });
   igual("M-B: la línea sigue en 1.000 y el catálogo no la tomó", [Number(lineaMB.precioCosto), cierreMB.despues.costo], [1000, 1300]);
+
+  seccion("M-B2. Una baja grande aceptada se escribe");
+  // La regla de 2026-11-27: la baja grande se avisa y se puede aceptar; el
+  // cierre la escribe solo si alguien la aceptó (M-A es la misma sin aceptar).
+  const mb2 = await pedidoCon(f, { nombre: "MB2", base: UNIDAD, catalogo: 1000, linea: { cantidad: 2, unidad: "UNIDAD", precioCosto: 1000 } });
+  await moverCatalogo(mb2, 1300);
+  const renglonMB2 = await papelCon(f, mb2, { cantidad: 2, netoUnitario: NETO_DE_MIL });
+  const aceptaMB2 = await aceptarPrecio(f, mb2, renglonMB2, DECISION_DE_PRECIO.ACEPTA_FACTURA);
+  ok("M-B2: aceptar contesta 200", aceptaMB2.status === 200 && aceptaMB2.ok, `${aceptaMB2.status} ${aceptaMB2.error || ""}`);
+  const [filaMB2] = await filasDeLaPantalla(f, mb2);
+  ok("M-B2: la hoja ya no pregunta", hayQueDecidirElPrecio(filaMB2) === false);
+  await cierraYEscribe(f, mb2, "M-B2", 1000, { costosExcluidos: await excluidosDeLaPantalla(f, mb2) });
 
   seccion("M-C. Aceptar la factura: escribe lo aceptado");
   // Catálogo movido hacia ABAJO: la factura sube 25 % sobre él y se puede
@@ -599,7 +656,9 @@ async function correr(f) {
   ok("M-D: no hay que decidir", hayQueDecidirElPrecio(filaMD) === false);
   const decisionesMD = await prisma.decisionDePrecioProveedor.count({ where: { productoBaseId: md.baseId } });
   igual("M-D: no se creó ninguna decisión", decisionesMD, 0);
-  await cierraYEscribe(f, md, "M-D", 1000, { costosExcluidos: await excluidosDeLaPantalla(f, md) });
+  // Una baja dentro de la variación es "dejar el tuyo" (2026-11-07,
+  // `bajaQueDejaElTuyo`): entra sin pisar el 1.050.
+  await cierraYEscribe(f, md, "M-D baja dentro de la variación: queda el tuyo", 1050, { costosExcluidos: await excluidosDeLaPantalla(f, md) });
 
   seccion("M-E. Una decisión vieja con otros precios no vale");
   // El mismo producto: primero se dejó el propio sobre un papel de 1.150.
@@ -637,7 +696,7 @@ async function correr(f) {
   ok("M-E: no está vigente: hay que decidir de nuevo", hayQueDecidirElPrecio(filaME) === true);
   const excluidosME = await excluidosDeLaPantalla(f, me);
   igual("M-E: no se excluye", excluidosME, []);
-  await frenaSinDejarNada(f, me, "M-E", { costosExcluidos: excluidosME });
+  await cierraSinTocarElCosto(f, me, "M-E", { costosExcluidos: excluidosME });
 
   // ── LA CARRERA: EL CATÁLOGO SE MUEVE ENTRE DECIDIR Y CERRAR ────────────
   //
@@ -645,9 +704,9 @@ async function correr(f) {
   // cerrar el catálogo ya es otro, la decisión no autoriza nada y la hoja
   // vuelve a preguntar contra el número de hoy.
   //
-  // Aceptar 1.000 con el catálogo en 1.300 lo frena la regla de siempre —una
-  // baja del 23 % no se acepta de un clic, ver M-B—, así que los casos de
-  // aceptar parten del catálogo en 800.
+  // Los casos de aceptar parten del catálogo en 800: era porque una baja grande
+  // no se aceptaba de un clic, cosa que cambió el 2026-11-27 (ver M-B2). Se
+  // dejaron así porque lo que prueban es la carrera, no el signo.
 
   seccion("N1. Aceptar sin carrera: la decisión guarda el catálogo y vale");
   const n1 = await pedidoCon(f, { nombre: "N1", base: UNIDAD, catalogo: 1000, linea: { cantidad: 2, unidad: "UNIDAD", precioCosto: 1000 } });
@@ -673,14 +732,24 @@ async function correr(f) {
   igual("N2: y muestra el catálogo de hoy", costoPropioParaDecidir(filaN2), 1500);
   const excluidosN2 = await excluidosDeLaPantalla(f, n2);
   igual("N2: no se excluye", excluidosN2, []);
-  await frenaSinDejarNada(f, n2, "N2 aceptación vieja", { costosExcluidos: excluidosN2 });
-  igual("N2: el catálogo sigue en 1.500", (await foto(f, n2)).costo, 1500);
-  await frenaSinDejarNada(f, n2, "N2 reintento con la aceptación vieja", { costosExcluidos: excluidosN2 });
+  // Cerrar con la aceptación vieja: se prueba en un gemelo, así N2 sigue
+  // abierto para volver a decidir en N3.
+  const n2x = await pedidoCon(f, { nombre: "N2x", base: UNIDAD, catalogo: 1000, linea: { cantidad: 2, unidad: "UNIDAD", precioCosto: 1000 } });
+  await moverCatalogo(n2x, 800);
+  const renglonN2x = await papelCon(f, n2x, { cantidad: 2, netoUnitario: NETO_DE_MIL });
+  await aceptarPrecio(f, n2x, renglonN2x);
+  await moverCatalogo(n2x, 1500);
+  await cierraSinTocarElCosto(f, n2x, "N2 aceptación vieja", { costosExcluidos: await excluidosDeLaPantalla(f, n2x) });
+  const antesN2x = await foto(f, n2x);
+  const rN2x = await cerrar(f, n2x);
+  ok("N2: el reintento contesta repetido", rN2x.status === 200 && rN2x.repetido === true, `${rN2x.status} ${rN2x.error || ""}`);
+  igual("N2: y no cambia nada (el catálogo sigue en 1.500)", await foto(f, n2x), antesN2x);
 
   seccion("N3. Volver a decidir contra el catálogo nuevo");
-  // Contra 1.500 aceptar 1.000 es una baja de 33 %: la hoja ofrece dejar.
+  // Contra 1.500 aceptar 1.000 es una baja de 33 %: desde 2026-11-27 se puede
+  // aceptar. La persona después deja el suyo y manda la última decisión.
   const reAceptaN2 = await aceptarPrecio(f, n2, renglonN2);
-  ok("N3: aceptar contra 1.500 lo frena la regla de siempre", reAceptaN2.status === 409, `${reAceptaN2.status}`);
+  ok("N3: aceptar contra 1.500 contesta 200", reAceptaN2.status === 200 && reAceptaN2.ok, `${reAceptaN2.status} ${reAceptaN2.error || ""}`);
   const dejaN2 = await aceptarPrecio(f, n2, renglonN2, DECISION_DE_PRECIO.DEJA_EL_MIO);
   ok("N3: dejar el que tenía contesta 200", dejaN2.status === 200 && dejaN2.ok, `${dejaN2.status} ${dejaN2.error || ""}`);
   igual("N3: la decisión nueva guarda 1.500", (await decisionDe(n2))?.observado, 1500);
@@ -698,7 +767,6 @@ async function correr(f) {
   const renglonN3b = await papelCon(f, n3b, { cantidad: 2, netoUnitario: NETO_DE_MIL });
   await aceptarPrecio(f, n3b, renglonN3b);
   await moverCatalogo(n3b, 850);
-  await frenaSinDejarNada(f, n3b, "N3b aceptada contra 800, catálogo en 850");
   const [filaN3b] = await filasDeLaPantalla(f, n3b);
   ok("N3b: la hoja vuelve a preguntar", hayQueDecidirElPrecio(filaN3b) === true);
   const reAceptaN3b = await aceptarPrecio(f, n3b, renglonN3b);
@@ -729,12 +797,18 @@ async function correr(f) {
   igual("N5: mostrando 1.500", costoPropioParaDecidir(filaN5), 1500);
   const excluidosN5 = await excluidosDeLaPantalla(f, n5);
   igual("N5: recargada, la pantalla ya no la excluye", excluidosN5, []);
-  await frenaSinDejarNada(f, n5, "N5", { costosExcluidos: excluidosN5 });
+  await cierraSinTocarElCosto(f, n5, "N5", { costosExcluidos: excluidosN5 });
   // Una pantalla abierta ANTES del cambio todavía manda la exclusión vieja. El
   // servidor no puede distinguirla de una exclusión a mano, pero excluir no
-  // escribe: el 1.500 queda intacto.
+  // escribe: el 1.500 queda intacto. En un gemelo, porque N5 ya cerró.
   igual("N5: la pantalla vieja mandaba la exclusión", excluidosViejosN5, [n5.detId]);
-  await cierraYEscribe(f, n5, "N5 pantalla vieja: no pisa el catálogo", 1500, { costosExcluidos: excluidosViejosN5 });
+  const n5v = await pedidoCon(f, { nombre: "N5v", base: UNIDAD, catalogo: 1000, linea: { cantidad: 2, unidad: "UNIDAD", precioCosto: 1000 } });
+  await moverCatalogo(n5v, 1300);
+  const renglonN5v = await papelCon(f, n5v, { cantidad: 2, netoUnitario: NETO_DE_MIL });
+  await aceptarPrecio(f, n5v, renglonN5v, DECISION_DE_PRECIO.DEJA_EL_MIO);
+  const excluidosViejosN5v = await excluidosDeLaPantalla(f, n5v);
+  await moverCatalogo(n5v, 1500);
+  await cierraYEscribe(f, n5v, "N5 pantalla vieja: no pisa el catálogo", 1500, { costosExcluidos: excluidosViejosN5v });
 
   seccion("N6. Dos líneas: una decisión vigente, otra vieja");
   const n6a = await pedidoCon(f, { nombre: "N6a", base: UNIDAD, catalogo: 1000, linea: { cantidad: 2, unidad: "UNIDAD", precioCosto: 1000 } });
@@ -753,13 +827,13 @@ async function correr(f) {
   igual("N6: se excluye A y solo A", excluidosN6, [n6a.detId]);
   const antesN6 = [await foto(f, n6a), await foto(f, n6bEnA)];
   const r6 = await cerrar(f, n6a, { recibidos: { [n6a.detId]: 2, [n6b.detId]: 3 }, costosExcluidos: excluidosN6 });
-  ok("N6: la aceptación vieja de B frena el pedido entero (409)", r6.status === 409, `${r6.status} ${r6.error || ""}`);
-  ok("N6: y el aviso nombra a B", (r6.error || "").includes("N6b"), r6.error);
-  igual(
-    "N6: rollback total: nada de A ni de B, catálogos intactos",
-    [await foto(f, n6a), await foto(f, n6bEnA)],
-    antesN6.map((x) => ({ ...x, estado: "ENVIADO", cuentas: 0, pagos: 0 }))
-  );
+  // La aceptación vieja de B ya no frena (2026-11-27): entra sin escribir.
+  ok("N6: cierra", r6.status === 200 && r6.ok, `${r6.status} ${r6.error || ""}`);
+  const despuesN6 = [await foto(f, n6a), await foto(f, n6bEnA)];
+  igual("N6: catálogos intactos: A en 1.300 (dejada), B en 1.500 (aceptación vieja)", despuesN6.map((x) => x.costo), [1300, 1500]);
+  igual("N6: RECIBIDO", despuesN6[0].estado, "RECIBIDO");
+  igualStock("N6: A sumó 2", despuesN6[0].stock - antesN6[0].stock, 2);
+  igualStock("N6: B sumó 3", despuesN6[1].stock - antesN6[1].stock, 3);
 
   seccion("N7. Decisiones históricas con lo observado en NULL");
   // Son las anteriores a la columna: la migración no las rellena. La única
@@ -774,8 +848,16 @@ async function correr(f) {
   const [filaN7] = await filasDeLaPantalla(f, n7);
   ok("N7: una ACEPTA histórica no vale", decisionVigente(filaN7) === null);
   ok("N7: la hoja pregunta", hayQueDecidirElPrecio(filaN7) === true);
-  await frenaSinDejarNada(f, n7, "N7 ACEPTA histórica, pedido ENVIADO");
-  igual("N7: ni la conciliación ni el cierre la rellenaron", (await decisionDe(n7))?.observado, null);
+  igual("N7: la conciliación no la rellenó", (await decisionDe(n7))?.observado, null);
+  // Cerrar con la histórica, en un gemelo: entra sin escribir y tampoco la
+  // rellena. N7 sigue abierto para volver a aceptar.
+  const n7h = await pedidoCon(f, { nombre: "N7h", base: UNIDAD, catalogo: 1000, linea: { cantidad: 2, unidad: "UNIDAD", precioCosto: 1000 } });
+  await moverCatalogo(n7h, 800);
+  const renglonN7h = await papelCon(f, n7h, { cantidad: 2, netoUnitario: NETO_DE_MIL });
+  await aceptarPrecio(f, n7h, renglonN7h);
+  await prisma.decisionDePrecioProveedor.updateMany({ where: { productoBaseId: n7h.baseId }, data: { costoMaestroObservado: null } });
+  await cierraSinTocarElCosto(f, n7h, "N7 ACEPTA histórica");
+  igual("N7: el cierre tampoco la rellenó", (await decisionDe(n7h))?.observado, null);
   const reAceptaN7 = await aceptarPrecio(f, n7, renglonN7);
   ok("N7: se vuelve a aceptar", reAceptaN7.status === 200 && reAceptaN7.ok, `${reAceptaN7.status} ${reAceptaN7.error || ""}`);
   igual("N7: ahora con lo observado", (await decisionDe(n7))?.observado, 800);
@@ -788,8 +870,16 @@ async function correr(f) {
   await prisma.decisionDePrecioProveedor.updateMany({ where: { productoBaseId: n7d.baseId }, data: { costoMaestroObservado: null } });
   const excluidosN7d = await excluidosDeLaPantalla(f, n7d);
   igual("N7: una DEJA histórica no excluye", excluidosN7d, []);
-  await frenaSinDejarNada(f, n7d, "N7 DEJA histórica", { costosExcluidos: excluidosN7d });
+  // Sin excluir, una DEJA histórica no autoriza escribir el 1.000 del papel:
+  // en un gemelo, cierra y el 1.300 queda.
+  const n7dh = await pedidoCon(f, { nombre: "N7dh", base: UNIDAD, catalogo: 1000, linea: { cantidad: 2, unidad: "UNIDAD", precioCosto: 1000 } });
+  await moverCatalogo(n7dh, 1300);
+  const renglonN7dh = await papelCon(f, n7dh, { cantidad: 2, netoUnitario: NETO_DE_MIL });
+  await aceptarPrecio(f, n7dh, renglonN7dh, DECISION_DE_PRECIO.DEJA_EL_MIO);
+  await prisma.decisionDePrecioProveedor.updateMany({ where: { productoBaseId: n7dh.baseId }, data: { costoMaestroObservado: null } });
+  await cierraSinTocarElCosto(f, n7dh, "N7 DEJA histórica", { costosExcluidos: await excluidosDeLaPantalla(f, n7dh) });
   await aceptarPrecio(f, n7d, renglonN7d, DECISION_DE_PRECIO.DEJA_EL_MIO);
+  igual("N7: confirmada de nuevo, se excluye", await excluidosDeLaPantalla(f, n7d), [n7d.detId]);
   await cierraYEscribe(f, n7d, "N7 DEJA confirmada de nuevo", 1300, { costosExcluidos: await excluidosDeLaPantalla(f, n7d) });
 
   seccion("N8. Reintento y dos cierres a la vez");
