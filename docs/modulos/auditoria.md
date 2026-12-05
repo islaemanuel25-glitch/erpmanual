@@ -1,6 +1,6 @@
 # Modulo: Bitácora de auditoría
 
-**Última actualización:** 2026-12-05 18:42
+**Última actualización:** 2026-12-05 20:16
 
 ## Ubicacion
 - UI: `app/modulos/auditoria/page.jsx`
@@ -38,6 +38,7 @@ paralelo a las islas existentes (AuditoriaStock, PrecioUpdate), que no reemplaza
 - `lib/authorize.js` (`requirePerm`)
 
 ## Cambios recientes
+- 2026-12-05: feat: el motivo que da el chat queda en la fila de la Bitácora de la ruta
 - 2026-12-05: fix: la Bitácora ya no repite una escritura que falló: el choque de clave llega a la ruta
 - 2026-12-05: test: candado de que cada operación registrada escribe en su transacción
 - 2026-12-05: feat: la Bitácora puede escribir una fila por operación dentro de su transacción
