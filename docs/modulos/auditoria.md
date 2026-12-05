@@ -1,6 +1,6 @@
 # Modulo: Bitácora de auditoría
 
-**Última actualización:** 2026-12-05 02:27
+**Última actualización:** 2026-12-05 09:47
 
 ## Ubicacion
 - UI: `app/modulos/auditoria/page.jsx`
@@ -38,6 +38,7 @@ paralelo a las islas existentes (AuditoriaStock, PrecioUpdate), que no reemplaza
 - `lib/authorize.js` (`requirePerm`)
 
 ## Cambios recientes
+- 2026-12-05: feat: herramienta MCP registrar_pago_proveedor (Pagos a proveedores desde el chat)
 - 2026-12-05: feat: herramienta MCP registrar_gasto (Finanzas → Gastos desde el chat)
 - 2026-12-05: feat: herramienta MCP contar_stock — contar por dictado dentro del Control de stock
 - 2026-12-05: feat: listar, consultar y editar ventas en espera desde el chat
