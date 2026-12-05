@@ -84,6 +84,7 @@ async function sembrar() {
     "Depósito Frío", "Local espera", "Local espera vacío", "Local de la venta interna", "Local control", "Depósito control",
     "Local gasto", "Local gasto otro", "Depósito gasto",
     "Local pago", "Local pago otro", "Depósito pago",
+    "Local lista",
   ]) {
     await apagarLocalesDeCorridasViejas(prefijo);
   }
@@ -817,13 +818,14 @@ const DE_ESCRITURA = [
   "crear_pedido_proveedor", "crear_producto", "editar_producto", "preparar_recepcion_factura",
   "dividir_renglon_recepcion", "deshacer_division_renglon", "armar_pedido_deposito", "preparar_pedido_deposito",
   "armar_carrito_pos", "editar_venta_en_espera", "contar_stock", "registrar_gasto", "registrar_pago_proveedor",
+  "procesar_lista_precios",
 ];
 
-test("tools/list con un token de escritura: las doce de lectura y las diecisiete de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las doce de lectura y las dieciocho de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
-  // Diecisiete de escritura: contar_stock, registrar_gasto y registrar_pago_proveedor entraron el 2026-12-05.
-  assert.equal(tools.length, 29);
+  // Dieciocho de escritura: contar_stock, registrar_gasto, registrar_pago_proveedor y procesar_lista_precios entraron el 2026-12-05.
+  assert.equal(tools.length, 30);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -4494,5 +4496,332 @@ test("registrar_pago_proveedor: el pago queda en la Bitácora con origen MCP, en
     { label: "Medio", antes: null, despues: `efectivo · Caja #${P.turno.id}` },
     { label: "Nota", antes: null, despues: "op 77" },
   ]);
+});
+}
+
+// ── PROCESAR UNA LISTA DE PRECIOS DE PROVEEDOR (procesar_lista_precios) ────
+//
+// Un local de esta corrida, dueño de su proveedor y de sus productos: es quien
+// puede importarle listas (`proveedorEditableWhere`) y escribir esos costos
+// (`puedeEditarCosto`). No se usa el depósito del seed porque el ERP lo busca
+// con `getDepositoIdDeGrupo`, que en Grupo Base tiene los de corridas viejas.
+//
+// Los vínculos y el surtido se siembran con la forma de la base
+// (`ProductoCodigoProveedor`, `CodigoProveedorSurtido` con el código
+// normalizado); los códigos de barras van con dígitos al azar, para que una
+// corrida no choque con la anterior.
+
+const rutasListas = {
+  importar: await import("@/app/api/proveedores/listas/importar/route.js"),
+  confirmarLectura: await import("@/app/api/proveedores/listas/lectura/confirmar/route.js"),
+  seleccion: await import("@/app/api/proveedores/listas/[id]/seleccion/route.js"),
+  aplicar: await import("@/app/api/proveedores/listas/[id]/aplicar/route.js"),
+};
+const { normalizarCodigo } = await import("@/lib/proveedores/listas/normalizarCodigo.js");
+const { ventaParaModo, MODO_PRECIO_VENTA_DEFAULT } = await import("@/lib/proveedores/listas/aplicacion.js");
+
+// En su propio bloque, como las secciones de arriba.
+{
+const L = {};
+const digitos = (n) => Array.from(randomBytes(n), (b) => b % 10).join("");
+
+async function sembrarListas() {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  L.grupoId = grupoA.id;
+  L.local = await db.local.create({ data: { nombre: `Local lista ${SUFIJO}`, tipo: "local", activo: true } });
+  await db.grupoLocal.create({ data: { grupoId: grupoA.id, localId: L.local.id } });
+  const rol = await db.rol.create({ data: { nombre: `MCP listas ${SUFIJO}`, permisos: ["proveedores.listas", "productos.ver"] } });
+  L.uLocal = await db.usuario.create({
+    data: { nombre: "listas-local", email: `listas-local.${SUFIJO}@prueba.invalid`, passwordHash: await bcrypt.hash(CLAVE, 4), rolId: rol.id, localId: L.local.id, activo: true },
+  });
+  // La variación normal del proveedor: de 0 a 10 %. Sin recargo ni impuestos
+  // adicionales, y con la pregunta de impuestos contestada (sin eso el módulo
+  // no concilia).
+  L.prov = await db.proveedor.create({
+    data: {
+      nombre: `Distribuidora lista ${SUFIJO}`, creadoEnLocalId: L.local.id,
+      listaAumentoEsperadoMinPct: 0, listaAumentoEsperadoMaxPct: 10, listaRecargoPct: 0, listaImpuestoAdicionalPct: 0, listaImpuestosDefinidos: true,
+    },
+  });
+  const producto = async (clave, { codigoBarra = null, vinculo = null, enElLocal = false } = {}) => {
+    const p = await db.productoBase.create({
+      data: {
+        grupoId: grupoA.id, creadoEnLocalId: L.local.id, proveedor_id: L.prov.id, nombre: `${clave} ${SUFIJO}`,
+        codigo_barra: codigoBarra, precio_costo: 1000, precio_venta: 1300, margen: 30, unidad_medida: "unidad",
+      },
+    });
+    if (vinculo) {
+      await db.productoCodigoProveedor.create({
+        data: { grupoId: grupoA.id, productoBaseId: p.id, proveedorId: L.prov.id, codigoInterno: normalizarCodigo(vinculo), activo: true, origenAlta: "VINCULACION_MANUAL" },
+      });
+    }
+    // Una ficha del local que viene arrastrando el maestro: el módulo le pisa
+    // el costo y le recalcula la venta.
+    if (enElLocal) await db.productoLocal.create({ data: { localId: L.local.id, baseId: p.id, precio_costo: 1000, precio_venta: 1300 } });
+    return p;
+  };
+  L.A = await producto("Aceite girasol lista", { vinculo: "A100", enElLocal: true });
+  // Gemela de A: la aplica el módulo, para comparar.
+  L.A2 = await producto("Aceite oliva lista", { vinculo: "A101", enElLocal: true });
+  // Código interno de Arcor: el papel trae la terminación.
+  L.B = await producto("Caramelo ositos lista", { vinculo: "1001999" });
+  // Un código con forma de código de barras guardado como vínculo: solo entero.
+  L.codigoC = `28${digitos(11)}`;
+  L.C = await producto("Cerveza lata lista", { vinculo: L.codigoC });
+  // Por el código de barras del producto, exacto.
+  L.barraD = `779${digitos(10)}`;
+  L.D = await producto("Detergente limón lista", { codigoBarra: L.barraD });
+  L.barraOtra = L.barraD.slice(0, -1) + String((Number(L.barraD.at(-1)) + 1) % 10);
+  // Un surtido: dos variedades. El renglón lleva el nombre de una de ellas,
+  // que es lo que tentaría al motor a atarlo por nombre.
+  L.S1 = await producto("Chicle surtido menta lista");
+  L.S2 = await producto("Chicle surtido frutilla lista");
+  await db.codigoProveedorSurtido.create({ data: { grupoId: grupoA.id, proveedorId: L.prov.id, codigoInterno: normalizarCodigo("SKY1"), candidatos: [L.S1.id, L.S2.id] } });
+  L.F = await producto("Fideo moño lista", { vinculo: "F100" });
+  L.G = await producto("Galleta agua lista", { vinculo: "G100" });
+  // Sin vínculo ni código de barras: pendiente hasta que el usuario lo resuelva.
+  L.H = await producto("Harina leudante lista");
+  L.todos = [L.A, L.A2, L.B, L.C, L.D, L.S1, L.S2, L.F, L.G, L.H];
+
+  L.eLocal = await conectar(L.uLocal, { escritura: true });
+  L.cLocal = await entrar(L.uLocal);
+}
+
+const procesar = (args) => herramienta(L.eLocal.tokens.access_token, "procesar_lista_precios", args);
+
+/** Los renglones del papel, en este orden (el renglón es la posición desde 1). */
+const RENGLONES = () => [
+  { codigoProveedor: "A100", descripcion: "ACEITE GIRASOL 900", precio: 1050 }, // 1: +5 %, para aprobar
+  { codigoProveedor: "A101", descripcion: "ACEITE OLIVA 500", precio: 1050 }, // 2: la gemela
+  { codigoProveedor: "1999", descripcion: "OSITOS MOGUL", precio: 1020 }, // 3: por terminación
+  { codigoProveedor: L.codigoC.slice(-6), descripcion: "LATA X24 RARA", precio: 1000 }, // 4: terminación de un código de barras → pendiente
+  { codigoProveedor: "D200", codigoBarra: L.barraD, descripcion: "DETERG LIM 750", precio: 1030 }, // 5: por barras exacto
+  { codigoProveedor: "D201", codigoBarra: L.barraOtra, descripcion: "DETERG POMELO 750", precio: 1000 }, // 6: barras con un dígito distinto → pendiente
+  { codigoProveedor: "SKY1", descripcion: `Chicle surtido menta lista ${SUFIJO}`, precio: 900 }, // 7: surtido
+  { codigoProveedor: "F100", descripcion: "FIDEO MOÑO 500", precio: 1300 }, // 8: +30 %, fuera de la variación normal
+  { codigoProveedor: "G100", descripcion: "GALLETA AGUA", precio: 1000 }, // 9: igual
+  { codigoProveedor: "H500", descripcion: "HARINA 0000 LEUD X1", precio: 1000 }, // 10: pendiente
+];
+const LISTA = () => ({ localId: L.local.id, proveedor: `distribuidora lista ${SUFIJO}`, fecha: "2026-12-05", renglones: RENGLONES() });
+
+/** Los costos, las ventas y los vínculos del caso, como quedan en la base. */
+async function preciosDelCaso() {
+  const ids = L.todos.map((p) => p.id);
+  const bases = await db.productoBase.findMany({ where: { id: { in: ids } }, orderBy: { id: "asc" }, select: { id: true, precio_costo: true, precio_venta: true } });
+  const locales = await db.productoLocal.findMany({ where: { baseId: { in: ids } }, orderBy: { id: "asc" }, select: { id: true, precio_costo: true, precio_venta: true } });
+  const vinculos = await db.productoCodigoProveedor.findMany({ where: { proveedorId: L.prov.id }, orderBy: { id: "asc" }, select: { productoBaseId: true, codigoInterno: true, activo: true } });
+  const num = (v) => (v === null ? null : Number(v));
+  return {
+    bases: bases.map((b) => [b.id, num(b.precio_costo), num(b.precio_venta)]),
+    locales: locales.map((l) => [l.id, num(l.precio_costo), num(l.precio_venta)]),
+    vinculos,
+  };
+}
+const renglon = (r, n) => r.renglones.find((x) => x.renglon === n);
+
+/** Las filas de una importación como las guardó el motor, por código del papel. */
+async function filasDeLaImportacion(importacionId) {
+  const filas = await db.importacionListaFila.findMany({ where: { importacionId }, orderBy: { filaExcel: "asc" } });
+  return Object.fromEntries(
+    filas.map((f) => [f.codigoCrudo, [f.estado, f.productoBaseId, f.tipoCoincidencia, f.costoMaestroPropuesto === null ? null : Number(f.costoMaestroPropuesto), f.costoAnterior === null ? null : Number(f.costoAnterior)]])
+  );
+}
+
+test("procesar_lista_precios: la previsualización no cambia ningún costo ni precio, no llama a ninguna IA, y dice por renglón el producto, el costo de hoy y el de lista, la diferencia con su color y la variación normal", async () => {
+  await sembrarListas();
+  const antes = await preciosDelCaso();
+  const filasAntes = await filasDelErp();
+  // Cualquier salida a la red durante la previsualización —una IA, un lector
+  // externo— se cuenta y falla.
+  const fetchOriginal = globalThis.fetch;
+  const salidas = [];
+  globalThis.fetch = async (url) => {
+    salidas.push(String(url));
+    throw new Error(`salida a la red en la previsualización: ${url}`);
+  };
+  let r;
+  try {
+    r = datosDe(await procesar(LISTA()));
+  } finally {
+    globalThis.fetch = fetchOriginal;
+  }
+  assert.deepEqual(salidas, [], "la previsualización salió a la red");
+  assert.equal(r.aplicado, false);
+  assert.ok(r.confirmacionId, JSON.stringify(r).slice(0, 800));
+  L.importacionId = Number(r.link.split("/").at(-1));
+
+  // Ni un costo ni una venta ni un vínculo.
+  assert.deepEqual(await preciosDelCaso(), antes, "la previsualización cambió un costo, una venta o un vínculo");
+  // Lo único que crece es el borrador de la lista en el módulo.
+  const despues = await filasDelErp();
+  const cambiadas = Object.keys(despues).filter((t) => despues[t] !== filasAntes[t]);
+  assert.ok(cambiadas.length > 0 && cambiadas.every((t) => t.startsWith("ImportacionLista")), `cambiaron: ${cambiadas.join(", ")}`);
+
+  // Renglón 1: A, para aprobar, +5 %, rojo, dentro de la variación normal.
+  const a = renglon(r, 1);
+  assert.equal(a.estado, "para_aprobar", JSON.stringify(a));
+  assert.equal(a.producto.productoId, L.A.id);
+  assert.deepEqual([a.costoActual.unidad, a.costoDeLista.unidad, a.diferenciaPct, a.color], [1000, 1050, 5, "rojo"]);
+  assert.deepEqual(a.variacionNormal, { minPct: 0, maxPct: 10, dentro: true, veredicto: a.variacionNormal.veredicto });
+  assert.ok(a.ventaQueQuedaria.unidad > 1300, "la venta que quedaría se recalcula por margen");
+  // Renglón 3: por la terminación de un código interno.
+  assert.equal(renglon(r, 3).producto?.productoId, L.B.id, JSON.stringify(renglon(r, 3)));
+  // Renglón 4: la terminación de un código con forma de código de barras no vincula.
+  assert.equal(renglon(r, 4).estado, "pendiente", JSON.stringify(renglon(r, 4)));
+  assert.ok(!renglon(r, 4).producto);
+  // Renglones 5 y 6: el código de barras exacto vincula; con un dígito distinto, no.
+  assert.equal(renglon(r, 5).producto?.productoId, L.D.id, JSON.stringify(renglon(r, 5)));
+  assert.equal(renglon(r, 6).estado, "pendiente", JSON.stringify(renglon(r, 6)));
+  // Renglón 7: el surtido no entra a la conciliación ni se ata a una variedad.
+  assert.ok(!renglon(r, 7), "el surtido entró como fila de la lista");
+  assert.deepEqual(r.surtidos.map((s) => [s.renglon, s.variedades]), [[7, [L.S1.id, L.S2.id]]]);
+  const filas = await db.importacionListaFila.findMany({ where: { importacionId: L.importacionId }, select: { productoBaseId: true, sugerenciaProductoBaseId: true } });
+  assert.ok(filas.every((f) => ![L.S1.id, L.S2.id].includes(f.productoBaseId)), "una fila quedó atada a una variedad del surtido");
+  // Renglón 8: fuera de la variación normal → se revisa en el módulo, no se aprueba.
+  const f = renglon(r, 8);
+  assert.equal(f.estado, "revisar_en_el_modulo", JSON.stringify(f));
+  assert.deepEqual([f.diferenciaPct, f.color, f.variacionNormal.dentro], [30, "rojo", false]);
+  // Renglón 9: igual. Renglón 10: pendiente, con candidatos para que elija el usuario.
+  assert.deepEqual([renglon(r, 9).estado, renglon(r, 9).color], ["queda_igual", "gris"]);
+  assert.equal(renglon(r, 10).estado, "pendiente");
+  assert.ok(Array.isArray(renglon(r, 10).candidatos));
+
+  assert.deepEqual(r.variacionNormal, { minPct: 0, maxPct: 10 });
+  assert.equal(r.resumen.pendientes, 3);
+  assert.equal(r.resumen.surtidos, 1);
+  assert.equal(r.resumen.quedanIgual, 1);
+  assert.equal(r.resumen.fueraDeLaVariacionNormal, 1);
+  assert.equal(r.resumen.bajan, 0);
+  assert.equal(r.resumen.suben, r.renglones.filter((x) => x.color === "rojo").length);
+  assert.ok(r.resumen.paraAprobar >= 3, JSON.stringify(r.resumen));
+});
+
+test("procesar_lista_precios: la carga desde el ERP (subir el archivo en 'Importar lista') concilia igual que la lista del chat", async () => {
+  // El mismo papel en un CSV, sin el surtido: la carga por archivo no los separa.
+  const sinSurtido = RENGLONES().filter((x) => x.codigoProveedor !== "SKY1");
+  const csv = ["Codigo,Codigo de barras,Descripcion,Precio", ...sinSurtido.map((x) => [x.codigoProveedor, x.codigoBarra ?? "", x.descripcion, x.precio].join(","))].join("\n");
+  const subir = async () => {
+    const form = new FormData();
+    form.set("archivo", new File([csv], `lista-${SUFIJO}.csv`, { type: "text/csv" }));
+    form.set("proveedorId", String(L.prov.id));
+    const res = await rutasListas.importar.POST(new NextRequest(`${ORIGEN}/api/proveedores/listas/importar`, { method: "POST", headers: { cookie: L.cLocal, "x-forwarded-for": ipAlAzar() }, body: form }));
+    return { status: res.status, datos: await json(res) };
+  };
+  // Primera lista del proveedor: el ERP pregunta qué columna es cada cosa, y la persona confirma.
+  const primera = await subir();
+  assert.equal(primera.status, 409, JSON.stringify(primera.datos).slice(0, 500));
+  assert.equal(primera.datos.codigo, "FALTA_CONFIRMAR_COLUMNAS");
+  const confirmada = await comoLaCaja(rutasListas.confirmarLectura.POST, "/api/proveedores/listas/lectura/confirmar", L.cLocal, {
+    metodo: "POST",
+    cuerpo: {
+      proveedorId: L.prov.id, titulos: primera.datos.titulos, huella: primera.datos.huella,
+      mapeo: { codigo: 0, codigoBarra: 1, descripcion: 2, cantidad: null, descuento: null, precios: [3] },
+      columnaPrecioElegida: 3, precioLoEligioUnaPersona: true,
+    },
+  });
+  assert.equal(confirmada.status, 200, JSON.stringify(confirmada.datos));
+  const subida = await subir();
+  assert.equal(subida.status, 200, JSON.stringify(subida.datos).slice(0, 500));
+  const delArchivo = await filasDeLaImportacion(subida.datos.importacionId);
+  const delChat = await filasDeLaImportacion(L.importacionId);
+  assert.equal(Object.keys(delArchivo).length, 9);
+  assert.deepEqual(delArchivo, delChat);
+});
+
+test("procesar_lista_precios: un pendiente resuelto por el usuario guarda el vínculo en el macheo único; un surtido no se vincula", async () => {
+  const args = { ...LISTA(), resoluciones: [{ renglon: 10, productoId: L.H.id }, { renglon: 7, productoId: L.S1.id }] };
+  const r = datosDe(await procesar(args));
+  assert.equal(Number(r.link.split("/").at(-1)), L.importacionId, "la misma lista se procesó dos veces");
+  assert.deepEqual(r.vinculadas.map((v) => [v.renglon, v.productoId]), [[10, L.H.id]]);
+  assert.deepEqual(r.resolucionesRechazadas.map((x) => x.renglon), [7]);
+  assert.match(r.resolucionesRechazadas[0].motivo, /surtido/);
+  assert.equal(renglon(r, 10).producto?.productoId, L.H.id, JSON.stringify(renglon(r, 10)));
+  const vinculo = await db.productoCodigoProveedor.findFirst({ where: { proveedorId: L.prov.id, codigoInterno: normalizarCodigo("H500"), activo: true } });
+  assert.equal(vinculo?.productoBaseId, L.H.id, "el vínculo no quedó guardado");
+  assert.equal(await db.productoCodigoProveedor.count({ where: { proveedorId: L.prov.id, productoBaseId: { in: [L.S1.id, L.S2.id] } } }), 0, "se vinculó una variedad del surtido");
+  // Y no cambió ningún costo.
+  assert.deepEqual((await db.productoBase.findUnique({ where: { id: L.H.id } })).precio_costo.toString(), "1000");
+});
+
+test("procesar_lista_precios: aplicar escribe solo lo aprobado, por la ruta de 'Aplicar', con la venta recalculada igual que el módulo; reenviar no aplica dos veces", async () => {
+  const p = datosDe(await procesar(LISTA()));
+  assert.ok(p.confirmacionId);
+  const antes = await preciosDelCaso();
+  const r = datosDe(await procesar({ ...LISTA(), confirmacionId: p.confirmacionId, aprobados: [L.A.id] }));
+  assert.equal(r.aplicado, true, JSON.stringify(r).slice(0, 800));
+  assert.deepEqual(r.aplicados.map((x) => [x.producto.productoId, x.aplicado]), [[L.A.id, true]]);
+  const a = r.aplicados[0];
+  assert.deepEqual([a.costoAntes.unidad, a.costoDespues.unidad, a.ventaAntes.unidad], [1000, 1050, 1300]);
+  const esperada = ventaParaModo({ modo: MODO_PRECIO_VENTA_DEFAULT, costo: 1050, margenConfigurado: 30, redondeo100: true }).precioFinal;
+  assert.equal(a.ventaDespues.unidad, esperada);
+  assert.deepEqual([a.enLaUbicacion.costoDespues.unidad, a.enLaUbicacion.ventaDespues.unidad], [1050, esperada]);
+
+  // Solo cambió A (maestro y ficha del local).
+  const despues = await preciosDelCaso();
+  const cambiaron = despues.bases.filter((b, i) => JSON.stringify(b) !== JSON.stringify(antes.bases[i])).map((b) => b[0]);
+  assert.deepEqual(cambiaron, [L.A.id]);
+  assert.equal(despues.locales.filter((l, i) => JSON.stringify(l) !== JSON.stringify(antes.locales[i])).length, 1);
+
+  // Reenviar el mismo id no aplica dos veces.
+  const otra = await procesar({ ...LISTA(), confirmacionId: p.confirmacionId, aprobados: [L.A.id] });
+  assert.equal(otra.isError, true);
+  assert.match(otra.content[0].text, /ya se usó/);
+  assert.deepEqual(await preciosDelCaso(), despues);
+
+  // La gemela, aplicada en el módulo como lo hace la pantalla: queda igual que A.
+  // Con el contexto de auditoría que pone el MCP (`llamarRuta`, origen MCP) y
+  // vaciado a mano: la Bitácora se escribe en el `after()` de Next, que fuera de
+  // un pedido no corre. Es el mismo armado de las secciones de arriba.
+  const { conAuditoriaPropia, getStore } = await import("@/lib/auditoria/contexto.js");
+  const { flushAuditoria } = await import("@/lib/auditoria/interceptor.js");
+  const filaA2 = await db.importacionListaFila.findFirst({ where: { importacionId: L.importacionId, productoBaseId: L.A2.id } });
+  const sel = await comoLaCaja(rutasListas.seleccion.POST, `/api/proveedores/listas/${L.importacionId}/seleccion`, L.cLocal, { metodo: "POST", cuerpo: { accion: "MARCAR", ids: [filaA2.id] }, params: { id: String(L.importacionId) } });
+  assert.equal(sel.status, 200, JSON.stringify(sel.datos));
+  let apl;
+  await conAuditoriaPropia(
+    async () => {
+      apl = await comoLaCaja(rutasListas.aplicar.POST, `/api/proveedores/listas/${L.importacionId}/aplicar`, L.cLocal, { metodo: "POST", cuerpo: { modoPrecioVenta: MODO_PRECIO_VENTA_DEFAULT }, params: { id: String(L.importacionId) } });
+      await flushAuditoria(db, getStore());
+    },
+    { origen: "MCP" }
+  );
+  assert.equal(apl.status, 200, JSON.stringify(apl.datos).slice(0, 500));
+  assert.deepEqual(apl.datos.detalle.map((d) => [d.filaId, d.resultado]), [[filaA2.id, "APLICADA"]], "el módulo aplicó algo más que lo tildado");
+  const precios = async (p) => {
+    const b = await db.productoBase.findUnique({ where: { id: p.id } });
+    const l = await db.productoLocal.findFirst({ where: { baseId: p.id, localId: L.local.id } });
+    return [Number(b.precio_costo), Number(b.precio_venta), Number(l.precio_costo), Number(l.precio_venta)];
+  };
+  assert.deepEqual(await precios(L.A), await precios(L.A2));
+  assert.deepEqual(await precios(L.A), [1050, esperada, 1050, esperada]);
+
+  // Y el costo aplicado queda en la Bitácora con origen MCP, a nombre del usuario.
+  const bitacora = await db.auditoriaBitacora.findFirst({ where: { origen: "MCP", entidadId: String(L.A2.id), usuarioId: L.uLocal.id }, orderBy: { id: "desc" } });
+  assert.ok(bitacora, "el costo aplicado no quedó en la Bitácora con origen MCP");
+  assert.deepEqual(bitacora.cambios[0].campos.find((c) => c.label === "Precio de costo"), { label: "Precio de costo", antes: "1.000", despues: "1.050" });
+});
+
+test("procesar_lista_precios: una confirmación vencida no aplica, y un productoId que no se puede aprobar (fuera de la variación normal) no aplica nada", async () => {
+  const p = datosDe(await procesar(LISTA()));
+  const { hashear } = await import("@/lib/mcp/oauth.js");
+  await db.mcpConfirmacion.update({ where: { idHash: hashear(p.confirmacionId) }, data: { venceEn: new Date(Date.now() - 1000) } });
+  const antes = await preciosDelCaso();
+  const vencida = await procesar({ ...LISTA(), confirmacionId: p.confirmacionId, aprobados: "todos" });
+  assert.equal(vencida.isError, true);
+  assert.match(vencida.content[0].text, /venció/);
+  assert.deepEqual(await preciosDelCaso(), antes);
+
+  const q = datosDe(await procesar(LISTA()));
+  const fuera = await procesar({ ...LISTA(), confirmacionId: q.confirmacionId, aprobados: [L.B.id, L.F.id] });
+  assert.equal(fuera.isError, true);
+  assert.match(fuera.content[0].text, new RegExp(`${L.F.id}`));
+  assert.deepEqual(await preciosDelCaso(), antes, "se aplicó algo con un productoId que no se podía aprobar");
+});
+
+test("procesar_lista_precios: el vínculo resuelto se usa en la lista siguiente del proveedor", async () => {
+  const r = datosDe(await procesar({ localId: L.local.id, proveedorId: L.prov.id, fecha: "2026-12-12", renglones: [{ codigoProveedor: "H500", descripcion: "HARINA 0000 LEUD X1", precio: 1040 }] }));
+  assert.notEqual(Number(r.link.split("/").at(-1)), L.importacionId, "es otra lista");
+  assert.equal(r.renglones[0].producto?.productoId, L.H.id, JSON.stringify(r.renglones[0]));
+  assert.equal(r.renglones[0].estado, "para_aprobar");
 });
 }

@@ -265,8 +265,11 @@ test("«✓ SÍ» NO LE QUITA SU PROVEEDOR ANTERIOR: SUMA ESTE EN UN LUGAR LIBRE
 
 test("SE CALCULA SOLO —AL LEER, AL RECONCILIAR, AL DESHACER— Y SE GUARDA; EL BOTÓN Y LA HOJA YA NO EXISTEN", () => {
   // Al leer la lista, después de la transacción de las filas.
-  const importar = codigoDe("app/api/proveedores/listas/importar/route.js");
-  assert.match(importar, /await intentarRecalcularPuedenSer\(prisma, \{ grupoId, importacionId: importacion\.id \}\);\s*return NextResponse\.json\(\{\s*ok: true,/);
+  // Desde el 2026-12-05 lo que sigue a la lectura vive en `procesarListaLeida`,
+  // que comparten `importar` y la lista leída por el chat; la ruta la llama.
+  const procesar = codigoDe("lib/proveedores/listas/procesarListaLeida.js");
+  assert.match(procesar, /await intentarRecalcularPuedenSer\(prisma, \{ grupoId, importacionId: importacion\.id \}\);\s*return \{\s*status: 200,\s*cuerpo: \{\s*ok: true,/);
+  assert.match(codigoDe("app/api/proveedores/listas/importar/route.js"), /await procesarListaLeida\(\{/);
   // Al volver a conciliar, después de su transacción.
   assert.match(
     codigoDe("lib/proveedores/listas/reconciliarImportacion.js"),

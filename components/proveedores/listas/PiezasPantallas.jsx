@@ -21,7 +21,7 @@
 import SunmiPill from "@/components/sunmi/SunmiPill";
 import { Check } from "lucide-react";
 import { textoDelCostoSospechoso } from "@/lib/proveedores/listas/costoSospechoso";
-import { esMismoPrecio } from "@/lib/proveedores/listas/rangoAumento";
+import { COLOR_DEL_PORCENTAJE, colorDelPorcentaje } from "@/lib/proveedores/listas/rangoAumento";
 
 /** El peso en pesos, con el formato de siempre. */
 export function money(v) {
@@ -65,11 +65,14 @@ export function pct(v) {
  * "Mismo precio" es la misma tolerancia de la tarjeta (`esMismoPrecio`), no una
  * escrita acá.
  */
+const TONO_DEL_COLOR = {
+  [COLOR_DEL_PORCENTAJE.SUBE]: "sunmi-text-danger",
+  [COLOR_DEL_PORCENTAJE.BAJA]: "sunmi-text-success",
+  [COLOR_DEL_PORCENTAJE.IGUAL]: "sunmi-text-muted",
+};
+
 export function tonoDelPorcentaje(variacionPct) {
-  if (variacionPct === null || variacionPct === undefined) return "sunmi-text-muted";
-  const v = Number(variacionPct);
-  if (!Number.isFinite(v) || esMismoPrecio(v)) return "sunmi-text-muted";
-  return v > 0 ? "sunmi-text-danger" : "sunmi-text-success";
+  return TONO_DEL_COLOR[colorDelPorcentaje(variacionPct)];
 }
 
 export const TEXTO_FUERA_DE_RANGO = "Fuera de rango";
