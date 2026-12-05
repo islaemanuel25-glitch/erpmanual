@@ -1020,8 +1020,17 @@ test("dos pasos: con otros argumentos, de otro usuario o usado dos veces, se rec
   const ajeno = await masivo(eEditorDep.tokens.access_token, { confirmacionId: p2.confirmacionId });
   assert.equal(ajeno.isError, true);
 
+  const filasOpAntes = await db.auditoriaBitacora.count({ where: { accion: "precios.aplicar_masivo" } });
   const ok = datosDe(await masivo(eAdmin.tokens.access_token, { confirmacionId: p2.confirmacionId }));
   assert.equal(ok.aplicado, true);
+  // La Bitácora (tanda 3): UNA fila de la operación, por el MCP, con cada
+  // producto antes y después.
+  assert.equal(await db.auditoriaBitacora.count({ where: { accion: "precios.aplicar_masivo" } }), filasOpAntes + 1);
+  const op = await db.auditoriaBitacora.findFirst({ where: { accion: "precios.aplicar_masivo" }, orderBy: { id: "desc" } });
+  assert.equal(op.origen, "MCP");
+  const porProducto = op.cambios[0].campos.filter((x) => /^Producto /.test(x.label));
+  assert.equal(porProducto.length, 2);
+  assert.ok(porProducto.every((x) => /^costo 100 /.test(x.antes) && /^costo 1[23]0 /.test(x.despues)), JSON.stringify(porProducto));
   assert.equal(Number((await db.productoBase.findUnique({ where: { id: F.masivo1.id } })).precio_costo), 120);
   assert.equal(Number((await db.productoBase.findUnique({ where: { id: F.masivo1.id } })).precio_venta), 180);
   const otraVez = await masivo(eAdmin.tokens.access_token, { confirmacionId: p2.confirmacionId });
@@ -1727,6 +1736,14 @@ test("#915: 84 a $8.600 → 36 + 36 + 12, cada parte con su factor, $309.600 + $
   divididaPorMcp = d;
   assert.equal(d.ok, true);
   assert.equal(d.reemplazoUnaDivision, false);
+  // La Bitácora (tanda 3): una fila "dividir", por el MCP, con el alta del surtido.
+  const fila = await db.auditoriaBitacora.findFirst({
+    where: { accion: "comprobante.dividir_renglon", entidadId: String(r915.recepcion.comprobanteId) },
+    orderBy: { id: "desc" },
+  });
+  assert.equal(fila?.origen, "MCP");
+  assert.equal(fila.cambios[0].partesCreadas.length, 3);
+  assert.ok(fila.cambios[0].surtido?.alta?.candidatos?.length === 3, JSON.stringify(fila.cambios[0].surtido));
   assert.match(d.link, new RegExp(`/modulos/compras-proveedor/${r915.recepcion.pedidoId}$`));
   const p = M915.productos;
   const parte = (base) => d.partes.find((x) => x.producto?.productoId === base);
@@ -1841,6 +1858,11 @@ test("#915: modificar la división la reemplaza, queda en la Bitácora con orige
   // Por el comprobante, que es como agrupa la Bitácora las líneas: hasta el
   // 2026-12-04 quedaban todas como "Comprobante #NaN".
   const filasAntes = await db.auditoriaBitacora.count({ where: { origen: "MCP", entidad: "Comprobante", entidadId: String(r915.recepcion.comprobanteId) } });
+  // Desde la tanda 3 (2026-12-05) la división escribe su fila en la misma
+  // transacción: una sola, con las partes que se fueron y las que entraron.
+  const idAntes = (await db.auditoriaBitacora.aggregate({ _max: { id: true } }))._max.id ?? 0;
+  const filasNuevas = () =>
+    db.auditoriaBitacora.findMany({ where: { id: { gt: idAntes }, entidad: "Comprobante", entidadId: String(r915.recepcion.comprobanteId) }, orderBy: { id: "asc" } });
   // Por la ruta, como la corre el MCP, volcando la Bitácora a mano: `after()`
   // no corre fuera de Next.
   let res;
@@ -1868,6 +1890,15 @@ test("#915: modificar la división la reemplaza, queda en la Bitácora con orige
     (await db.auditoriaBitacora.count({ where: { origen: "MCP", entidad: "Comprobante", entidadId: String(r915.recepcion.comprobanteId) } })) > filasAntes,
     "la división no quedó en la Bitácora con origen MCP"
   );
+  {
+    const nuevas = await filasNuevas();
+    assert.deepEqual(nuevas.map((f) => [f.accion, f.origen]), [["comprobante.modificar_division", "MCP"]], "una sola fila: el update del renglón no se repite");
+    const campos = nuevas[0].cambios.flatMap((x) => x.campos);
+    assert.equal(campos.filter((x) => /^Parte #/.test(x.label) && x.despues).length, 2, "las dos partes nuevas");
+    assert.ok(campos.filter((x) => /^Parte #/.test(x.label) && x.antes && !x.despues).length >= 2, "y las de la división que reemplazó");
+    assert.equal(nuevas[0].cambios[0].renglonId, renglon915.lineaId);
+    assert.equal(nuevas[0].cambios[0].partesCreadas.length, 2);
+  }
 
   const antes = await loQueNoSeTocaAlDividir();
   const deshecha = datosDe(await herramienta(eAdmin.tokens.access_token, "deshacer_division_renglon", { lineaId: renglon915.lineaId, localId: F.dep.id }));
@@ -1882,11 +1913,18 @@ test("#915: modificar la división la reemplaza, queda en la Bitácora con orige
   assert.deepEqual(ahora.vinculos, antesDeDividir.vinculos);
   assert.equal(ahora.surtidos, 0);
   assert.deepEqual(await loQueNoSeTocaAlDividir(), antes);
+  // Deshacer deja su fila, por el MCP, con la baja del surtido.
+  const deshacer = (await filasNuevas()).filter((f) => f.accion === "comprobante.deshacer_division");
+  assert.deepEqual(deshacer.map((f) => f.origen), ["MCP"]);
+  const surtido = deshacer[0].cambios.flatMap((x) => x.campos).find((x) => /^Surtido /.test(x.label));
+  assert.ok(surtido && surtido.antes && surtido.despues === null, JSON.stringify(deshacer[0].cambios));
+  assert.ok(deshacer[0].cambios[0].surtido?.baja?.id > 0, "con lo que hace falta para reponerlo");
 
-  // Deshacer lo que no está dividido se rechaza.
+  // Deshacer lo que no está dividido se rechaza, y no deja fila.
   const otra = await herramienta(eAdmin.tokens.access_token, "deshacer_division_renglon", { lineaId: renglon915.lineaId, localId: F.dep.id });
   assert.equal(otra.isError, true);
   assert.match(otra.content[0].text, /no está dividido/);
+  assert.equal((await filasNuevas()).filter((f) => f.accion === "comprobante.deshacer_division").length, 1);
 });
 
 test("#915: el código queda como surtido y la factura siguiente no lo ata a ninguna variedad", async () => {

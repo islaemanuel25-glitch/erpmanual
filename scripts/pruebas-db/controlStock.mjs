@@ -118,6 +118,11 @@ try {
       // Y el N de los componentes de combo (tanda 9): el cliente lo pide al
       // leer `VentaDetalleComponente`.
       "20261104200000_componente_con_sueltos_congelados",
+      // Y las dos de la Bitácora (tanda 3 de la bitácora completa): borrar un
+      // conteo escribe su fila en la misma transacción, y el cliente pide
+      // `origen` y `operacionId`. Sin ellas los casos de borrar dan 500.
+      "20261204120000_bitacora_origen",
+      "20261205180000_bitacora_operacion",
     ],
   });
   const rolEncargado = await c.rol.findUnique({ where: { nombre: "ENCARGADO" } });
