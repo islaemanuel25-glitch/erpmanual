@@ -192,11 +192,24 @@ async function desmontar() {
  * operativo por cajero" es de la apertura, no de lo que se prueba acá; antes de
  * crear uno se cierran a mano los que la prueba dejó vivos.
  */
+/**
+ * El operador vuelve a poner su PIN. Desde el 2026-10-19 cerrar una caja —con
+ * conteo, clásico o sin conteo— cierra la sesión de PIN del operador en todos
+ * los dispositivos (`invalidarSesionDeOperador`, lib/operador.js): el PIN de
+ * antes del cierre ya no vale. Sin esto la sección B se caía al sembrar su
+ * primera venta ("Para usar una caja tenés que identificarte con tu PIN") y la
+ * D leía y confirmaba como si fuera otro.
+ */
+function ponerPin(f) {
+  cookieOperador = `${OperadorCookie.nombre}=${firmarTokenOperador({ operadorId: f.operador.id, nombre: f.operador.nombre, localId: f.local.id })}`;
+}
+
 async function turnoNuevo(f, montoInicial = 10000) {
   await prisma.turno.updateMany({
     where: { localId: f.local.id, vendedorId: f.usuario.id, cierre: null, cierreEnPreparacionEn: null },
     data: { cierre: new Date() },
   });
+  ponerPin(f);
   return prisma.turno.create({
     data: { localId: f.local.id, vendedorId: f.usuario.id, operadorId: f.operador.id, montoInicial },
   });
@@ -635,7 +648,9 @@ async function correr(f) {
       (await prisma.cierrePreparacion.findUnique({ where: { token: x.tok } })).motivoCierreSinConteo,
       "El cajero se fue sin contar");
 
-    // Y ya no se confirma ni se cancela.
+    // Y ya no se confirma ni se cancela: ni siquiera el operador, con su PIN
+    // puesto de nuevo después del cierre.
+    ponerPin(f);
     const rConf = await confirmar(x.tok);
     ok("D16 ya no se confirma", rConf.status === 409 && /sin conteo/.test(rConf.error ?? ""), `${rConf.status} ${rConf.error ?? ""}`);
     resuelto = x;
@@ -724,7 +739,8 @@ async function correr(f) {
   // ── 19. Los lectores: "sin contar", no un cero ──
   {
     const tid = resuelto.t.id;
-    const rRes = await leer(await rutaResumen.GET(pedidoGet(`${BASE}/turnos/resumen?turnoId=${tid}`, sesion)));
+    ponerPin(f);
+    const rRes =await leer(await rutaResumen.GET(pedidoGet(`${BASE}/turnos/resumen?turnoId=${tid}`, sesion)));
     ok("D19 el resumen responde", rRes.ok === true, rRes.error);
     igual("D19 el resumen trae el corte resuelto sin conteo", rRes.relevo?.corte?.estado, ESTADO_CIERRE.CERRADO_SIN_CONTEO);
 
