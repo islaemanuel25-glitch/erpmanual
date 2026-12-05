@@ -819,14 +819,16 @@ const DE_ESCRITURA = [
   "dividir_renglon_recepcion", "deshacer_division_renglon", "armar_pedido_deposito", "preparar_pedido_deposito",
   "armar_carrito_pos", "editar_venta_en_espera", "contar_stock", "registrar_gasto", "registrar_pago_proveedor",
   "procesar_lista_precios",
+  "descartar_venta_en_espera", "anular_pedido_proveedor", "cancelar_pedido_deposito", "borrar_recepcion_preparada",
 ];
 
-test("tools/list con un token de escritura: las catorce de lectura y las dieciocho de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las catorce de lectura y las veintidós de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
-  // Dieciocho de escritura: contar_stock, registrar_gasto, registrar_pago_proveedor y procesar_lista_precios entraron el 2026-12-05.
+  // Veintidós de escritura: contar_stock, registrar_gasto, registrar_pago_proveedor y procesar_lista_precios entraron el 2026-12-05,
+  // y las cuatro de deshacer (tanda 5 del relevamiento) el mismo día; se prueban de punta a punta en scripts/pruebas-db/mcpDeshacer.mjs.
   // Catorce de lectura: consultar_caja y consultar_auditoria_caja entraron el 2026-12-05.
-  assert.equal(tools.length, 32);
+  assert.equal(tools.length, 36);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -834,6 +836,10 @@ test("tools/list con un token de escritura: las catorce de lectura y las diecioc
   }
   assert.equal(tools.find((x) => x.name === "cambiar_costo").annotations.destructiveHint, true);
   assert.equal(tools.find((x) => x.name === "crear_producto").annotations.destructiveHint, false);
+  // Las de deshacer se declaran destructivas: el cliente pide confirmación.
+  for (const nombre of ["descartar_venta_en_espera", "anular_pedido_proveedor", "cancelar_pedido_deposito", "borrar_recepcion_preparada"]) {
+    assert.equal(tools.find((x) => x.name === nombre).annotations.destructiveHint, true, nombre);
+  }
 });
 
 test("un token de lectura no puede escribir: las herramientas no existen para él", async () => {
