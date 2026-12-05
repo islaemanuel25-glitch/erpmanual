@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { checkPerm, PERMISOS_LEER_CLIENTES } from "@/lib/authorize";
 import { resolveGrupo } from "@/lib/grupos";
-import { INCLUDE_CLIENTE_DEL_POS, alcanceDeClientesDelPos } from "@/lib/clientes/clienteDelPos";
+import { INCLUDE_CLIENTE_DEL_POS, alcanceDeClientesDelPos, textoDeClientesDelPos } from "@/lib/clientes/clienteDelPos";
 
 export async function GET(req) {
   try {
@@ -33,12 +33,7 @@ export async function GET(req) {
     // cliente con esta misma forma.
     const where = {
       ...alcanceDeClientesDelPos({ grupoId, localId }),
-      OR: [
-        { nombre: { contains: q, mode: "insensitive" } },
-        { documento: { contains: q } },
-        { telefono: { contains: q } },
-        { email: { contains: q, mode: "insensitive" } },
-      ],
+      OR: textoDeClientesDelPos(q),
     };
 
     const clientes = await prisma.cliente.findMany({
