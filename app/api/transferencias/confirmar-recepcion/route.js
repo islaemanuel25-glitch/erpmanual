@@ -350,12 +350,16 @@ export async function POST(req) {
       // mercadería otra vez en el destino y reescribiría las líneas de una venta
       // anulada. Va antes de mover nada, y el `throw` revierte también el
       // "Confirmando" de arriba.
+      //
+      // Se lee por la relación de la transferencia y no con `tx.venta`: la
+      // recepción no toca la venta por su cuenta, solo por el aplicador
+      // (candado 42 de `integracionVenta.test.mjs`).
       if (transferencia.ventaId) {
-        const ventaDelRemito = await tx.venta.findUnique({
-          where: { id: transferencia.ventaId },
-          select: { id: true, numero: true, anuladaEn: true },
+        const conVenta = await tx.transferencia.findUnique({
+          where: { id: transferenciaId },
+          select: { venta: { select: { id: true, numero: true, anuladaEn: true } } },
         });
-        const anulada = motivoVentaAnuladaDelRemito(ventaDelRemito);
+        const anulada = motivoVentaAnuladaDelRemito(conVenta?.venta ?? null);
         if (anulada) {
           throw new ErrorRecepcion(
             "VENTA_ANULADA",
