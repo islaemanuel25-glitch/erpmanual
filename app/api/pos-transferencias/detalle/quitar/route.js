@@ -4,7 +4,18 @@ import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { defaultModoEnvio } from "@/lib/conversiones/stock";
-import { sinCancelados } from "@/lib/pedidos/estados";
+import { ESTADO_PEDIDO, sinCancelados } from "@/lib/pedidos/estados";
+import { DATOS_LINEA_PENDIENTE } from "@/lib/pedidos/revisionDeLinea";
+import {
+  bloquearParDelPedido,
+  bloquearFilaDelPedido,
+  CANCELADO_EN_EL_MEDIO,
+  MENSAJE_CANCELADO_EN_EL_MEDIO,
+} from "@/lib/pedidos/bloqueoDelPedido";
+
+/** Los estados en que el pedido ya salió o está saliendo: sus líneas no se tocan. */
+const YA_SALIO = ["Enviado", "Enviando"];
+const MENSAJE_YA_SALIO = "No se puede quitar un ítem de un pedido que ya se envió o se está enviando.";
 
 export async function POST(req) {
   try {
@@ -59,9 +70,11 @@ export async function POST(req) {
       );
     }
 
-    if (detalle.pos.estado === "Enviado")
+    // Enviando también: el envío ya está despachando estas líneas
+    // (relevamiento sobre 76987ee: solo se frenaba Enviado).
+    if (YA_SALIO.includes(detalle.pos.estado))
       return NextResponse.json(
-        { ok: false, error: "No se puede quitar un ítem enviado" },
+        { ok: false, error: MENSAJE_YA_SALIO },
         { status: 400 }
       );
 
@@ -113,23 +126,36 @@ export async function POST(req) {
 
     const stockActualDestino = Number(stockDestino?.cantidad || 0);
 
-    // Si tiene sugerido > 0, volver a Sugeridos (preparado=0) en vez de eliminar
+    // Si tiene sugerido > 0, volver a Sugeridos en vez de eliminar.
     const sugeridoActual = Number(detalle.sugerido || 0);
-    let accion = "eliminado";
 
-    if (sugeridoActual > 0) {
-      await prisma.posTransferenciaDetalle.update({
-        where: { id: detalleId },
-        // Devuelta a sugeridos es "todavía no la decidí": sin esto, la línea
-        // quedaría como un "va 0" decidido y no viajaría
-        // (`lib/pedidos/revisionDeLinea.js`).
-        data: { preparado: 0, revisadoEn: null },
-      });
-      accion = "devuelto_a_sugerido";
-    } else {
-      await prisma.posTransferenciaDetalle.delete({
-        where: { id: detalleId },
-      });
+    // ── CON EL MISMO BLOQUEO QUE "VOLVER A PENDIENTE" Y QUE ENVIAR ──────────
+    //
+    // Antes esto escribía sin bloqueo, y se podía cruzar con `enviar`. Adentro
+    // del bloqueo del par y la fila se vuelve a mirar el estado: lo que se
+    // envió, se está enviando o se canceló entre la lectura de arriba y acá no
+    // se toca.
+    const accion = await prisma.$transaction(async (tx) => {
+      await bloquearParDelPedido(tx, detalle.pos.origenId, detalle.pos.destinoId);
+      const fila = await bloquearFilaDelPedido(tx, detalle.posTransferenciaId);
+      if (fila?.estado === ESTADO_PEDIDO.CANCELADO) return CANCELADO_EN_EL_MEDIO;
+      if (!fila || YA_SALIO.includes(fila.estado)) return null;
+      if (sugeridoActual > 0) {
+        // La MISMA limpieza que "Volver a pendiente" (`DATOS_LINEA_PENDIENTE`):
+        // sin nada preparado, sin decidir, sin reemplazo y sin depósito que la
+        // resolvió. Una línea "devuelta a sugeridos" es una línea pendiente.
+        await tx.posTransferenciaDetalle.update({ where: { id: detalleId }, data: DATOS_LINEA_PENDIENTE });
+        return "devuelto_a_sugerido";
+      }
+      await tx.posTransferenciaDetalle.delete({ where: { id: detalleId } });
+      return "eliminado";
+    });
+
+    if (accion === CANCELADO_EN_EL_MEDIO) {
+      return NextResponse.json({ ok: false, error: MENSAJE_CANCELADO_EN_EL_MEDIO }, { status: 409 });
+    }
+    if (!accion) {
+      return NextResponse.json({ ok: false, error: MENSAJE_YA_SALIO }, { status: 400 });
     }
 
     const item = {
