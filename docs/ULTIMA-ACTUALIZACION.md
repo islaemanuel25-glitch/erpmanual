@@ -1,11 +1,11 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-05 10:56
+**Fecha:** 2026-12-05 11:43
 
 ## Módulos modificados recientemente
 
 ### proveedores
-- feat: herramienta MCP procesar_lista_precios sobre el módulo de listas de proveedor
+- fix: la carga de listas por archivo respeta los surtidos del proveedor, feat: herramienta MCP procesar_lista_precios sobre el módulo de listas de proveedor
 - Archivos: 1 nuevos, 1 modificados (2 total)
 
 ### auditoria

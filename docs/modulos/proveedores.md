@@ -1,6 +1,6 @@
 # Modulo: Proveedores
 
-**Última actualización:** 2026-12-05 10:56
+**Última actualización:** 2026-12-05 11:43
 
 ## Ubicacion
 - UI: `app/modulos/proveedores/page.jsx`
@@ -71,6 +71,7 @@ enum DiaPedido {
 ```
 
 ## Cambios recientes
+- 2026-12-05: fix: la carga de listas por archivo respeta los surtidos del proveedor
 - 2026-12-05: feat: herramienta MCP procesar_lista_precios sobre el módulo de listas de proveedor
 - 2026-12-02: feat: el kit suma el estado vacío para listas (SunmiVacio)
 - 2026-12-01: feat: el historial de Listas de proveedor usa el filtro de estado estándar, con el número de cada estado — SIN VERIFICAR EN PANTALLA
