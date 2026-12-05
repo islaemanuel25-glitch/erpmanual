@@ -1,11 +1,11 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-05 01:47
+**Fecha:** 2026-12-05 02:27
 
 ## Módulos modificados recientemente
 
 ### auditoria
-- feat: herramienta MCP contar_stock — contar por dictado dentro del Control de stock, feat: listar, consultar y editar ventas en espera desde el chat
+- feat: herramienta MCP registrar_gasto (Finanzas → Gastos desde el chat), feat: herramienta MCP contar_stock — contar por dictado dentro del Control de stock, feat: listar, consultar y editar ventas en espera desde el chat
 - Archivos: 1 modificados (1 total)
 
 ### transferencias
