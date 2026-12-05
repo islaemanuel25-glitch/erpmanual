@@ -29,6 +29,10 @@ export const NO_SON_PRUEBAS = Object.freeze({
     "Ayudante: el turno operativo del catálogo que piden las pruebas que abren caja.",
   "scripts/pruebas-db/sembrar-visual-medios-cobro.mjs":
     "Siembra escenarios para mirar Cobros; no afirma nada y pide un archivo de pantallas por argumento.",
+  "scripts/pruebas-db/revisar-deriva.mjs":
+    "Herramienta: lee por argumento la salida de `prisma migrate diff --script`; sin ella sale con 2 sin afirmar nada.",
+  "scripts/pruebas-db/listasRendimiento.mjs":
+    "Medición de rendimiento (--guardar / --comparar una huella): necesita pg_stat_statements y se corre a propósito.",
   "scripts/pruebas-db/simular-historial-produccion.mjs":
     "Medición del despliegue sobre una base efímera: contesta una pregunta, no afirma un comportamiento.",
 });

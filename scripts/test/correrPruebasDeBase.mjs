@@ -44,6 +44,12 @@ if (pedidas.length && aCorrer.length !== pedidas.length) {
   process.exit(2);
 }
 
+// Lo que ya estaba cambiado antes de correr, para avisar solo de lo que tocó
+// una prueba (ticketTransferencia, por ejemplo, reescribe su fixture).
+const cambiados = () =>
+  execFileSync("git", ["status", "--porcelain"], { cwd: RAIZ, encoding: "utf8" }).split("\n").filter(Boolean);
+const antesDeCorrer = new Set(cambiados());
+
 const resultados = [];
 for (const archivo of aCorrer) {
   const inicio = Date.now();
@@ -65,6 +71,11 @@ const { lineas, codigo, malas } = resumenDeCorrida(resultados);
 for (const r of malas) {
   console.log(`\n── ${r.archivo} ${"─".repeat(Math.max(0, 66 - r.archivo.length))}`);
   console.log(r.salida.trimEnd().split("\n").slice(-RENGLONES_DE_CIERRE).join("\n"));
+}
+const tocados = cambiados().filter((l) => !antesDeCorrer.has(l));
+if (tocados.length) {
+  console.log("\nLa corrida dejó cambiados estos archivos del repo (revisarlos antes de commitear):");
+  for (const l of tocados) console.log(`  ${l}`);
 }
 console.log(`\n${lineas.join("\n")}`);
 process.exit(codigo);
