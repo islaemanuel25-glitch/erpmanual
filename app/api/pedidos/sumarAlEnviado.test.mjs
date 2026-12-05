@@ -96,7 +96,7 @@ test("9f: el depósito despacha mientras el local suma: cero tarde", () => {
 
 // ── TODAS LAS RUTAS QUE EMPIEZAN EL PEDIDO TOMAN EL MISMO BLOQUEO ─────────
 // Las que escriben `preparado` o mueven el estado fuera de Solicitado. Las que
-// solo quitan una línea (`detalle/quitar`, `eliminarItem`) no lo empiezan.
+// solo quitan una línea (`detalle/quitar`) no lo empiezan.
 const DEL_DEPOSITO = {
   "app/api/pos-transferencias/detalle/editar/route.js": ["detalle.pos.origenId, detalle.pos.destinoId", "detalle.pos.id"],
   "app/api/pos-transferencias/detalle/agregar/route.js": ["pos.origenId, pos.destinoId", "posId"],
