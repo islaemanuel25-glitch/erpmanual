@@ -283,7 +283,13 @@ try {
     igual("detalle del pedido: 404", (await get(R.detalle, `http://ci/api/pos-transferencias/detalle?posId=${p1}`, ck)).status, 404);
     igual("nueva?posId del cancelado: 404", (await get(R.nueva, `http://ci/api/pos-transferencias/nueva?posId=${p1}`, ck)).status, 404);
     igual("solicitarlo de nuevo: 404", (await solicitar(U.encA, p1)).status, 404);
-    igual("el depósito no lo puede enviar: 404", (await llamar(R.enviar, { cookie: await cookieDe(U.dep), cuerpo: { posId: p1 } })).status, 404);
+    // Enviar es la excepción desde el 2026-10-23 (bf076f13): al depósito le
+    // dice qué pasó —409 "Este pedido se canceló."— en vez de un "no se
+    // encontró" que no explica nada. A un ajeno sigue sin decirle nada (404).
+    {
+      const rEnv = await llamar(R.enviar, { cookie: await cookieDe(U.dep), cuerpo: { posId: p1 } });
+      igual("el depósito no lo puede enviar: 409 y dice que se canceló", [rEnv.status, rEnv.error], [409, "Este pedido se canceló."]);
+    }
     igual("editar una línea: 404", (await llamar(R.editar, { cookie: await cookieDe(U.dep), cuerpo: { detalleId: detalleIds[0], preparado: 1 } })).status, 404);
     igual("quitar una línea: 404", (await llamar(R.quitar, { cookie: await cookieDe(U.dep), cuerpo: { detalleId: detalleIds[0] } })).status, 404);
     igual("y nada de eso tocó las líneas", await lineasDe(p1), 2);
@@ -322,8 +328,22 @@ try {
   igual("el depósito envía p2 por la ruta real", [re.status, (await leerPedido(p2)).estado], [200, "Enviado"]);
   const p3 = await alCarrito(U.encA, prodDep2.productoLocalId, 1);
   requerir("p3 solicitado", (await solicitar(U.encA, p3)).status === 200);
-  // Un borrador abierto del local, que todavía no se pidió.
-  const p4 = await alCarrito(U.encA, prodDep.productoLocalId, 1);
+  // Un borrador abierto del local, que todavía no se pidió. Por el carrito ya
+  // no se puede: desde el 2026-10-22 (9766e6ac) el carrito escribe en el
+  // pedido Solicitado que el depósito no empezó —p3—, no abre otro. Un
+  // borrador al lado de un Solicitado existe pidiéndole a OTRO local, y ése se
+  // escribe directo, como en `pedidoEntreLocales`.
+  const p4 = (
+    await c.posTransferencia.create({
+      data: {
+        origenId: localB.id,
+        destinoId: localA.id,
+        usuarioId: U.encA.id,
+        estado: "Borrador",
+        detalles: { create: [{ productoId: prodB.productoLocalId, sugerido: 1 }] },
+      },
+    })
+  ).id;
   requerir("p4 queda en borrador", (await leerPedido(p4)).estado === "Borrador");
   // Un pedido de Local B: no es de A.
   const pdeB = await alCarrito(U.encB, prodDep.productoLocalId, 1);
