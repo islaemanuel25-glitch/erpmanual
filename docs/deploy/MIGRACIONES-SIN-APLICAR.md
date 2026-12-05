@@ -17,7 +17,16 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **121 migraciones**, la última
-`20261204221630_venta_en_espera`. No falta ninguna.
+`20261204221630_venta_en_espera`. Falta una, y se aplica ANTES de levantar la
+imagen nueva:
+
+- `20261205004808_venta_en_espera_version` — de esquema y **aditiva**: una
+  columna `version INTEGER NOT NULL DEFAULT 1` en `VentaEnEspera`. Las ventas
+  en espera que ya están quedan en la versión 1; no toca ninguna otra columna
+  ni tabla. La usan editar una venta en espera desde el chat
+  (`editar_venta_en_espera`) y retomarla en la caja, que escriben solo si la
+  versión sigue siendo la que leyeron. **La imagen nueva sin la columna falla
+  al leer las ventas en espera** (el chip y la hoja del POS): por eso va antes.
 
 ---
 

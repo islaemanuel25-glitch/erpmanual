@@ -11,12 +11,14 @@
 //
 // DOS CAJAS NO RETOMAN LA MISMA: el borrado es `deleteMany` y lo que decide es
 // cuántas filas borró. La segunda borra cero y recibe "Ya la retomó otra caja."
+// Y el borrado lleva la versión leída: si el chat la editó entre la lectura y
+// el borrado (`PATCH` en `../route.js`), la caja no se lleva la vieja.
 // Los precios se leen ANTES de borrar: si eso falla, la venta sigue esperando.
 
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { seedAuditoria } from "@/lib/auditoria/contexto";
-import { ERROR_YA_RETOMADA } from "@/lib/pos-ventas/ventaEnEspera";
+import { ERROR_EDITADA_AL_RETOMAR, ERROR_YA_RETOMADA } from "@/lib/pos-ventas/ventaEnEspera";
 import { clienteDelPos, contextoDelPos, productosDelPos, rechazo, vistasDeLasVentas } from "@/lib/pos-ventas/ventaEnEsperaServidor";
 
 export async function POST(req, { params }) {
@@ -46,8 +48,13 @@ export async function POST(req, { params }) {
 
     // La Bitácora: es un borrado, pero no un descarte.
     seedAuditoria({ accionVentaEnEspera: "venta_en_espera.retomar" });
-    const { count } = await prisma.ventaEnEspera.deleteMany({ where: { id: ventaId, localId: ctx.localId } });
-    if (count === 0) return rechazo(409, ERROR_YA_RETOMADA);
+    // Con la versión que se leyó: si el chat la editó mientras tanto, lo que
+    // esta caja tiene en la mano ya no es la venta, y no se la lleva.
+    const { count } = await prisma.ventaEnEspera.deleteMany({ where: { id: ventaId, localId: ctx.localId, version: venta.version } });
+    if (count === 0) {
+      const editada = await prisma.ventaEnEspera.findFirst({ where: { id: ventaId, localId: ctx.localId }, select: { id: true } });
+      return rechazo(409, editada ? ERROR_EDITADA_AL_RETOMAR : ERROR_YA_RETOMADA);
+    }
 
     return NextResponse.json({
       ok: true,

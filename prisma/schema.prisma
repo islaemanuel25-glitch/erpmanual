@@ -1966,6 +1966,10 @@ model VentaEnEspera {
   /// `VENTANA_DE_REINTENTO_MIN` no crea otra.
   huella    String
   creadoEn  DateTime @default(now())
+  /// Sube con cada edición desde el chat (`editar_venta_en_espera`). Editar y
+  /// retomar escriben solo si la versión sigue siendo la que leyeron: así el
+  /// chat no pisa lo que cambió otro, y una caja no se lleva una versión vieja.
+  version   Int      @default(1)
 
   renglones VentaEnEsperaRenglon[]
 

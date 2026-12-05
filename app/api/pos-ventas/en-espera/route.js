@@ -17,24 +17,16 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getStore } from "@/lib/auditoria/contexto";
 import { ORIGEN_MCP } from "@/lib/mcp/rutaDelErp";
-import {
-  ORIGEN_VENTA_EN_ESPERA,
-  cantidadQueElPosCarga,
-  esServicioDeImporte,
-  juntarRenglones,
-} from "@/lib/pos-ventas/ventaEnEspera";
+import { ORIGEN_VENTA_EN_ESPERA } from "@/lib/pos-ventas/ventaEnEspera";
 import {
   VENTANA_DE_REINTENTO_MIN,
-  clienteDelPos,
   contextoDelPos,
   huellaDeLaVentaEnEspera,
-  productosDelPos,
+  loQueLaVentaPuedeGuardar,
   rechazo,
   ventasEnEsperaDelLocal,
   vistasDeLasVentas,
 } from "@/lib/pos-ventas/ventaEnEsperaServidor";
-
-const MAX_RENGLONES = 100;
 
 export async function GET(req) {
   try {
@@ -61,34 +53,10 @@ export async function POST(req) {
     const ctx = await contextoDelPos(req, body?.localId);
     if (ctx.respuesta) return ctx.respuesta;
 
-    const pedidos = Array.isArray(body?.renglones) ? body.renglones : [];
-    if (pedidos.length === 0) return rechazo(400, "La venta en espera necesita al menos un producto.");
-    if (pedidos.length > MAX_RENGLONES) return rechazo(400, `Hasta ${MAX_RENGLONES} productos por venta en espera.`);
-    const renglones = juntarRenglones(
-      pedidos.map((r) => ({ productoLocalId: Number(r?.productoLocalId), cantidad: Number(r?.cantidad) }))
-    );
-    if (renglones.some((r) => !Number.isInteger(r.productoLocalId) || r.productoLocalId <= 0)) {
-      return rechazo(400, "Cada renglón necesita su producto (productoLocalId).");
-    }
-
     const clienteId = body?.clienteId ? Number(body.clienteId) : null;
-    if (clienteId) {
-      const cliente = await clienteDelPos({ clienteId, grupoId: ctx.grupoId, localId: ctx.localId });
-      if (!cliente) return rechazo(400, "Ese cliente no es de los que ve el POS de esta ubicación.");
-    }
-
-    // Cada producto, como lo ve el POS de esta ubicación.
-    const p = await productosDelPos(req, { localId: ctx.localId, clienteId, productoLocalIds: renglones.map((r) => r.productoLocalId) });
-    if (p.respuesta) return p.respuesta;
-    for (const r of renglones) {
-      const producto = p.productos.get(r.productoLocalId);
-      if (!producto) return rechazo(400, `El producto ${r.productoLocalId} no está en el POS de ${ctx.local.nombre}.`);
-      if (esServicioDeImporte(producto)) {
-        return rechazo(400, `«${producto.nombre}» se cobra tecleando el importe en la caja: no entra en una venta en espera.`);
-      }
-      const cantidad = cantidadQueElPosCarga(producto, r.cantidad);
-      if (!cantidad.ok) return rechazo(400, `«${producto.nombre}»: ${cantidad.motivo}`);
-    }
+    const puede = await loQueLaVentaPuedeGuardar(req, ctx, { clienteId, pedidos: Array.isArray(body?.renglones) ? body.renglones : [] });
+    if (puede.respuesta) return puede.respuesta;
+    const { renglones } = puede;
 
     // La misma lista hace un rato: es un reintento, no otra venta.
     const huella = huellaDeLaVentaEnEspera({ localId: ctx.localId, clienteId, renglones });

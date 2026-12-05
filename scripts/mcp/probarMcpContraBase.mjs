@@ -533,12 +533,12 @@ test("desactivar al usuario le corta el MCP", async () => {
 
 // ── MCP ────────────────────────────────────────────────────────────────────
 
-test("tools/list con un token de lectura: las diez herramientas, todas marcadas de solo lectura", async () => {
+test("tools/list con un token de lectura: las doce herramientas, todas marcadas de solo lectura", async () => {
   const r = await mcp(cA1.tokens.access_token, "tools/list");
   const nombres = r.cuerpo.result.tools.map((t) => t.name).sort();
   assert.deepEqual(nombres, [
     "buscar_productos", "consultar_bitacora", "consultar_compras", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
-    "consultar_transferencias", "consultar_ventas", "listar_ubicaciones", "ver_producto",
+    "consultar_transferencias", "consultar_venta_en_espera", "consultar_ventas", "listar_ubicaciones", "listar_ventas_en_espera", "ver_producto",
   ]);
   for (const t of r.cuerpo.result.tools) assert.equal(t.annotations.readOnlyHint, true, t.name);
 });
@@ -812,13 +812,13 @@ const DE_ESCRITURA = [
   "actualizar_costos_masivo", "actualizar_precios_masivo", "cambiar_costo", "cambiar_precio_venta",
   "crear_pedido_proveedor", "crear_producto", "editar_producto", "preparar_recepcion_factura",
   "dividir_renglon_recepcion", "deshacer_division_renglon", "armar_pedido_deposito", "preparar_pedido_deposito",
-  "armar_carrito_pos",
+  "armar_carrito_pos", "editar_venta_en_espera",
 ];
 
-test("tools/list con un token de escritura: las de lectura y las trece de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las doce de lectura y las catorce de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
-  assert.equal(tools.length, 23);
+  assert.equal(tools.length, 26);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -2018,7 +2018,8 @@ test("con MCP_ESCRITURA apagado, las herramientas de escritura no aparecen ni se
   try {
     const r = await mcp(eAdmin.tokens.access_token, "tools/list");
     const nombres = r.cuerpo.result.tools.map((t) => t.name);
-    assert.equal(nombres.length, 10);
+    // Las doce de lectura (con listar y consultar las ventas en espera, 2026-12-05).
+    assert.equal(nombres.length, 12);
     for (const n of DE_ESCRITURA) assert.ok(!nombres.includes(n), n);
     const llamada = await mcp(eAdmin.tokens.access_token, "tools/call", { name: "cambiar_costo", arguments: { productoId: F.gemeloMcp.id, precioCosto: 1, localId: F.dep.id } });
     assert.ok(llamada.cuerpo.result?.isError || llamada.cuerpo.error);
@@ -3263,4 +3264,347 @@ test("venta en espera: en el depósito, a un cliente con local vinculado — ret
   const transferencia = await db.transferencia.findFirst({ where: { ventaId: venta.id } });
   assert.ok(transferencia, "la venta no generó su transferencia");
   assert.deepEqual([transferencia.origenId, transferencia.destinoId], [F.dep.id, V.destino.id]);
+});
+
+// ── LISTAR, CONSULTAR Y EDITAR UNA VENTA EN ESPERA DESDE EL CHAT ──────────
+//
+// Sobre las ubicaciones de la sección anterior. Cada prueba arma sus propias
+// ventas con armar_carrito_pos, así ninguna depende de cómo dejó otra la lista.
+
+const { ERROR_VENTA_CAMBIO, ERROR_YA_NO_ESTA_EN_ESPERA, ERROR_EDITADA_AL_RETOMAR } = await import("@/lib/pos-ventas/ventaEnEspera.js");
+const listarEspera = (t, localId) => herramienta(t, "listar_ventas_en_espera", { localId });
+const consultarEspera = (t, localId, venta) => herramienta(t, "consultar_venta_en_espera", { localId, venta });
+const editarEspera = (t, args) => herramienta(t, "editar_venta_en_espera", args);
+/** Una venta nueva en la ubicación de la caja, con lo que se pida. */
+async function ventaNueva(renglones, extra = {}) {
+  const r = datosDe(await armarCarrito(V.eCaja.tokens.access_token, { localId: V.local.id, renglones, ...extra }));
+  assert.ok(r.ventaEnEspera, JSON.stringify(r));
+  return datosDe(await consultarEspera(V.eCaja.tokens.access_token, V.local.id, r.ventaEnEspera)).venta;
+}
+const filaDeLaVenta = (id) => db.ventaEnEspera.findUnique({ where: { id }, include: { renglones: { orderBy: { orden: "asc" } } } });
+const comoQuedo = (v) => v.renglones.map((x) => [x.productoId, x.cantidad, x.comoSeTomo, x.subtotal]);
+
+test("ventas en espera desde el chat: listar y consultar dicen lo mismo que la hoja del POS, con número, cliente, versión y renglones", async () => {
+  const t = V.eCaja.tokens.access_token;
+  const v = await ventaNueva([{ texto: V.galleta.nombre, cantidad: 3 }, { texto: V.queso.nombre, cantidad: 0.5 }], { cliente: V.ramirez.nombre });
+  const lista = datosDe(await listarEspera(t, V.local.id));
+  const hoja = (await enEspera(V.cCaja, V.local.id)).datos;
+  assert.equal(lista.cantidad, hoja.cantidad);
+  assert.deepEqual(lista.ventas.map((x) => [x.numero, x.total, x.productos]), hoja.items.map((x) => [x.id, x.total, x.productos]));
+  const enLista = lista.ventas.find((x) => x.numero === v.numero);
+  assert.deepEqual(
+    [enLista.cliente, enLista.origen, enLista.autor, enLista.productos, enLista.version],
+    [{ clienteId: V.ramirez.id, nombre: V.ramirez.nombre }, "Desde el chat", V.uCaja.nombre, 2, 1]
+  );
+  assert.match(enLista.hora, /^\d{2}:\d{2}$/);
+  // El detalle: el rótulo del POS, el precio y el subtotal de ahora, el total.
+  assert.deepEqual(comoQuedo(v), [[V.galleta.baseId, 3, "3 UNIDAD", 540], [V.queso.baseId, 0.5, "0,500 KG", 4000]]);
+  assert.deepEqual([v.total, v.version, v.ubicacion], [4540, 1, V.local.nombre]);
+  // Sin cliente se dice; y un número que no está en espera, también, con las que sí.
+  const sin = await ventaNueva([{ texto: V.alfajorNegro.nombre, cantidad: 1 }]);
+  assert.equal(sin.cliente, "sin cliente");
+  const nada = await consultarEspera(t, V.local.id, 999999999);
+  assert.equal(nada.isError, true);
+  assert.match(nada.content[0].text, new RegExp(`ya no está en espera[\\s\\S]*#${v.numero}`));
+  // Otra caja no lee las de esta ubicación.
+  const ajena = await listarEspera(t, V.otro.id);
+  assert.equal(ajena.isError, true);
+  V.ed = { conCliente: v, sinCliente: sin };
+});
+
+test("editar venta en espera: asignar, cambiar y quitar el cliente; el número se conserva y la versión sube", async () => {
+  const t = V.eCaja.tokens.access_token;
+  const v = V.ed.sinCliente;
+  const asignada = datosDe(await editarEspera(t, { localId: V.local.id, venta: v.numero, version: 1, cliente: V.ramirez.nombre }));
+  assert.equal(asignada.editada, true, JSON.stringify(asignada));
+  assert.deepEqual([asignada.venta.numero, asignada.venta.version, asignada.venta.cliente.clienteId], [v.numero, 2, V.ramirez.id]);
+  assert.deepEqual(asignada.cambios, [{ label: "Cliente", antes: "Sin cliente", despues: V.ramirez.nombre }]);
+  const cambiada = datosDe(await editarEspera(t, { localId: V.local.id, venta: v.numero, version: 2, clienteId: V.perezAna.id }));
+  assert.deepEqual([cambiada.venta.numero, cambiada.venta.version, cambiada.venta.cliente.clienteId], [v.numero, 3, V.perezAna.id]);
+  const quitada = datosDe(await editarEspera(t, { localId: V.local.id, venta: v.numero, version: 3, quitarCliente: true }));
+  assert.deepEqual([quitada.venta.numero, quitada.venta.version, quitada.venta.cliente], [v.numero, 4, "sin cliente"]);
+  const fila = await filaDeLaVenta(v.numero);
+  assert.deepEqual([fila.clienteId, fila.version, fila.renglones.length], [null, 4, 1]);
+});
+
+test("editar venta en espera: un cliente ambiguo vuelve con candidatos y no cambia nada", async () => {
+  const t = V.eCaja.tokens.access_token;
+  const v = V.ed.conCliente;
+  const antes = await filaDeLaVenta(v.numero);
+  const r = datosDe(
+    await editarEspera(t, { localId: V.local.id, venta: v.numero, version: v.version, cliente: "Pérez espera", agregar: [{ texto: V.alfajorNegro.nombre, cantidad: 1 }] })
+  );
+  assert.equal(r.editada, false);
+  assert.deepEqual(r.clientePendiente.candidatos.map((x) => x.clienteId).sort(), [V.perezJuan.id, V.perezAna.id].sort());
+  assert.deepEqual(await filaDeLaVenta(v.numero), antes);
+  // Un producto ambiguo, igual.
+  const p = datosDe(await editarEspera(t, { localId: V.local.id, venta: v.numero, version: v.version, agregar: [{ texto: "Alfajor espera", cantidad: 1 }] }));
+  assert.equal(p.editada, false);
+  assert.deepEqual(p.renglonesPendientes[0].candidatos.map((x) => x.productoId).sort(), [V.alfajorNegro.baseId, V.alfajorBlanco.baseId].sort());
+  assert.deepEqual(await filaDeLaVenta(v.numero), antes);
+  // Y sin número: vuelve con las de la ubicación, sin tocar nada.
+  const sinNumero = datosDe(await editarEspera(t, { localId: V.local.id, version: 1, quitarCliente: true }));
+  assert.ok(sinNumero.ventaPendiente.candidatas.some((x) => x.numero === v.numero));
+  assert.deepEqual(await filaDeLaVenta(v.numero), antes);
+});
+
+test("editar venta en espera: agregar, quitar y cambiar cantidades (local por unidad, por peso) sin mover stock, caja ni transferencias; la hoja lo muestra y retomarla lo conserva", async () => {
+  const t = V.eCaja.tokens.access_token;
+  const v = await ventaNueva(
+    [{ texto: V.galleta.nombre, cantidad: 2 }, { texto: V.queso.nombre, cantidad: 0.25 }, { texto: V.alfajorNegro.nombre, cantidad: 1 }],
+    { cliente: V.ramirez.nombre }
+  );
+  const antes = await filasDelErp();
+  const stockAntes = await stockDe([V.galleta, V.queso, V.alfajorNegro, V.gaseosa], V.local.id);
+  const r = datosDe(
+    await editarEspera(t, {
+      localId: V.local.id,
+      venta: v.numero,
+      version: v.version,
+      quitar: [{ productoId: V.alfajorNegro.baseId }],
+      cambiar: [{ texto: V.queso.nombre, cantidad: 1.5 }, { productoId: V.galleta.baseId, cantidad: 5 }],
+      // La gaseosa es un pack de 10 que el local vende por unidad; repetida, suma.
+      agregar: [{ texto: V.gaseosa.nombre, cantidad: 4 }, { texto: V.gaseosa.codigo, cantidad: 2 }],
+    })
+  );
+  assert.equal(r.editada, true, JSON.stringify(r));
+  assert.deepEqual([r.venta.numero, r.venta.version], [v.numero, 2]);
+  assert.deepEqual(comoQuedo(r.venta), [
+    [V.galleta.baseId, 5, "5 UNIDAD", 900],
+    [V.queso.baseId, 1.5, "1,500 KG", 12000],
+    [V.gaseosa.baseId, 6, "6 UNIDAD", 600],
+  ]);
+  assert.equal(r.venta.total, 13500);
+  // La Bitácora lo cuenta en criollo (lo que devolvió la ruta, que es lo que se siembra).
+  assert.deepEqual(r.cambios.map((c) => [c.label, c.antes, c.despues]), [
+    [V.galleta.nombre, "2 UNIDAD", "5 UNIDAD"],
+    [V.queso.nombre, "0,250 KG", "1,500 KG"],
+    [V.alfajorNegro.nombre, "1 UNIDAD", null],
+    [V.gaseosa.nombre, null, "6 UNIDAD"],
+  ]);
+  // Solo cambiaron los renglones: ninguna venta, caja, movimiento ni transferencia.
+  const despues = await filasDelErp();
+  const cambiaron = Object.keys(despues).filter((k) => despues[k] !== antes[k]);
+  assert.ok(cambiaron.every((k) => k === "VentaEnEsperaRenglon"), cambiaron.join(", "));
+  assert.deepEqual(await stockDe([V.galleta, V.queso, V.alfajorNegro, V.gaseosa], V.local.id), stockAntes);
+  // La hoja del POS la muestra editada, con el mismo número.
+  const hoja = (await enEspera(V.cCaja, V.local.id)).datos.items.find((x) => x.id === v.numero);
+  assert.deepEqual([hoja.renglones.map((x) => [x.productoId, x.cantidad]), hoja.total, hoja.cliente.id], [[[V.galleta.baseId, 5], [V.queso.baseId, 1.5], [V.gaseosa.baseId, 6]], 13500, V.ramirez.id]);
+  // Retomarla en una caja de la ubicación conserva lo editado y el cliente.
+  const ret = await retomar(V.cCaja, v.numero, V.local.id);
+  assert.equal(ret.status, 200, JSON.stringify(ret.datos));
+  assert.deepEqual(carritoDeLaVentaEnEspera(ret.datos.renglones).map((x) => [x.productoBaseId, x.cantidad]), [[V.galleta.baseId, 5], [V.queso.baseId, 1.5], [V.gaseosa.baseId, 6]]);
+  assert.equal(ret.datos.cliente.id, V.ramirez.id);
+  V.ed.retomada = v;
+});
+
+test("editar venta en espera: en el depósito, la cantidad va en la presentación del POS (pack)", async () => {
+  const grupoA = await db.grupo.findUniqueOrThrow({ where: { nombre: "Grupo Base" } });
+  const nombre = `Aceite espera pack ${SUFIJO}`;
+  const p = await crearProductoVendible(db, { grupoId: grupoA.id, localId: F.dep.id, nombre, precioVenta: 1000, stock: 100 });
+  await db.productoBase.update({ where: { id: p.baseId }, data: { unidad_medida: "pack", factor_pack: 10, modo_envio: "SOLO_BULTO" } });
+  const t = V.eDep.tokens.access_token;
+  const r = datosDe(await armarCarrito(t, { localId: F.dep.id, renglones: [{ texto: V.harina.nombre, cantidad: 1 }] }));
+  const v = datosDe(await consultarEspera(t, F.dep.id, r.ventaEnEspera)).venta;
+  const e = datosDe(await editarEspera(t, { localId: F.dep.id, venta: v.numero, version: v.version, agregar: [{ texto: nombre, cantidad: 2 }] }));
+  assert.equal(e.editada, true, JSON.stringify(e));
+  assert.deepEqual(comoQuedo(e.venta).find((x) => x[0] === p.baseId), [p.baseId, 2, "2 PACK x10", 2000]);
+  const c = datosDe(await editarEspera(t, { localId: F.dep.id, venta: v.numero, version: 2, cambiar: [{ texto: nombre, cantidad: 3 }] }));
+  assert.deepEqual(comoQuedo(c.venta).find((x) => x[0] === p.baseId), [p.baseId, 3, "3 PACK x10", 3000]);
+  // Media unidad de lo que el POS carga entero: se rechaza y no cambia nada.
+  const antes = await filaDeLaVenta(v.numero);
+  const media = await editarEspera(t, { localId: F.dep.id, venta: v.numero, version: 3, cambiar: [{ texto: nombre, cantidad: 1.5 }] });
+  assert.equal(media.isError, true);
+  assert.match(media.content[0].text, /enteras/);
+  assert.deepEqual(await filaDeLaVenta(v.numero), antes);
+});
+
+test("editar venta en espera: con una versión vieja se rechaza sin cambiar nada; sobre una retomada, descartada o cobrada, también", async () => {
+  const t = V.eCaja.tokens.access_token;
+  const v = await ventaNueva([{ texto: V.galleta.nombre, cantidad: 1 }]);
+  datosDe(await editarEspera(t, { localId: V.local.id, venta: v.numero, version: 1, cambiar: [{ productoId: V.galleta.baseId, cantidad: 2 }] }));
+  const antes = await filaDeLaVenta(v.numero);
+  const vieja = await editarEspera(t, { localId: V.local.id, venta: v.numero, version: 1, cambiar: [{ productoId: V.galleta.baseId, cantidad: 7 }] });
+  assert.equal(vieja.isError, true);
+  assert.equal(vieja.content[0].text, ERROR_VENTA_CAMBIO);
+  assert.deepEqual(await filaDeLaVenta(v.numero), antes);
+  // La ruta también lo frena aunque el chat no lo mire (la versión vieja directo al PATCH).
+  const { conAuditoriaPropia } = await import("@/lib/auditoria/contexto.js");
+  let directa;
+  await conAuditoriaPropia(
+    async () => {
+      directa = await comoLaCaja(rutasEspera.una.PATCH, `/api/pos-ventas/en-espera/${v.numero}`, V.cCaja, {
+        metodo: "PATCH",
+        cuerpo: { localId: V.local.id, version: 1, renglones: [{ productoLocalId: V.galleta.productoLocalId, cantidad: 9 }] },
+        params: { id: String(v.numero) },
+      });
+    },
+    { origen: "MCP" }
+  );
+  assert.deepEqual([directa.status, directa.datos.error], [409, ERROR_VENTA_CAMBIO]);
+  assert.deepEqual(await filaDeLaVenta(v.numero), antes);
+  // Desde la pantalla (sin origen MCP), editar no se puede.
+  const pantalla = await comoLaCaja(rutasEspera.una.PATCH, `/api/pos-ventas/en-espera/${v.numero}`, V.cCaja, {
+    metodo: "PATCH",
+    cuerpo: { localId: V.local.id, version: 2, renglones: [{ productoLocalId: V.galleta.productoLocalId, cantidad: 9 }] },
+    params: { id: String(v.numero) },
+  });
+  assert.equal(pantalla.status, 403);
+
+  // Descartada.
+  assert.equal((await descartar(V.cCaja, v.numero, V.local.id)).status, 200);
+  const sobreDescartada = await editarEspera(t, { localId: V.local.id, venta: v.numero, version: 2, quitarCliente: true });
+  assert.equal(sobreDescartada.isError, true);
+  assert.match(sobreDescartada.content[0].text, /ya no está en espera/);
+  // Retomada (y cobrada): la de la prueba anterior.
+  const retomadaId = V.ed.retomada.numero;
+  const sobreRetomada = await editarEspera(t, { localId: V.local.id, venta: retomadaId, version: 2, quitarCliente: true });
+  assert.match(sobreRetomada.content[0].text, /ya no está en espera/);
+  const otra = await ventaNueva([{ texto: V.alfajorBlanco.nombre, cantidad: 2 }]);
+  const ret = await retomar(V.cCaja, otra.numero, V.local.id);
+  const cobro = await cobrar(V.cCaja, { localId: V.local.id, turno: V.turnoCaja, operador: V.opCaja, carrito: carritoDeLaVentaEnEspera(ret.datos.renglones) });
+  assert.equal(cobro.status, 200, JSON.stringify(cobro.datos));
+  const sobreCobrada = await editarEspera(t, { localId: V.local.id, venta: otra.numero, version: 1, quitarCliente: true });
+  assert.equal(sobreCobrada.isError, true);
+  assert.match(sobreCobrada.content[0].text, /ya no está en espera/);
+  assert.equal(await filaDeLaVenta(otra.numero), null);
+});
+
+// RETOMAR Y EDITAR A LA VEZ. Lanzadas juntas, la caja gana siempre (medido: 6
+// de 6; el chat tiene más camino antes de escribir), así que una carrera suelta
+// dejaría sin ejercer el caso que importa. Los dos órdenes se fuerzan acá, con
+// el cliente de Prisma de la app intervenido en el punto exacto, y la base hace
+// el resto: el bloqueo de la fila y la condición de la versión son de Postgres.
+// El orden "retomó primero, después edita" es el de "sobre una retomada", arriba.
+const prismaDeLaApp = (await import("@/lib/prisma.js")).default;
+const esperarMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("retomar y editar a la vez: el chat edita entre la lectura y el borrado de la caja — la caja recibe el rechazo y no se lleva la vieja", async () => {
+  const v = await ventaNueva([{ texto: V.galleta.nombre, cantidad: 1 }]);
+  const delegado = prismaDeLaApp.ventaEnEspera;
+  const borrar = delegado.deleteMany;
+  let edicion = null;
+  delegado.deleteMany = async (args) => {
+    delegado.deleteMany = borrar;
+    // La caja ya leyó la venta (versión 1) y va a borrarla: justo ahí la edita el chat.
+    edicion = await editarEspera(V.eCaja.tokens.access_token, { localId: V.local.id, venta: v.numero, version: 1, cambiar: [{ productoId: V.galleta.baseId, cantidad: 4 }] });
+    return borrar.call(delegado, args);
+  };
+  let r;
+  try {
+    r = await retomar(V.cCaja, v.numero, V.local.id);
+  } finally {
+    delegado.deleteMany = borrar;
+  }
+  assert.equal(datosDe(edicion).editada, true);
+  assert.deepEqual([r.status, r.datos.error], [409, ERROR_EDITADA_AL_RETOMAR]);
+  const fila = await filaDeLaVenta(v.numero);
+  assert.deepEqual([fila.version, fila.renglones.map((x) => Number(x.cantidad))], [2, [4]]);
+  // Al volver a abrirla, la caja se lleva la editada.
+  const otraVez = await retomar(V.cCaja, v.numero, V.local.id);
+  assert.equal(otraVez.status, 200);
+  assert.deepEqual(carritoDeLaVentaEnEspera(otraVez.datos.renglones).map((x) => x.cantidad), [4]);
+});
+
+test("retomar y editar a la vez: la caja retoma mientras la edición está escribiendo — espera el bloqueo, y recibe el rechazo", async () => {
+  const v = await ventaNueva([{ texto: V.galleta.nombre, cantidad: 1 }]);
+  const delegado = prismaDeLaApp.ventaEnEspera;
+  const borrar = delegado.deleteMany;
+  const transaccion = prismaDeLaApp.$transaction;
+  let llegoAlBorrado;
+  const llego = new Promise((ok) => (llegoAlBorrado = ok));
+  let retomando = null;
+  prismaDeLaApp.$transaction = (fn, opciones) =>
+    transaccion.call(
+      prismaDeLaApp,
+      async (tx) => {
+        const hecho = await fn(tx);
+        // La edición ya subió la versión y cambió los renglones, sin confirmar:
+        // la fila está trabada. Ahora llega la caja.
+        delegado.deleteMany = async (args) => {
+          delegado.deleteMany = borrar;
+          llegoAlBorrado();
+          return borrar.call(delegado, args);
+        };
+        retomando = retomar(V.cCaja, v.numero, V.local.id);
+        await llego;
+        await esperarMs(300); // el borrado de la caja queda esperando el bloqueo
+        return hecho;
+      },
+      opciones
+    );
+  let e;
+  try {
+    e = await editarEspera(V.eCaja.tokens.access_token, { localId: V.local.id, venta: v.numero, version: 1, cambiar: [{ productoId: V.galleta.baseId, cantidad: 6 }] });
+  } finally {
+    prismaDeLaApp.$transaction = transaccion;
+    delegado.deleteMany = borrar;
+  }
+  const r = await retomando;
+  assert.equal(datosDe(e).editada, true);
+  assert.deepEqual([r.status, r.datos.error], [409, ERROR_EDITADA_AL_RETOMAR]);
+  const fila = await filaDeLaVenta(v.numero);
+  assert.deepEqual([fila.version, fila.renglones.map((x) => Number(x.cantidad))], [2, [6]]);
+});
+
+test("retomar y editar a la vez: la caja borra mientras el chat lee — la edición recibe el rechazo y no revive la venta", async () => {
+  const v = await ventaNueva([{ texto: V.galleta.nombre, cantidad: 1 }]);
+  const transaccion = prismaDeLaApp.$transaction;
+  let r = null;
+  // La caja la retoma entre que el chat la leyó y su escritura.
+  prismaDeLaApp.$transaction = async (fn, opciones) => {
+    prismaDeLaApp.$transaction = transaccion;
+    r = await retomar(V.cCaja, v.numero, V.local.id);
+    return transaccion.call(prismaDeLaApp, fn, opciones);
+  };
+  let e;
+  try {
+    e = await editarEspera(V.eCaja.tokens.access_token, { localId: V.local.id, venta: v.numero, version: 1, cambiar: [{ productoId: V.galleta.baseId, cantidad: 9 }] });
+  } finally {
+    prismaDeLaApp.$transaction = transaccion;
+  }
+  assert.equal(r.status, 200);
+  assert.deepEqual(carritoDeLaVentaEnEspera(r.datos.renglones).map((x) => x.cantidad), [1]);
+  assert.equal(e.isError, true);
+  assert.equal(e.content[0].text, ERROR_YA_NO_ESTA_EN_ESPERA);
+  assert.equal(await filaDeLaVenta(v.numero), null);
+  assert.equal(await db.ventaEnEsperaRenglon.count({ where: { ventaEnEsperaId: v.numero } }), 0);
+});
+
+test("editar venta en espera: queda en la Bitácora con origen MCP y lo que cambió, en criollo", async () => {
+  const { conAuditoriaPropia, getStore } = await import("@/lib/auditoria/contexto.js");
+  const { flushAuditoria } = await import("@/lib/auditoria/interceptor.js");
+  const v = await ventaNueva([{ texto: V.galleta.nombre, cantidad: 1 }]);
+  let e;
+  await conAuditoriaPropia(
+    async () => {
+      e = await comoLaCaja(rutasEspera.una.PATCH, `/api/pos-ventas/en-espera/${v.numero}`, V.cCaja, {
+        metodo: "PATCH",
+        cuerpo: { localId: V.local.id, version: 1, clienteId: V.ramirez.id, renglones: [{ productoLocalId: V.galleta.productoLocalId, cantidad: 3 }] },
+        params: { id: String(v.numero) },
+      });
+      await flushAuditoria(db, getStore());
+    },
+    { origen: "MCP" }
+  );
+  assert.equal(e.status, 200, JSON.stringify(e.datos));
+  const fila = await db.auditoriaBitacora.findFirst({ where: { accion: "venta_en_espera.editar", entidadId: String(v.numero) } });
+  assert.ok(fila, "la edición no quedó en la Bitácora");
+  assert.deepEqual([fila.origen, fila.usuarioId, fila.entidad], ["MCP", V.uCaja.id, "Venta en espera"]);
+  assert.deepEqual(fila.cambios[0].campos, [
+    { label: "Cliente", antes: "Sin cliente", despues: V.ramirez.nombre },
+    { label: V.galleta.nombre, antes: "1 UNIDAD", despues: "3 UNIDAD" },
+  ]);
+});
+
+test("armar_carrito_pos: la misma lista para dos clientes distintos son dos ventas; para el mismo cliente, una", async () => {
+  const t = V.eCaja.tokens.access_token;
+  const lista = [{ texto: V.alfajorBlanco.nombre, cantidad: 3 }];
+  const a = datosDe(await armarCarrito(t, { localId: V.local.id, clienteId: V.perezJuan.id, renglones: lista }));
+  const b = datosDe(await armarCarrito(t, { localId: V.local.id, clienteId: V.perezAna.id, renglones: lista }));
+  assert.ok(a.ventaEnEspera && b.ventaEnEspera);
+  assert.notEqual(a.ventaEnEspera, b.ventaEnEspera);
+  const otraVez = datosDe(await armarCarrito(t, { localId: V.local.id, clienteId: V.perezJuan.id, renglones: lista }));
+  assert.equal(otraVez.ventaEnEspera, a.ventaEnEspera);
+  assert.match(otraVez.nota, /no se creó otra/);
 });
