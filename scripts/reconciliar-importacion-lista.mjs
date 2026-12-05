@@ -164,6 +164,7 @@ UNIVERSO: ${datos.diagnostico.productosDelProveedor} productos del ERP asociados
       proveedorId: cab.proveedorId,
       operandoEnLocalId: cab.localOperativoId,
       depositoLocalId,
+      surtidos: datos.surtidos,
     },
     config,
   });

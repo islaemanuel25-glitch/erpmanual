@@ -43,6 +43,7 @@ import {
   reconciliarLaFila,
 } from "@/lib/proveedores/listas/vincularFilaSinProducto";
 import { persistirIdentidad } from "@/lib/proveedores/identidad/persistirIdentidad";
+import { cargarSurtidosDelProveedor } from "@/lib/proveedores/listas/cargaErp";
 import { bultoQueMandoElAlta, lecturaRecordadaDelAlta } from "@/lib/proveedores/listas/costoDelAltaDesdeLaLista";
 
 export async function POST(req, context) {
@@ -94,7 +95,8 @@ export async function POST(req, context) {
     });
     if (!producto) return NextResponse.json({ ok: false, error: "El producto ya no existe." }, { status: 404 });
 
-    const decision = decidirVinculoDeLaFila({ fila, productoBaseId });
+    const surtidos = await cargarSurtidosDelProveedor(prisma, { grupoId, proveedorId: cab.proveedorId });
+    const decision = decidirVinculoDeLaFila({ fila, productoBaseId, surtidos });
     if (!decision.ok) {
       return NextResponse.json({ ok: false, error: decision.error, codigo: decision.rechazo }, { status: decision.status });
     }
@@ -131,6 +133,7 @@ export async function POST(req, context) {
       grupoId,
       operandoEnLocalId: ubicacionQueJuzgaElCosto({ producto, operandoEnLocalId: localId, depositoLocalId }),
       depositoLocalId,
+      surtidos,
     });
     // ── LO QUE EL ALTA PREGUNTÓ: POR LA CAJA O POR UNIDAD (2026-11-06) ────
     //

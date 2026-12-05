@@ -4516,6 +4516,14 @@ const rutasListas = {
   confirmarLectura: await import("@/app/api/proveedores/listas/lectura/confirmar/route.js"),
   seleccion: await import("@/app/api/proveedores/listas/[id]/seleccion/route.js"),
   aplicar: await import("@/app/api/proveedores/listas/[id]/aplicar/route.js"),
+  pasarAControlar: await import("@/app/api/proveedores/listas/[id]/pasar-a-controlar/route.js"),
+  pasarAActualizar: await import("@/app/api/proveedores/listas/[id]/pasar-a-actualizar/route.js"),
+  columnaDePrecio: await import("@/app/api/proveedores/listas/[id]/columna-de-precio/route.js"),
+  releerPropuestas: await import("@/app/api/proveedores/listas/[id]/releer-propuestas/route.js"),
+  vincular: await import("@/app/api/proveedores/listas/[id]/filas/[filaId]/vincular/route.js"),
+  otraFila: await import("@/app/api/proveedores/listas/[id]/filas/[filaId]/otra-fila/route.js"),
+  enLaLista: await import("@/app/api/proveedores/listas/[id]/productos/[productoBaseId]/en-la-lista/route.js"),
+  lecturaRecordada: await import("@/app/api/proveedores/listas/[id]/productos/[productoBaseId]/lectura-recordada/route.js"),
 };
 const { normalizarCodigo } = await import("@/lib/proveedores/listas/normalizarCodigo.js");
 const { ventaParaModo, MODO_PRECIO_VENTA_DEFAULT } = await import("@/lib/proveedores/listas/aplicacion.js");
@@ -4530,7 +4538,9 @@ async function sembrarListas() {
   L.grupoId = grupoA.id;
   L.local = await db.local.create({ data: { nombre: `Local lista ${SUFIJO}`, tipo: "local", activo: true } });
   await db.grupoLocal.create({ data: { grupoId: grupoA.id, localId: L.local.id } });
-  const rol = await db.rol.create({ data: { nombre: `MCP listas ${SUFIJO}`, permisos: ["proveedores.listas", "productos.ver"] } });
+  // `productos.editar`: el caso de releer propuestas cambia la unidad de una
+  // variedad desde la pantalla de editar (más abajo).
+  const rol = await db.rol.create({ data: { nombre: `MCP listas ${SUFIJO}`, permisos: ["proveedores.listas", "productos.ver", "productos.editar"] } });
   L.uLocal = await db.usuario.create({
     data: { nombre: "listas-local", email: `listas-local.${SUFIJO}@prueba.invalid`, passwordHash: await bcrypt.hash(CLAVE, 4), rolId: rol.id, localId: L.local.id, activo: true },
   });
@@ -4575,7 +4585,9 @@ async function sembrarListas() {
   // Un surtido: dos variedades. El renglón lleva el nombre de una de ellas,
   // que es lo que tentaría al motor a atarlo por nombre.
   L.S1 = await producto("Chicle surtido menta lista");
-  L.S2 = await producto("Chicle surtido frutilla lista");
+  // Con su ficha del local, como un producto dado de alta ahí: el caso de
+  // releer la edita desde la pantalla, que la exige.
+  L.S2 = await producto("Chicle surtido frutilla lista", { enElLocal: true });
   await db.codigoProveedorSurtido.create({ data: { grupoId: grupoA.id, proveedorId: L.prov.id, codigoInterno: normalizarCodigo("SKY1"), candidatos: [L.S1.id, L.S2.id] } });
   // El vínculo que deja "Aplicar" cuando una lista vieja aplicó ese código a la
   // menta (`vinculoAPersistirAlAplicar`): es por donde la carga por archivo lo
@@ -4850,5 +4862,168 @@ test("procesar_lista_precios: aplicar la lista subida por archivo, con lo que el
   assert.ok(!apl.datos.detalle.some((d) => d.filaId === surtido.id), "Aplicar tocó el renglón del surtido");
   // Lo que no es surtido aplica como siempre: B por terminación y D por código de barras.
   assert.deepEqual([await costo(L.B), await costo(L.D)], [1020, 1030]);
+});
+
+// ── VOLVER A CONCILIAR UNA LISTA YA CARGADA, CON UN SURTIDO ────────────────
+//
+// Las acciones que vuelven a pasar la lista por el motor —pasar a controlar, a
+// actualizar, cambiar la columna de precio, releer propuestas— y las que atan a
+// mano un renglón. El papel trae dos columnas de precio iguales (para poder
+// cambiar de columna sin cambiar ningún número) y la galleta a 1040, para que un
+// código que no es surtido tenga algo que aplicar.
+
+const RECONCILIAR = {};
+const costoDe = async (p) => Number((await db.productoBase.findUnique({ where: { id: p.id } })).precio_costo);
+/** Las filas que no son del surtido, como las guardó el motor. */
+const noSurtidas = async (importacionId) => {
+  const { SKY1, ...resto } = await filasDeLaImportacion(importacionId);
+  return resto;
+};
+async function elSurtidoSigueSinVincular(importacionId, paso) {
+  const s = await db.importacionListaFila.findFirst({ where: { importacionId, codigoCrudo: "SKY1" } });
+  assert.deepEqual([s.estado, s.motivo, s.productoBaseId, s.sugerenciaProductoBaseId, s.seleccionada], ["NO_MACHEADO", "SURTIDO", null, null, false], paso);
+  const atadas = await db.importacionListaFila.count({ where: { importacionId, OR: [{ productoBaseId: { in: [L.S1.id, L.S2.id] } }, { sugerenciaProductoBaseId: { in: [L.S1.id, L.S2.id] } }] } });
+  assert.equal(atadas, 0, `${paso}: una fila quedó atada a una variedad del surtido`);
+}
+const accion = (ruta, nombre, cuerpo = {}) =>
+  comoLaCaja(ruta.POST, `/api/proveedores/listas/${RECONCILIAR.id}/${nombre}`, L.cLocal, { metodo: "POST", cuerpo, params: { id: String(RECONCILIAR.id) } });
+
+test("volver a conciliar: la lista con el surtido se sube con dos columnas de precio, y el surtido queda sin vincular", async () => {
+  const renglones = RENGLONES().map((x) => (x.codigoProveedor === "G100" ? { ...x, precio: 1040 } : x));
+  const csv = ["Codigo,Codigo de barras,Descripcion,Precio,Precio lista", ...renglones.map((x) => [x.codigoProveedor, x.codigoBarra ?? "", x.descripcion, x.precio, x.precio].join(","))].join("\n");
+  const subir = async () => {
+    const form = new FormData();
+    form.set("archivo", new File([csv], `lista-dos-columnas-${SUFIJO}.csv`, { type: "text/csv" }));
+    form.set("proveedorId", String(L.prov.id));
+    const res = await rutasListas.importar.POST(new NextRequest(`${ORIGEN}/api/proveedores/listas/importar`, { method: "POST", headers: { cookie: L.cLocal, "x-forwarded-for": ipAlAzar() }, body: form }));
+    return { status: res.status, datos: await json(res) };
+  };
+  const primera = await subir();
+  assert.equal(primera.datos.codigo, "FALTA_CONFIRMAR_COLUMNAS", JSON.stringify(primera.datos).slice(0, 500));
+  const confirmada = await comoLaCaja(rutasListas.confirmarLectura.POST, "/api/proveedores/listas/lectura/confirmar", L.cLocal, {
+    metodo: "POST",
+    cuerpo: {
+      proveedorId: L.prov.id, titulos: primera.datos.titulos, huella: primera.datos.huella,
+      mapeo: { codigo: 0, codigoBarra: 1, descripcion: 2, cantidad: null, descuento: null, precios: [3, 4] },
+      columnaPrecioElegida: 3, precioLoEligioUnaPersona: true,
+    },
+  });
+  assert.equal(confirmada.status, 200, JSON.stringify(confirmada.datos));
+  const subida = await subir();
+  assert.equal(subida.status, 200, JSON.stringify(subida.datos).slice(0, 500));
+  RECONCILIAR.id = subida.datos.importacionId;
+  RECONCILIAR.base = await noSurtidas(RECONCILIAR.id);
+  assert.equal(Object.keys(RECONCILIAR.base).length, 9);
+  assert.equal(RECONCILIAR.base.G100[0], "LISTO_PARA_ACTUALIZAR", JSON.stringify(RECONCILIAR.base.G100));
+  await elSurtidoSigueSinVincular(RECONCILIAR.id, "al subir");
+  RECONCILIAR.variedades = [await costoDe(L.S1), await costoDe(L.S2)];
+});
+
+test("volver a conciliar: pasar a controlar y volver a actualizar no atan el surtido; lo demás queda vinculado igual y vuelve idéntico", async () => {
+  const control = await accion(rutasListas.pasarAControlar, "pasar-a-controlar");
+  assert.equal(control.status, 200, JSON.stringify(control.datos).slice(0, 500));
+  await elSurtidoSigueSinVincular(RECONCILIAR.id, "pasar a controlar");
+  // Controlando cambia el veredicto, no a qué producto está atada cada fila.
+  const vinculadas = (filas) => Object.fromEntries(Object.entries(filas).map(([k, v]) => [k, [v[1], v[2]]]));
+  assert.deepEqual(vinculadas(await noSurtidas(RECONCILIAR.id)), vinculadas(RECONCILIAR.base));
+
+  const actualizar = await accion(rutasListas.pasarAActualizar, "pasar-a-actualizar", { minPct: 0, maxPct: 10 });
+  assert.equal(actualizar.status, 200, JSON.stringify(actualizar.datos).slice(0, 500));
+  await elSurtidoSigueSinVincular(RECONCILIAR.id, "pasar a actualizar");
+  assert.deepEqual(await noSurtidas(RECONCILIAR.id), RECONCILIAR.base);
+});
+
+test("volver a conciliar: cambiar la columna de precio y releer propuestas no atan el surtido; lo demás queda idéntico", async () => {
+  const columna = await accion(rutasListas.columnaDePrecio, "columna-de-precio", { columna: 4 });
+  assert.equal(columna.status, 200, JSON.stringify(columna.datos).slice(0, 500));
+  await elSurtidoSigueSinVincular(RECONCILIAR.id, "cambiar la columna de precio");
+  assert.deepEqual(await noSurtidas(RECONCILIAR.id), RECONCILIAR.base);
+
+  const releer = await accion(rutasListas.releerPropuestas, "releer-propuestas");
+  assert.equal(releer.status, 200, JSON.stringify(releer.datos).slice(0, 500));
+  await elSurtidoSigueSinVincular(RECONCILIAR.id, "releer propuestas");
+  assert.deepEqual(await noSurtidas(RECONCILIAR.id), RECONCILIAR.base);
+});
+
+test("volver a conciliar: atar a mano el renglón del surtido a una variedad se rechaza por las tres puertas, con el motivo del surtido, y no guarda ningún código", async () => {
+  const sky = await db.importacionListaFila.findFirst({ where: { importacionId: RECONCILIAR.id, codigoCrudo: "SKY1" } });
+  const aceite = await db.importacionListaFila.findFirst({ where: { importacionId: RECONCILIAR.id, codigoCrudo: "A100" } });
+  const vinculosAntes = await db.productoCodigoProveedor.findMany({ where: { proveedorId: L.prov.id }, orderBy: { id: "asc" } });
+  const MOTIVO = "Es un surtido del proveedor: no se ata a ninguna variedad ni cambia el costo de ninguna.";
+  const intentos = {
+    vincular: await comoLaCaja(rutasListas.vincular.POST, `/api/proveedores/listas/${RECONCILIAR.id}/filas/${sky.id}/vincular`, L.cLocal, {
+      metodo: "POST", cuerpo: { productoBaseId: L.S1.id }, params: { id: String(RECONCILIAR.id), filaId: String(sky.id) },
+    }),
+    "otra-fila": await comoLaCaja(rutasListas.otraFila.POST, `/api/proveedores/listas/${RECONCILIAR.id}/filas/${aceite.id}/otra-fila`, L.cLocal, {
+      metodo: "POST", cuerpo: { filaElegidaId: sky.id }, params: { id: String(RECONCILIAR.id), filaId: String(aceite.id) },
+    }),
+    "en-la-lista": await comoLaCaja(rutasListas.enLaLista.POST, `/api/proveedores/listas/${RECONCILIAR.id}/productos/${L.S2.id}/en-la-lista`, L.cLocal, {
+      metodo: "POST", cuerpo: { filaElegidaId: sky.id }, params: { id: String(RECONCILIAR.id), productoBaseId: String(L.S2.id) },
+    }),
+  };
+  // Las tres juntas: si una puerta se abre, el diff dice cuál.
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(intentos).map(([puerta, r]) => [puerta, [r.status, r.datos.codigo, r.datos.error]])),
+    Object.fromEntries(Object.keys(intentos).map((puerta) => [puerta, [409, "SURTIDO", MOTIVO]]))
+  );
+  assert.deepEqual(await db.productoCodigoProveedor.findMany({ where: { proveedorId: L.prov.id }, orderBy: { id: "asc" } }), vinculosAntes, "un rechazo guardó o desactivó un código");
+  await elSurtidoSigueSinVincular(RECONCILIAR.id, "vínculo a mano");
+  assert.deepEqual(await noSurtidas(RECONCILIAR.id), RECONCILIAR.base);
+});
+
+test("volver a conciliar: aplicar la lista no cambia el costo de ninguna variedad del surtido, y lo que no es surtido aplica como antes", async () => {
+  const apl = await accion(rutasListas.aplicar, "aplicar", { modoPrecioVenta: MODO_PRECIO_VENTA_DEFAULT });
+  assert.equal(apl.status, 200, JSON.stringify(apl.datos).slice(0, 500));
+  assert.deepEqual([await costoDe(L.S1), await costoDe(L.S2)], RECONCILIAR.variedades, "el surtido cambió el costo de una variedad");
+  const sky = await db.importacionListaFila.findFirst({ where: { importacionId: RECONCILIAR.id, codigoCrudo: "SKY1" } });
+  assert.ok(!apl.datos.detalle.some((d) => d.filaId === sky.id), "Aplicar tocó el renglón del surtido");
+  assert.equal(await costoDe(L.G), 1040, "la galleta, que no es surtido, no se aplicó");
+});
+
+// ── RELEER PROPUESTAS, SOBRE UN RENGLÓN QUE YA ESTABA ATADO ─────────────────
+//
+// Releer solo vuelve a conciliar las filas tildadas cuya propuesta quedó vieja
+// (PROPUESTA_DIFERENTE). Un surtido conocido nunca queda tildado, así que el
+// caso real es otro: la lista se subió cuando el código todavía no era surtido
+// —quedó atado a una variedad por el vínculo que dejó un "Aplicar" viejo— y
+// después pasó a serlo (lo anota la recepción al dividir un renglón; acá se
+// siembra ese dato del caso, como el surtido de arriba). La propuesta queda
+// vieja con dos acciones de la pantalla: los kilos de la pieza recordados y la
+// variedad pasada a kilo (1040 / 0,96 = 1083,33, dentro de la variación normal).
+
+test("releer propuestas: un renglón atado a una variedad antes de que su código fuera surtido se desata al releer, y la variedad no cambia de costo al aplicar", async () => {
+  await db.productoCodigoProveedor.create({
+    data: { grupoId: L.grupoId, productoBaseId: L.S2.id, proveedorId: L.prov.id, codigoInterno: normalizarCodigo("SKY2"), activo: true, origenAlta: "APLICACION_AUTOMATICA" },
+  });
+  const csv = ["Codigo,Codigo de barras,Descripcion,Precio,Precio lista", `SKY2,,CHICLE SURTIDO X12 ${SUFIJO},1040,1040`, "G100,,GALLETA AGUA,1040,1040"].join("\n");
+  const form = new FormData();
+  form.set("archivo", new File([csv], `lista-sky2-${SUFIJO}.csv`, { type: "text/csv" }));
+  form.set("proveedorId", String(L.prov.id));
+  const res = await rutasListas.importar.POST(new NextRequest(`${ORIGEN}/api/proveedores/listas/importar`, { method: "POST", headers: { cookie: L.cLocal, "x-forwarded-for": ipAlAzar() }, body: form }));
+  const subida = await json(res);
+  assert.equal(res.status, 200, JSON.stringify(subida).slice(0, 500));
+  const id = subida.importacionId;
+  const sky2 = () => db.importacionListaFila.findFirst({ where: { importacionId: id, codigoCrudo: "SKY2" } });
+  const atada = await sky2();
+  assert.deepEqual([atada.productoBaseId, atada.estado, atada.seleccionada], [L.S2.id, "LISTO_PARA_ACTUALIZAR", true], "el caso no se armó: el renglón no quedó atado a la variedad");
+
+  await db.codigoProveedorSurtido.create({ data: { grupoId: L.grupoId, proveedorId: L.prov.id, codigoInterno: normalizarCodigo("SKY2"), candidatos: [L.S1.id, L.S2.id] } });
+  const kilos = await comoLaCaja(rutasListas.lecturaRecordada.POST, `/api/proveedores/listas/${id}/productos/${L.S2.id}/lectura-recordada`, L.cLocal, {
+    metodo: "POST", cuerpo: { kilos: 0.96 }, params: { id: String(id), productoBaseId: String(L.S2.id) },
+  });
+  assert.equal(kilos.status, 200, JSON.stringify(kilos.datos));
+  await comoLaPantalla(L.cLocal, L.local.id, L.S2.id, (f) => ({ ...f, unidad_medida: "kg", factor_pack: "" }));
+  const costoVariedad = await costoDe(L.S2);
+  assert.equal(costoVariedad, 1000, "editar la unidad cambió el costo");
+
+  const releer = await comoLaCaja(rutasListas.releerPropuestas.POST, `/api/proveedores/listas/${id}/releer-propuestas`, L.cLocal, { metodo: "POST", params: { id: String(id) } });
+  assert.equal(releer.status, 200, JSON.stringify(releer.datos));
+  assert.equal(releer.datos.releidas, 1, `releer no tomó el renglón: ${JSON.stringify(releer.datos)}`);
+  const desatada = await sky2();
+  assert.deepEqual([desatada.estado, desatada.motivo, desatada.productoBaseId, desatada.sugerenciaProductoBaseId, desatada.seleccionada], ["NO_MACHEADO", "SURTIDO", null, null, false]);
+
+  const apl = await comoLaCaja(rutasListas.aplicar.POST, `/api/proveedores/listas/${id}/aplicar`, L.cLocal, { metodo: "POST", cuerpo: { modoPrecioVenta: MODO_PRECIO_VENTA_DEFAULT }, params: { id: String(id) } });
+  assert.ok(!(apl.datos.detalle ?? []).some((d) => d.filaId === desatada.id), `Aplicar tocó el renglón del surtido: ${JSON.stringify(apl.datos).slice(0, 300)}`);
+  assert.deepEqual([await costoDe(L.S1), await costoDe(L.S2)], [RECONCILIAR.variedades[0], costoVariedad], "el surtido cambió el costo de una variedad");
 });
 }

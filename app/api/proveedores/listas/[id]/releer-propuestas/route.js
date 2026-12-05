@@ -54,13 +54,16 @@ import {
   conciliarFila,
   indexarCodigosProveedor,
   indexarCodigosBarra,
+  MOTIVO_CONCILIACION,
 } from "@/lib/proveedores/listas/conciliarLista";
+import { cargarSurtidosDelProveedor } from "@/lib/proveedores/listas/cargaErp";
 // El kit de volver a conciliar UNA fila. Existe justamente para no escribir esto
 // dos veces: lo usa `vincular` y ahora lo usa esta ruta.
 import {
   productoParaElMotor,
   CAMPOS_PRODUCTO_PARA_EL_MOTOR,
   filaParaElMotor,
+  motorParaEstaLista,
 } from "@/lib/proveedores/listas/vincularConUnaFila";
 import { recalcularContadores } from "@/lib/proveedores/listas/contadores";
 import { modoDeImportacion, MODO_LISTA } from "@/lib/proveedores/listas/modoDeLaLista";
@@ -214,6 +217,17 @@ export async function POST(req, context) {
     const indice = indexarCodigosProveedor(vinculos);
     const indiceBarra = indexarCodigosBarra([]);
 
+    // El contexto y la configuración del motor, los mismos que usan las rutas
+    // que vinculan, con los surtidos del proveedor.
+    const motor = motorParaEstaLista({
+      cab: importacion,
+      reg,
+      grupoId,
+      operandoEnLocalId: localId,
+      depositoLocalId,
+      surtidos: await cargarSurtidosDelProveedor(prisma, { grupoId, proveedorId: importacion.proveedorId }),
+    });
+
     const ahora = new Date();
     let quedaronListas = 0;
     let quedaronParaRevisar = 0;
@@ -231,25 +245,20 @@ export async function POST(req, context) {
           indice,
           indiceBarra,
           productosPorId: new Map([[producto.productoBaseId, producto]]),
-          contexto: {
-            grupoId,
-            proveedorId: importacion.proveedorId,
-            operandoEnLocalId: localId,
-            depositoLocalId,
-            cabecera: importacion,
-            // Lo que una persona ya contestó —incluida la caja—, como en la
-            // conciliación: releer no puede olvidar lo que se recordó.
-            lecturasRecordadas: cajas,
-          },
-          config: {
-            ...reg.config,
-            recargoPct: Number(importacion.recargoPct ?? 0),
-            impuestoAdicionalPct: numeroONull(importacion.impuestoAdicionalPct),
-            umbralVariacionPct: numeroONull(importacion.aumentoEsperadoMaxPct),
-          },
+          // Lo que una persona ya contestó —incluida la caja—, como en la
+          // conciliación: releer no puede olvidar lo que se recordó.
+          contexto: { ...motor.contexto, lecturasRecordadas: cajas },
+          config: motor.config,
         });
 
         const datos = filaAPersistir(recalculada);
+        // Un renglón de surtido que había quedado atado a una variedad (de antes
+        // de que el motor los mirara) se desata: el motor lo dejó sin producto,
+        // y dejarle el producto puesto sería un NO_MACHEADO con variedad.
+        const desatado =
+          datos.motivo === MOTIVO_CONCILIACION.SURTIDO
+            ? { productoBaseId: null, tipoCoincidencia: datos.tipoCoincidencia, sugerenciaProductoBaseId: null, sugerenciaCodigoBarra: null }
+            : {};
 
         await tx.importacionListaFila.update({
           where: { id: fila.id },
@@ -283,6 +292,7 @@ export async function POST(req, context) {
             // fuera de rango que nadie vio. Se limpia, y si el costo de hoy
             // vuelve a caer afuera la pantalla lo va a volver a preguntar.
             fueraDeRangoAceptadaEn: null,
+            ...desatado,
           },
         });
 

@@ -58,6 +58,8 @@ import {
   CAMPOS_CABECERA_PARA_EL_MOTOR,
   lugarParaSumarProveedor,
 } from "@/lib/proveedores/listas/vincularConUnaFila";
+import { cargarSurtidosDelProveedor } from "@/lib/proveedores/listas/cargaErp";
+import { rechazoPorSurtido } from "@/lib/proveedores/listas/vincularFilaSinProducto";
 
 /** Los dos ids de la URL, validados. */
 async function ids(context) {
@@ -298,6 +300,11 @@ export async function POST(req, context) {
         { status: 409 }
       );
     }
+    const surtidos = await cargarSurtidosDelProveedor(prisma, { grupoId, proveedorId: cab.proveedorId });
+    const deSurtido = rechazoPorSurtido(filaNueva, surtidos);
+    if (deSurtido) {
+      return NextResponse.json({ ok: false, error: deSurtido.error, codigo: deSurtido.rechazo }, { status: deSurtido.status });
+    }
 
     // ── «✓ SÍ» DESDE "PUEDEN SER DE…": SUMAR ESTE PROVEEDOR (2026-10-24) ────
     //
@@ -342,6 +349,7 @@ export async function POST(req, context) {
       // renglón quedaba bloqueado para siempre. Ver `ubicacionQueJuzgaElCosto`.
       operandoEnLocalId: ubicacionQueJuzgaElCosto({ producto, operandoEnLocalId: localId, depositoLocalId }),
       depositoLocalId,
+      surtidos,
     });
     const productoParaMotor = productoParaElMotor(producto);
 

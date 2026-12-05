@@ -50,6 +50,8 @@ import {
 import { filaAPersistir, OPCIONES_TX, esImportacionAbierta } from "@/lib/proveedores/listas/persistencia";
 import { recalcularContadores } from "@/lib/proveedores/listas/contadores";
 import { modoDeImportacion } from "@/lib/proveedores/listas/modoDeLaLista";
+import { cargarSurtidosDelProveedor } from "@/lib/proveedores/listas/cargaErp";
+import { rechazoPorSurtido } from "@/lib/proveedores/listas/vincularFilaSinProducto";
 // ── LAS TRES PIEZAS QUE COMPARTE CON «BUSCARLO EN LA LISTA» ─────────────────
 //
 // Ordenar las candidatas, guardar el código de la fila elegida y darle al motor
@@ -280,6 +282,7 @@ export async function POST(req, context) {
 
     const depositoLocalId = await getDepositoIdDeGrupo(grupoId);
     const ahora = new Date();
+    const surtidos = await cargarSurtidosDelProveedor(prisma, { grupoId, proveedorId: cab.proveedorId });
     const { config, contexto: contextoMotor } = motorParaEstaLista({
       cab,
       reg,
@@ -288,6 +291,7 @@ export async function POST(req, context) {
       // `ubicacionQueJuzgaElCosto`.
       operandoEnLocalId: ubicacionQueJuzgaElCosto({ producto, operandoEnLocalId: localId, depositoLocalId }),
       depositoLocalId,
+      surtidos,
     });
     const productoParaMotor = productoParaElMotor(producto);
 
@@ -345,6 +349,10 @@ export async function POST(req, context) {
         { ok: false, error: "Ese renglón de la lista no tiene código, así que no se puede vincular." },
         { status: 409 }
       );
+    }
+    const deSurtido = rechazoPorSurtido(filaNueva, surtidos);
+    if (deSurtido) {
+      return NextResponse.json({ ok: false, error: deSurtido.error, codigo: deSurtido.rechazo }, { status: deSurtido.status });
     }
 
     const recalculada = conciliarFila({
