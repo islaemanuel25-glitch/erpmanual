@@ -16,21 +16,22 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **121 migraciones**, la última
-`20261204221630_venta_en_espera`. Falta una, y se aplica ANTES de levantar la
-imagen nueva:
-
-- `20261205004808_venta_en_espera_version` — de esquema y **aditiva**: una
-  columna `version INTEGER NOT NULL DEFAULT 1` en `VentaEnEspera`. Las ventas
-  en espera que ya están quedan en la versión 1; no toca ninguna otra columna
-  ni tabla. La usan editar una venta en espera desde el chat
-  (`editar_venta_en_espera`) y retomarla en la caja, que escriben solo si la
-  versión sigue siendo la que leyeron. **La imagen nueva sin la columna falla
-  al leer las ventas en espera** (el chip y la hoja del POS): por eso va antes.
+Producción está en **122 migraciones**, la última
+`20261205004808_venta_en_espera_version`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261205004808_venta_en_espera_version` —de esquema y aditiva: la columna
+`version INTEGER NOT NULL DEFAULT 1` en `VentaEnEspera`, para editar una venta
+en espera desde el chat (`editar_venta_en_espera`) sin pisar lo que cambió
+otro— se aplicó con el despliegue de `17d1ad01` (2026-12-05 01:15 UTC), ANTES
+de levantar la imagen nueva. El clasificador la dio aditiva y salió con 0, sin
+autorización manual. El contenedor informó las **122** del árbol e imprimió
+"Applying migration"; la columna existe con su default, las dos ventas en
+espera que había (#4 y #5) quedaron en la versión 1, y la migración figura
+terminada y sin revertir.
 
 `20261204221630_venta_en_espera` —de esquema y aditiva: las tablas nuevas
 `VentaEnEspera` y `VentaEnEsperaRenglon`, con sus índices y la clave foránea
