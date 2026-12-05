@@ -4,6 +4,7 @@
 //
 // DELETE — descartarla: se borra, y la fila de la Bitácora dice que se
 //          descartó (`venta_en_espera.descartar`, lib/auditoria/interceptor.js).
+//          Con la versión que la caja vio (`?version=`): si cambió, no se borra.
 // PATCH  — editarla. HOY SOLO EL CHAT (la herramienta MCP
 //          `editar_venta_en_espera`), como crearla: la caja no tiene botón
 //          para editarla, la retoma y la cambia en su carrito. Recibe la lista
@@ -24,7 +25,12 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getStore, seedAuditoria } from "@/lib/auditoria/contexto";
 import { ORIGEN_MCP } from "@/lib/mcp/rutaDelErp";
-import { ERROR_VENTA_CAMBIO, ERROR_YA_NO_ESTA_EN_ESPERA, comoLaCuentaElPos } from "@/lib/pos-ventas/ventaEnEspera";
+import {
+  ERROR_EDITADA_AL_RETOMAR,
+  ERROR_VENTA_CAMBIO,
+  ERROR_YA_NO_ESTA_EN_ESPERA,
+  comoLaCuentaElPos,
+} from "@/lib/pos-ventas/ventaEnEspera";
 import {
   contextoDelPos,
   huellaDeLaVentaEnEspera,
@@ -40,10 +46,20 @@ export async function DELETE(req, { params }) {
     if (!Number.isInteger(ventaId) || ventaId <= 0) return rechazo(400, "Venta en espera inválida.");
     const ctx = await contextoDelPos(req, req.nextUrl.searchParams.get("localId"));
     if (ctx.respuesta) return ctx.respuesta;
-    // `deleteMany` con el local: una venta de otra ubicación no se toca, y si
-    // otra caja la retomó o la descartó recién, no hay nada que borrar.
-    const { count } = await prisma.ventaEnEspera.deleteMany({ where: { id: ventaId, localId: ctx.localId } });
-    if (count === 0) return rechazo(404, "Esa venta en espera ya no está: la retomó otra caja o ya se descartó.");
+    // La versión que la caja tiene en la hoja, como retomar y editar: si el
+    // chat la editó entre que la caja la vio y tocó "Descartar", lo que se
+    // descartaría no es lo que la caja vio (relevamiento sobre 76987ee).
+    const version = Number(req.nextUrl.searchParams.get("version"));
+    if (!Number.isInteger(version) || version <= 0) return rechazo(400, "Falta la versión de la venta que se leyó.");
+    // `deleteMany` con el local y la versión: una venta de otra ubicación no se
+    // toca, y si otra caja la retomó o la descartó recién, no hay nada que
+    // borrar. El autor queda en la Bitácora (`venta_en_espera.descartar`).
+    const { count } = await prisma.ventaEnEspera.deleteMany({ where: { id: ventaId, localId: ctx.localId, version } });
+    if (count === 0) {
+      const sigue = await prisma.ventaEnEspera.findFirst({ where: { id: ventaId, localId: ctx.localId }, select: { id: true } });
+      if (sigue) return rechazo(409, ERROR_EDITADA_AL_RETOMAR);
+      return rechazo(404, "Esa venta en espera ya no está: la retomó otra caja o ya se descartó.");
+    }
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[pos-ventas/en-espera DELETE]", err);

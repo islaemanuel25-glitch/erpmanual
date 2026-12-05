@@ -3001,8 +3001,9 @@ async function comoLaCaja(handler, ruta, cookie, { metodo = "GET", cuerpo, param
 const enEspera = (cookie, localId) => comoLaCaja(rutasEspera.lista.GET, `/api/pos-ventas/en-espera?localId=${localId}`, cookie);
 const retomar = (cookie, id, localId) =>
   comoLaCaja(rutasEspera.retomar.POST, `/api/pos-ventas/en-espera/${id}/retomar`, cookie, { metodo: "POST", cuerpo: { localId }, params: { id: String(id) } });
-const descartar = (cookie, id, localId) =>
-  comoLaCaja(rutasEspera.una.DELETE, `/api/pos-ventas/en-espera/${id}?localId=${localId}`, cookie, { metodo: "DELETE", params: { id: String(id) } });
+/** Con la versión que la hoja de la caja muestra (2026-12-05). */
+const descartar = (cookie, id, localId, version) =>
+  comoLaCaja(rutasEspera.una.DELETE, `/api/pos-ventas/en-espera/${id}?localId=${localId}&version=${version}`, cookie, { metodo: "DELETE", params: { id: String(id) } });
 /** Cobrar el carrito en efectivo, como el botón de cobrar del POS: su turno y su operador. */
 function cobrar(cookie, { localId, turno, operador, clienteId = null, carrito }) {
   const opCookie = `${OperadorCookie.nombre}=${firmarTokenOperador({ operadorId: operador.id, nombre: operador.nombre, localId })}`;
@@ -3211,7 +3212,7 @@ test("venta en espera: solo la crea el chat (origen MCP) y queda en la Bitácora
   // Descartar, desde la pantalla de la caja.
   let d;
   await conAuditoriaPropia(async () => {
-    d = await descartar(V.cCaja, id, V.local.id);
+    d = await descartar(V.cCaja, id, V.local.id, creada.datos.venta.version);
     await flushAuditoria(db, getStore());
   });
   assert.equal(d.status, 200, JSON.stringify(d.datos));
@@ -3220,10 +3221,10 @@ test("venta en espera: solo la crea el chat (origen MCP) y queda en la Bitácora
   assert.ok(baja, "el descarte no quedó en la Bitácora");
   assert.equal(baja.usuarioId, V.uCaja.id);
   // Descartarla otra vez: ya no está, y se dice.
-  const otraVez = await descartar(V.cCaja, id, V.local.id);
+  const otraVez = await descartar(V.cCaja, id, V.local.id, creada.datos.venta.version);
   assert.equal(otraVez.status, 404);
   // Una caja de otro local no descarta las de este.
-  const ajena = await descartar(V.cOtra, V.sinCliente.ventaEnEspera, V.local.id);
+  const ajena = await descartar(V.cOtra, V.sinCliente.ventaEnEspera, V.local.id, 1);
   assert.equal(ajena.status, 403);
   assert.ok(await db.ventaEnEspera.findUnique({ where: { id: V.sinCliente.ventaEnEspera } }));
 });
@@ -3460,7 +3461,7 @@ test("editar venta en espera: con una versión vieja se rechaza sin cambiar nada
   assert.equal(pantalla.status, 403);
 
   // Descartada.
-  assert.equal((await descartar(V.cCaja, v.numero, V.local.id)).status, 200);
+  assert.equal((await descartar(V.cCaja, v.numero, V.local.id, 2)).status, 200);
   const sobreDescartada = await editarEspera(t, { localId: V.local.id, venta: v.numero, version: 2, quitarCliente: true });
   assert.equal(sobreDescartada.isError, true);
   assert.match(sobreDescartada.content[0].text, /ya no está en espera/);

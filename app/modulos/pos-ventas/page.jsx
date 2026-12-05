@@ -66,6 +66,7 @@ import HojaVentasEnEspera, { ChipVentasEnEspera, useChipVentasEnEsperaEnElTitulo
 import { useVentasEnEspera } from "@/components/pos-ventas/useVentasEnEspera";
 import {
   PREGUNTA_REEMPLAZAR_CARRITO,
+  PREGUNTA_DESCARTAR_VENTA_EN_ESPERA,
   carritoDeLaVentaEnEspera,
   hayQuePreguntarAntesDeRetomar,
 } from "@/lib/pos-ventas/ventaEnEspera";
@@ -992,10 +993,12 @@ export default function PosVentasPage() {
     });
   }, [state.carrito, retomarVentaEnEspera]);
 
-  const handleDescartarVentaEnEspera = useCallback(async (venta) => {
+  // Con la versión que la hoja muestra: si el chat la editó mientras tanto, el
+  // servidor no la borra y su mensaje sale como cualquier otro error.
+  const descartarVentaEnEspera = useCallback(async (venta) => {
     setTrabajandoEnEspera(true);
     try {
-      const res = await fetch(`/api/pos-ventas/en-espera/${venta.id}?localId=${localActual}`, {
+      const res = await fetch(`/api/pos-ventas/en-espera/${venta.id}?localId=${localActual}&version=${venta.version}`, {
         method: "DELETE",
         credentials: "include",
       });
@@ -1010,6 +1013,26 @@ export default function PosVentasPage() {
       cargarVentasEnEspera();
     }
   }, [localActual, cargarVentasEnEspera]);
+
+  // Descartar no se deshace: se pregunta con la confirmación del POS, la misma
+  // que antes de reemplazar el carrito.
+  const handleDescartarVentaEnEspera = useCallback((venta) => {
+    const cerrar = () => dispatch({ type: ActionTypes.CLOSE_MODAL, payload: { modal: "modalConfirmacion" } });
+    dispatch({
+      type: ActionTypes.OPEN_MODAL,
+      payload: {
+        modal: "modalConfirmacion",
+        data: {
+          mensaje: PREGUNTA_DESCARTAR_VENTA_EN_ESPERA,
+          onConfirmar: () => {
+            cerrar();
+            descartarVentaEnEspera(venta);
+          },
+          onCancelar: cerrar,
+        },
+      },
+    });
+  }, [descartarVentaEnEspera]);
 
   // ---------------------------------------------------------------------------
   // Reimprimir ultimo ticket
