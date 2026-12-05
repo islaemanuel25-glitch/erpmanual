@@ -1,6 +1,6 @@
 # Modulo: Bitácora de auditoría
 
-**Última actualización:** 2026-12-05 16:07
+**Última actualización:** 2026-12-05 17:14
 
 ## Ubicacion
 - UI: `app/modulos/auditoria/page.jsx`
@@ -38,6 +38,8 @@ paralelo a las islas existentes (AuditoriaStock, PrecioUpdate), que no reemplaza
 - `lib/authorize.js` (`requirePerm`)
 
 ## Cambios recientes
+- 2026-12-05: test: candado de que cada operación registrada escribe en su transacción
+- 2026-12-05: feat: la Bitácora puede escribir una fila por operación dentro de su transacción
 - 2026-12-05: fix: lo que el chat dejó por aceptar se descarta cuando el pedido ya no lo admite
 - 2026-12-05: feat: herramienta MCP registrar_pago_proveedor (Pagos a proveedores desde el chat)
 - 2026-12-05: feat: herramienta MCP registrar_gasto (Finanzas → Gastos desde el chat)

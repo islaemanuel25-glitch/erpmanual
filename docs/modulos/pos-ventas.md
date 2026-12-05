@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-05 16:07
+**Última actualización:** 2026-12-05 17:14
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-05: feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
 - 2026-12-05: fix: descartar una venta en espera pregunta y no borra si el chat la cambió
 - 2026-12-05: feat: listar, consultar y editar ventas en espera desde el chat
 - 2026-12-04: fix: el chip "En espera · N" se ve en el celular y se refresca solo

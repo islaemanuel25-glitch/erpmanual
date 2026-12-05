@@ -1,31 +1,37 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-05 16:07
+**Fecha:** 2026-12-05 17:14
 
 ## Módulos modificados recientemente
 
-### pos-ventas
-- fix: descartar una venta en espera pregunta y no borra si el chat la cambió, feat: listar, consultar y editar ventas en espera desde el chat
-- Archivos: 7 modificados (7 total)
+### auditoria
+- test: candado de que cada operación registrada escribe en su transacción, feat: la Bitácora puede escribir una fila por operación dentro de su transacción, fix: lo que el chat dejó por aceptar se descarta cuando el pedido ya no lo admite
+- Archivos: 2 nuevos, 1 modificados (3 total)
 
 ### pos-transferencias
-- fix: lo que el chat dejó por aceptar se descarta cuando el pedido ya no lo admite, fix: Quitar preparado frena Enviando y deja la línea como Volver a pendiente, refactor: borrar la ruta huérfana eliminarItem de pedidos al depósito
+- feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora, fix: lo que el chat dejó por aceptar se descarta cuando el pedido ya no lo admite, fix: Quitar preparado frena Enviando y deja la línea como Volver a pendiente
 - Archivos: 7 modificados (7 total)
 
-### auditoria
-- fix: lo que el chat dejó por aceptar se descarta cuando el pedido ya no lo admite, feat: herramienta MCP registrar_pago_proveedor (Pagos a proveedores desde el chat), feat: herramienta MCP registrar_gasto (Finanzas → Gastos desde el chat)
+### pos-ventas
+- feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora, fix: descartar una venta en espera pregunta y no borra si el chat la cambió, feat: listar, consultar y editar ventas en espera desde el chat
+- Archivos: 12 modificados (12 total)
+
+### productos
+- feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
 - Archivos: 1 modificados (1 total)
 
-### transferencias
-- fix: confirmar lee la venta del remito por la transferencia, no con tx.venta, fix: confirmar el remito de una venta anulada frena como cancelar, fix: los censos de migraciones declaran la versión de la venta en espera
-- Archivos: 2 modificados (2 total)
-
 ### proveedores
-- fix: ningún camino que vuelve a conciliar una lista ata un surtido a una variedad, fix: la carga de listas por archivo respeta los surtidos del proveedor, feat: herramienta MCP procesar_lista_precios sobre el módulo de listas de proveedor
-- Archivos: 1 nuevos, 5 modificados (6 total)
+- feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora, fix: ningún camino que vuelve a conciliar una lista ata un surtido a una variedad, fix: la carga de listas por archivo respeta los surtidos del proveedor
+- Archivos: 1 nuevos, 6 modificados (7 total)
+
+### transferencias
+- feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora, feat: la Bitácora puede escribir una fila por operación dentro de su transacción, fix: confirmar lee la venta del remito por la transferencia, no con tx.venta
+- Archivos: 5 modificados (5 total)
 
 
 ## Archivos nuevos desde última sincronización
+- lib/auditoria/bitacoraCompleta.test.mjs
+- lib/auditoria/camposDeBitacora.js
 - app/api/proveedores/listas/desde-datos/route.js
 
 ## Acción recomendada

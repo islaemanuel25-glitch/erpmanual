@@ -1,6 +1,6 @@
 # Modulo: Proveedores
 
-**Última actualización:** 2026-12-05 12:14
+**Última actualización:** 2026-12-05 17:14
 
 ## Ubicacion
 - UI: `app/modulos/proveedores/page.jsx`
@@ -71,6 +71,7 @@ enum DiaPedido {
 ```
 
 ## Cambios recientes
+- 2026-12-05: feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
 - 2026-12-05: fix: ningún camino que vuelve a conciliar una lista ata un surtido a una variedad
 - 2026-12-05: fix: la carga de listas por archivo respeta los surtidos del proveedor
 - 2026-12-05: feat: herramienta MCP procesar_lista_precios sobre el módulo de listas de proveedor

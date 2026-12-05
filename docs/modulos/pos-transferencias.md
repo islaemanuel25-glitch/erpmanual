@@ -1,6 +1,6 @@
 # Modulo: POS Transferencias
 
-**Última actualización:** 2026-12-05 16:07
+**Última actualización:** 2026-12-05 17:14
 
 ## Ubicacion
 - UI: `app/modulos/pos-transferencias/page.jsx`, `app/modulos/pos-transferencias/nueva/page.jsx`
@@ -104,6 +104,7 @@ model PosTransferenciaDetalle {
 ```
 
 ## Cambios recientes
+- 2026-12-05: feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
 - 2026-12-05: fix: lo que el chat dejó por aceptar se descarta cuando el pedido ya no lo admite
 - 2026-12-05: fix: Quitar preparado frena Enviando y deja la línea como Volver a pendiente
 - 2026-12-05: refactor: borrar la ruta huérfana eliminarItem de pedidos al depósito
