@@ -3,7 +3,7 @@ import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { pedidoEnAlcance } from "@/lib/compras/scope";
-import { sePuedeAnular } from "@/lib/compras-proveedor/anularPedido";
+import { sePuedeAnular, frenoPorPagos } from "@/lib/compras-proveedor/anularPedido";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 
 export async function POST(req, { params }) {
@@ -64,7 +64,24 @@ export async function POST(req, { params }) {
     // factura subida en otro pedido (`subir`, `facturaRepetida`), que ya no
     // miran las anuladas. En la misma transacción: un pedido anulado con sus
     // facturas vivas sería un estado a medias.
-    const { pedido: updated, comprobantes } = await prisma.$transaction(async (tx) => {
+    //
+    // ── Y CON PAGOS NO SE ANULA ──────────────────────────────────────────
+    //
+    // La pregunta va adentro, con el pedido bloqueado como lo bloquea
+    // `recibir/[id]`, y el estado se vuelve a leer ahí: lo de arriba se leyó sin
+    // candado. Ver `frenoPorPagos`.
+    const resultado = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "PedidoProveedor" WHERE id = ${pedidoId} FOR UPDATE`;
+      const vigente = await tx.pedidoProveedor.findUnique({
+        where: { id: pedidoId },
+        select: { estado: true, cuentaPorPagar: { select: { _count: { select: { pagos: true } } } } },
+      });
+      if (!sePuedeAnular(vigente?.estado)) {
+        return { rechazo: `No se puede anular un pedido en estado ${vigente?.estado}`, status: 400 };
+      }
+      const freno = frenoPorPagos(vigente.cuentaPorPagar?._count?.pagos ?? 0);
+      if (freno) return { rechazo: freno, status: 409 };
+
       const p = await tx.pedidoProveedor.update({
         where: { id: pedidoId },
         data: {
@@ -79,6 +96,10 @@ export async function POST(req, { params }) {
       return { pedido: p, comprobantes: c.count };
     });
 
+    if (resultado.rechazo) {
+      return NextResponse.json({ ok: false, error: resultado.rechazo }, { status: resultado.status });
+    }
+    const { pedido: updated, comprobantes } = resultado;
     return NextResponse.json({ ok: true, item: updated, comprobantesAnulados: comprobantes });
   } catch (err) {
     console.error("Error compras-proveedor/anular:", err);

@@ -5,11 +5,11 @@
 //
 // ── LA REGLA ───────────────────────────────────────────────────────────────
 //
-// Confirmado NO se borra, se anula. Un comprobante confirmado ya escribió costos
-// en una recepción y esos costos están en productos que se venden; borrarlo
-// dejaría esos números sin de dónde salieron. La regla vive en `borrado.js` con
-// sus candados y se comprueba ACÁ, del lado del servidor: la pantalla esconde el
-// botón, pero quien llama a esta ruta puede ser cualquiera.
+// El comprobante de una compra RECIBIDA no se borra. Recibir ya sumó el stock,
+// escribió costos y abrió la deuda; borrarlo dejaría esos números sin de dónde
+// salieron. La regla vive en `borrado.js` con sus candados y se comprueba ACÁ,
+// del lado del servidor: la pantalla esconde el botón, pero quien llama a esta
+// ruta puede ser cualquiera.
 //
 // ── EL ORDEN: PRIMERO LA BASE, DESPUÉS EL DISCO ────────────────────────────
 //
@@ -51,29 +51,51 @@ export async function DELETE(req, { params }) {
       return NextResponse.json({ ok: false, error: "Falta decir qué comprobante." }, { status: 400 });
     }
 
-    // El alcance va en el WHERE: uno de otro grupo no existe.
-    const comprobante = await prisma.comprobanteProveedor.findFirst({
-      where: { id: comprobanteId, grupoId },
-      select: {
-        id: true, confirmadoEn: true, tipo: true, puntoVenta: true, numero: true,
-        _count: { select: { lineas: true } },
-        archivos: { select: { id: true, ubicacion: true } },
-      },
+    // ── LA PREGUNTA Y EL BORRADO, CON EL PEDIDO BLOQUEADO ────────────────
+    //
+    // `recibir/[id]` toma `FOR UPDATE` sobre el pedido antes de pasarlo a
+    // RECIBIDO. Acá se toma el mismo candado antes de leer el estado: una
+    // recepción que se confirma en este instante espera al borrado o lo
+    // encuentra hecho, y un borrado que llega después la encuentra RECIBIDO.
+    const resultado = await prisma.$transaction(async (tx) => {
+      // El alcance va en el WHERE: uno de otro grupo no existe.
+      const comprobante = await tx.comprobanteProveedor.findFirst({
+        where: { id: comprobanteId, grupoId },
+        select: {
+          id: true, pedidoId: true,
+          _count: { select: { lineas: true } },
+          archivos: { select: { id: true, ubicacion: true } },
+        },
+      });
+
+      let estadoDelPedido = null;
+      if (comprobante?.pedidoId != null) {
+        await tx.$queryRaw`SELECT id FROM "PedidoProveedor" WHERE id = ${comprobante.pedidoId} FOR UPDATE`;
+        const pedido = await tx.pedidoProveedor.findUnique({
+          where: { id: comprobante.pedidoId },
+          select: { estado: true },
+        });
+        estadoDelPedido = pedido?.estado ?? null;
+      }
+
+      const puede = sePuedeBorrar(comprobante, estadoDelPedido);
+      if (!puede.ok) return { puede };
+
+      // Primero la base. Las líneas y los archivos caen por cascada.
+      await tx.comprobanteProveedor.delete({ where: { id: comprobante.id } });
+      return { puede, comprobante };
     });
 
-    const puede = sePuedeBorrar(comprobante);
-    if (!puede.ok) {
+    if (!resultado.puede.ok) {
       return NextResponse.json(
-        { ok: false, error: puede.motivo },
-        { status: puede.motivo === MOTIVO_NO_BORRAR.NO_EXISTE ? 404 : 409 }
+        { ok: false, error: resultado.puede.motivo },
+        { status: resultado.puede.motivo === MOTIVO_NO_BORRAR.NO_EXISTE ? 404 : 409 }
       );
     }
 
+    const { comprobante } = resultado;
     const rutas = comprobante.archivos.map((a) => a.ubicacion).filter(Boolean);
     const lineas = comprobante._count.lineas;
-
-    // Primero la base. Las líneas y los archivos caen por cascada.
-    await prisma.comprobanteProveedor.delete({ where: { id: comprobante.id } });
 
     // Y ahora el disco. Un archivo que no se pudo borrar NO hace fallar esto: la
     // fila ya no está, y contestar un error haría que alguien lo intentara de
