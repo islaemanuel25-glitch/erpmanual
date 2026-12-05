@@ -32,6 +32,7 @@ const rutaTransferencias = await import("../../app/api/transferencias/tablero/ro
 const rutaPagoDeposito = await import("../../app/api/finanzas/pago-a-deposito/route.js");
 const { rangoFinanciero } = await import("../../lib/finanzas/periodoFinanciero.js");
 const { UNIDADES } = await import("../../lib/transferencias/periodoDePago.js");
+const { presentacionParaGuardar } = await import("../../lib/transferencias/costoTransferencia.js");
 
 let pasadas = 0;
 const fallas = [];
@@ -127,6 +128,12 @@ async function montar() {
     CAJON
   );
   creado.baseIds.push(b.id);
+  // La presentación con la que se valorizó, que el envío guarda en cada línea
+  // desde el 2026-10-31 (`presentacionParaGuardar`, la misma función que usa
+  // `crearTransferencia`). La línea de esta prueba estaba escrita a mano sin
+  // ella, una forma que el envío ya no produce, y la valorización —con razón—
+  // se negaba a adivinarla: Finanzas y el tablero contestaban 500.
+  const presentacion = presentacionParaGuardar(await prisma.productoBase.findUnique({ where: { id: b.id } }), "pagoADeposito");
   const productoLocal = async (localId) => {
     const [pl] = await prisma.$queryRawUnsafe(
       `INSERT INTO "ProductoLocal" ("localId","baseId","updatedAt") VALUES ($1, $2, now()) RETURNING "id"`,
@@ -159,6 +166,7 @@ async function montar() {
               cantidadPresentada: 4,
               factorPresentacion: 8,
               sueltasEnviadas: 0,
+              ...presentacion,
             },
           ],
         },
