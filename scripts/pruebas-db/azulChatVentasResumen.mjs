@@ -58,7 +58,7 @@ import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 const principal = await crearClientePrisma({ nivel: ESCRITURA });
 
 const jwt = (await import("jsonwebtoken")).default;
-const { aplicarMigraciones } = await import("./lib/libroEnElTiempo.mjs");
+const { aplicarMigraciones, MIGRACIONES } = await import("./lib/libroEnElTiempo.mjs");
 const { crearProductoVendible, abrirTurnoDePrueba, crearOperadorDeCaja } = await import("./fixturePos.mjs");
 
 let pasadas = 0;
@@ -1021,14 +1021,22 @@ try {
     const urlMig = urlDe(NOMBRE_MIGRACION);
     const previas = aplicarMigraciones(sinQuery(urlMig), { hasta: MIGRACION_DELEGACION });
     cMig = await crearClientePrisma({ nivel: ESCRITURA, url: urlMig });
-    const rol = await cMig.rol.create({ data: { nombre: "rol previo", permisos: ["reportes.ver"] } });
-    const persona = await cMig.usuario.create({ data: { nombre: "previa", email: "previa@ci.local", passwordHash: "x", rolId: rol.id } });
-    const otra = await cMig.usuario.create({ data: { nombre: "previa-2", email: "previa2@ci.local", passwordHash: "x", rolId: rol.id } });
+    // La siembra va en SQL y no con el cliente: la base está en el esquema de
+    // ANTES de la delegación, y el cliente de hoy pide en cada `create` las
+    // columnas de las migraciones que vinieron después (la primera que faltó
+    // fue `Usuario.sesionInvalidadaEn`, del 2026-10-19). Con el cliente, esta
+    // sección se cayó desde que entró esa migración.
+    const [rol] = await cMig.$queryRaw`INSERT INTO "Rol" (nombre, permisos, "updatedAt") VALUES ('rol previo', '["reportes.ver"]'::jsonb, now()) RETURNING id`;
+    const nuevaPersona = async (nombre, email) =>
+      (await cMig.$queryRaw`INSERT INTO "Usuario" (nombre, email, "passwordHash", "rolId", "updatedAt") VALUES (${nombre}, ${email}, 'x', ${rol.id}, now()) RETURNING id`)[0];
+    const persona = await nuevaPersona("previa", "previa@ci.local");
+    const otra = await nuevaPersona("previa-2", "previa2@ci.local");
     // Un vínculo vigente de hace tres días (con el código permanente de antes) y uno revocado.
     const codigoViejo = generarCodigoVinculo();
     const hace3dias = new Date(Date.now() - 3 * 86400000);
-    await cMig.vinculoIntegracion.create({ data: { usuarioId: persona.id, aplicacion: "AZUL_CHAT", codigoHash: hashCodigoVinculo(codigoViejo), autorizadoEn: hace3dias } });
-    await cMig.vinculoIntegracion.create({ data: { usuarioId: otra.id, aplicacion: "AZUL_CHAT", codigoHash: "1".repeat(64), autorizadoEn: hace3dias, revocadoEn: new Date(hace3dias.getTime() + 1000), revocadoPorId: otra.id } });
+    const revocado = new Date(hace3dias.getTime() + 1000);
+    await cMig.$executeRaw`INSERT INTO "VinculoIntegracion" ("usuarioId", aplicacion, "codigoHash", "autorizadoEn") VALUES (${persona.id}, 'AZUL_CHAT', ${hashCodigoVinculo(codigoViejo)}, ${hace3dias})`;
+    await cMig.$executeRaw`INSERT INTO "VinculoIntegracion" ("usuarioId", aplicacion, "codigoHash", "autorizadoEn", "revocadoEn", "revocadoPorId") VALUES (${otra.id}, 'AZUL_CHAT', ${"1".repeat(64)}, ${hace3dias}, ${revocado}, ${otra.id})`;
     const antes = (await cMig.$queryRawUnsafe(`SELECT row_to_json(v)::text AS t FROM "VinculoIntegracion" v ORDER BY id`)).map((f) => f.t);
 
     aplicarMigraciones(sinQuery(urlMig), { solo: [MIGRACION_DELEGACION] });
@@ -1040,7 +1048,10 @@ try {
       `SELECT tgname FROM pg_trigger WHERE tgrelid IN ('"DelegacionIntegracion"'::regclass, '"VinculoIntegracion"'::regclass) AND NOT tgisinternal ORDER BY tgname`
     )).map((t) => t.tgname);
     igual("29. los triggers: los dos nuevos, y el del vínculo sin tocar", triggers, ["DelegacionIntegracion_canje_valido", "DelegacionIntegracion_inmutable", "VinculoIntegracion_solo_se_revoca"]);
-    const viejo = await cMig.vinculoIntegracion.findFirst({ where: { usuarioId: persona.id } });
+    // Lo que sigue usa el cliente de hoy: se llevan a la base las migraciones
+    // posteriores, como le pasaría a producción.
+    aplicarMigraciones(sinQuery(urlMig), { solo: MIGRACIONES.filter((m) => m > MIGRACION_DELEGACION) });
+    const viejo =await cMig.vinculoIntegracion.findFirst({ where: { usuarioId: persona.id } });
     const cuerpo = json({ codigo: codigoViejo });
     const r = await atenderCanje({ headers: firmadas(cuerpo), cuerpo }, { db: cMig, limitador: null, entorno: ENTORNO });
     igual("el código permanente de antes NO se puede canjear: venció hace días", [r.status, r.cuerpo.codigo], [403, "CANJE_CODIGO_VENCIDO"]);
