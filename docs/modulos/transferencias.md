@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-06 16:17
+**Última actualización:** 2026-12-06 21:03
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,7 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-06: feat: sesión de prueba en el MCP (iniciar, consultar y cerrar_prueba_erp)
 - 2026-12-06: feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
 - 2026-12-06: test: declarar la migración 124 y la anulación de pagos en los censos
 - 2026-12-05: feat: herramientas MCP para anular con compensación (tanda 7)
