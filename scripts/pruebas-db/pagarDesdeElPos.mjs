@@ -40,6 +40,7 @@ const rutaCuentas = await import("../../app/api/finanzas/pagos-proveedores/route
 const rutaTablero = await import("../../app/api/finanzas/tablero/route.js");
 const { hoyArgentinaISO } = await import("../../lib/fechas/rangoArgentina.js");
 const { leerDetalleDeCaja } = await import("../../lib/turnosYCierres/lecturaTurnosYCierresServer.js");
+const { PERMISO_CLASIFICAR_PAGOS, PERMISO_VER_TURNOS_Y_CIERRES } = await import("../../lib/turnosYCierres/alcance.js");
 const { pagadoAlDepositoDesdeCaja } = await import("../../lib/finanzas/pagoADepositoDesdeCajaServer.js");
 const { NOMBRE_CENTINELA } = await import("../../lib/compras-proveedor/comprobante/almacenImagenes.js");
 const { VARIABLE_RUTA } = await import("../../lib/compras-proveedor/comprobante/almacenDisco.js");
@@ -106,6 +107,13 @@ async function montar() {
   const cajero = await usuario("cajero", rolCajero, ["pos.usar"]);
   const compras = await usuario("compras", rolCompras, PERMISOS_COMPRAS);
   const finanzas = await usuario("finanzas", rolFinanzas, ["finanzas.ver"]);
+  // Clasificar un egreso es del módulo Turnos y cierres, que desde a3dfc3b1
+  // (2026-10-24) ven solo el dueño y el admin: pide la puerta del módulo ADEMÁS
+  // de Finanzas. Es el dueño con Finanzas.
+  const PERMISOS_DUENO = [PERMISO_CLASIFICAR_PAGOS, PERMISO_VER_TURNOS_Y_CIERRES];
+  const rolDueno = await prisma.rol.create({ data: { nombre: `${marca}-dueno`, permisos: PERMISOS_DUENO } });
+  creado.roles.push(rolDueno.id);
+  const dueno = await usuario("dueno", rolDueno, PERMISOS_DUENO);
 
   const op = await prisma.operadorLocal.create({ data: { nombre: `${marca}-Brenda`, pinHash: "x", localId: local.id } });
   creado.operadorIds.push(op.id);
@@ -138,7 +146,7 @@ async function montar() {
   process.env[VARIABLE_RUTA] = creado.almacen;
 
   const quienCaja = { sesion: cajero.sesion, operador: firmarTokenOperador({ operadorId: op.id, nombre: op.nombre, localId: local.id }) };
-  return { grupo, deposito, local, cajero, compras, finanzas, op, empleado, turno, proveedor, pl, categoriaGasto, quienCaja };
+  return { grupo, deposito, local, cajero, compras, finanzas, dueno, op, empleado, turno, proveedor, pl, categoriaGasto, quienCaja };
 }
 
 async function desmontar() {
@@ -271,7 +279,13 @@ async function casos(f) {
   const manual = await prisma.cajaMovimiento.create({ data: { turnoId: f.turno.id, usuarioId: f.cajero.u.id, tipo: "RETIRO", monto: 700, motivo: "viejo" } });
   const detSin = (await leerDetalleDeCaja(prisma, f.turno.id)).detalle;
   igual("sin clasificar no resta", detSin.metricas.sueldosYGastos, 36500);
-  const quienFin = { sesion: f.finanzas.sesion };
+  const soloFinanzas = await leer(
+    await rutaClasificar.PATCH(pedido(`${BASE}/turnos-y-cierres/movimientos/${manual.id}`, { sesion: f.finanzas.sesion }, { metodo: "PATCH", cuerpo: { tipo: "GASTO" } }), {
+      params: Promise.resolve({ id: String(manual.id) }),
+    })
+  );
+  igual("con Finanzas pero sin la puerta de Turnos y cierres, no se clasifica", soloFinanzas.status, 403);
+  const quienFin = { sesion: f.dueno.sesion };
   const cls = await leer(
     await rutaClasificar.PATCH(pedido(`${BASE}/turnos-y-cierres/movimientos/${manual.id}`, quienFin, { metodo: "PATCH", cuerpo: { tipo: "GASTO" } }), {
       params: Promise.resolve({ id: String(manual.id) }),
