@@ -510,8 +510,13 @@ const CASOS = [
     n: "E-3",
     defecto: "las sueltas vuelven a escribirse como pack fraccionario y se pierde mercadería",
     archivo: "lib/transferencias/correccionEconomica.js",
-    de: "  const bultos = agrupa ? Math.floor(fisicas / f) : fisicas;",
-    a: "  const bultos = agrupa ? fisicas / f : fisicas;",
+    // El ancla se MUDÓ con 26e871d4 (recibir de más en una venta interna no
+    // factura de más): lo que se agrupa en bultos ya no son las físicas
+    // recibidas sino las FACTURABLES, el mínimo entre lo recibido y lo enviado.
+    // El defecto es el mismo —dividir sin redondear deja un pack fraccionario—
+    // y se inyecta sobre la línea que hoy lo evita.
+    de: "  const bultos = agrupa ? Math.floor(facturables / f) : facturables;",
+    a: "  const bultos = agrupa ? facturables / f : facturables;",
     candado: "NUNCA un pack fraccionario: 5 sueltas no son 0,208 packs",
     suite: "lib/transferencias/correccionEconomica.test.mjs",
   },
@@ -1224,8 +1229,12 @@ const CASOS = [
     n: "FIN-tablero-vigencias",
     defecto: "el tablero de Finanzas deja de pasarle la semana de la ubicación al rango",
     archivo: "app/api/finanzas/tablero/route.js",
-    de: "    const rango = rangoFinanciero({ unidad, desplazamiento, vigencias });",
-    a: "    const rango = rangoFinanciero({ unidad, desplazamiento });",
+    // El ancla se MUDÓ con 65c9bcbb («Otro» en Finanzas): la misma línea ahora
+    // elige primero el rango fijo que pidió la pantalla, y solo si no hay uno
+    // calcula el de la semana. El defecto se inyecta en esa segunda rama, que
+    // es la que tiene que seguir recibiendo las vigencias de la ubicación.
+    de: "    const rango = rangoFijo ? { desde: rangoFijo.desde, hasta: rangoFijo.hasta } : rangoFinanciero({ unidad, desplazamiento, vigencias });",
+    a: "    const rango = rangoFijo ? { desde: rangoFijo.desde, hasta: rangoFijo.hasta } : rangoFinanciero({ unidad, desplazamiento });",
     candado: "F5 · Finanzas no define su semana: la ruta la pide al cargador canónico y la pasa entera",
     suite: "lib/finanzas/periodoFinanciero.test.mjs",
   },
