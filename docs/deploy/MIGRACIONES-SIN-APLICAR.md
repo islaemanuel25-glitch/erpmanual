@@ -16,27 +16,25 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **124 migraciones**, la última
-`20261206120000_anular_gastos_y_pagos`. Falta:
-
-- `20261206200000_historia_precio_venta` — de esquema y aditiva: la tabla
-  nueva `PrecioVentaVersion` (la historia del precio de venta y del margen,
-  general y por ubicación, con su antes y después en NULL cuando la ubicación
-  heredaba de la ficha: es lo que deja al deshacer volver a heredar) con sus
-  funciones y sus cuatro triggers (`ProductoBase_precio_venta_version` y
-  `ProductoLocal_precio_venta_version`, que miran `precio_venta` y `margen`,
-  `PrecioVentaVersion_inmutable` y `PrecioVentaVersion_solo_su_captura`), las columnas nulas `usuarioId` y
-  `operacion` con su índice en `CostoBaseVersion` y `CostoUbicacionVersion`, y
-  el reemplazo de `libro_costo_base_insertar` y `libro_costo_ubicacion_insertar`
-  para que las llenen. **Se aplica ANTES de levantar la imagen nueva**: el
-  código nuevo lee y escribe `PrecioVentaVersion` y las columnas nuevas, y sin
-  ellas editar un producto, el masivo y la lista de proveedor fallan. La imagen
-  vieja convive con la migración aplicada (no lee nada de esto y los triggers
-  solo agregan filas).
+Producción está en **125 migraciones**, la última
+`20261206200000_historia_precio_venta`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261206200000_historia_precio_venta` —de esquema y aditiva: la tabla
+`PrecioVentaVersion` con sus funciones y sus cuatro triggers, las columnas
+nulas `usuarioId` y `operacion` en `CostoBaseVersion` y
+`CostoUbicacionVersion`, y el reemplazo de `libro_costo_base_insertar` y
+`libro_costo_ubicacion_insertar` para que las llenen— se aplicó con el
+despliegue de `02278e37` (2026-12-06 18:30 UTC), ANTES de levantar la imagen
+nueva y sin transacciones largas ni candados sobre `ProductoBase` o
+`ProductoLocal` en ese momento. El clasificador la dio aditiva y salió con 0,
+sin autorización manual. El contenedor informó las **125** del árbol y la
+aplicó; la tabla existe vacía, los cuatro triggers y las cuatro columnas
+existen, `libro_costo_estado()` sigue en ACTIVADO, y la migración figura
+terminada y sin revertir.
 
 `20261206120000_anular_gastos_y_pagos` —de esquema y aditiva: `anuladoEn`,
 `anuladoPorId` y `motivoAnulacion` (nulas) en `Gasto`, `PagoGasto` y
