@@ -161,13 +161,25 @@ export function esperarEnCandadoDelLocal(prisma, localId, cantidad, tope = 30_00
   return esperar(contar, cantidad, tope);
 }
 
-/** Cuántas sesiones esperan un candado de fila. Espera hasta `cantidad` o el tope. */
+/**
+ * Cuántas sesiones DE ESTA BASE esperan un candado de fila. Espera hasta
+ * `cantidad` o el tope.
+ *
+ * El candado de `transactionid` no lleva base en `pg_locks` (su `database` es
+ * NULL), así que filtrar por esa columna no filtraba nada: contaba las esperas
+ * de todo el servidor. Mientras las suites corrían de a una daba igual; con las
+ * contrapruebas en paralelo, cada una en su base, la espera de OTRO caso se
+ * contaba como la propia y "la segunda queda esperando" salía verde con el
+ * candado roto (TV-1 y VA-1, 2026-12-06). La base se lee de la sesión que
+ * espera, en `pg_stat_activity`.
+ */
 export function esperarEnFila(prisma, cantidad, tope = 30_000) {
   const contar = async () => Number((await prisma.$queryRaw`
     SELECT count(*)::int AS n
-      FROM pg_locks
-     WHERE locktype IN ('transactionid', 'tuple')
-       AND NOT granted
-       AND database IS DISTINCT FROM 0`)[0].n);
+      FROM pg_locks l
+      JOIN pg_stat_activity a ON a.pid = l.pid
+     WHERE l.locktype IN ('transactionid', 'tuple')
+       AND NOT l.granted
+       AND a.datname = current_database()`)[0].n);
   return esperar(contar, cantidad, tope);
 }
