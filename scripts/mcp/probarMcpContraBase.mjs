@@ -835,7 +835,9 @@ test("tools/list con un token de escritura: las quince de lectura y las veintinu
   // Y anular_gasto y anular_pago_proveedor (tanda 9, 2026-12-06): veintiocho de escritura.
   // Y deshacer_cambio_precio y consultar_historial_precios (tanda 10, 2026-12-06), en
   // scripts/pruebas-db/historialDePrecios.mjs: quince de lectura y veintinueve de escritura.
-  assert.equal(tools.length, 44);
+  // Y las tres de la sesión de prueba (iniciar, consultar y cerrar_prueba_erp,
+  // 2026-12-06), en scripts/pruebas-db/mcpPruebaErp.mjs: cuarenta y siete.
+  assert.equal(tools.length, 47);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);

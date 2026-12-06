@@ -756,7 +756,11 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // Sube a 125 el 2026-12-06: `20261206200000_historia_precio_venta`, la tabla
   // `PrecioVentaVersion` con sus capturas y dos columnas nulas en el libro de
   // costos. No toca transferencias.
-  assert.equal(migraciones.length, 125,"aparecio una migracion que nadie declaro aca");
+  // Sube a 126 el 2026-12-06: `20261206230000_prueba_erp`, dos tablas nuevas
+  // de la sesión de prueba del MCP (`PruebaErp`, `PruebaErpRegistro`), sin
+  // claves foráneas a ninguna tabla existente. No toca transferencias.
+  assert.equal(migraciones.length, 126,"aparecio una migracion que nadie declaro aca");
+  assert.ok(migraciones.includes("20261206230000_prueba_erp"));
   assert.ok(migraciones.includes("20261205180000_bitacora_operacion"));
   assert.ok(migraciones.includes("20261205004808_venta_en_espera_version"));
   assert.ok(migraciones.includes("20261204221630_venta_en_espera"));

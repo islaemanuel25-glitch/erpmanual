@@ -7144,3 +7144,69 @@ model McpConfirmacion {
 
   @@index([venceEn])
 }
+
+/// SESIÓN DE PRUEBA DEL MCP (2026-12-06, primera tanda de revertir_prueba_erp).
+///
+/// Una persona abre una prueba desde el chat (`iniciar_prueba_erp`), opera con
+/// las herramientas que escriben y cada escritura queda anotada en
+/// `PruebaErpRegistro`, con lo necesario para revertirla en la tanda
+/// siguiente. Un usuario tiene una sola ABIERTA a la vez: lo garantiza el
+/// índice único parcial `PruebaErp_una_abierta_por_usuario`, escrito a mano en
+/// la migración porque Prisma no sabe expresarlo.
+model PruebaErp {
+  id         Int             @id @default(autoincrement())
+  usuarioId  Int
+  /// La conexión del chat (`McpClienteOauth.id`) donde se abrió. null = sin cliente.
+  clienteId  Int?
+  /// La ubicación desde la que se prueba (la elegida, o la del usuario).
+  localId    Int?
+  motivo     String
+  estado     EstadoPruebaErp @default(ABIERTA)
+  iniciadaEn DateTime        @default(now())
+  cerradaEn  DateTime?
+
+  registros PruebaErpRegistro[]
+
+  @@index([usuarioId, estado])
+}
+
+enum EstadoPruebaErp {
+  ABIERTA
+  CERRADA
+}
+
+/// UNA LLAMADA A UNA HERRAMIENTA QUE ESCRIBE, ADENTRO DE UNA PRUEBA.
+///
+/// No es un segundo registro de lo que pasó: lo que se pidió y lo que contestó
+/// está en `McpLlamada` (`mcpLlamadaId`), qué cambió en criollo en la Bitácora
+/// (`bitacoraIds`) y qué movió stock, costos y precios en los libros (`libro`).
+/// Lo único propio es lo que ninguno de ellos guarda y hace falta para
+/// revertir: el estado anterior de cada fila que la herramienta creó, editó o
+/// borró (`filas`), y las transacciones donde escribió (`transacciones`).
+model PruebaErpRegistro {
+  id            Int                     @id @default(autoincrement())
+  pruebaId      Int
+  prueba        PruebaErp               @relation(fields: [pruebaId], references: [id])
+  herramienta   String
+  mcpLlamadaId  Int?
+  estado        EstadoRegistroPruebaErp @default(EN_CURSO)
+  ok            Boolean?
+  /// Filas de `AuditoriaBitacora` que escribieron las rutas de esta llamada.
+  bitacoraIds   Int[]
+  /// { tabla del libro: [ids] } de esta llamada: stock, costos y precios
+  /// (`LIBROS` en lib/auditoria/pruebaEnCurso.js).
+  libro         Json?
+  /// [{ tabla, id, tipo: creado|editado|eliminado|creado_en_lote, antes, donde }]
+  filas         Json?
+  /// Los txid de PostgreSQL de las transacciones que declararon origen.
+  transacciones String[]
+  creadoEn      DateTime                @default(now())
+
+  @@index([pruebaId, id])
+}
+
+enum EstadoRegistroPruebaErp {
+  /// La herramienta está corriendo (o el proceso se cayó mientras corría).
+  EN_CURSO
+  ANOTADO
+}

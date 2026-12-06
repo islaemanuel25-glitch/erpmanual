@@ -17,7 +17,16 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **125 migraciones**, la última
-`20261206200000_historia_precio_venta`. No falta ninguna.
+`20261206200000_historia_precio_venta`. Falta una:
+
+- `20261206230000_prueba_erp` —de esquema y aditiva: los enums
+  `EstadoPruebaErp` y `EstadoRegistroPruebaErp`, las tablas `PruebaErp` y
+  `PruebaErpRegistro` (con su FK entre ellas y nada más), sus dos índices y el
+  índice único parcial `PruebaErp_una_abierta_por_usuario`. No toca ninguna
+  tabla existente. **Va ANTES de levantar la imagen nueva**: el servidor MCP
+  busca la prueba abierta del usuario en cada escritura, y sin la tabla esa
+  consulta falla y la herramienta contesta error. El clasificador tendría que
+  darla aditiva y salir con 0.
 
 ---
 
