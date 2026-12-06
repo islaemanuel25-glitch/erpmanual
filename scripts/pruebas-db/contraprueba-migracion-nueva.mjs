@@ -13,7 +13,7 @@
 // `migrate resolve` del 2026-09-04:
 //
 //     105 filas históricas SIN archivo
-//   + la baseline marcada como aplicada
+//   + las migraciones del directorio activo, aplicadas
 //   + una migración nueva posterior
 //   = Prisma tiene que aplicar SOLO la nueva.
 //
@@ -21,27 +21,44 @@
 // baseline sobre una base que ya tiene todo, el próximo despliegue del ERP se
 // caería. Eso hay que saberlo ahora y no esa noche.
 //
-// ── LA MIGRACIÓN FICTICIA ES DE MENTIRA Y SE BORRA ─────────────────────────
+// ── DÓNDE CORRE: SU PROPIA BASE, ARMADA COMO PRODUCCIÓN ────────────────────
 //
-// Se crea al vuelo, crea una tabla que no existe en ningún lado, y el script la
-// borra al terminar pase lo que pase. NO se commitea: una migración de prueba en
-// el directorio activo terminaría corriendo en producción.
+// Hasta el 2026-12-06 corría sobre la base de DATABASE_URL y daba por hecho que
+// alguien le había sembrado antes las 105 filas históricas: en CI lo hacía el
+// paso anterior (`simular-historial-produccion.mjs`); en `npm run test:db`,
+// nadie, y la prueba quedaba en rojo sin haber mirado nada. Además dejaba la
+// tabla ficticia y su fila en esa base, que había que borrar a mano.
 //
-// Solo contra la base efímera de CI. `clientePrisma.mjs` en nivel ESCRITURA
-// exige host local y NODE_ENV distinto de production.
+// Ahora arma su propia base descartable `erpazul_contraprueba_migracion`: las
+// migraciones del repo por `migrate deploy` y las 105 filas por el mismo
+// `simular-historial-produccion.mjs`, que es como queda producción. Al terminar
+// la borra, pase lo que pase.
+//
+// ── LA MIGRACIÓN FICTICIA ES DE MENTIRA Y NO TOCA EL ÁRBOL ─────────────────
+//
+// Se crea en una COPIA temporal de `prisma/` (el schema y las migraciones), no
+// en `prisma/migrations` del repo: ahí la vería cualquier otra prueba que corra
+// `migrate deploy` al mismo tiempo, y una migración de prueba en el directorio
+// activo terminaría corriendo en producción. La copia se borra al terminar.
+//
+// Nivel ESCRITURA: host local y NODE_ENV distinto de production. Los
+// `migrate deploy` corren SOLO contra la base descartable.
 
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
-const prisma = await crearClientePrisma({ nivel: ESCRITURA });
+const principal = await crearClientePrisma({ nivel: ESCRITURA });
 
 const fs = await import("node:fs");
+const os = await import("node:os");
 const path = await import("node:path");
-const { execFileSync } = await import("node:child_process");
+const { spawnSync } = await import("node:child_process");
 const { fileURLToPath } = await import("node:url");
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const NOMBRE = "29991231000000_contraprueba_migracion_posterior";
-const DIR = path.join(RAIZ, "prisma", "migrations", NOMBRE);
+const BASE = "erpazul_contraprueba_migracion";
+const URL_PRINCIPAL = new URL(process.env.DATABASE_URL);
+const urlDe = (db) => { const u = new URL(URL_PRINCIPAL); u.pathname = `/${db}`; return u.toString(); };
 
 let pasadas = 0;
 const fallas = [];
@@ -51,39 +68,66 @@ const ok = (t, c, d = "") => {
 };
 
 /**
- * Corre el CLI y devuelve su salida SIN importar el código de retorno.
+ * Corre el CLI contra la base descartable y con el schema de la copia, y
+ * devuelve su salida SIN importar el código de retorno.
  *
  * `migrate status` sale con código 1 cuando hay algo pendiente —que es
  * correcto y es justo el caso que se quiere ejercer—, así que tratarlo como
  * excepción hacía que la contraprueba se cayera en el momento en que empezaba a
  * funcionar. El veredicto lo decide lo que DICE, no con qué código sale.
  */
-function prisma_cli(...args) {
-  try {
-    return execFileSync("npx", ["prisma", ...args], { cwd: RAIZ, encoding: "utf8", stdio: "pipe" });
-  } catch (err) {
-    return `${err.stdout || ""}\n${err.stderr || ""}`;
-  }
+function prisma_cli(schema, ...args) {
+  const r = spawnSync("npx", ["prisma", ...args, "--schema", schema], {
+    cwd: RAIZ, encoding: "utf8", env: { ...process.env, DATABASE_URL: urlDe(BASE) },
+  });
+  return `${r.stdout || ""}\n${r.stderr || ""}`;
 }
 
-async function filas() {
-  const r = await prisma.$queryRaw`SELECT count(*)::int AS n FROM "_prisma_migrations"`;
-  return r[0].n;
+/** Una consulta contra la base descartable; el error no lleva la URL. */
+function sql(q) {
+  const r = spawnSync("psql", [urlDe(BASE), "-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", q], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`psql ${BASE}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+const filas = () => Number(sql(`SELECT count(*) FROM "_prisma_migrations"`));
+
+/** Una copia de `prisma/` con el schema y todas las migraciones del árbol. */
+function copiaDePrisma() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "contraprueba-migracion-"));
+  const d = path.join(dir, "prisma");
+  fs.mkdirSync(d, { recursive: true });
+  fs.copyFileSync(path.join(RAIZ, "prisma/schema.prisma"), path.join(d, "schema.prisma"));
+  fs.cpSync(path.join(RAIZ, "prisma/migrations"), path.join(d, "migrations"), { recursive: true });
+  return { dir, schema: path.join(d, "schema.prisma"), migraciones: path.join(d, "migrations") };
 }
 
+let copia = null;
 try {
-  // ── Punto de partida: el historial de producción ────────────────────────
+  // ── Punto de partida: una base como producción ──────────────────────────
+  await principal.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${BASE}" WITH (FORCE)`);
+  await principal.$executeRawUnsafe(`CREATE DATABASE "${BASE}"`);
+  copia = copiaDePrisma();
+
   // Cuántas migraciones tiene el directorio activo AHORA. No se fija un número:
   // la primera versión decía `antes === 106` —105 históricas más la baseline— y
   // se puso en rojo en cuanto la rama de Ofertas agregó la suya, que es
   // exactamente lo que una rama tiene derecho a hacer. El invariante no es
   // cuántas hay: es que las históricas no estorben y que lo nuevo se aplique.
   const enDisco = fs
-    .readdirSync(path.join(RAIZ, "prisma", "migrations"), { withFileTypes: true })
+    .readdirSync(copia.migraciones, { withFileTypes: true })
     .filter((e) => e.isDirectory()).length;
   const HISTORICAS = 105;
 
-  const antes = await filas();
+  const armado = prisma_cli(copia.schema, "migrate", "deploy");
+  if (!/All migrations have been successfully applied|No pending migrations/i.test(armado)) {
+    throw new Error(`migrate deploy de la base descartable: ${armado.trim().split("\n").slice(-4).join(" ")}`);
+  }
+  const sim = spawnSync("node", ["--import", "./scripts/alias-loader.mjs", "scripts/pruebas-db/simular-historial-produccion.mjs"], {
+    cwd: RAIZ, encoding: "utf8", env: { ...process.env, DATABASE_URL: urlDe(BASE) },
+  });
+  if (sim.status !== 0) throw new Error(`sembrar las históricas: ${sim.stderr.slice(-300)}`);
+
+  const antes = filas();
   console.log(`\n── Punto de partida ${"─".repeat(50)}`);
   console.log(`   migraciones en disco: ${enDisco} · _prisma_migrations: ${antes} filas`);
   ok(
@@ -92,7 +136,7 @@ try {
     `esperaba ${HISTORICAS + enDisco}, hay ${antes}`
   );
 
-  const estado0 = prisma_cli("migrate", "status");
+  const estado0 = prisma_cli(copia.schema, "migrate", "status");
   ok(
     "con 105 filas sin archivo, Prisma NO se planta",
     /Database schema is up to date/.test(estado0),
@@ -108,9 +152,10 @@ try {
 
   // ── Aparece una migración nueva ─────────────────────────────────────────
   console.log(`\n── Aparece una migración posterior ${"─".repeat(35)}`);
-  fs.mkdirSync(DIR, { recursive: true });
+  const dirFicticia = path.join(copia.migraciones, NOMBRE);
+  fs.mkdirSync(dirFicticia, { recursive: true });
   fs.writeFileSync(
-    path.join(DIR, "migration.sql"),
+    path.join(dirFicticia, "migration.sql"),
     `-- Migración de mentira, creada y borrada por la contraprueba.\n` +
       `-- Fechada en 2999 para que ordene DESPUÉS de cualquier migración real.\n` +
       `CREATE TABLE "ContrapruebaTablaFicticia" (\n` +
@@ -119,7 +164,7 @@ try {
       `);\n`
   );
 
-  const estado1 = prisma_cli("migrate", "status");
+  const estado1 = prisma_cli(copia.schema, "migrate", "status");
   ok(
     "Prisma la detecta como PENDIENTE",
     /following migration|have not yet been applied|not yet been applied/i.test(estado1),
@@ -129,7 +174,7 @@ try {
 
   // ── Y se aplica SOLO ella ───────────────────────────────────────────────
   console.log(`\n── El despliegue ${"─".repeat(52)}`);
-  const salida = prisma_cli("migrate", "deploy");
+  const salida = prisma_cli(copia.schema, "migrate", "deploy");
   console.log(salida.trim().split("\n").map((l) => `     ${l}`).join("\n"));
 
   ok("aplica la nueva", salida.includes(`Applying migration \`${NOMBRE}\``));
@@ -145,26 +190,23 @@ try {
   );
 
   // ── Y el efecto llegó a la base ─────────────────────────────────────────
-  const tabla = await prisma.$queryRaw`
-    SELECT count(*)::int AS n FROM pg_tables
-    WHERE schemaname='public' AND tablename='ContrapruebaTablaFicticia'`;
-  ok("la tabla de la migración nueva existe", tabla[0].n === 1);
+  ok("la tabla de la migración nueva existe",
+    sql(`SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename='ContrapruebaTablaFicticia'`) === "1");
 
-  const despues = await filas();
+  const despues = filas();
   ok(`_prisma_migrations pasó de ${antes} a ${despues} filas`, despues === antes + 1);
-
-  const historicas = await prisma.$queryRaw`
-    SELECT count(*)::int AS n FROM "_prisma_migrations"
-    WHERE migration_name <> ${NOMBRE}`;
-  ok("las filas anteriores siguen todas", historicas[0].n === antes);
+  ok("las filas anteriores siguen todas",
+    Number(sql(`SELECT count(*) FROM "_prisma_migrations" WHERE migration_name <> '${NOMBRE}'`)) === antes);
 } catch (err) {
   fallas.push(`EXCEPCIÓN: ${err?.stderr || err?.message || err}`);
-  console.error(err?.stderr || err);
+  console.error(err?.message || err);
 } finally {
-  // Pase lo que pase: la migración de mentira NO queda en el árbol.
-  fs.rmSync(DIR, { recursive: true, force: true });
-  console.log(`\n(la migración ficticia se borró: ${fs.existsSync(DIR) ? "NO — revisar" : "sí"})`);
-  await prisma.$disconnect();
+  // Pase lo que pase: ni la base descartable ni la copia de prisma/ quedan.
+  await principal.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${BASE}" WITH (FORCE)`).catch(() => {});
+  if (copia) fs.rmSync(copia.dir, { recursive: true, force: true });
+  const ficticiaEnElArbol = fs.existsSync(path.join(RAIZ, "prisma", "migrations", NOMBRE));
+  console.log(`\n(base descartable borrada; la migración ficticia en el árbol del repo: ${ficticiaEnElArbol ? "SÍ — revisar" : "no"})`);
+  await principal.$disconnect();
 }
 
 console.log(`\n${"═".repeat(72)}`);

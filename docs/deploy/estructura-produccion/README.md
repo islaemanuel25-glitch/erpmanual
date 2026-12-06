@@ -59,7 +59,14 @@ siempre confirma lo que hay, incluido lo que alguien rompió.
 ## Las diferencias que ya estaban aceptadas al 2026-09-04
 
 Medidas y documentadas cuando se creó la baseline. `scripts/pruebas-db/comparar-con-produccion.mjs`
-las lleva enumeradas una por una y falla ante cualquier otra:
+las llevaba enumeradas una por una y fallaba ante cualquier otra.
+
+**Desde el 2026-12-06 esa prueba ya no compara contra este retrato** (verificado
+en código): compara la base construida por las migraciones contra
+`prisma/schema.prisma` con `prisma migrate diff`. Contra la foto de septiembre
+cada migración legítima posterior salía como diferencia —eran 1.280 en
+diciembre— y una prueba siempre en rojo no mira nada. El retrato queda como
+constancia del squash, con las dos diferencias que entonces estaban aceptadas:
 
 - **`ListaPrecio_grupoId_nombre_key`** — en producción es un *constraint*; una
   base nueva lo crea como *índice único*. La garantía de unicidad es la misma y

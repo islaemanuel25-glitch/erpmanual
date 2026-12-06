@@ -253,27 +253,50 @@ for (const viejo of [
 // LOS ENUMS
 // ═══════════════════════════════════════════════════════════════════════════
 
-seccion("Los enums: mismo conjunto de valores");
+seccion("Los enums: mismo conjunto de valores que el schema del repo");
 
-// La diferencia aceptada es de ORDEN, no de contenido. Acá se afirma lo que sí
-// tiene que valer: el CONJUNTO es idéntico al de producción.
-const ESPERADOS = {
-  EstadoComprobante: ["ANULADO", "CARGADO", "CIERRA", "DIFIERE", "FUERA_DE_RECETA", "MAL_LEIDO", "PENDIENTE_LECTURA", "SIN_TOTAL"],
-  TipoCoincidenciaLista: ["AMBIGUA", "CODIGO_BARRA", "CODIGO_INTERNO", "CODIGO_INTERNO_SIN_CEROS", "NINGUNA", "SUFIJO_4", "SUFIJO_5", "SUFIJO_6", "SUFIJO_7", "SUFIJO_8"],
-};
+// La diferencia aceptada es de ORDEN, no de contenido (`ALTER TYPE … ADD VALUE`
+// agrega al final). Lo que sí tiene que valer: el CONJUNTO de cada enum es el
+// que declara `prisma/schema.prisma` HOY.
+//
+// Hasta el 2026-12-06 esto era una lista fija con dos enums tal como estaban en
+// producción el 2026-09-04: la migración que agregó ALIAS_CONFIRMADO a
+// TipoCoincidenciaLista la dejó en rojo para siempre, y los otros 38 enums no
+// los miraba nadie. Ahora se leen todos del schema: una migración nueva cambia
+// los dos lados a la vez, y un valor que el schema declara y ninguna migración
+// creó —o al revés— da rojo nombrando el enum.
+const fsEnums = await import("node:fs");
+const SCHEMA = fsEnums.readFileSync(new URL("../../prisma/schema.prisma", import.meta.url), "utf8");
+const ESPERADOS = Object.fromEntries(
+  [...SCHEMA.matchAll(/^enum\s+(\w+)\s*\{([\s\S]*?)^\}/gm)].map(([, tipo, cuerpo]) => [
+    tipo,
+    cuerpo
+      .split("\n")
+      .map((l) => l.replace(/\/\/.*$/, "").trim())
+      .filter((l) => l && !l.startsWith("@@"))
+      .map((l) => l.split(/\s+/)[0])
+      .sort(),
+  ])
+);
+ok("el schema declara enums (el lector los encontró)", Object.keys(ESPERADOS).length >= 40, `encontrados: ${Object.keys(ESPERADOS).length}`);
+
+const filasEnums = await prisma.$queryRaw`
+  SELECT t.typname AS tipo, e.enumlabel AS v FROM pg_type t
+  JOIN pg_enum e ON e.enumtypid = t.oid
+  JOIN pg_namespace n ON n.oid = t.typnamespace AND n.nspname = 'public'`;
+const enLaBase = new Map();
+for (const { tipo, v } of filasEnums) enLaBase.set(tipo, [...(enLaBase.get(tipo) ?? []), v]);
 
 for (const [tipo, esperado] of Object.entries(ESPERADOS)) {
-  const filas = await prisma.$queryRawUnsafe(
-    `SELECT e.enumlabel AS v FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid WHERE t.typname = $1`,
-    tipo
-  );
-  const encontrados = filas.map((f) => f.v).sort();
+  const encontrados = (enLaBase.get(tipo) ?? []).sort();
   ok(
-    `${tipo} tiene los ${esperado.length} valores de producción`,
+    `${tipo} tiene los ${esperado.length} valores del schema`,
     JSON.stringify(encontrados) === JSON.stringify(esperado),
-    `encontrados: ${encontrados.join(",")}`
+    `en la base: ${encontrados.join(",") || "(no existe)"} · en el schema: ${esperado.join(",")}`
   );
 }
+const sobrantes = [...enLaBase.keys()].filter((t) => !Object.hasOwn(ESPERADOS, t));
+ok("ningún enum de la base falta en el schema", sobrantes.length === 0, sobrantes.join(", "));
 
 // ═══════════════════════════════════════════════════════════════════════════
 // EL LIBRO DE STOCK: TRIGGERS Y FUNCIONES QUE PRISMA NO VE
@@ -374,10 +397,10 @@ console.log(`   tablas ${tablas} · columnas ${columnas} · índices ${indices}`
 // trabajo, y a la tercera vez se ignora el archivo entero — incluidas las 43
 // afirmaciones de arriba, que son las que de verdad cuidan algo.
 //
-// La igualdad exacta contra producción vive donde corresponde:
-// `comparar-con-produccion.mjs`, que corre SOLO en la rama del saneamiento y
-// compara los objetos uno por uno, no los totales. Ver el README de
-// `docs/deploy/estructura-produccion/`.
+// La igualdad exacta, objeto por objeto, vive en `comparar-con-produccion.mjs`:
+// desde el 2026-12-06 compara la base construida contra el schema vigente del
+// repo con `prisma migrate diff`, no contra la foto de producción de septiembre
+// (`docs/deploy/estructura-produccion/`, que queda como constancia del squash).
 //
 // Lo que sí se afirma acá es un piso que ninguna migración puede cruzar hacia
 // abajo: una rama puede AGREGAR estructura, nunca perder la que ya existía.
