@@ -14,9 +14,11 @@
 //      la nota "Anulación de venta #N" y en la MISMA fila de Bitácora. El botón
 //      y la herramienta dejan lo mismo.
 //   2. Una venta pagada con puntos: se devuelven.
-//   3. Un cliente que ya gastó los puntos: la anulación se rechaza como la
-//      corrección completa, la vista previa lo dice con los números y no cambia
-//      nada.
+//   3. Un cliente que ya gastó los puntos: se anula igual (decisión del
+//      2026-12-06), se descuenta lo que hay, el saldo queda en 0, la vista
+//      previa lo dice y la Bitácora guarda la diferencia.
+//   6. Dos correcciones seguidas de la misma venta ajustan contra lo vigente,
+//      y anular después descuenta lo que quedó.
 //   4. Una caja verificada por Tesorería: el aviso con fecha, quién, el
 //      esperado y la diferencia; la anulación se hace igual y la Bitácora queda
 //      marcada.
@@ -60,6 +62,7 @@ const R = {
   anular: await import("../../app/api/pos-ventas/venta/[id]/anular/route.js"),
   canjear: await import("../../app/api/clientes/[id]/puntos/route.js"),
   verificar: await import("../../app/api/finanzas/tesoreria/verificaciones/route.js"),
+  corregir: await import("../../app/api/pos-ventas/venta/[id]/corregir/route.js"),
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -148,7 +151,12 @@ try {
   // 1 punto cada $100; cada punto vale $10 al canjear.
   await c.puntosConfigLocal.create({ data: { grupoId: grupo.id, localId: local.id, activo: true, reglasJson: { puntosPorPeso: 0.01 }, redencionJson: { pesoPorPunto: 10 } } });
   const cliente = (nombre) => c.cliente.create({ data: { grupoId: grupo.id, localId: local.id, nombre: `${marca}-${nombre}` } });
-  const [ana, beto, carla, dani] = [await cliente("Ana"), await cliente("Beto"), await cliente("Carla"), await cliente("Dani")];
+  const [ana, beto, carla, dani, eva, fede, gabi] = [
+    await cliente("Ana"), await cliente("Beto"), await cliente("Carla"), await cliente("Dani"),
+    await cliente("Eva"), await cliente("Fede"), await cliente("Gabi"),
+  ];
+  // La corrección completa está en beta por usuario.
+  process.env.CORRECCION_VENTAS_BETA_USER_IDS = String(uA.id);
 
   const saldo = async (clienteId) => {
     const agg = await c.clientePuntoMovimiento.groupBy({ by: ["direccion"], where: { clienteId, localId: local.id, grupoId: grupo.id }, _sum: { puntos: true } });
@@ -266,23 +274,43 @@ try {
   }
 
   // ═════════════════════════════════════════════════════════════════════════
-  seccion("3 · el cliente ya gastó los puntos: se rechaza, como la corrección");
+  seccion("3 · el cliente ya gastó los puntos: se anula igual, saldo 0");
   // ═════════════════════════════════════════════════════════════════════════
   {
-    const v = await vender(caja, { unidades: 5, clienteId: dani.id }); // +50
-    const canje = await leer(await R.canjear.POST(pedido(`${ORIGEN}/api/clientes/${dani.id}/puntos`, `erpazul_sesion=${sesion}`, { puntos: 45 }), { params: Promise.resolve({ id: String(dani.id) }) }));
-    requerir("Dani canjea 45 desde su ficha", canje.ok === true, `${canje.status} ${canje.error ?? ""}`);
-    igual("le quedan 5", await saldo(dani.id), 5);
+    // Decisión del 2026-12-06: no frena. Dani por el botón, Eva por anular_venta.
+    const canjear = async (cl, puntos) => {
+      const r = await leer(await R.canjear.POST(pedido(`${ORIGEN}/api/clientes/${cl.id}/puntos`, `erpazul_sesion=${sesion}`, { puntos }), { params: Promise.resolve({ id: String(cl.id) }) }));
+      requerir(`canjea ${puntos} desde su ficha`, r.ok === true, `${r.status} ${r.error ?? ""}`);
+    };
+    const vDani = await vender(caja, { unidades: 5, clienteId: dani.id }); // +50
+    const vEva = await vender(caja, { unidades: 5, clienteId: eva.id }); // +50
+    await canjear(dani, 45);
+    await canjear(eva, 45);
+    igual("a los dos les quedan 5", [await saldo(dani.id), await saldo(eva.id)], [5, 5]);
 
-    const antes = await foto();
-    const { p, g } = await previas(v);
-    igual("el panel no ofrece anular", [g.anulable, g.codigo], [false, CODIGOS_PUNTOS_ANULACION.INSUFICIENTES]);
-    ok("y dice cuánto tiene, cuánto descuenta y cuánto falta", /tiene 5 puntos y anular le descuenta 50 puntos, así que le faltarían 45 puntos/.test(g.motivoBloqueo ?? ""), g.motivoBloqueo);
-    ok("anular_venta: rechazo sin confirmacionId, con el mismo motivo", p.error && !/confirmacionId":"/.test(p.texto) && p.texto.includes("le faltarían 45 puntos"), p.texto);
-    const b = await comoPantalla(uA, "POST", v.id, { motivo: "forzar", version: v.version });
-    igual("el POST directo también rechaza (409, mismo código)", [b.status, b.code], [409, CODIGOS_PUNTOS_ANULACION.INSUFICIENTES]);
-    igual("nada cambió: ni la venta, ni los puntos, ni la Bitácora", await foto(), antes);
-    igual("Dani sigue en 5", await saldo(dani.id), 5);
+    const { p, g } = await previas(vEva, "mal cargada");
+    igual("el panel la ofrece igual", [g.anulable, g.motivoBloqueo], [true, null]);
+    igual("con el aviso y los números", (g.puntos?.renglones ?? []).map(sinCliente), ["El cliente Eva ya usó 45 de los puntos de esta venta: se descuentan 5 y su saldo queda en 0."]);
+    igual("anular_venta dice exactamente lo mismo que el panel", p.datos?.alAnular, renglonesDelPanelDeAnular(g));
+    ok("y da confirmacionId", typeof p.datos?.confirmacionId === "string", p.texto);
+
+    const b = await comoPantalla(uA, "POST", vDani.id, { motivo: "mal cargada", version: vDani.version });
+    igual("el botón anula", [b.status, b.ok], [200, true]);
+    const r = await herramienta("anular_venta", uA, { localId: local.id, venta: vEva.numero, motivo: "mal cargada", confirmacionId: p.datos.confirmacionId });
+    ok("anular_venta anula", !r.error && r.datos?.aplicado === true, r.texto);
+    igual("los dos quedan en 0, nunca negativo", [await saldo(dani.id), await saldo(eva.id)], [0, 0]);
+    const mD = await movsDeLaAnulacion(vDani.id);
+    const mE = await movsDeLaAnulacion(vEva.id);
+    igual("el movimiento registra lo realmente descontado: 5", mD.map((m) => [m.direccion, m.tipo, m.puntos, m.nota]), [["DEBITO", "AJUSTE", 5, `Anulación de venta #${vDani.numero}`]]);
+    igual("anular_venta deja lo mismo", mE.map((m) => [m.direccion, m.tipo, m.puntos]), mD.map((m) => [m.direccion, m.tipo, m.puntos]));
+    const ptsDe = (f) => campos(f).filter((x) => /^Puntos /.test(x.label)).map((x) => [sinCliente(x.label), x.antes, x.despues]);
+    const fD = await filasBitacora(vDani.id);
+    const fE = await filasBitacora(vEva.id);
+    igual("UNA fila de Bitácora cada una", [fD.length, fE.length], [1, 1]);
+    igual("con el saldo y la diferencia sin descontar", ptsDe(fD[0]), [["Puntos de Dani", "5", "0"], ["Puntos sin descontar de Dani (ya usados)", null, "45"]]);
+    igual("igual por anular_venta", ptsDe(fE[0]), [["Puntos de Eva", "5", "0"], ["Puntos sin descontar de Eva (ya usados)", null, "45"]]);
+    const corr = await c.ventaCorreccion.findFirst({ where: { ventaId: vDani.id, tipo: "ANULACION" }, select: { impactoCaja: true } });
+    igual("y la corrección guarda lo descontado y lo que no", (corr.impactoCaja?.puntos ?? []).map((x) => [x.descontado, x.noDescontado, x.saldoDespues]), [[5, 45, 0]]);
   }
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -353,6 +381,55 @@ try {
     const b = await comoPantalla(uA, "POST", v2.id, { motivo: "sin verificar", version: v2.version });
     igual("se anula", [b.status, b.ok], [200, true]);
     ok("sin marca en la Bitácora", !campos((await filasBitacora(v2.id))[0]).some((x) => x.label === "Caja verificada por Tesorería"));
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("6 · dos correcciones seguidas, y anular después");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    const corregir = async (v, cl, unidades) => {
+      const { version } = await c.venta.findUnique({ where: { id: v.id }, select: { version: true } });
+      const r = await leer(await R.corregir.POST(
+        pedido(`${ORIGEN}/api/pos-ventas/venta/${v.id}/corregir`, caja.cookie, {
+          motivo: `llevó ${unidades}`, idempotencyKey: clave("corr"), version, clienteId: cl.id,
+          lineas: [{ productoBaseId: producto.baseId, cantidad: unidades, precio: 1000 }],
+          pagos: [{ medio: "EFECTIVO", monto: unidades * 1000 }],
+        }),
+        { params: Promise.resolve({ id: String(v.id) }) }
+      ));
+      requerir(`corrige a ${unidades} u.`, r.ok === true, `${r.status} ${r.error ?? ""} ${r.code ?? ""}`);
+    };
+    const vigentes = async (v, cl) => {
+      const movs = await c.clientePuntoMovimiento.findMany({ where: { ventaId: v.id, clienteId: cl.id, tipo: { not: "CANJE" } }, select: { direccion: true, puntos: true } });
+      return movs.reduce((s, m) => s + (m.direccion === "CREDITO" ? m.puntos : -m.puntos), 0);
+    };
+    // Fede (anula anular_venta) y Gabi (anula el botón): 10 u. → 8 → 6.
+    const vF = await vender(caja, { unidades: 10, clienteId: fede.id });
+    const vG = await vender(caja, { unidades: 10, clienteId: gabi.id });
+    igual("sumaron 100 cada uno", [await saldo(fede.id), await saldo(gabi.id)], [100, 100]);
+    await corregir(vF, fede, 8);
+    igual("primera corrección: 80", [await saldo(fede.id), await vigentes(vF, fede)], [80, 80]);
+    await corregir(vF, fede, 6);
+    // Antes la segunda ajustaba contra las 100 del alta: −40 y saldo 40.
+    igual("segunda corrección: 60, contra lo vigente y no contra el alta", [await saldo(fede.id), await vigentes(vF, fede)], [60, 60]);
+    const ajustes = await c.clientePuntoMovimiento.findMany({ where: { ventaId: vF.id, tipo: "AJUSTE" }, orderBy: { id: "asc" }, select: { direccion: true, puntos: true } });
+    igual("dos ajustes de −20", ajustes.map((m) => [m.direccion, m.puntos]), [["DEBITO", 20], ["DEBITO", 20]]);
+    // Subir también va contra lo vigente: 6 → 9 suma 30.
+    await corregir(vG, gabi, 8);
+    await corregir(vG, gabi, 6);
+    await corregir(vG, gabi, 9);
+    igual("Gabi: 100 → 80 → 60 → 90", [await saldo(gabi.id), await vigentes(vG, gabi)], [90, 90]);
+
+    const { p, g } = await previas(vF, "anular corregida");
+    igual("la vista previa descuenta lo vigente", (g.puntos?.renglones ?? []).map(sinCliente), ["Puntos de Fede: se le descuentan los 60 puntos que sumó con esta venta. Su saldo pasa de 60 a 0."]);
+    igual("anular_venta igual que el panel", p.datos?.alAnular, renglonesDelPanelDeAnular(g));
+    const r = await herramienta("anular_venta", uA, { localId: local.id, venta: vF.numero, motivo: "anular corregida", confirmacionId: p.datos.confirmacionId });
+    ok("anular_venta anula la corregida", !r.error && r.datos?.aplicado === true, r.texto);
+    const vGv = await c.venta.findUnique({ where: { id: vG.id }, select: { version: true } });
+    const b = await comoPantalla(uA, "POST", vG.id, { motivo: "anular corregida", version: vGv.version });
+    igual("el botón anula la otra", [b.status, b.ok], [200, true]);
+    igual("los dos quedan en 0 y la venta no deja puntos vigentes", [await saldo(fede.id), await vigentes(vF, fede), await saldo(gabi.id), await vigentes(vG, gabi)], [0, 0, 0, 0]);
+    igual("cada anulación, un débito por lo vigente", [(await movsDeLaAnulacion(vF.id)).at(-1)?.puntos, (await movsDeLaAnulacion(vG.id)).at(-1)?.puntos], [60, 90]);
   }
 } catch (e) {
   fallas.push(`[${seccionActual}] excepción: ${e.message}`);

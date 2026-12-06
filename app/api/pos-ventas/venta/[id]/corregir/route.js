@@ -29,7 +29,7 @@ import { enBetaCorreccionCompleta, COD_FLAG_OFF, MSG_FLAG_OFF } from "@/lib/pos-
 import { bloqueoCorreccion } from "@/lib/ventas-internas/integracionVenta";
 import {
   cargarVentaOriginal, estadoTurnoCorreccion, detallesParaMotor, resolverLineasCorregidas,
-  lockStockActual, aplicarDeltaStock, ajustarCuentaCorriente, ajustarPuntosCorreccion,
+  lockStockActual, aplicarDeltaStock, ajustarCuentaCorriente, ajustarPuntosCorreccion, puntosVigentesDeLaVenta,
   subtotalElegiblePuntos, cargarMapsProductos, enriquecerReconstruccion,
   mensajeBloqueoTurno,
 } from "@/lib/pos-ventas/correccionCompletaServer";
@@ -306,8 +306,8 @@ export async function POST(req, { params }) {
       if (puntosConfig) {
         const puntosPorPeso = puntosConfig.reglasJson?.puntosPorPeso || 0;
         const exclus = puntosConfig.exclusionesJson || {};
-        const acredOrig = await tx.clientePuntoMovimiento.findFirst({ where: { ventaId, tipo: "ACREDITACION", correccionId: 0 } });
-        const puntosOriginal = acredOrig ? Number(acredOrig.puntos) : 0;
+        // Contra lo VIGENTE (alta + correcciones anteriores), no contra el alta.
+        const puntosOriginal = await puntosVigentesDeLaVenta(tx, { ventaId, clienteId: venta.clienteId ?? null });
         const puntosNuevo = Math.floor(subtotalElegiblePuntos(lineasComerciales, infoMap, exclus) * puntosPorPeso);
         puntosMovs = await ajustarPuntosCorreccion(tx, { correccionId, grupoId, localId, ventaId, numero: venta.numero, userId: session.id, clienteAntes: venta.clienteId ?? null, clienteDespues, puntosOriginal, puntosNuevo });
       }
