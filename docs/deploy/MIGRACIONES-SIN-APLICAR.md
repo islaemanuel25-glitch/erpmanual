@@ -17,7 +17,24 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **123 migraciones**, la última
-`20261205180000_bitacora_operacion`. No falta ninguna.
+`20261205180000_bitacora_operacion`. Falta **una**, y va **ANTES de levantar
+la imagen nueva**: el código nuevo selecciona `anuladoEn` en cada lectura de
+pagos y de gastos, así que sin las columnas Finanzas, Sueldos, Compras,
+Tesorería y el MCP fallan.
+
+`20261206120000_anular_gastos_y_pagos` —de esquema y aditiva, tanda 9 del
+relevamiento de reversiones (2026-12-06)—: anular gastos y pagos sin borrarlos.
+Agrega `anuladoEn TIMESTAMP(3)`, `anuladoPorId INTEGER` y `motivoAnulacion TEXT`
+(nulas, sin default) a `Gasto`, `PagoGasto` y `PagoProveedor`, y además
+`movimientoAnulacionId INTEGER` (nula) a los dos pagos, con su índice único y
+su clave foránea a `CajaMovimiento` (ON DELETE SET NULL): el ingreso que
+compensa el retiro de un pago anulado. Tres CHECK (`Gasto_anulacion_completa`,
+`PagoGasto_anulacion_completa`, `PagoProveedor_anulacion_completa`) que solo
+miran las columnas nuevas: las tres van juntas, y el movimiento solo existe en
+un pago anulado. No toca ninguna fila existente —en todas valen null y los
+CHECK se cumplen—. `node scripts/clasificar-migraciones.mjs --dir` sobre ella:
+"aditiva", sin coincidencias. Aplicada en `erpazul_al` de la sesión de nube con
+`prisma migrate dev`; en producción **no**.
 
 ---
 

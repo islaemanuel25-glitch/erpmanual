@@ -3440,6 +3440,10 @@ model CajaMovimiento {
   /// Qué pago lo tiene, de los dos tipos. Es lo que impide que sea de un
   /// `PagoProveedor` y de un `PagoGasto` a la vez: ver `CajaMovimientoDePago`.
   dePago CajaMovimientoDePago?
+  /// Inversos 1:1 del INGRESO que compensa el retiro de un pago anulado
+  /// (`movimientoAnulacionId` de cada pago, con UNIQUE). Tanda 9, 2026-12-06.
+  anulacionDePagoProveedor PagoProveedor? @relation("anulacion_pago_proveedor")
+  anulacionDePagoGasto     PagoGasto?     @relation("anulacion_pago_gasto")
   /// Las verificaciones de Tesorería que cubrieron esta entrega (a lo sumo una vigente).
   verificacionesEntrega VerificacionEfectivoEntrega[]
 
@@ -3870,12 +3874,28 @@ model PagoProveedor {
   idempotencyKey   String
   createdAt        DateTime           @default(now())
 
+  // ── ANULACIÓN (tanda 9, 2026-12-06) ──────────────────────────────────────
+  //
+  // Un pago no se borra: se MARCA. Mismo patrón que `Venta.anuladaEn`: el estado
+  // sale de `anuladoEn` y de ninguna otra columna. Los tres van juntos (CHECK en
+  // la migración 20261206120000_anular_gastos_y_pagos). Un pago anulado deja de
+  // contar en el saldo de su cuenta: toda lectura de pagos pregunta
+  // `anuladoEn: null` (candado `lib/finanzas/pagosAnuladosNoCuentan.test.mjs`).
+  //
+  // `movimientoAnulacionId` es el INGRESO que compensa el retiro, en el turno
+  // donde pasó el pago; solo existe si el pago salió de una caja.
+  anuladoEn             DateTime?
+  anuladoPorId          Int?
+  motivoAnulacion       String?
+  movimientoAnulacionId Int?      @unique
+
   cuenta         CuentaPorPagarProveedor @relation(fields: [cuentaId], references: [id])
   localOrigen    Local                   @relation("pago_origen", fields: [localOrigenId], references: [id])
   usuario        Usuario                 @relation("pago_registrado_por", fields: [usuarioId], references: [id])
   turno          Turno?                  @relation(fields: [turnoId], references: [id])
   cajaMovimiento CajaMovimiento?         @relation(fields: [cajaMovimientoId], references: [id])
   movimientoExclusivo CajaMovimientoDePago?
+  movimientoAnulacion CajaMovimiento?    @relation("anulacion_pago_proveedor", fields: [movimientoAnulacionId], references: [id])
 
   /// Por cuenta, como `ArqueoCaja` la tiene por turno: la clave identifica un
   /// intento sobre ESTA deuda. Reemplaza al índice simple de `cuentaId`, que
@@ -3993,6 +4013,12 @@ model Gasto {
   idempotencyKey    String
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
+  /// ANULACIÓN (tanda 9, 2026-12-06): el gasto no se borra, se marca. El estado
+  /// sale de `anuladoEn` y de nada más; los tres van juntos (CHECK). Anular un
+  /// gasto anula también sus pagos. Un gasto anulado no debe nada ni suma.
+  anuladoEn         DateTime?
+  anuladoPorId      Int?
+  motivoAnulacion   String?
 
   local     Local          @relation("gasto_del_local", fields: [localId], references: [id])
   categoria CategoriaGasto @relation(fields: [categoriaId], references: [id])
@@ -4037,6 +4063,11 @@ model PagoGasto {
   /// repetido devuelve el pago ya registrado, con su RETIRO si era efectivo.
   idempotencyKey   String
   createdAt        DateTime       @default(now())
+  /// ANULACIÓN: la de `PagoProveedor`, igual (tanda 9, 2026-12-06).
+  anuladoEn             DateTime?
+  anuladoPorId          Int?
+  motivoAnulacion       String?
+  movimientoAnulacionId Int?      @unique
 
   gasto          Gasto           @relation(fields: [gastoId], references: [id])
   localOrigen    Local           @relation("pago_gasto_origen", fields: [localOrigenId], references: [id])
@@ -4044,6 +4075,7 @@ model PagoGasto {
   turno          Turno?          @relation(fields: [turnoId], references: [id])
   cajaMovimiento CajaMovimiento? @relation(fields: [cajaMovimientoId], references: [id])
   movimientoExclusivo CajaMovimientoDePago?
+  movimientoAnulacion CajaMovimiento? @relation("anulacion_pago_gasto", fields: [movimientoAnulacionId], references: [id])
 
   @@unique([gastoId, idempotencyKey])
   @@index([localOrigenId])
