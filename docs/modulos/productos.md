@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-05 17:14
+**Última actualización:** 2026-12-06 16:17
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-06: feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
 - 2026-12-05: feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
 - 2026-12-04: refactor: se borran el hook y la tabla de previsualización de precios que nadie usaba
 - 2026-12-04: fix: en un local, la actualización masiva parte del precio de ese local (SIN VERIFICAR contra Postgres)

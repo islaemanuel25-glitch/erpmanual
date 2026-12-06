@@ -1,6 +1,6 @@
 # Modulo: Bitácora de auditoría
 
-**Última actualización:** 2026-12-06 02:53
+**Última actualización:** 2026-12-06 16:17
 
 ## Ubicacion
 - UI: `app/modulos/auditoria/page.jsx`
@@ -38,6 +38,8 @@ paralelo a las islas existentes (AuditoriaStock, PrecioUpdate), que no reemplaza
 - `lib/authorize.js` (`requirePerm`)
 
 ## Cambios recientes
+- 2026-12-06: test: dos candados reescritos por la historia del precio de venta
+- 2026-12-06: feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
 - 2026-12-06: test: declarar la migración 124 y la anulación de pagos en los censos
 - 2026-12-05: feat: el motivo que da el chat queda en la fila de la Bitácora de la ruta
 - 2026-12-05: fix: la Bitácora ya no repite una escritura que falló: el choque de clave llega a la ruta

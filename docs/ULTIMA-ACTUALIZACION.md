@@ -1,15 +1,23 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-06 13:23
+**Fecha:** 2026-12-06 16:17
 
 ## Módulos modificados recientemente
 
-### transferencias
-- test: declarar la migración 124 y la anulación de pagos en los censos
+### auditoria
+- test: dos candados reescritos por la historia del precio de venta, feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP), test: declarar la migración 124 y la anulación de pagos en los censos
+- Archivos: 3 modificados (3 total)
+
+### productos
+- feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
+- Archivos: 2 nuevos, 2 modificados (4 total)
+
+### proveedores
+- feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
 - Archivos: 1 modificados (1 total)
 
-### auditoria
-- test: declarar la migración 124 y la anulación de pagos en los censos
+### transferencias
+- feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP), test: declarar la migración 124 y la anulación de pagos en los censos
 - Archivos: 1 modificados (1 total)
 
 ### pos-ventas
@@ -17,6 +25,9 @@
 - Archivos: 6 modificados (6 total)
 
 
+## Archivos nuevos desde última sincronización
+- app/api/productos/historial-precios/route.js
+- app/api/productos/precios/deshacer/route.js
 
 ## Acción recomendada
 ✅ Subir archivos nuevos al Proyecto Claude en claude.ai
