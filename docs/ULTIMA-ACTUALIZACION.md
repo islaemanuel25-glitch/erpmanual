@@ -1,11 +1,11 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-06 21:03
+**Fecha:** 2026-12-06 21:57
 
 ## Módulos modificados recientemente
 
 ### transferencias
-- feat: sesión de prueba en el MCP (iniciar, consultar y cerrar_prueba_erp), feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP), test: declarar la migración 124 y la anulación de pagos en los censos
+- feat: revertir_prueba_erp, revertir una sesión de prueba del MCP con las anulaciones de cada módulo, feat: sesión de prueba en el MCP (iniciar, consultar y cerrar_prueba_erp), feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
 - Archivos: 1 modificados (1 total)
 
 ### auditoria
