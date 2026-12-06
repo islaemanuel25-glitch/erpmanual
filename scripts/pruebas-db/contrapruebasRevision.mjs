@@ -14,20 +14,22 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
+import { aplicarMigraciones } from "./lib/libroEnElTiempo.mjs";
 
 const ORIGEN = process.cwd();
+const execFileAsync = promisify(execFile);
 
 // ── LAS DEFENSAS QUE VIVEN EN UNA MIGRACIÓN ─────────────────────────────────
 //
 // Romper un .js en la copia alcanza porque la suite lo importa de la copia. Una
 // migración no: la base de la prueba ya la tiene aplicada, y editar el archivo
-// no la cambia. Para esos casos (`migracion`) la suite corre contra una base
-// AISLADA: una copia de la de la prueba (CREATE DATABASE … TEMPLATE), donde se
-// deshacen los objetos de esa migración y se vuelve a correr el archivo YA
-// ROTO. Así lo que se prueba es el texto de la migración, el mismo que va a
-// producción, y la base de la prueba no se toca. La aislada se tira al final.
+// no la cambia. Para esos casos (`migracion`), en la base propia del caso (ver
+// `baseDelCaso`, más abajo) se deshacen los objetos de esa migración y se
+// vuelve a correr el archivo YA ROTO. Así lo que se prueba es el texto de la
+// migración, el mismo que va a producción. La base del caso se tira al final.
 //
 // El SQL se aplica con psql y los datos de conexión por variables PG*: la URL
 // lleva la contraseña y un error de execFileSync imprime los argumentos.
@@ -73,38 +75,74 @@ const entornoPg = (url) => ({
   PGDATABASE: url.pathname.slice(1),
 });
 const psql = (url, args) =>
-  execFileSync("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", ...args], { env: entornoPg(url), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  execFileAsync("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", ...args], { env: entornoPg(url), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 
-/** Crea la base aislada con la migración rota aplicada. Devuelve su URL y cómo tirarla. */
-async function baseAislada(c, archivoRoto) {
-  const origen = new URL(process.env.DATABASE_URL);
-  const base = origen.pathname.slice(1);
-  const nombre = `${base}_contra_${String(c.n).toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
-  const mantenimiento = new URL(origen);
-  mantenimiento.pathname = "/postgres";
-  // ESCRITURA: la fábrica exige servidor local y NODE_ENV distinto de production.
-  const admin = await crearClientePrisma({ nivel: ESCRITURA, url: mantenimiento.toString() });
+// ── CADA CASO CORRE EN SU PROPIA BASE, Y POR ESO PUEDEN IR EN PARALELO ─────
+//
+// Hasta el 2026-12-06 los casos corrían de a uno contra la base de la prueba
+// (y los de migración contra una aislada). Son 125, cada uno con una suite
+// entera: pasaba los diez minutos y colgaba `npm run test:db`. De a uno no era
+// una decisión, era una consecuencia de compartir la base: dos suites
+// encimadas sobre los mismos datos se estorban.
+//
+// Ahora, al arrancar, se arma UNA plantilla desde cero con las migraciones del
+// repo —lo mismo que hace CI con `migrate deploy` antes de las suites— y cada
+// caso recibe una base propia copiada de ella (CREATE DATABASE … TEMPLATE, que
+// copia archivos); la de migración, además, con su migración deshecha y vuelta
+// a aplicar rota. Ningún caso ve los datos de otro, así que corren varios a la
+// vez. La base de la prueba (la de DATABASE_URL) no se toca ni se lee, y al
+// terminar se tiran la plantilla y todas las del caso.
+//
+// Desde cero y no copiando la base de la prueba, por dos motivos medidos: esa
+// base junta los restos de todas las corridas (114 MB en diciembre, contra
+// unos pocos de una recién migrada) y copiarla 125 veces era la mitad del
+// tiempo; y Postgres no deja copiar una base con sesiones abiertas, así que
+// ninguna otra prueba podía estar usándola mientras tanto.
+const ORIGEN_URL = new URL(process.env.DATABASE_URL);
+const BASE_ORIGEN = ORIGEN_URL.pathname.slice(1);
+const PLANTILLA = `${BASE_ORIGEN}_contra_plantilla`;
+const urlDeBase = (nombre) => {
+  const u = new URL(ORIGEN_URL);
+  u.pathname = `/${nombre}`;
+  return u;
+};
+let admin = null;
+
+/**
+ * Las copias de una misma plantilla se hacen de a una: Postgres rechaza copiar
+ * una base que otra sesión está copiando a la vez. Tarda poco y no vale la
+ * pena pelearlo.
+ */
+let colaDeCopias = Promise.resolve();
+const enCola = (fn) => {
+  const r = colaDeCopias.then(fn);
+  colaDeCopias = r.catch(() => {});
+  return r;
+};
+
+/** Crea la base del caso (con la migración rota si la hay). Devuelve su URL y cómo tirarla. */
+async function baseDelCaso(c, archivoRoto) {
+  const nombre = `${BASE_ORIGEN}_contra_${String(c.n).toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
   const tirar = () => admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${nombre}" WITH (FORCE)`);
-  const tirarYSoltar = async () => {
-    await tirar();
-    await admin.$disconnect();
-  };
-  const url = new URL(origen);
-  url.pathname = `/${nombre}`;
+  const url = urlDeBase(nombre);
   try {
-    await tirar();
-    await admin.$executeRawUnsafe(`CREATE DATABASE "${nombre}" TEMPLATE "${base}"`);
-    psql(url, ["-c", c.migracion.deshacer]);
-    psql(url, ["-f", archivoRoto]);
-    // Las migraciones POSTERIORES que tocan lo mismo se reaplican, sanas,
-    // encima de la rota: la suite corre con el código de hoy y necesita el
-    // esquema de hoy. `deshacer` ya las quitó antes.
-    for (const posterior of c.migracion.despues ?? []) psql(url, ["-f", path.join(ORIGEN, posterior)]);
+    await enCola(async () => {
+      await tirar();
+      await admin.$executeRawUnsafe(`CREATE DATABASE "${nombre}" TEMPLATE "${PLANTILLA}"`);
+    });
+    if (c.migracion) {
+      await psql(url, ["-c", c.migracion.deshacer]);
+      await psql(url, ["-f", archivoRoto]);
+      // Las migraciones POSTERIORES que tocan lo mismo se reaplican, sanas,
+      // encima de la rota: la suite corre con el código de hoy y necesita el
+      // esquema de hoy. `deshacer` ya las quitó antes.
+      for (const posterior of c.migracion.despues ?? []) await psql(url, ["-f", path.join(ORIGEN, posterior)]);
+    }
   } catch (e) {
-    await tirarYSoltar().catch(() => {});
+    await tirar().catch(() => {});
     throw e;
   }
-  return { url: url.toString(), tirar: tirarYSoltar };
+  return { url: url.toString(), tirar };
 }
 
 const CASOS = [
@@ -122,12 +160,18 @@ const CASOS = [
     // Eso no era un candado flojo: es que las dos mitades se tapan entre sí, y
     // cualquiera de las dos sostiene el dato. Para volver al defecto de verdad
     // —"desmarcar usa el fallback de lo enviado"— hay que sacar las dos.
+    //
+    // Lo persistido ya no se arma a mano en la ruta: sale de
+    // `detalleParaValidar(d, …)` (lib/transferencias/recepcionServidor.js), que
+    // comparten las tres rutas de recepción. La segunda mitad se rompe SOLO en
+    // esta ruta, pisando en su `extra` lo que el helper trajo de la base —que es
+    // exactamente lo que hacía el objeto armado a mano antes del arreglo—, y no
+    // en el helper, que rompería también guardar y confirmar.
     inyecciones: [
       { de: "      if (!revisado) {", a: "      if (false) {" },
-      { de: "          recibido: d.recibido,", a: "          recibido: undefined," },
       {
-        de: "          recibidoUnidadesSueltas: d.recibidoUnidadesSueltas,",
-        a: "          recibidoUnidadesSueltas: undefined,",
+        de: `            motivoPrincipal: trae("motivoPrincipal") ? body.motivoPrincipal : d.motivoPrincipal,`,
+        a: `            recibido: undefined,\n            recibidoUnidadesSueltas: undefined,\n            motivoPrincipal: trae("motivoPrincipal") ? body.motivoPrincipal : d.motivoPrincipal,`,
       },
     ],
     // Lo que tiene que gritar: el conteo de 5 bultos y 5 sueltas volviendo a
@@ -284,12 +328,18 @@ const CASOS = [
     suite: "scripts/pruebas-db/frenoDeCosto.mjs",
     minimo: 20,
     inyecciones: [
+      // Lo que la hoja dejó guardado se lee hoy renglón por renglón del papel
+      // (`costoMaestroDeLaLectura` con `aceptadoEnElPapel`). Ignorarlo es
+      // contestarle "no aceptado" a toda fila.
       {
-        de: "const aceptada = costosAceptados.has(det.id) || aceptadoEnElPapel(det.id, costoFinal, base);",
-        a: "const aceptada = costosAceptados.has(det.id);",
+        de: "aceptado: (precio) => aceptadoEnElPapel(det.id, precio, base),",
+        a: "aceptado: () => false,",
       },
     ],
-    esperadas: ["C: cierra", "C: el costo maestro queda en 1150"],
+    // "C: cierra" ya no distingue: desde el 2026-11-27 un costo sin aceptar no
+    // frena el cierre, solo no se escribe (`decidirEscrituraDeCosto`,
+    // lib/compras-proveedor/fronteraCosto.js). El defecto se ve en el costo.
+    esperadas: ["C: el costo maestro queda en 1150"],
   },
   {
     n: "FC-3",
@@ -311,7 +361,7 @@ const CASOS = [
     archivo: "app/api/compras-proveedor/recibir/[id]/route.js",
     suite: "scripts/pruebas-db/frenoDeCosto.mjs",
     minimo: 20,
-    inyecciones: [{ de: "base, costoActual: base?.precio_costo ?? null })", a: "base, costoActual: null })" }],
+    inyecciones: [{ de: "costoActual: base?.precio_costo ?? null,", a: "costoActual: null," }],
     // Sin el costo actual, la línea UNIDAD se multiplica por 30 y el freno la
     // para como error de escala: el cierre legítimo deja de cerrar.
     esperadas: ["F costo del bulto en línea UNIDAD: cierra"],
@@ -328,7 +378,9 @@ const CASOS = [
         a: "(f) => f?.sinPapel === true",
       },
     ],
-    esperadas: ["L1: la pantalla excluye ESA línea del costo", "L1: cierra"],
+    // "L1: cierra" ya no distingue: sin la exclusión la línea queda sin
+    // aceptar, y desde el 2026-11-27 eso no frena el cierre (ver FC-2).
+    esperadas: ["L1: la pantalla excluye ESA línea del costo", "L4: se excluye A y solo A"],
   },
   {
     n: "FC-6",
@@ -337,7 +389,10 @@ const CASOS = [
     suite: "scripts/pruebas-db/frenoDeCosto.mjs",
     minimo: 20,
     inyecciones: [{ de: "decisionVigente(f)?.decision", a: "f?.decisionPrecio?.decision" }],
-    esperadas: ["L3: con otros números no está vigente y no se excluye", "L3: frena con 409"],
+    // "L3: frena con 409" ya no distingue: medido el 2026-12-06, con este
+    // destrozo puesto el 409 de L3 sale igual. El defecto —excluir con una
+    // decisión que no es de estos números— se ve en la exclusión.
+    esperadas: ["L3: con otros números no está vigente y no se excluye", "M-E: no se excluye"],
   },
   {
     n: "FC-7",
@@ -354,7 +409,7 @@ const CASOS = [
     archivo: "app/api/compras-proveedor/comprobantes/aceptar-precio/route.js",
     suite: "scripts/pruebas-db/frenoDeCosto.mjs",
     minimo: 20,
-    inyecciones: [{ de: "precioAEscribir) || catalogoMovido) {", a: "precioAEscribir)) {" }],
+    inyecciones: [{ de: "precioEnLaLinea) || catalogoMovido) {", a: "precioEnLaLinea)) {" }],
     esperadas: ["M-C: la hoja ya no vuelve a preguntar"],
   },
   {
@@ -383,7 +438,10 @@ const CASOS = [
         a: "        mismoPrecio(d.precioFacturado, costo)",
       },
     ],
-    esperadas: ["N2 aceptación vieja: frena con 409", "N2: el catálogo sigue en 1.500"],
+    // El 409 y "el catálogo sigue en 1.500" ya no distinguen: con la aceptación
+    // vieja el cierre no frena (2026-11-27, ver FC-2). Lo que se ve es que
+    // escribe el costo maestro, que es el defecto.
+    esperadas: ["N2 aceptación vieja: el costo maestro NO se toca (1500)", "N7 ACEPTA histórica: el costo maestro NO se toca (800)"],
   },
   {
     n: "FC-11",
@@ -420,7 +478,9 @@ const CASOS = [
         a: "    update: {\n      decision,\n      precioFacturado,\n      precioPropio,\n",
       },
     ],
-    esperadas: ["N3: la decisión nueva guarda 1.500", "N3: cierra"],
+    // "N3: cierra" ya no distingue (la decisión vencida no frena desde el
+    // 2026-11-27, ver FC-2): la falta de salida se ve en que vuelve a preguntar.
+    esperadas: ["N3: la decisión nueva guarda 1.500", "N3: ya no pregunta"],
   },
   // ── LOS CANDADOS DEL CICLO DE CIERRE DE CAJA ────────────────────────────
   //
@@ -967,7 +1027,7 @@ const CASOS = [
   // ── LA VERIFICACIÓN DE EFECTIVO: LAS DEFENSAS ESTÁN EN LA MIGRACIÓN ─────
   //
   // Se rompe el TEXTO de la migración y se corre la suite contra una base
-  // aislada donde se aplicó así (ver `baseAislada`). El montaje solo —cajas,
+  // propia donde se aplicó así (ver `baseDelCaso`). El montaje solo —cajas,
   // ventas, retiros y cierres por las rutas— ya son ~40 afirmaciones.
   {
     n: "TV-1",
@@ -1446,9 +1506,11 @@ const CASOS = [
     archivo: "app/api/finanzas/tesoreria/route.js",
     suite: "scripts/pruebas-db/tesoreriaApi.mjs",
     minimo: 30,
+    // El rango se lee hoy de una vez con `leerPeriodoDelPedido`; el defecto es
+    // que la ruta siga de largo con lo que haya cuando la lectura dio error.
     inyecciones: [{
-      de: "if (leido.error) return NextResponse.json({ ok: false, error: leido.error }, { status: 400 });\n      rangoFijo = leido.rango;",
-      a: "rangoFijo = leido.rango ?? null;",
+      de: "if (periodo.error) return NextResponse.json({ ok: false, error: periodo.error }, { status: 400 });",
+      a: "// (contraprueba: el error de la lectura se ignora)",
     }],
     esperadas: ["desde inválido: 400 con mensaje, sin lectura", "desde después de hasta: 400 con mensaje, sin lectura"],
   },
@@ -1643,7 +1705,10 @@ const CASOS = [
   {
     n: "SU-6",
     defecto: "un pago desde la caja se cuenta como desde Finanzas",
-    archivo: "lib/finanzas/sueldos.js",
+    // Sueldos no decide el origen de un pago: reusa `origenDelPago` de Gastos
+    // (lib/finanzas/sueldos.js lo importa y lo reexporta). El destrozo va
+    // donde vive la decisión; en sueldos.js ya no hay nada que romper.
+    archivo: "lib/finanzas/gastos.js",
     suite: "scripts/pruebas-db/sueldos.mjs",
     minimo: 40,
     inyecciones: [{ de: "if (turnoId) return { desdeLaCaja: true,", a: "if (false) return { desdeLaCaja: true," }],
@@ -1671,10 +1736,12 @@ const CASOS = [
 // Sin argumento corren todos. Con un prefijo —`SI-`— solo los casos cuyo número
 // empieza así: es lo que usa el CI, que no tiene por qué pagar los minutos de
 // la suite de transferencias para probar la de compras.
-const PREFIJO = process.argv[2] || "";
-const ELEGIDOS = CASOS.filter((c) => String(c.n).startsWith(PREFIJO));
+// Se aceptan varios prefijos a la vez (`FC- TC-1`): un caso entra si empieza
+// con cualquiera.
+const PREFIJOS = process.argv.slice(2).length ? process.argv.slice(2) : [""];
+const ELEGIDOS = CASOS.filter((c) => PREFIJOS.some((p) => String(c.n).startsWith(p)));
 if (ELEGIDOS.length === 0) {
-  console.log(`✗ ningún caso empieza con «${PREFIJO}»: no se probó nada`);
+  console.log(`✗ ningún caso empieza con «${PREFIJOS.join("», «")}»: no se probó nada`);
   process.exit(1);
 }
 
@@ -1683,12 +1750,14 @@ if (ELEGIDOS.length === 0) {
 // además tarda. Enlazado, la resolución sube desde la copia, encuentra el enlace
 // y entra al mismo árbol de siempre. Nada de lo que se rompe a propósito vive
 // ahí adentro.
-const copiar = () => {
+//
+// Es copia de verdad y no enlace duro: hay suites que escriben archivos del
+// árbol (la de sueldos regenera su fixture), y con un enlace duro esa escritura
+// caería en el repo.
+const copiar = async () => {
   const destino = fs.mkdtempSync(path.join(os.tmpdir(), "contra-db-"));
-  for (const entrada of fs.readdirSync(ORIGEN)) {
-    if (entrada === "node_modules" || entrada === ".git") continue;
-    execFileSync("cp", ["-a", path.join(ORIGEN, entrada), destino]);
-  }
+  const entradas = fs.readdirSync(ORIGEN).filter((e) => e !== "node_modules" && e !== ".git");
+  await execFileAsync("cp", ["-a", ...entradas.map((e) => path.join(ORIGEN, e)), destino]);
   fs.symlinkSync(path.join(ORIGEN, "node_modules"), path.join(destino, "node_modules"));
   return destino;
 };
@@ -1709,93 +1778,169 @@ const entornoHijo = () => {
   return env;
 };
 
-let fallas = 0;
-for (const c of ELEGIDOS) {
-  const raiz = copiar();
-  const archivo = path.join(raiz, c.archivo);
+// La salida de una suite que se cae puede traer la URL de la base (un error de
+// psql imprime sus argumentos). Antes de mostrar nada, la contraseña se tapa.
+const CLAVE = decodeURIComponent(ORIGEN_URL.password || "");
+const sinSecreto = (t) => {
+  let r = String(t).replace(/(postgres(?:ql)?:\/\/[^:\s/]+:)[^@\s]+@/g, "$1***@");
+  if (CLAVE) r = r.split(CLAVE).join("***");
+  return r;
+};
 
-  // Cada inyección tiene que aplicar, y una sola vez. Un ancla que no engancha
-  // deja el archivo sano y la suite verde, y eso se lee como "el candado no
-  // sirve" cuando lo que no sirvió fue el destrozo.
-  //
-  // `masArchivos` es para el defecto que está defendido en más de una capa:
-  // romper una sola no lo produce, y la contraprueba diría "verde" sobre una
-  // afirmación que sí mira. Se rompen todas las que lo frenan, y recién ahí
-  // se exige el rojo.
-  let ancladas = true;
-  const rotos = [];
-  for (const parte of [{ archivo: c.archivo, inyecciones: c.inyecciones }, ...(c.masArchivos || [])]) {
-    const ruta = path.join(raiz, parte.archivo);
+// ── LAS ANCLAS SE MIRAN TODAS ANTES DE CORRER NADA ─────────────────────────
+//
+// Cada inyección tiene que aplicar, y una sola vez. Un ancla que no engancha
+// deja el archivo sano y la suite verde, y eso se lee como "el candado no
+// sirve" cuando lo que no sirvió fue el destrozo. Se comprueban todas contra
+// el árbol de una vez, al principio: un código que cambió y dejó una
+// contraprueba apuntando a nada se ve entero en el primer segundo, y no
+// desparramado a lo largo de la corrida.
+//
+// `masArchivos` es para el defecto que está defendido en más de una capa:
+// romper una sola no lo produce, y la contraprueba diría "verde" sobre una
+// afirmación que sí mira. Se rompen todas las que lo frenan, y recién ahí
+// se exige el rojo.
+const partesDe = (c) => [{ archivo: c.archivo, inyecciones: c.inyecciones }, ...(c.masArchivos || [])];
+function anclasQueNoAplican(c) {
+  const problemas = [];
+  for (const parte of partesDe(c)) {
+    const ruta = path.join(ORIGEN, parte.archivo);
+    if (!fs.existsSync(ruta)) {
+      problemas.push(`${parte.archivo} no existe`);
+      continue;
+    }
     let texto = fs.readFileSync(ruta, "utf8");
     for (const iny of parte.inyecciones) {
       const apariciones = texto.split(iny.de).length - 1;
       if (apariciones !== 1) {
-        console.log(`✗ ${c.n}  una inyección no aplica en ${parte.archivo} (${apariciones} coincidencias de «${iny.de.trim()}»)`);
-        ancladas = false;
+        problemas.push(`${parte.archivo}: ${apariciones} coincidencias de «${iny.de.trim()}»`);
         break;
       }
       texto = texto.replace(iny.de, iny.a);
     }
-    if (!ancladas) break;
-    rotos.push({ ruta, texto });
   }
-  if (!ancladas) {
-    fallas++;
-    fs.rmSync(raiz, { recursive: true, force: true });
-    continue;
-  }
-  for (const r of rotos) fs.writeFileSync(r.ruta, r.texto);
-
-  let aislada = null;
-  if (c.migracion) {
-    try {
-      aislada = await baseAislada(c, archivo);
-    } catch (e) {
-      // Una migración rota que ni siquiera aplica no prueba nada de la suite.
-      console.log(`✗ ${c.n}  la migración rota no se pudo aplicar en la base aislada: ${`${e.stderr || ""}${e.message}`.split("\n")[0]}`);
-      fallas++;
-      fs.rmSync(raiz, { recursive: true, force: true });
-      continue;
-    }
-  }
-
-  let salida = "";
-  try {
-    salida = execFileSync(
-      "node",
-      ["--import", "./scripts/alias-loader.mjs", c.suite || "scripts/pruebas-db/recepcionTransferencias.mjs"],
-      { cwd: raiz, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...entornoHijo(), ...(aislada ? { DATABASE_URL: aislada.url } : {}) } }
-    );
-  } catch (e) {
-    salida = `${e.stdout || ""}${e.stderr || ""}`;
-  } finally {
-    if (aislada) await aislada.tirar().catch((e) => console.log(`  (no se pudo tirar la base aislada: ${e.message})`));
-  }
-
-  // Que la suite haya CORRIDO: si abortó al montar, el rojo no prueba nada.
-  const corrio = /Afirmaciones que pasaron: (\d+)/.exec(salida);
-  const pasadas = corrio ? Number(corrio[1]) : 0;
-  // El piso es de cada suite: la de compras tiene menos afirmaciones que la de
-  // transferencias, y un piso de 100 la daría siempre por no corrida.
-  if (pasadas < (c.minimo ?? 100)) {
-    console.log(`✗ ${c.n}  la suite no llegó a correr (${pasadas} afirmaciones): el rojo no vale`);
-    console.log(salida.split("\n").slice(0, 12).map((l) => `     | ${l}`).join("\n"));
-    fallas++;
-    fs.rmSync(raiz, { recursive: true, force: true });
-    continue;
-  }
-
-  const faltantes = c.esperadas.filter((t) => !salida.includes(`✗ [`) || !salida.includes(t + " —"));
-  if (faltantes.length === 0) {
-    console.log(`✓ ${c.n}  ${c.defecto} → ROJO en: ${c.esperadas.join(" · ")}`);
-  } else {
-    console.log(`✗ ${c.n}  ${c.defecto} → NO se pusieron rojas: ${faltantes.join(" · ")}`);
-    fallas++;
-  }
-  fs.rmSync(raiz, { recursive: true, force: true });
+  return problemas;
 }
 
+let fallas = 0;
+const sueltas = [];
+for (const c of ELEGIDOS) {
+  const problemas = anclasQueNoAplican(c);
+  if (problemas.length > 0) {
+    for (const p of problemas) console.log(`✗ ${c.n}  una inyección no aplica en ${p}`);
+    fallas++;
+  } else sueltas.push(c);
+}
+
+// Las suites que arman bases con NOMBRE FIJO (no derivado de su DATABASE_URL)
+// chocan consigo mismas si corren dos a la vez. Sus casos van de a uno entre
+// sí; con los demás, en paralelo.
+const SUITES_DE_A_UNA = new Set(["scripts/pruebas-db/empleados.mjs", "scripts/pruebas-db/operadoresPorLocal.mjs"]);
+const candados = new Map();
+const conCandado = (clave, fn) => {
+  if (!clave) return fn();
+  const previo = candados.get(clave) || Promise.resolve();
+  const r = previo.then(fn);
+  candados.set(clave, r.catch(() => {}));
+  return r;
+};
+
+async function correrCaso(c) {
+  const lineas = [];
+  const log = (t) => lineas.push(t);
+  const raiz = await copiar();
+  let base = null;
+  try {
+    for (const parte of partesDe(c)) {
+      const ruta = path.join(raiz, parte.archivo);
+      let texto = fs.readFileSync(ruta, "utf8");
+      for (const iny of parte.inyecciones) texto = texto.replace(iny.de, iny.a);
+      fs.writeFileSync(ruta, texto);
+    }
+
+    try {
+      base = await baseDelCaso(c, path.join(raiz, c.archivo));
+    } catch (e) {
+      // Una migración rota que ni siquiera aplica no prueba nada de la suite.
+      log(`✗ ${c.n}  no se pudo armar la base del caso: ${sinSecreto(`${e.stderr || ""}${e.message}`).split("\n")[0]}`);
+      return { ok: false, lineas };
+    }
+
+    const suite = c.suite || "scripts/pruebas-db/recepcionTransferencias.mjs";
+    let salida = "";
+    try {
+      const r = await execFileAsync("node", ["--import", "./scripts/alias-loader.mjs", suite], {
+        cwd: raiz,
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+        env: { ...entornoHijo(), DATABASE_URL: base.url },
+      });
+      salida = `${r.stdout}${r.stderr}`;
+    } catch (e) {
+      salida = `${e.stdout || ""}${e.stderr || ""}`;
+    }
+
+    // Que la suite haya CORRIDO: si abortó al montar, el rojo no prueba nada.
+    const corrio = /Afirmaciones que pasaron: (\d+)/.exec(salida);
+    const pasadas = corrio ? Number(corrio[1]) : 0;
+    // El piso es de cada suite: la de compras tiene menos afirmaciones que la de
+    // transferencias, y un piso de 100 la daría siempre por no corrida.
+    if (pasadas < (c.minimo ?? 100)) {
+      log(`✗ ${c.n}  la suite no llegó a correr (${pasadas} afirmaciones): el rojo no vale`);
+      log(sinSecreto(salida).split("\n").slice(0, 12).map((l) => `     | ${l}`).join("\n"));
+      return { ok: false, lineas };
+    }
+
+    const faltantes = c.esperadas.filter((t) => !salida.includes(`✗ [`) || !salida.includes(t + " —"));
+    if (faltantes.length === 0) {
+      log(`✓ ${c.n}  ${c.defecto} → ROJO en: ${c.esperadas.join(" · ")}`);
+      return { ok: true, lineas };
+    }
+    log(`✗ ${c.n}  ${c.defecto} → NO se pusieron rojas: ${faltantes.join(" · ")}`);
+    // Lo que SÍ se puso rojo dice si el destrozo pegó en otro lado o en nada.
+    const rojas = sinSecreto(salida).split("\n").filter((l) => l.includes("✗")).slice(0, 8);
+    log(rojas.length ? rojas.map((l) => `     | ${l.trim()}`).join("\n") : "     | (la suite quedó entera en verde)");
+    return { ok: false, lineas };
+  } finally {
+    if (base) await base.tirar().catch((e) => log(`  (no se pudo tirar la base del caso: ${e.message})`));
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
+}
+
+// Cuántos a la vez: uno por núcleo. Cada caso pasa la mayor parte del tiempo
+// esperando a Postgres, pero Postgres corre en la misma máquina, así que más
+// hilos que núcleos solo se pisan. Se puede pisar con CONTRAPRUEBAS_EN_PARALELO.
+const EN_PARALELO = Math.max(1, Number(process.env.CONTRAPRUEBAS_EN_PARALELO) || os.availableParallelism());
+const inicio = Date.now();
+if (sueltas.length > 0) {
+  // ESCRITURA: la fábrica exige servidor local y NODE_ENV distinto de production.
+  admin = await crearClientePrisma({ nivel: ESCRITURA, url: urlDeBase("postgres").toString() });
+  try {
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${PLANTILLA}" WITH (FORCE)`);
+    await admin.$executeRawUnsafe(`CREATE DATABASE "${PLANTILLA}" TEMPLATE template0`);
+    aplicarMigraciones(urlDeBase(PLANTILLA).toString());
+    const pendientes = [...sueltas];
+    const trabajador = async () => {
+      while (pendientes.length > 0) {
+        const c = pendientes.shift();
+        const clave = SUITES_DE_A_UNA.has(c.suite) ? c.suite : null;
+        const r = await conCandado(clave, () => correrCaso(c)).catch((e) => ({
+          ok: false,
+          lineas: [`✗ ${c.n}  la contraprueba se cayó: ${sinSecreto(e?.message || e)}`],
+        }));
+        for (const l of r.lineas) console.log(l);
+        if (!r.ok) fallas++;
+      }
+    };
+    await Promise.all(Array.from({ length: EN_PARALELO }, trabajador));
+  } finally {
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${PLANTILLA}" WITH (FORCE)`).catch(() => {});
+    await admin.$disconnect();
+  }
+}
+
+console.log(`\n(${ELEGIDOS.length} casos, ${EN_PARALELO} a la vez, ${Math.round((Date.now() - inicio) / 1000)} s)`);
 console.log(fallas === 0
-  ? `\n${ELEGIDOS.length}/${ELEGIDOS.length} contrapruebas de base en rojo, como corresponde`
-  : `\n${fallas} contrapruebas de base NO probaron nada`);
+  ? `${ELEGIDOS.length}/${ELEGIDOS.length} contrapruebas de base en rojo, como corresponde`
+  : `${fallas} contrapruebas de base NO probaron nada`);
 process.exit(fallas === 0 ? 0 : 1);
