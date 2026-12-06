@@ -863,6 +863,12 @@ test("LOS FORMULARIOS NO SE CIERRAN AL TOCAR EL VELO, Y LOS DEMÁS SÍ", () => {
     // medio y el turno. Un toque al costado lo tira todo, y en el teléfono es la
     // misma hoja con el pulgar en el borde que el registrar pago de al lado.
     "components/finanzas/gastos/ModalNuevoGasto.jsx": true,
+    // ── ANULAR UN PAGO O UN GASTO (2026-12-06) ───────────────────────────
+    //
+    // Adentro hay un motivo escrito, obligatorio, y la hoja no confirma sin
+    // él. Un toque al costado lo tira, y en el teléfono es la misma hoja con
+    // el pulgar en el borde que registrar un pago. Para salir está "Cerrar".
+    "components/finanzas/pagos/HojaDeAnular.jsx": true,
     // ── ASIGNAR EMPLEADO A UN SUELDO VIEJO: `false` ──────────────────────
     //
     // Elegir un empleado de la lista y uno de cuatro tipos, tocando: no hay
