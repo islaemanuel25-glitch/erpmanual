@@ -490,7 +490,7 @@ export async function POST(req, { params }) {
     // falta, y si ya está todo, "Pagada" no saca plata otra vez.
     const cuentaPrevia = await prisma.cuentaPorPagarProveedor.findUnique({
       where: { pedidoProveedorId: pedidoId },
-      select: { id: true, pagos: { select: { monto: true } } },
+      select: { id: true, pagos: { where: { anuladoEn: null }, select: { monto: true } } },
     });
     const yaPagadoCentavos = cuentaPrevia
       ? loYaPagadoAlRecibir({ totalCentavos: 0, pagos: cuentaPrevia.pagos }).yaPagadoCentavos

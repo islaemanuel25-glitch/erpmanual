@@ -64,16 +64,21 @@ export async function GET(req, { params }) {
 
     // En el orden en que salió la plata: el día del pago, y dentro del día el
     // orden en que se registró.
-    const pagos = await prisma.pagoGasto.findMany({
+    // Los anulados van APARTE (tanda 9): `pagos` sigue siendo lo que se pagó
+    // de verdad, y la pantalla de hoy no los confunde con un pago vigente.
+    const todos = await prisma.pagoGasto.findMany({
       where: { gastoId },
       orderBy: [{ fecha: "asc" }, { id: "asc" }],
       select: SELECT_PAGO_GASTO,
     });
+    const pagos = todos.filter((p) => p.anuladoEn == null);
+    const pagosAnulados = todos.filter((p) => p.anuladoEn != null);
 
     return NextResponse.json({
       ok: true,
       gasto: serializarGasto(gasto),
       pagos: pagos.map(serializarPagoGasto),
+      pagosAnulados: pagosAnulados.map(serializarPagoGasto),
       puedeEscribir: alcance.puedeEscribir,
       puedePagar: puedePagarElGasto(gasto, alcance),
       medios: MEDIOS_PAGO_GASTO.map((m) => ({ valor: m, texto: ROTULO_MEDIO_GASTO[m] })),

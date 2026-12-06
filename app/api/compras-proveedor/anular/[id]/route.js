@@ -75,7 +75,9 @@ export async function POST(req, { params }) {
       await tx.$queryRaw`SELECT id FROM "PedidoProveedor" WHERE id = ${pedidoId} FOR UPDATE`;
       const vigente = await tx.pedidoProveedor.findUnique({
         where: { id: pedidoId },
-        select: { estado: true, cuentaPorPagar: { select: { _count: { select: { pagos: true } } } } },
+        // Solo los pagos VIGENTES frenan: con todos anulados (tanda 9), la
+        // compra se puede anular.
+        select: { estado: true, cuentaPorPagar: { select: { _count: { select: { pagos: { where: { anuladoEn: null } } } } } } },
       });
       if (!sePuedeAnular(vigente?.estado)) {
         return { rechazo: `No se puede anular un pedido en estado ${vigente?.estado}`, status: 400 };

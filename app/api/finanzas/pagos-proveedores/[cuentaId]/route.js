@@ -84,16 +84,21 @@ export async function GET(req, { params }) {
     if (!cuenta) return noEncontrada();
     if (!cuentaEnAlcance(cuenta, alcance)) return ajena();
 
-    const pagos = await prisma.pagoProveedor.findMany({
+    // Los anulados van APARTE (tanda 9): `pagos` sigue siendo lo pagado de
+    // verdad, y la pantalla de hoy no los confunde con un pago vigente.
+    const todos = await prisma.pagoProveedor.findMany({
       where: { cuentaId },
       orderBy: [{ fecha: "desc" }, { id: "desc" }],
       select: SELECT_PAGO,
     });
+    const pagos = todos.filter((p) => p.anuladoEn == null);
+    const pagosAnulados = todos.filter((p) => p.anuladoEn != null);
 
     return NextResponse.json({
       ok: true,
       cuenta: serializarCuenta(cuenta),
       pagos: pagos.map(serializarPago),
+      pagosAnulados: pagosAnulados.map(serializarPago),
       // Dos respuestas distintas, a propósito. `puedeEscribir` es el permiso, y
       // habilita la fecha prevista de una cuenta que se ve. `puedePagar` además
       // exige operar la ubicación que debe: VER una cuenta no es poder PAGARLA.

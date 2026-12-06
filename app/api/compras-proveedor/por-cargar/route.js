@@ -34,6 +34,8 @@ export async function GET(req) {
           cuentaPorPagar: {
             select: {
               pagos: {
+                // Solo los vigentes (tanda 9): uno anulado no es plata pagada.
+                where: { anuladoEn: null },
                 select: {
                   monto: true,
                   fecha: true,
