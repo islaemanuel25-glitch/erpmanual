@@ -1352,8 +1352,9 @@ model CostoUbicacionVersion {
 
 // LA HISTORIA DEL PRECIO DE VENTA (2026-12-06, tanda 10 del relevamiento).
 //
-// Una fila por cada cambio de `precio_venta`: de la ficha (`productoLocalId`
-// NULL, el precio general) o de una ubicación. La escriben triggers sobre
+// Una fila por cada cambio de `precio_venta` o de `margen`: de la ficha
+// (`productoLocalId` NULL, el precio general) o de una ubicación. En una
+// ubicación, un antes NULL es que heredaba de la ficha. La escriben triggers sobre
 // ProductoBase y ProductoLocal (`20261206200000_historia_precio_venta`), con el
 // antes y el después de la base —OLD y NEW—, nunca los de una pantalla. Nadie
 // más la escribe y nadie la modifica, como el libro de costos.
@@ -1374,6 +1375,9 @@ model PrecioVentaVersion {
   dia             DateTime @db.Date
   precioAntes     Decimal? @db.Decimal(12, 2)
   precioDespues   Decimal? @db.Decimal(12, 2)
+  /// El margen antes y después (NULL en una ubicación = hereda el de la ficha).
+  margenAntes     Decimal? @db.Decimal(6, 2)
+  margenDespues   Decimal? @db.Decimal(6, 2)
   usuarioId       Int?
   origen          String
   operacion       String?

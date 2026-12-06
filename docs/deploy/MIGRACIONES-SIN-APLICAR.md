@@ -20,10 +20,12 @@ Producción está en **124 migraciones**, la última
 `20261206120000_anular_gastos_y_pagos`. Falta:
 
 - `20261206200000_historia_precio_venta` — de esquema y aditiva: la tabla
-  nueva `PrecioVentaVersion` (la historia del precio de venta, general y por
-  ubicación) con sus funciones y sus cuatro triggers (`ProductoBase_precio_venta_version`,
-  `ProductoLocal_precio_venta_version`, `PrecioVentaVersion_inmutable` y
-  `PrecioVentaVersion_solo_su_captura`), las columnas nulas `usuarioId` y
+  nueva `PrecioVentaVersion` (la historia del precio de venta y del margen,
+  general y por ubicación, con su antes y después en NULL cuando la ubicación
+  heredaba de la ficha: es lo que deja al deshacer volver a heredar) con sus
+  funciones y sus cuatro triggers (`ProductoBase_precio_venta_version` y
+  `ProductoLocal_precio_venta_version`, que miran `precio_venta` y `margen`,
+  `PrecioVentaVersion_inmutable` y `PrecioVentaVersion_solo_su_captura`), las columnas nulas `usuarioId` y
   `operacion` con su índice en `CostoBaseVersion` y `CostoUbicacionVersion`, y
   el reemplazo de `libro_costo_base_insertar` y `libro_costo_ubicacion_insertar`
   para que las llenen. **Se aplica ANTES de levantar la imagen nueva**: el

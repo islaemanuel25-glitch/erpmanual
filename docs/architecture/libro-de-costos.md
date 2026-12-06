@@ -258,8 +258,9 @@ Migración `20261206200000_historia_precio_venta` [código] [probado en
   la captura leyendo `erpazul.precio_usuario` y `erpazul.precio_operacion`, que
   el escritor declara en su transacción con `declararContextoDePrecio`
   (`lib/precios/contextoDePrecio.js`), igual que el origen de costo.
-- `PrecioVentaVersion` guarda cada cambio de `precio_venta` de la ficha
-  (`productoLocalId` nulo) y de cada ubicación, con antes, después, usuario,
+- `PrecioVentaVersion` guarda cada cambio de `precio_venta` o de `margen` de la
+  ficha (`productoLocalId` nulo) y de cada ubicación, con antes y después de
+  los dos (`margenAntes`, `margenDespues`; NULL incluido), usuario,
   origen (`PANTALLA`, `MCP`, `MASIVO`, `LISTA_PROVEEDOR`, `RECALCULO_MARGEN`,
   `DESHACER`; sin declarar, el origen de costo o `SIN_ORIGEN`) y la operación.
   Comparte `libro_costo_seq`, así que costo y venta se ordenan en una sola
@@ -274,11 +275,24 @@ Migración `20261206200000_historia_precio_venta` [código] [probado en
   editar producto (margen, redondeo y regla de la ubicación). Si una versión de
   OTRA operación es posterior a la primera de ésta, el producto se saltea y se
   informa con quién y por dónde.
+- Heredar de la ficha también vuelve (corrección del 2026-12-06, antes de
+  desplegar) [código, `scripts/pruebas-db/historialDePrecios.mjs` secciones 4,
+  5, 8 y 9]. En `ProductoLocal`, `precio_venta`, `margen` y `precio_costo` en
+  NULL son "hereda de la ficha". El editor no sabe escribir NULL (para él es
+  "no cambiar") y recalcula el margen desde la venta, así que volver solo los
+  valores dejaba un propio igual al de la ficha: la ubicación quedaba
+  descolgada, el mismo mecanismo que el margen por ubicación. Ahora el plan
+  dice por ubicación si heredaba o tenía propio (`estadoDeLaUbicacion`: el
+  antes NULL de la venta y del margen en `PrecioVentaVersion`, la versión
+  anterior del costo en `CostoUbicacionVersion`), y después del editor el POST
+  de `app/api/productos/precios/deshacer/route.js` —solo con origen MCP y una
+  operación `deshacer:…`— vuelve a NULL lo que heredaba
+  (`herenciaParaRestaurar`). Una ubicación cambiada después por otra operación
+  conserva ese cambio y no vuelve a heredar.
 
 Límites [código]: `precio_venta_suelto` no tiene historia; los escritores que
 no declaran (compras, recepciones, scripts) dejan `usuarioId` nulo y el origen
-de costo como origen de venta; deshacer una venta de una ubicación que
-heredaba la de la ficha la deja escrita en la ubicación con el mismo valor.
+de costo como origen de venta.
 
 ## Límites conocidos
 

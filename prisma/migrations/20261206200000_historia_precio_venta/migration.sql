@@ -9,10 +9,11 @@
 --
 -- ── QUÉ HACE ───────────────────────────────────────────────────────────────
 --
---   · `PrecioVentaVersion`: una fila por cada cambio de `precio_venta`, de la
---     ficha (`ProductoBase`, precio general) o de una ubicación
---     (`ProductoLocal`), con el antes y el después que ve EL TRIGGER —OLD y
---     NEW—, nunca los que manda una pantalla. Numerada con `libro_costo_seq`,
+--   · `PrecioVentaVersion`: una fila por cada cambio de `precio_venta` o de
+--     `margen`, de la ficha (`ProductoBase`, precio general) o de una ubicación
+--     (`ProductoLocal`), con el antes y el después de los dos que ve EL
+--     TRIGGER —OLD y NEW—, nunca los que manda una pantalla. En una ubicación,
+--     un NULL guardado es que heredaba de la ficha: el deshacer lo restaura. Numerada con `libro_costo_seq`,
 --     la del libro de costos: un solo orden para costo y venta, que es lo que
 --     usa el deshacer para saber si hubo un cambio posterior.
 --   · `usuarioId` y `operacion` en `CostoBaseVersion` y `CostoUbicacionVersion`.
@@ -64,6 +65,8 @@ CREATE TABLE "PrecioVentaVersion" (
     "dia" DATE NOT NULL,
     "precioAntes" DECIMAL(12,2),
     "precioDespues" DECIMAL(12,2),
+    "margenAntes" DECIMAL(6,2),
+    "margenDespues" DECIMAL(6,2),
     "usuarioId" INTEGER,
     "origen" TEXT NOT NULL,
     "operacion" TEXT,
@@ -163,27 +166,40 @@ $fn$;
 -- ════════════════════════════════════════════════════════════════════════════
 --
 -- Un alta con precio deja su primera versión (antes NULL). Un UPDATE que no
--- cambia el precio no deja nada. Una baja no es un cambio de precio: no se
--- registra, y la historia que tenía queda.
+-- cambia ni el precio ni el margen no deja nada. Una baja no es un cambio de
+-- precio: no se registra, y la historia que tenía queda.
+--
+-- EL MARGEN VA CON EL PRECIO, y el NULL de la ubicación es un dato: en
+-- `ProductoLocal`, `precio_venta` y `margen` en NULL significan que la
+-- ubicación HEREDA los de la ficha (sigue sus cambios). Un deshacer que no
+-- supiera si antes heredaba dejaría escrito un valor propio igual al de la
+-- ficha, y la ubicación quedaría descolgada para siempre. Por eso cada versión
+-- guarda el antes y el después de los dos, NULL incluido, y un cambio solo de
+-- margen también deja versión.
 
 CREATE FUNCTION "libro_precio_base_registrar"() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
 DECLARE
-  v_instante timestamp(3) := "libro_stock_instante"();
-  v_antes    numeric(12,2);
+  v_instante     timestamp(3) := "libro_stock_instante"();
+  v_antes        numeric(12,2);
+  v_margen_antes numeric(6,2);
 BEGIN
   IF TG_OP = 'UPDATE' THEN
-    IF OLD."precio_venta" IS NOT DISTINCT FROM NEW."precio_venta" THEN
+    IF OLD."precio_venta" IS NOT DISTINCT FROM NEW."precio_venta"
+       AND OLD."margen" IS NOT DISTINCT FROM NEW."margen" THEN
       RETURN NULL;
     END IF;
     v_antes := OLD."precio_venta";
+    v_margen_antes := OLD."margen";
   END IF;
   INSERT INTO "PrecioVentaVersion" (
     "version", "productoBaseId", "productoLocalId", "localId", "instante", "dia",
-    "precioAntes", "precioDespues", "usuarioId", "origen", "operacion", "txid"
+    "precioAntes", "precioDespues", "margenAntes", "margenDespues",
+    "usuarioId", "origen", "operacion", "txid"
   ) VALUES (
     nextval('libro_costo_seq'), NEW."id", NULL, NULL, v_instante, "libro_stock_dia"(v_instante),
-    v_antes, NEW."precio_venta", "libro_precio_usuario"(), "libro_precio_origen"(), "libro_precio_operacion"(), txid_current()
+    v_antes, NEW."precio_venta", v_margen_antes, NEW."margen",
+    "libro_precio_usuario"(), "libro_precio_origen"(), "libro_precio_operacion"(), txid_current()
   );
   RETURN NULL;
 END
@@ -192,24 +208,29 @@ $fn$;
 CREATE FUNCTION "libro_precio_ubicacion_registrar"() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
 DECLARE
-  v_instante timestamp(3) := "libro_stock_instante"();
-  v_antes    numeric(12,2);
+  v_instante     timestamp(3) := "libro_stock_instante"();
+  v_antes        numeric(12,2);
+  v_margen_antes numeric(6,2);
 BEGIN
   IF TG_OP = 'UPDATE' THEN
-    IF OLD."precio_venta" IS NOT DISTINCT FROM NEW."precio_venta" THEN
+    IF OLD."precio_venta" IS NOT DISTINCT FROM NEW."precio_venta"
+       AND OLD."margen" IS NOT DISTINCT FROM NEW."margen" THEN
       RETURN NULL;
     END IF;
     v_antes := OLD."precio_venta";
-  ELSIF NEW."precio_venta" IS NULL THEN
-    -- Una ubicación que nace heredando el precio de la ficha no cambió ningún precio.
+    v_margen_antes := OLD."margen";
+  ELSIF NEW."precio_venta" IS NULL AND NEW."margen" IS NULL THEN
+    -- Una ubicación que nace heredando precio y margen de la ficha no cambió nada.
     RETURN NULL;
   END IF;
   INSERT INTO "PrecioVentaVersion" (
     "version", "productoBaseId", "productoLocalId", "localId", "instante", "dia",
-    "precioAntes", "precioDespues", "usuarioId", "origen", "operacion", "txid"
+    "precioAntes", "precioDespues", "margenAntes", "margenDespues",
+    "usuarioId", "origen", "operacion", "txid"
   ) VALUES (
     nextval('libro_costo_seq'), NEW."baseId", NEW."id", NEW."localId", v_instante, "libro_stock_dia"(v_instante),
-    v_antes, NEW."precio_venta", "libro_precio_usuario"(), "libro_precio_origen"(), "libro_precio_operacion"(), txid_current()
+    v_antes, NEW."precio_venta", v_margen_antes, NEW."margen",
+    "libro_precio_usuario"(), "libro_precio_origen"(), "libro_precio_operacion"(), txid_current()
   );
   RETURN NULL;
 END
@@ -218,11 +239,11 @@ $fn$;
 -- Los nombres de trigger no llevan "libro" en minúscula: el diagnóstico del
 -- libro de stock inventaría triggers con `LIKE '%libro%'`.
 CREATE TRIGGER "ProductoBase_precio_venta_version"
-  AFTER INSERT OR UPDATE OF "precio_venta" ON "ProductoBase"
+  AFTER INSERT OR UPDATE OF "precio_venta", "margen" ON "ProductoBase"
   FOR EACH ROW EXECUTE FUNCTION "libro_precio_base_registrar"();
 
 CREATE TRIGGER "ProductoLocal_precio_venta_version"
-  AFTER INSERT OR UPDATE OF "precio_venta" ON "ProductoLocal"
+  AFTER INSERT OR UPDATE OF "precio_venta", "margen" ON "ProductoLocal"
   FOR EACH ROW EXECUTE FUNCTION "libro_precio_ubicacion_registrar"();
 
 -- La historia no se reescribe y no la escribe cualquiera: las mismas dos

@@ -51,7 +51,7 @@ const { HERRAMIENTAS_ESCRITURA } = await import("../../lib/mcp/herramientasEscri
 const { leerUsuario } = await import("../../lib/mcp/oauthServidor.js");
 const { cookiesDelUsuario } = await import("../../lib/mcp/rutaDelErp.js");
 const { MOTIVO_CONFIRMACION } = await import("../../lib/mcp/confirmaciones.js");
-const { fichaConCosto, fichaDelFormulario, pedidoDeGuardado } = await import("../../lib/productos/formularioDeProducto.js");
+const { fichaConCosto, fichaConMargen, fichaDelFormulario, pedidoDeGuardado } = await import("../../lib/productos/formularioDeProducto.js");
 const { MOTIVO_SALTEO, TEXTO_SALTEO } = await import("../../lib/precios/historialDePrecios.js");
 const { operacionDeshacer } = await import("../../lib/precios/contextoDePrecio.js");
 
@@ -150,7 +150,8 @@ try {
   // propio de 50 (venta 1500), para ver que la regla de cada ubicación se
   // respeta al volver.
   // `costoEnUbicaciones: null`: las ubicaciones heredan el costo de la ficha.
-  async function producto(nombre, { costoEnUbicaciones = 1000 } = {}) {
+  // `enA`: la fila del local A tal cual (null en un campo = hereda de la ficha).
+  async function producto(nombre, { costoEnUbicaciones = 1000, enA = null } = {}) {
     const base = await c.productoBase.create({
       data: {
         grupoId: grupo.id, creadoEnLocalId: dep.id, proveedor_id: proveedor.id, nombre: `${nombre} ${marca}`,
@@ -159,7 +160,8 @@ try {
     });
     const pl = {};
     for (const [l, venta, margen] of [[dep, 1300, null], [localA, 1300, null], [localB, 1500, 50]]) {
-      pl[l.id] = (await c.productoLocal.create({ data: { localId: l.id, baseId: base.id, activo: true, precio_costo: costoEnUbicaciones, precio_venta: venta, margen } })).id;
+      const fila = l.id === localA.id && enA ? enA : { precio_costo: costoEnUbicaciones, precio_venta: venta, margen };
+      pl[l.id] = (await c.productoLocal.create({ data: { localId: l.id, baseId: base.id, activo: true, ...fila } })).id;
     }
     return { id: base.id, nombre: base.nombre, pl };
   }
@@ -167,6 +169,12 @@ try {
   const P2 = await producto("Yerba", { costoEnUbicaciones: null });
   const P3 = await producto("Azúcar");
   const P4 = await producto("Fideos");
+  // El local A hereda todo de la ficha: precio, margen y costo en NULL.
+  const P5 = await producto("Arroz", { enA: { precio_costo: null, precio_venta: null, margen: null } });
+  // El local A tiene precio y margen propios, y hereda el costo. Margen 55 con
+  // redondeo: 1550 → 1600. Recalculado desde la venta daría 60, así que volver
+  // a 55 prueba que el margen sale de la historia.
+  const P6 = await producto("Polenta", { enA: { precio_costo: null, precio_venta: 1600, margen: 55 } });
 
   /** Costo y venta de la ficha y de cada ubicación. */
   async function precios(p) {
@@ -180,7 +188,18 @@ try {
       B: [n2(de(localB).precio_costo), n2(de(localB).precio_venta)],
     };
   }
-  const ids = [P1.id, P2.id, P3.id, P4.id];
+  /** El margen de cada ubicación (null = hereda el de la ficha). */
+  async function margenes(p) {
+    const pls = await c.productoLocal.findMany({ where: { baseId: p.id }, select: { localId: true, margen: true } });
+    const de = (l) => n2(pls.find((x) => x.localId === l.id).margen);
+    return { dep: de(dep), A: de(localA), B: de(localB) };
+  }
+  /** La fila del local A, cruda: un null es que hereda. */
+  const filaDeA = async (p) => {
+    const f = await c.productoLocal.findUnique({ where: { id: p.pl[localA.id] }, select: { precio_costo: true, precio_venta: true, margen: true } });
+    return { costo: n2(f.precio_costo), venta: n2(f.precio_venta), margen: n2(f.margen) };
+  };
+  const ids = [P1.id, P2.id, P3.id, P4.id, P5.id, P6.id];
   /** Lo que un deshacer podría tocar: las tres historias y los precios. */
   async function foto() {
     const [v, cb, cu] = await Promise.all([
@@ -188,7 +207,7 @@ try {
       c.costoBaseVersion.count({ where: { productoBaseId: { in: ids } } }),
       c.costoUbicacionVersion.count({ where: { productoBaseId: { in: ids } } }),
     ]);
-    return json({ v, cb, cu, p: await Promise.all([P1, P2, P3, P4].map(precios)) });
+    return json({ v, cb, cu, p: await Promise.all([P1, P2, P3, P4].map(precios)), m: await Promise.all([P1, P2, P3, P4, P5, P6].map(margenes)) });
   }
   const ventaDe = (p, extra = {}) => c.precioVentaVersion.findMany({ where: { productoBaseId: p.id, ...extra }, orderBy: { version: "asc" } });
   igual("la siembra deja la venta de cada producto en 1300 (y 1500 en el local B)", await precios(P1), { base: [1000, 1300, 30], dep: [1000, 1300], A: [1000, 1300], B: [1000, 1500] });
@@ -217,10 +236,19 @@ try {
   const vSuelto = (await ventaDe(P1)).slice(4);
   const opSuelto = vSuelto[0]?.operacion;
   ok("la operación del suelto es del editor", /^editor:[0-9a-f-]{36}$/.test(opSuelto ?? ""), json(opSuelto));
+  // La última es la alineación del editor sobre el depósito: no cambia el
+  // precio, pero le escribe el margen de la ficha (antes heredaba, NULL). La
+  // historia lo guarda porque es lo que descuelga a una ubicación.
   igual(
-    "la historia de la venta: la ficha PANTALLA y cada ubicación RECALCULO_MARGEN, con antes, después, el usuario y la misma operación",
-    vSuelto.map((v) => [v.productoLocalId === null ? "general" : v.localId, n2(v.precioAntes), n2(v.precioDespues), v.origen, v.usuarioId, v.operacion === opSuelto]),
-    [["general", 1300, 1700, "PANTALLA", uAdmin.id, true], [dep.id, 1300, 1700, "RECALCULO_MARGEN", uAdmin.id, true], [localA.id, 1300, 1700, "RECALCULO_MARGEN", uAdmin.id, true], [localB.id, 1500, 1900, "RECALCULO_MARGEN", uAdmin.id, true]]
+    "la historia de la venta: la ficha PANTALLA y cada ubicación RECALCULO_MARGEN, con antes, después, margen, el usuario y la misma operación",
+    vSuelto.map((v) => [v.productoLocalId === null ? "general" : v.localId, n2(v.precioAntes), n2(v.precioDespues), n2(v.margenAntes), n2(v.margenDespues), v.origen, v.usuarioId, v.operacion === opSuelto]),
+    [
+      ["general", 1300, 1700, 30, 30, "PANTALLA", uAdmin.id, true],
+      [dep.id, 1300, 1700, null, null, "RECALCULO_MARGEN", uAdmin.id, true],
+      [localA.id, 1300, 1700, null, null, "RECALCULO_MARGEN", uAdmin.id, true],
+      [localB.id, 1500, 1900, 50, 50, "RECALCULO_MARGEN", uAdmin.id, true],
+      [dep.id, 1700, 1700, null, 30, "PANTALLA", uAdmin.id, true],
+    ]
   );
   {
     const cb = await c.costoBaseVersion.findFirst({ where: { productoBaseId: P1.id }, orderBy: { version: "desc" } });
@@ -285,7 +313,13 @@ try {
     const antes = await foto();
     const p = await herramienta("deshacer_cambio_precio", uAdmin, { operacion: opSuelto, localId: dep.id, motivo: "me equivoqué de costo" });
     requerir("previsualiza", !p.error && p.datos?.previsualizacion === true && p.datos.confirmacionId, p.texto);
-    igual("muestra el actual y al que vuelve", p.datos.seDeshace.map((i) => [i.productoId, i.actual, i.vuelveA, i.tocaCosto]), [[P1.id, { costo: 1234, venta: 1700 }, { costo: 1000, venta: 1300 }, true]]);
+    igual("muestra el actual y al que vuelve, con el margen", p.datos.seDeshace.map((i) => [i.productoId, i.actual, i.vuelveA, i.tocaCosto]), [[P1.id, { costo: 1234, venta: 1700, margen: 30 }, { costo: 1000, venta: 1300, margen: 30 }, true]]);
+    igual(
+      "y por ubicación si vuelve a heredar de la ficha o a lo propio: el depósito vuelve a heredar el margen que le escribió la alineación",
+      p.datos.seDeshace[0].ubicaciones.map((u) => [u.localId, u.venta, u.margen, u.costo]),
+      [[dep.id, "PROPIO", "HEREDA_DE_LA_FICHA", "PROPIO"], [localA.id, "PROPIO", "HEREDA_DE_LA_FICHA", "PROPIO"], [localB.id, "PROPIO", "PROPIO", "PROPIO"]]
+    );
+    ok("con un texto para mostrar", /heredar el margen de la ficha/.test(p.datos.seDeshace[0].ubicaciones[0].texto ?? ""), json(p.datos.seDeshace[0].ubicaciones[0]));
     igual("la previsualización no escribe nada", await foto(), antes);
     const a = await herramienta("deshacer_cambio_precio", uAdmin, { operacion: opSuelto, localId: dep.id, motivo: "me equivoqué de costo", confirmacionId: p.datos.confirmacionId });
     requerir("aplica", !a.error && a.datos?.aplicado === true && a.datos.ok === true, a.texto);
@@ -295,10 +329,19 @@ try {
     const v = await ventaDe(P1, { operacion: opDeshacer });
     // Las ubicaciones las propaga el editor en el orden de sus filas: se
     // compara sin orden, la ficha primero.
-    const clave = (x) => (x[0] === "general" ? -1 : x[0]);
-    igual("y su historia: la ficha DESHACER, las ubicaciones RECALCULO_MARGEN, con el usuario", v.map((x) => [x.productoLocalId === null ? "general" : x.localId, n2(x.precioAntes), n2(x.precioDespues), x.origen, x.usuarioId]).sort((p, q) => clave(p) - clave(q)), [
-      ["general", 1700, 1300, "DESHACER", uAdmin.id], [dep.id, 1700, 1300, "RECALCULO_MARGEN", uAdmin.id], [localA.id, 1700, 1300, "RECALCULO_MARGEN", uAdmin.id], [localB.id, 1900, 1500, "RECALCULO_MARGEN", uAdmin.id],
-    ].sort((p, q) => clave(p) - clave(q)));
+    const enOrden = (filas) => filas.map((f) => JSON.stringify(f)).sort();
+    igual(
+      "y su historia: la ficha DESHACER, las ubicaciones RECALCULO_MARGEN, y el depósito vuelve a heredar el margen (DESHACER)",
+      enOrden(v.map((x) => [x.productoLocalId === null ? "general" : x.localId, n2(x.precioAntes), n2(x.precioDespues), n2(x.margenAntes), n2(x.margenDespues), x.origen, x.usuarioId])),
+      enOrden([
+        ["general", 1700, 1300, 30, 30, "DESHACER", uAdmin.id],
+        [dep.id, 1700, 1300, 30, 30, "RECALCULO_MARGEN", uAdmin.id],
+        [dep.id, 1300, 1300, 30, null, "DESHACER", uAdmin.id],
+        [localA.id, 1700, 1300, null, null, "RECALCULO_MARGEN", uAdmin.id],
+        [localB.id, 1900, 1500, 50, 50, "RECALCULO_MARGEN", uAdmin.id],
+      ])
+    );
+    igual("el margen de cada ubicación queda como antes del cambio: depósito y A heredan, B el suyo", await margenes(P1), { dep: null, A: null, B: 50 });
     const cb = await c.costoBaseVersion.findFirst({ where: { productoBaseId: P1.id }, orderBy: { version: "desc" } });
     igual("el libro de costos: DESHACER_CAMBIO_PRECIO, con usuario y la operación del deshacer", [n2(cb.precioCosto), cb.origen, cb.usuarioId, cb.operacion], [1000, "DESHACER_CAMBIO_PRECIO", uAdmin.id, opDeshacer]);
     const llamada = await c.mcpLlamada.findFirst({ where: { herramienta: "deshacer_cambio_precio", usuarioId: uAdmin.id }, orderBy: { id: "desc" } });
@@ -318,7 +361,12 @@ try {
     // Vencida.
     const p1 = await herramienta("deshacer_cambio_precio", uAdmin, args);
     requerir("previsualiza los dos", !p1.error && p1.datos?.seDeshace?.length === 2, p1.texto);
-    igual("cada uno vuelve a costo 1000 y venta 1300", p1.datos.seDeshace.map((i) => i.vuelveA), [{ costo: 1000, venta: 1300 }, { costo: 1000, venta: 1300 }]);
+    igual("cada uno vuelve a costo 1000, venta 1300 y margen 30", p1.datos.seDeshace.map((i) => i.vuelveA), [{ costo: 1000, venta: 1300, margen: 30 }, { costo: 1000, venta: 1300, margen: 30 }]);
+    igual(
+      "la yerba: sus ubicaciones heredaban el costo de la ficha, y la previsualización dice que lo vuelven a heredar",
+      p1.datos.seDeshace.find((i) => i.productoId === P2.id).ubicaciones.map((u) => [u.localId, u.costo]),
+      [[dep.id, "HEREDA_DE_LA_FICHA"], [localA.id, "HEREDA_DE_LA_FICHA"], [localB.id, "HEREDA_DE_LA_FICHA"]]
+    );
     await vencerUltima("deshacer_cambio_precio", uAdmin);
     const antesVencida = await foto();
     const v = await herramienta("deshacer_cambio_precio", uAdmin, { ...args, confirmacionId: p1.datos.confirmacionId });
@@ -345,7 +393,8 @@ try {
     ], [[P2.id], [[P3.id, MOTIVO_SALTEO.POSTERIOR, "MCP", uAdmin.id]]]);
     const a = await herramienta("deshacer_cambio_precio", uAdmin, { ...args, confirmacionId: p3.datos.confirmacionId });
     requerir("aplica", !a.error && a.datos?.aplicado === true, a.texto);
-    igual("la yerba vuelve en la ficha y en cada ubicación", await precios(P2), { base: [1000, 1300, 30], dep: [1000, 1300], A: [1000, 1300], B: [1000, 1500] });
+    // El costo de las ubicaciones vuelve a NULL: heredan otra vez el de la ficha.
+    igual("la yerba vuelve en la ficha y en cada ubicación, que vuelve a heredar el costo", await precios(P2), { base: [1000, 1300, 30], dep: [null, 1300], A: [null, 1300], B: [null, 1500] });
     igual("el azúcar conserva el cambio posterior", (await precios(P3)).base.slice(0, 2), [1100, 2500]);
     igual("y la respuesta informa el salteado", a.datos.seSaltean.map((s) => s.productoId), [P3.id]);
 
@@ -374,7 +423,8 @@ try {
     igual("nada se escribió", await foto(), antes);
     const p = await herramienta("deshacer_cambio_precio", uA, { operacion: op });
     requerir("el local A sí lo previsualiza", !p.error && p.datos?.confirmacionId, p.texto);
-    igual("solo su precio: el costo lo administra el depósito", p.datos.seDeshace.map((i) => [i.actual, i.vuelveA, i.tocaCosto]), [[{ costo: 1000, venta: 1800 }, { costo: 1000, venta: 1300 }, false]]);
+    igual("solo su precio: el costo lo administra el depósito", p.datos.seDeshace.map((i) => [i.actual, i.vuelveA, i.tocaCosto]), [[{ costo: 1000, venta: 1800, margen: 80 }, { costo: 1000, venta: 1300, margen: 30 }, false]]);
+    igual("y solo su ubicación: precio propio, margen heredado", p.datos.seDeshace[0].ubicaciones.map((u) => [u.localId, u.venta, u.margen]), [[localA.id, "PROPIO", "HEREDA_DE_LA_FICHA"]]);
     const a = await herramienta("deshacer_cambio_precio", uA, { operacion: op, confirmacionId: p.datos.confirmacionId });
     requerir("aplica", !a.error && a.datos?.aplicado === true, a.texto);
     igual("vuelve el precio del local A; la ficha y los otros no se tocan", await precios(P4), { base: [1000, 1300, 30], dep: [1000, 1300], A: [1000, 1300], B: [1000, 1500] });
@@ -409,6 +459,80 @@ try {
     const { filas, general } = await guardarCosto(1000, { operacionDePrecio: op });
     ok("sin origen MCP, la Bitácora no dice MCP", filas.length >= 1 && filas.every((f) => f.origen === null), json(filas.map((f) => [f.accion, f.origen])));
     igual("y la operación es una del editor, con origen PANTALLA", [/^editor:/.test(general.operacion ?? ""), general.origen], [true, "PANTALLA"]);
+  }
+
+  const HEREDA = "HEREDA_DE_LA_FICHA";
+  const enLocalA = { localId: localA.id, esDeposito: false };
+  /** El precio que ve el local A (el suyo o el de la ficha), como lo lee la pantalla. */
+  const precioEnA = async (p) => {
+    const r = await comoPantalla(uA, R.obtener, "GET", "/api/productos/obtener", { parametros: { id: p.id }, contexto: enLocalA });
+    requerir("el local A lee la ficha", r.ok === true, json(r));
+    return n2(r.item.precioVenta);
+  };
+  /** La ficha cambia el margen desde el depósito, como en la pantalla. */
+  const fichaConMargenDesdeElDeposito = async (p, margen) => {
+    const leido = await comoPantalla(uAdmin, R.obtener, "GET", "/api/productos/obtener", { parametros: { id: p.id }, contexto: enDep });
+    const g = await comoPantalla(uAdmin, R.editar, "PUT", `/api/productos/editar/${p.id}`, { params: { id: String(p.id) }, cuerpo: pedidoDeGuardado(fichaConMargen(fichaDelFormulario(leido.item), margen), { puedeEditarCosto: true }), contexto: enDep });
+    requerir("la ficha guarda el margen nuevo", g.ok === true, json(g));
+  };
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("8 · un local que heredaba de la ficha vuelve a heredar");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    igual("el local A hereda todo del arroz: precio, margen y costo en NULL", await filaDeA(P5), { costo: null, venta: null, margen: null });
+    const g = await herramienta("cambiar_precio_venta", uA, { productoId: P5.id, precioVenta: 1800 });
+    requerir("el local A le pone precio propio", !g.error, g.texto);
+    const descolgada = await filaDeA(P5);
+    ok("el cambio le escribe precio y margen propios", descolgada.venta === 1800 && descolgada.margen !== null, json(descolgada));
+    const op = (await ventaDe(P5)).at(-1).operacion;
+
+    const antes = await foto();
+    const p = await herramienta("deshacer_cambio_precio", uA, { operacion: op });
+    requerir("previsualiza", !p.error && p.datos?.confirmacionId, p.texto);
+    igual(
+      "la previsualización dice que vuelve a heredar el precio y el margen de la ficha",
+      p.datos.seDeshace[0].ubicaciones.map((u) => [u.localId, u.venta, u.margen, u.costo, u.texto]),
+      [[localA.id, HEREDA, HEREDA, null, "Vuelve a heredar el precio y el margen de la ficha."]]
+    );
+    igual("la previsualización no escribe", await foto(), antes);
+
+    const a = await herramienta("deshacer_cambio_precio", uA, { operacion: op, confirmacionId: p.datos.confirmacionId });
+    requerir("aplica", !a.error && a.datos?.aplicado === true && a.datos.ok === true, a.texto);
+    igual("vuelve a heredar: precio, margen y costo otra vez en NULL, no un valor propio igual al de la ficha", await filaDeA(P5), { costo: null, venta: null, margen: null });
+    igual("la respuesta lo dice", a.datos.deshechos[0].vuelvenAHeredar, [{ localId: localA.id, vuelvenAHeredar: ["precio_venta", "margen"] }]);
+    const ultima = (await ventaDe(P5, { localId: localA.id })).at(-1);
+    igual("y queda en la historia, con el deshacer", [n2(ultima.precioDespues), n2(ultima.margenDespues), ultima.origen, ultima.operacion], [null, null, "DESHACER", a.datos.operacion]);
+
+    // La prueba de que quedó colgada de la ficha: la ficha sube el margen a 50
+    // y al local A le llega. Con el margen propio que le había dejado el
+    // cambio (80) seguiría en 1800.
+    await fichaConMargenDesdeElDeposito(P5, 50);
+    igual("un cambio posterior de la ficha le llega: margen 50 → 1500 en el local A", await precioEnA(P5), 1500);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("9 · un local con precio propio vuelve a su precio propio");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    igual("el local A tiene propios precio 1600 y margen 55, y hereda el costo", await filaDeA(P6), { costo: null, venta: 1600, margen: 55 });
+    const g = await herramienta("cambiar_precio_venta", uA, { productoId: P6.id, precioVenta: 1900 });
+    requerir("el local A cambia su precio", !g.error, g.texto);
+    const op = (await ventaDe(P6)).at(-1).operacion;
+    const p = await herramienta("deshacer_cambio_precio", uA, { operacion: op });
+    requerir("previsualiza", !p.error && p.datos?.confirmacionId, p.texto);
+    igual(
+      "la previsualización dice que vuelve a sus valores propios",
+      p.datos.seDeshace[0].ubicaciones.map((u) => [u.localId, u.venta, u.margen, u.costo, u.texto]),
+      [[localA.id, "PROPIO", "PROPIO", null, "Vuelve a tener propios el precio y el margen."]]
+    );
+    const a = await herramienta("deshacer_cambio_precio", uA, { operacion: op, confirmacionId: p.datos.confirmacionId });
+    requerir("aplica", !a.error && a.datos?.aplicado === true && a.datos.ok === true, a.texto);
+    igual("vuelve su precio propio y su margen de la historia (55, no el 60 que da la venta); el costo sigue heredado", await filaDeA(P6), { costo: null, venta: 1600, margen: 55 });
+    ok("no hubo nada que volver a heredar", a.datos.deshechos[0].vuelvenAHeredar === undefined, json(a.datos.deshechos[0]));
+    // Con margen propio, un cambio de la ficha NO le llega: sigue con el suyo.
+    await fichaConMargenDesdeElDeposito(P6, 50);
+    igual("con su margen propio, el margen de la ficha no le cambia el precio (1000 × 1,55 → 1600)", await precioEnA(P6), 1600);
   }
 } finally {
   await c.local.updateMany({ where: { nombre: { startsWith: "ci-hist-precios-" }, activo: true }, data: { activo: false } }).catch(() => {});
