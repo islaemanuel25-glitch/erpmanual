@@ -837,7 +837,9 @@ test("tools/list con un token de escritura: las quince de lectura y las veintinu
   // scripts/pruebas-db/historialDePrecios.mjs: quince de lectura y veintinueve de escritura.
   // Y las tres de la sesión de prueba (iniciar, consultar y cerrar_prueba_erp,
   // 2026-12-06), en scripts/pruebas-db/mcpPruebaErp.mjs: cuarenta y siete.
-  assert.equal(tools.length, 47);
+  // Y revertir_prueba_erp (el mismo día), en scripts/pruebas-db/mcpRevertirPrueba.mjs:
+  // cuarenta y ocho.
+  assert.equal(tools.length, 48);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);

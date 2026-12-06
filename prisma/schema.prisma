@@ -7164,6 +7164,10 @@ model PruebaErp {
   estado     EstadoPruebaErp @default(ABIERTA)
   iniciadaEn DateTime        @default(now())
   cerradaEn  DateTime?
+  /// revertir_prueba_erp (2026-12-06): TOTAL si se revirtió todo lo que había
+  /// para revertir, PARCIAL si algo quedó bloqueado o la reversión frenó.
+  reversion   ReversionPruebaErp?
+  revertidaEn DateTime?
 
   registros PruebaErpRegistro[]
 
@@ -7173,6 +7177,11 @@ model PruebaErp {
 enum EstadoPruebaErp {
   ABIERTA
   CERRADA
+}
+
+enum ReversionPruebaErp {
+  TOTAL
+  PARCIAL
 }
 
 /// UNA LLAMADA A UNA HERRAMIENTA QUE ESCRIBE, ADENTRO DE UNA PRUEBA.
@@ -7201,6 +7210,12 @@ model PruebaErpRegistro {
   /// Los txid de PostgreSQL de las transacciones que declararon origen.
   transacciones String[]
   creadoEn      DateTime                @default(now())
+  /// Cuándo la revirtió revertir_prueba_erp. Una reversión que frenó a mitad
+  /// deja marcadas las que sí revirtió: la siguiente no las repite.
+  revertidoEn   DateTime?
+  /// Cómo se revirtió: las anulaciones que corrieron, lo que escribieron y la
+  /// comprobación contra el estado anterior.
+  reversion     Json?
 
   @@index([pruebaId, id])
 }

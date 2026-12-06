@@ -17,7 +17,7 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **125 migraciones**, la última
-`20261206200000_historia_precio_venta`. Falta una:
+`20261206200000_historia_precio_venta`. Faltan dos, en este orden:
 
 - `20261206230000_prueba_erp` —de esquema y aditiva: los enums
   `EstadoPruebaErp` y `EstadoRegistroPruebaErp`, las tablas `PruebaErp` y
@@ -27,6 +27,14 @@ Producción está en **125 migraciones**, la última
   busca la prueba abierta del usuario en cada escritura, y sin la tabla esa
   consulta falla y la herramienta contesta error. El clasificador tendría que
   darla aditiva y salir con 0.
+- `20261206233000_reversion_prueba_erp` —de esquema y aditiva: el enum
+  `ReversionPruebaErp` (TOTAL, PARCIAL) y cuatro columnas nulas, `reversion` y
+  `revertidaEn` en `PruebaErp`, `reversion` (JSONB) y `revertidoEn` en
+  `PruebaErpRegistro`. Sin defaults, sin índices, sin tocar otras tablas.
+  **Va ANTES de levantar la imagen nueva**, junto con la anterior: Prisma pide
+  las columnas nuevas en cada lectura de la prueba, y sin ellas cualquier
+  escritura del MCP falla con P2022. El clasificador tendría que darla aditiva
+  y salir con 0.
 
 ---
 
