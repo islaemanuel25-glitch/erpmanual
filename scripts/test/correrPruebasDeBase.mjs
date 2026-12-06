@@ -1,28 +1,52 @@
 // scripts/test/correrPruebasDeBase.mjs
 //
-// CORRE TODAS LAS PRUEBAS CONTRA LA BASE, una detrás de otra, y sale con error
-// si alguna no quedó verde, listando cuáles al final con el cierre de su salida.
+// CORRE TODAS LAS PRUEBAS CONTRA LA BASE y sale con error si alguna no quedó
+// verde, listando cuáles al final con el cierre de su salida.
 //
 //   DATABASE_URL=postgresql://…/erpazul_al npm run test:db
 //   DATABASE_URL=… npm run test:db -- cierreCaja pedidosEnviarCancelar   (solo esas)
 //
-// Contra la base de desarrollo (`erpazul_al`), nunca contra producción: cada
-// prueba pide su cliente a `scripts/lib/clientePrisma.mjs`, que exige host
-// local para escribir. Por qué existe y qué cuenta como roja:
+// Contra el servidor de desarrollo, nunca contra producción: cada prueba pide
+// su cliente a `scripts/lib/clientePrisma.mjs`, que exige host local para
+// escribir, y este corredor también. Por qué existe y qué cuenta como roja:
 // `scripts/test/corridaDeBase.mjs`.
 //
 // Sin AUTH_SECRET pone uno al azar para la corrida: las pruebas firman sus
 // sesiones con él y no tiene que ser el de nadie.
+//
+// ── CADA PRUEBA EN SU BASE, VARIAS A LA VEZ ────────────────────────────────
+//
+// Hasta el 2026-12-06 corrían de a una, todas contra la base de DATABASE_URL:
+// pasaban los veinte minutos y había que partir la corrida en tandas. De a
+// una no era una decisión, era la consecuencia de compartir la base: dos
+// pruebas encimadas sobre los mismos datos se estorban.
+//
+// Ahora el corredor arma UNA plantilla —las migraciones del repo y
+// `prisma/seed.js` sobre una base vacía, lo mismo que pide el CLAUDE.md para
+// armar `erpazul_al`— y a cada prueba le da una base propia copiada de ella
+// (CREATE DATABASE … TEMPLATE, que copia archivos), que tira al terminar. Así
+// corren tantas a la vez como núcleos hay (`PRUEBAS_DB_EN_PARALELO` lo pisa).
+// La base de DATABASE_URL no se toca: de ella solo se toman el servidor y las
+// credenciales.
+//
+// Las de `CORREN_SOLAS` van de a una, contra la base de DATABASE_URL como
+// antes, cada una con su motivo escrito en la lista; arrancan cuando ya no
+// queda ninguna otra en cola.
 
-import { execFileSync, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { pruebasDeBase, resumenDeCorrida, sinSecretos, veredicto } from "./corridaDeBase.mjs";
+import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
+
+const { execFileSync, spawn } = await import("node:child_process");
+const { randomBytes } = await import("node:crypto");
+const os = await import("node:os");
+const path = await import("node:path");
+const { fileURLToPath } = await import("node:url");
+const { nombreDeBaseDePrueba, planDeCorrida, pruebasDeBase, resumenDeCorrida, sinSecretos, veredicto } = await import("./corridaDeBase.mjs");
+const { aplicarMigraciones } = await import("../pruebas-db/lib/libroEnElTiempo.mjs");
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TOPE_MS = Number(process.env.TOPE_PRUEBA_DB_MS || 20 * 60 * 1000);
 const RENGLONES_DE_CIERRE = 25;
+const EN_PARALELO = Math.max(1, Number(process.env.PRUEBAS_DB_EN_PARALELO) || os.availableParallelism());
 
 if (!process.env.DATABASE_URL) {
   console.error("ABORTADO: falta DATABASE_URL (la base de desarrollo, erpazul_al).");
@@ -43,6 +67,7 @@ if (pedidas.length && aCorrer.length !== pedidas.length) {
   console.error(`ABORTADO: no existen como prueba: ${pedidas.filter((p) => !todas.some((a) => path.basename(a, ".mjs") === p)).join(", ")}`);
   process.exit(2);
 }
+const { enParalelo, solas } = planDeCorrida(aCorrer);
 
 // Lo que ya estaba cambiado antes de correr, para avisar solo de lo que tocó
 // una prueba (ticketTransferencia, por ejemplo, reescribe su fixture).
@@ -50,22 +75,100 @@ const cambiados = () =>
   execFileSync("git", ["status", "--porcelain"], { cwd: RAIZ, encoding: "utf8" }).split("\n").filter(Boolean);
 const antesDeCorrer = new Set(cambiados());
 
-const resultados = [];
-for (const archivo of aCorrer) {
-  const inicio = Date.now();
-  const r = spawnSync(process.execPath, ["--import", "./scripts/alias-loader.mjs", archivo], {
-    cwd: RAIZ,
-    env,
-    encoding: "utf8",
-    timeout: TOPE_MS,
-    maxBuffer: 256 * 1024 * 1024,
+const URL_CORRIDA = new URL(process.env.DATABASE_URL);
+const BASE_CORRIDA = URL_CORRIDA.pathname.slice(1);
+const PLANTILLA = `${BASE_CORRIDA}_t_plantilla`;
+const urlDe = (nombre) => {
+  const u = new URL(URL_CORRIDA);
+  u.pathname = `/${nombre}`;
+  return u.toString();
+};
+
+/** Corre un proceso y junta su salida; con el tope vencido lo mata (queda "colgada"). */
+function correr(args, entorno) {
+  return new Promise((resolve) => {
+    const hijo = spawn(process.execPath, args, { cwd: RAIZ, env: entorno, stdio: ["ignore", "pipe", "pipe"] });
+    let salida = "";
+    hijo.stdout.on("data", (d) => { salida += d; });
+    hijo.stderr.on("data", (d) => { salida += d; });
+    const tope = setTimeout(() => hijo.kill("SIGKILL"), TOPE_MS);
+    hijo.on("error", (error) => { clearTimeout(tope); resolve({ status: null, signal: null, error, salida }); });
+    hijo.on("close", (status, signal) => { clearTimeout(tope); resolve({ status, signal, error: null, salida }); });
   });
-  const salida = sinSecretos(`${r.stdout ?? ""}${r.stderr ?? ""}`);
-  const resultado = { archivo, status: r.status, signal: r.signal, error: r.error ?? null, salida };
+}
+
+const resultados = [];
+const anotar = (archivo, r, inicio) => {
+  const resultado = { archivo, status: r.status, signal: r.signal, error: r.error, salida: sinSecretos(r.salida) };
   resultados.push(resultado);
   const v = veredicto(resultado);
   console.log(`${v === "verde" ? "✓" : "✗"} ${archivo} (${Math.round((Date.now() - inicio) / 1000)} s)`);
+};
+
+// Las solas arrancan apenas no queda ninguna en cola, sin esperar a que
+// terminen las que están corriendo: si no, los núcleos que se liberan quedan
+// parados mientras la última lenta termina.
+let solasEnMarcha = null;
+const arrancarSolas = () =>
+  (solasEnMarcha ??= (async () => {
+    for (const archivo of solas) {
+      const inicio = Date.now();
+      anotar(archivo, await correr(["--import", "./scripts/alias-loader.mjs", archivo], env), inicio);
+    }
+  })());
+
+const inicioCorrida = Date.now();
+if (enParalelo.length > 0) {
+  // ESCRITURA: la fábrica exige servidor local y NODE_ENV distinto de production.
+  const admin = await crearClientePrisma({ nivel: ESCRITURA, url: urlDe("postgres") });
+  const tirar = (nombre) => admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${nombre}" WITH (FORCE)`);
+  try {
+    await tirar(PLANTILLA);
+    await admin.$executeRawUnsafe(`CREATE DATABASE "${PLANTILLA}" TEMPLATE template0`);
+    aplicarMigraciones(urlDe(PLANTILLA));
+    const semilla = await correr(["prisma/seed.js"], { ...env, DATABASE_URL: urlDe(PLANTILLA) });
+    if (semilla.status !== 0) {
+      console.error(`ABORTADO: el seed de la plantilla falló:\n${sinSecretos(semilla.salida).slice(-1500)}`);
+      process.exitCode = 2;
+    } else {
+      // Las copias de la plantilla, de a una: Postgres no deja copiar una base
+      // que otra sesión está copiando a la vez.
+      let colaDeCopias = Promise.resolve();
+      const copiar = (nombre) => {
+        const r = colaDeCopias.then(async () => {
+          await tirar(nombre);
+          await admin.$executeRawUnsafe(`CREATE DATABASE "${nombre}" TEMPLATE "${PLANTILLA}"`);
+        });
+        colaDeCopias = r.catch(() => {});
+        return r;
+      };
+      const pendientes = [...enParalelo];
+      const trabajador = async () => {
+        while (pendientes.length > 0) {
+          const archivo = pendientes.shift();
+          const nombre = nombreDeBaseDePrueba(BASE_CORRIDA, archivo);
+          const inicio = Date.now();
+          try {
+            await copiar(nombre);
+            anotar(archivo, await correr(["--import", "./scripts/alias-loader.mjs", archivo], { ...env, DATABASE_URL: urlDe(nombre) }), inicio);
+          } catch (error) {
+            anotar(archivo, { status: null, signal: null, error, salida: `no se pudo armar su base: ${error?.message || error}` }, inicio);
+          } finally {
+            await tirar(nombre).catch(() => {});
+          }
+        }
+        arrancarSolas();
+      };
+      await Promise.all(Array.from({ length: EN_PARALELO }, trabajador));
+      await arrancarSolas();
+    }
+  } finally {
+    await tirar(PLANTILLA).catch(() => {});
+    await admin.$disconnect();
+  }
 }
+if (process.exitCode === 2) process.exit(2);
+await arrancarSolas();
 
 const { lineas, codigo, malas } = resumenDeCorrida(resultados);
 for (const r of malas) {
@@ -78,4 +181,5 @@ if (tocados.length) {
   for (const l of tocados) console.log(`  ${l}`);
 }
 console.log(`\n${lineas.join("\n")}`);
+console.log(`(${resultados.length} pruebas, ${EN_PARALELO} a la vez, ${Math.round((Date.now() - inicioCorrida) / 1000)} s)`);
 process.exit(codigo);

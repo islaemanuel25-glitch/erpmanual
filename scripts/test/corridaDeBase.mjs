@@ -37,6 +37,58 @@ export const NO_SON_PRUEBAS = Object.freeze({
     "Medición del despliegue sobre una base efímera: contesta una pregunta, no afirma un comportamiento.",
 });
 
+/**
+ * Las que corren SOLAS, después del resto y sin nada al lado, con su motivo.
+ * Las demás van de a varias a la vez, cada una en su base (ver el corredor).
+ */
+export const CORREN_SOLAS = Object.freeze({
+  "scripts/pruebas-db/contrapruebasRevision.mjs":
+    "Reparte sus 125 casos entre todos los núcleos por su cuenta, cada uno en su base: junto a otras pruebas se pisarían por la CPU y tardaría más, no menos.",
+});
+
+/**
+ * Las que tardan mucho más que el resto, medidas el 2026-12-06 corriendo de a
+ * cuatro: arrancan primero para que no queden solas al final con los demás
+ * núcleos parados. Solo cambia el ORDEN: una que falte acá o sobre corre igual.
+ */
+export const LENTAS_PRIMERO = Object.freeze([
+  "scripts/pruebas-db/recuperacionLibroStock.mjs", // 130 s: retiene candados con pg_sleep a propósito
+  "scripts/pruebas-db/recuperacionLibroCostos.mjs", // 98 s: ídem
+  "scripts/pruebas-db/libroStock.mjs", // 79 s
+  "scripts/pruebas-db/stockDiario.mjs", // 45 s
+  "scripts/pruebas-db/migracionCajaPorOperador.mjs", // 43 s
+  "scripts/pruebas-db/libroCostos.mjs", // 37 s
+  "scripts/pruebas-db/pedidosEnviarCancelar.mjs", // 27 s
+]);
+
+/** Qué va en paralelo (las lentas primero) y qué solo, sin perder ninguna. */
+export function planDeCorrida(lista) {
+  const todas = Array.isArray(lista) ? lista : [];
+  const enParalelo = todas.filter((a) => !Object.hasOwn(CORREN_SOLAS, a));
+  const lentas = LENTAS_PRIMERO.filter((a) => enParalelo.includes(a));
+  return {
+    enParalelo: [...lentas, ...enParalelo.filter((a) => !lentas.includes(a))],
+    solas: todas.filter((a) => Object.hasOwn(CORREN_SOLAS, a)),
+  };
+}
+
+/**
+ * El nombre de la base propia de una prueba: el de la base de la corrida, una
+ * marca y el nombre del archivo. Dos pruebas nunca comparten nombre, y cabe en
+ * los 63 caracteres de Postgres (si no cabe, se corta y se le agrega una
+ * huella del nombre completo, para que dos cortes no choquen).
+ */
+export function nombreDeBaseDePrueba(base, archivo) {
+  const nombre = String(archivo).split("/").pop().replace(/\.mjs$/, "");
+  const limpio = nombre.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  const entero = `${base}_t_${limpio}`;
+  if (entero.length <= 63) return entero;
+  let h = 0;
+  for (const ch of nombre) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const huella = h.toString(36);
+  return `${entero.slice(0, 62 - huella.length)}_${huella}`;
+}
+
 /** Las pruebas a correr, de la lista de archivos del repo, en orden. */
 export function pruebasDeBase(archivos) {
   return [...new Set(archivos)]

@@ -8,7 +8,18 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
-const { CARPETA, NO_SON_PRUEBAS, pruebasDeBase, veredicto, resumenDeCorrida, sinSecretos } = await import("./corridaDeBase.mjs");
+const {
+  CARPETA,
+  NO_SON_PRUEBAS,
+  CORREN_SOLAS,
+  LENTAS_PRIMERO,
+  pruebasDeBase,
+  planDeCorrida,
+  nombreDeBaseDePrueba,
+  veredicto,
+  resumenDeCorrida,
+  sinSecretos,
+} = await import("./corridaDeBase.mjs");
 
 const sinComentarios = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
@@ -86,4 +97,53 @@ test("npm run test:db es este corredor", () => {
 test("la salida que se muestra no lleva la URL de la base", () => {
   assert.equal(sinSecretos("Base: postgresql://erp:clave@localhost:5432/erpazul_al ok"), "Base: postgresql://… ok");
   assert.equal(sinSecretos("postgres://u:p@h/db"), "postgresql://…");
+});
+
+// ── LA CORRIDA EN PARALELO (2026-12-06) ─────────────────────────────────────
+//
+// Correr de a varias no puede costar una sola prueba: el plan reparte y ordena,
+// nunca saca ni repite. Y dos pruebas nunca comparten base: si compartieran,
+// lo que una monta lo vería la otra, que es justo lo que obligaba a correrlas
+// de a una.
+
+test("el plan corre todas, cada una una sola vez, y las lentas primero", () => {
+  const lista = pruebasDeBase(archivosDelRepo);
+  const { enParalelo, solas } = planDeCorrida(lista);
+  const juntas = [...enParalelo, ...solas];
+  assert.equal(juntas.length, lista.length, "el plan perdió o repitió pruebas");
+  assert.deepEqual([...juntas].sort(), [...lista].sort());
+  for (const a of solas) assert.ok(Object.hasOwn(CORREN_SOLAS, a), `${a} corre sola sin estar en la lista`);
+  const lentas = LENTAS_PRIMERO.filter((a) => lista.includes(a));
+  assert.deepEqual(enParalelo.slice(0, lentas.length), lentas, "las lentas no arrancan primero");
+  assert.deepEqual(planDeCorrida([]), { enParalelo: [], solas: [] });
+});
+
+test("cada prueba que corre sola, o que arranca primero, existe y es prueba", () => {
+  const lista = pruebasDeBase(archivosDelRepo);
+  for (const [a, motivo] of Object.entries(CORREN_SOLAS)) {
+    assert.ok(lista.includes(a), `${a} no es una prueba de la corrida: sacarla de CORREN_SOLAS`);
+    assert.ok(motivo.length > 20, `${a} sin motivo`);
+  }
+  for (const a of LENTAS_PRIMERO) assert.ok(lista.includes(a), `${a} no es una prueba de la corrida: sacarla de LENTAS_PRIMERO`);
+});
+
+test("dos pruebas nunca comparten base, y el nombre entra en Postgres", () => {
+  const lista = pruebasDeBase(archivosDelRepo);
+  for (const base of ["erpazul_al", "erpazul_al_con_un_nombre_bastante_largo_para_cortar"]) {
+    const nombres = lista.map((a) => nombreDeBaseDePrueba(base, a));
+    assert.equal(new Set(nombres).size, nombres.length, `dos pruebas comparten base sobre ${base}`);
+    for (const n of nombres) {
+      assert.ok(n.length <= 63, `${n} no entra en los 63 de Postgres`);
+      assert.notEqual(n, base, "una prueba usaría la base de la corrida");
+      assert.notEqual(n, `${base}_t_plantilla`, "una prueba usaría la plantilla");
+    }
+  }
+});
+
+test("el corredor le da a cada prueba en paralelo SU base, no la de la corrida", () => {
+  const corredor = sinComentarios(readFileSync("scripts/test/correrPruebasDeBase.mjs", "utf8"));
+  assert.match(corredor, /nombreDeBaseDePrueba\(BASE_CORRIDA, archivo\)/);
+  assert.match(corredor, /DATABASE_URL: urlDe\(nombre\)/);
+  assert.match(corredor, /TEMPLATE "\$\{PLANTILLA\}"/);
+  assert.match(corredor, /planDeCorrida\(aCorrer\)/);
 });
