@@ -9,8 +9,8 @@
 //
 // GET: la vista previa, sin escribir. POST { motivo }: anula. La regla vive en
 // `lib/finanzas/anulacionDePagosServer.js`; acá, permisos y alcance. Lo usa la
-// herramienta MCP `anular_pago_proveedor`; el botón de la pantalla todavía no
-// existe (se diseña primero en Figma).
+// herramienta MCP `anular_pago_proveedor` y "Anular este pago" del detalle de
+// la cuenta (`HojaDeAnular`).
 
 import prisma from "@/lib/prisma";
 import { PERMISO_REGISTRAR_PAGOS } from "@/lib/finanzas/pagosProveedores";

@@ -127,9 +127,14 @@ test("con el permiso pero sin operar la ubicación, no hay botón y se explica p
   assert.ok(!detalle({ puedeEscribir: false, puedePagar: false }).includes("Registrar pago"));
 });
 
-test("no hay editar, eliminar ni anular: ni en el detalle ni en la lista", () => {
+// CAMBIÓ EL 2026-12-06: decía "no hay editar, eliminar ni anular". Anular
+// existe desde la tanda 9 (rutas y MCP) y ahora tiene botón: "Anular gasto" y
+// "Anular este pago", que exige `components/finanzas/pagos/anularDesdeLaPantalla.test.mjs`.
+// Editar y borrar siguen sin existir, y eso es lo que se afirma acá.
+test("no hay editar ni eliminar: ni en el detalle ni en la lista; anular sí, con botón", () => {
   const s = detalle({ puedeEscribir: true, puedePagar: true });
-  assert.doesNotMatch(s, /Editar|Eliminar|Anular|Borrar/i);
+  assert.doesNotMatch(s, /Editar|Eliminar|Borrar/i);
+  assert.ok(s.includes(">Anular gasto</button>") && s.includes(">Anular este pago</button>"), s);
   for (const f of ["components/finanzas/gastos/DetalleGasto.jsx", "components/finanzas/gastos/ListaGastos.jsx"]) {
     assert.doesNotMatch(codigo(f), /method:\s*"(PATCH|PUT|DELETE)"/, f);
   }
@@ -197,8 +202,7 @@ test("solo usa las rutas de Gastos que existen —y la de turnos a través de Ca
 // CAMBIÓ EL 2026-10-15: la quinta es la foto o el archivo del ticket de un
 // gasto, que se sube desde Finanzas y desde "Pagar" del POS.
 // CAMBIÓ EL 2026-12-06 (tanda 9): las dos de anular —el gasto entero y un pago
-// suelto—, que usa la herramienta MCP; la pantalla todavía no las llama (el
-// botón se diseña primero en Figma), y el candado de "no hay Anular" sigue.
+// suelto—, que usan la herramienta MCP y los botones del detalle.
 test("no se agregó ningún endpoint: las rutas de Gastos son las siete de la API", () => {
   const rutas = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "app/api/finanzas/gastos"], { encoding: "utf8" })
     .split("\n")

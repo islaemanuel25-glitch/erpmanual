@@ -1,8 +1,8 @@
 "use client";
 
-// EL BOTÓN ANCHO: 44 px de alto (`min-h-toque`), a ancho completo, en cuatro
+// EL BOTÓN ANCHO: 44 px de alto (`min-h-toque`), a ancho completo, en cinco
 // tipos — primario (relleno), secundario (contorno), peligro (contorno rojo del
-// tema) y fantasma (solo texto de acción).
+// tema), peligroRelleno (fondo rojo del tema) y fantasma (solo texto de acción).
 //
 // ── DE DÓNDE SALIÓ (2026-12-02) ───────────────────────────────────────────
 //
@@ -28,11 +28,19 @@ import {
 } from "@/lib/sunmi/claseNegociada";
 import { declaraAncho } from "@/lib/sunmi/claseAncho";
 
-/** Los cuatro tipos: el color del kit y el contorno, en tokens del tema. */
+/**
+ * Los tipos: el color del kit y el contorno, en tokens del tema.
+ *
+ * `peligroRelleno` (2026-12-06) es el de confirmar una anulación en Finanzas:
+ * fondo de peligro y texto de superficie, que es exactamente el color `red` de
+ * `SunmiButton` (`--pos-danger` sobre `--app-bg`). `peligro` es el contorno que
+ * abre la hoja; éste es el que escribe.
+ */
 export const TIPOS_DE_BOTON_ANCHO = Object.freeze({
   primario: { color: "primary", clase: "" },
   secundario: { color: "ghost", clase: "border sunmi-divider sunmi-text-strong" },
   peligro: { color: "ghost", clase: "border sunmi-border-danger sunmi-text-danger" },
+  peligroRelleno: { color: "red", clase: "" },
   fantasma: { color: "ghost", clase: "sunmi-text-accent" },
 });
 

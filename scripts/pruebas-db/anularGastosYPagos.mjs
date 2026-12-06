@@ -76,7 +76,12 @@ const R = {
   gasto: await import("../../app/api/finanzas/gastos/[gastoId]/route.js"),
   anularCompra: await import("../../app/api/compras-proveedor/anular/[id]/route.js"),
   anularPago: await import("../../app/api/finanzas/pagos-proveedores/[cuentaId]/pagos/[pagoId]/anular/route.js"),
+  anularGasto: await import("../../app/api/finanzas/gastos/[gastoId]/anular/route.js"),
+  anularPagoGasto: await import("../../app/api/finanzas/gastos/[gastoId]/pagos/[pagoId]/anular/route.js"),
 };
+// Lo que la hoja de la pantalla hace con la vista previa: se ejerce sobre la
+// respuesta REAL de la ruta, no sobre un fixture escrito a mano.
+const { avisosDeTesoreria, puntosDeLaPrevia } = await import("../../components/finanzas/pagos/HojaDeAnular.jsx");
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ARNÉS
@@ -477,6 +482,7 @@ try {
     ok("la auditoría muestra los pagos anulados", eventosDeLaAuditoria(await auditoria(K3.turnoId)) >= 2);
     const detalle = await comoPantalla(uAdmin, R.gasto, "GET", `/api/finanzas/gastos/${G1.gastoId}`, { params: { gastoId: String(G1.gastoId) }, contexto: enA });
     igual("el detalle: anulado, sin pagos vigentes, con los anulados aparte", [detalle.gasto?.anulacion?.motivo, detalle.pagos?.length, detalle.pagosAnulados?.length], ["se cargó dos veces", 0, 2]);
+    igual("y dice QUIÉN anuló, con nombre, el gasto y cada pago", [detalle.gasto?.anulacion?.porNombre, ...(detalle.pagosAnulados ?? []).map((x) => x.anulacion?.porNombre)], [uA.nombre, uA.nombre, uA.nombre]);
     const fb = await filasBitacora("gasto.anular", G1.gastoId);
     igual("UNA fila gasto.anular, de MCP, con el motivo una vez", [fb.length, fb[0]?.origen, motivoDe(fb[0])], [1, MCP, ["se cargó dos veces"]]);
     const otra = await herramienta("anular_gasto", uA, { localId: localA.id, gasto: G1.gastoId, motivo: "x", confirmacionId: pg.datos.confirmacionId });
@@ -514,11 +520,58 @@ try {
     const pv = await herramienta("anular_pago_proveedor", uAdmin, { localId: localA.id, pago: pago4, motivo: "verificada" });
     ok("previsualiza y da confirmacionId: no bloquea", !pv.error && typeof pv.datos?.confirmacionId === "string", pv.texto);
     ok("con el aviso de Tesorería y los números", pv.datos?.verificadaPorTesoreria?.length === 1 && /verificada por Tesorería/.test(pv.datos.verificadaPorTesoreria[0]) && /\$ 1\.000,00|\$ 3\.000,00|\$ 4\.000,00/.test(pv.datos.verificadaPorTesoreria[0]), json(pv.datos?.verificadaPorTesoreria));
+    {
+      // La hoja de la pantalla, sobre la vista previa REAL de la ruta: el aviso
+      // sale aparte, idéntico al del chat, y no queda repetido en los puntos.
+      const previa = await comoPantalla(uAdmin, R.anularPago, "GET", `/api/finanzas/pagos-proveedores/${C4.cuentaId}/pagos/${pago4}/anular`, { params: { cuentaId: String(C4.cuentaId), pagoId: String(pago4) }, contexto: enA });
+      igual("la hoja: el aviso de Tesorería es el que manda el servidor", avisosDeTesoreria(previa), pv.datos.verificadaPorTesoreria);
+      const puntos = puntosDeLaPrevia(previa);
+      ok("y los puntos son los renglones del servidor sin el aviso", puntos.length === previa.renglones.length - 1 && !puntos.includes(pv.datos.verificadaPorTesoreria[0]) && puntos.every((r) => previa.renglones.includes(r)), json(puntos));
+    }
     const rv = await herramienta("anular_pago_proveedor", uAdmin, { localId: localA.id, pago: pago4, motivo: "verificada", confirmacionId: pv.datos.confirmacionId });
     ok("confirmar anula", !rv.error && rv.datos?.aplicado === true && rv.datos?.cajaVerificadaPorTesoreria === true, rv.texto);
     const fb = await filasBitacora("pago_proveedor.anular", pago4);
     ok("la fila de Bitácora lleva la marca de Tesorería", fb.length === 1 && campos(fb[0]).some((x) => x.label === "Caja verificada por Tesorería" && new RegExp(`#${vf.id}`).test(x.despues ?? "")), json(campos(fb[0])));
     igual("la verificación no se toca", await c.verificacionEfectivo.findUnique({ where: { id: vf.id }, select: { vigente: true, diferencia: true } }), { vigente: true, diferencia: vf.diferencia });
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("5 · la pantalla: las mismas rutas, con el motivo, y el detalle dice quién");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    const K5 = await cajaNueva();
+    await vender(K5, 3);
+    const C5 = await compra(800);
+    const pago5 = await pagarProveedor(C5.cuentaId, 800, K5.turnoId);
+    const rutaPago = `/api/finanzas/pagos-proveedores/${C5.cuentaId}/pagos/${pago5}/anular`;
+    const params = { cuentaId: String(C5.cuentaId), pagoId: String(pago5) };
+
+    const f0 = await foto();
+    const sinMotivo = await comoPantalla(uA, R.anularPago, "POST", rutaPago, { cuerpo: { motivo: "   " }, params, contexto: enA });
+    ok("sin motivo, la ruta rechaza", sinMotivo.status >= 400 && sinMotivo.ok === false, json(sinMotivo));
+    igual("y no escribe nada", await foto(), f0);
+
+    const hecho = await comoPantalla(uA, R.anularPago, "POST", rutaPago, { cuerpo: { motivo: "pagado dos veces" }, params, contexto: enA });
+    ok("con motivo, la pantalla anula", hecho.status === 200 && hecho.ok === true && hecho.aplicado === true, json(hecho));
+    const fb = await filasBitacora("pago_proveedor.anular", pago5);
+    igual("UNA fila de Bitácora, de la pantalla (sin origen MCP), con el motivo", [fb.length, fb[0]?.origen ?? null, motivoDe(fb[0])], [1, null, ["pagado dos veces"]]);
+    const det = await comoPantalla(uA, R.cuenta, "GET", `/api/finanzas/pagos-proveedores/${C5.cuentaId}`, { params: { cuentaId: String(C5.cuentaId) }, contexto: enA });
+    const anulado = det.pagosAnulados?.[0];
+    igual("el detalle: el pago sigue, anulado, con quién y por qué", [det.pagos?.length, det.pagosAnulados?.length, anulado?.id, anulado?.anulacion?.porNombre, anulado?.anulacion?.motivo], [0, 1, pago5, uA.nombre, "pagado dos veces"]);
+    igual("y la deuda volvió", det.cuenta?.saldo, 800);
+
+    // Un pago de un gasto, desde la pantalla: su ruta.
+    const G5 = await gastoNuevo(500, { monto: 500, turnoId: K5.turnoId }, "Gas");
+    const pg = await comoPantalla(uA, R.anularPagoGasto, "POST", `/api/finanzas/gastos/${G5.gastoId}/pagos/${G5.pagoId}/anular`, { cuerpo: { motivo: "era de otro mes" }, params: { gastoId: String(G5.gastoId), pagoId: String(G5.pagoId) }, contexto: enA });
+    ok("un pago de gasto, desde la pantalla", pg.status === 200 && pg.aplicado === true, json(pg));
+    const dg = await comoPantalla(uA, R.gasto, "GET", `/api/finanzas/gastos/${G5.gastoId}`, { params: { gastoId: String(G5.gastoId) }, contexto: enA });
+    igual("el gasto sigue vigente, debe de nuevo, y el pago anulado dice quién", [dg.gasto?.anulacion, dg.gasto?.saldo, dg.pagosAnulados?.[0]?.anulacion?.porNombre], [null, 500, uA.nombre]);
+
+    // El gasto entero, desde la pantalla.
+    const ge = await comoPantalla(uA, R.anularGasto, "POST", `/api/finanzas/gastos/${G5.gastoId}/anular`, { cuerpo: { motivo: "no correspondía" }, params: { gastoId: String(G5.gastoId) }, contexto: enA });
+    ok("el gasto entero, desde la pantalla", ge.status === 200 && ge.aplicado === true, json(ge));
+    const dg2 = await comoPantalla(uA, R.gasto, "GET", `/api/finanzas/gastos/${G5.gastoId}`, { params: { gastoId: String(G5.gastoId) }, contexto: enA });
+    igual("el gasto anulado dice quién y por qué, y ya no se puede pagar", [dg2.gasto?.anulacion?.porNombre, dg2.gasto?.anulacion?.motivo, dg2.puedePagar], [uA.nombre, "no correspondía", false]);
   }
 } finally {
   await c.local.updateMany({ where: { nombre: { startsWith: "ci-anular-gp-" }, activo: true }, data: { activo: false } }).catch(() => {});

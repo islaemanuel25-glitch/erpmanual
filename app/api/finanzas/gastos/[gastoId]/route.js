@@ -30,6 +30,7 @@ import {
   serializarPagoGasto,
 } from "@/lib/finanzas/gastosServer";
 import { PERMISO_VER_FINANZAS } from "@/lib/finanzas/pagosProveedores";
+import { conNombreDeQuienAnulo, nombresDeQuienAnulo } from "@/lib/finanzas/pagosProveedoresServer";
 
 const noEncontrado = () => NextResponse.json({ ok: false, error: ERROR_GASTO_NO_ENCONTRADO }, { status: 404 });
 
@@ -73,12 +74,14 @@ export async function GET(req, { params }) {
     });
     const pagos = todos.filter((p) => p.anuladoEn == null);
     const pagosAnulados = todos.filter((p) => p.anuladoEn != null);
+    // Quién anuló el gasto y cada pago, con nombre: la pantalla dice "Anulado por …".
+    const quien = await nombresDeQuienAnulo(prisma, [gasto.anuladoPorId, ...pagosAnulados.map((p) => p.anuladoPorId)]);
 
     return NextResponse.json({
       ok: true,
-      gasto: serializarGasto(gasto),
+      gasto: conNombreDeQuienAnulo(serializarGasto(gasto), quien),
       pagos: pagos.map(serializarPagoGasto),
-      pagosAnulados: pagosAnulados.map(serializarPagoGasto),
+      pagosAnulados: pagosAnulados.map((p) => conNombreDeQuienAnulo(serializarPagoGasto(p), quien)),
       puedeEscribir: alcance.puedeEscribir,
       puedePagar: puedePagarElGasto(gasto, alcance),
       medios: MEDIOS_PAGO_GASTO.map((m) => ({ valor: m, texto: ROTULO_MEDIO_GASTO[m] })),

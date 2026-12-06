@@ -15,6 +15,13 @@
 //
 // El gasto es de una ubicación y el pago puede haber salido de otra. Por eso el
 // historial nombra el origen de cada pago, y la cabecera nombra el gasto.
+//
+// ── ANULAR UN PAGO (2026-12-06) ──────────────────────────────────────────
+//
+// "Anular este pago" debajo de cada pago vigente, con `puedePagar` —el permiso
+// de Pagos y operar la ubicación que debe—; abre `HojaDeAnular`, que muestra la
+// vista previa del servidor. El anulado no se borra: sigue en la lista con
+// "· ANULADO" y quién, cuándo y por qué. Una cuenta saldada también se anula.
 
 import { useEffect, useState } from "react";
 
@@ -25,10 +32,13 @@ import SunmiPill from "@/components/sunmi/SunmiPill";
 import SunmiAviso from "@/components/sunmi/SunmiAviso";
 import SunmiSeparator from "@/components/sunmi/SunmiSeparator";
 import { formatearMoneda } from "@/lib/moneda";
-import { fechaAR, horaAR } from "@/lib/fechas/formatearFechaHora";
+import { fechaAR, fechaHoraAR, horaAR } from "@/lib/fechas/formatearFechaHora";
 import { ESTADO_CUENTA, diaLegible, medioTocaLaCaja } from "@/lib/finanzas/pagosProveedores";
 
+import SunmiBotonAncho from "@/components/sunmi/SunmiBotonAncho";
+
 import ModalRegistrarPago from "./ModalRegistrarPago";
+import HojaDeAnular from "./HojaDeAnular";
 import { COLOR_ESTADO_CUENTA, ImporteConRotulo, rotuloDeCompra } from "./TarjetaCuentaPorPagar";
 
 /** Un renglón rótulo / valor, a lo ancho. Lo usa también el detalle de un gasto. */
@@ -104,11 +114,14 @@ function FechaPrevista({ cuenta, puedeEscribir, onGuardada }) {
  * llega de la API con la misma forma —medio y su rótulo, monto, fecha, origen,
  * turno, quién lo registró y nota—.
  */
-export function RenglonDePago({ pago }) {
+export function RenglonDePago({ pago, accion = null }) {
   return (
     <div className="py-2 space-y-0.5">
       <div className="flex items-baseline justify-between gap-3">
-        <div className="text-sm3 font-medium sunmi-text-strong">{pago.rotuloMedio}</div>
+        <div className="text-sm3 font-medium sunmi-text-strong">
+          {pago.rotuloMedio}
+          {pago.anulacion ? " · ANULADO" : null}
+        </div>
         <div className="text-sm3 font-semibold tabular-nums sunmi-text-strong">
           {formatearMoneda(pago.monto)}
         </div>
@@ -123,15 +136,40 @@ export function RenglonDePago({ pago }) {
         Registró {pago.usuario?.nombre || "—"}
         {pago.nota ? ` · ${pago.nota}` : ""}
       </div>
+      {pago.anulacion ? <LineaDeAnulacion anulacion={pago.anulacion} /> : null}
+      {accion}
     </div>
   );
 }
 
+/**
+ * "Anulado por Emanuel el 06/12/2026 14:32 · Motivo: …". Quién, cuándo y por
+ * qué vienen del servidor (`anulacion.porNombre`, `en`, `motivo`). Lo usan el
+ * pago anulado y el gasto anulado.
+ */
+export function textoDeLaAnulacion(anulacion) {
+  return `Anulado por ${anulacion?.porNombre || "—"} el ${fechaHoraAR(anulacion?.en)} · Motivo: ${anulacion?.motivo || "—"}`;
+}
+
+export function LineaDeAnulacion({ anulacion }) {
+  return <div className="text-xs2 sunmi-text-muted break-words">{textoDeLaAnulacion(anulacion)}</div>;
+}
+
+/** El renglón secundario de la hoja de anular un pago: medio · importe · fecha y hora · turno. */
+export function resumenDelPago(pago) {
+  const turno = pago?.turnoId ? ` · turno #${pago.turnoId}` : "";
+  return `${pago?.rotuloMedio || "—"} · ${formatearMoneda(pago?.monto)} · ${fechaHoraAR(pago?.fecha)}${turno}`;
+}
+
 export default function DetalleCuentaPorPagar({ datos, onCambio }) {
   const [modalAbierto, setModalAbierto] = useState(false);
+  // El pago que se está por anular, o null. La hoja pide su vista previa.
+  const [anulando, setAnulando] = useState(null);
   // `puedeEscribir` es el permiso (fecha prevista); `puedePagar` además exige
-  // operar la ubicación que debe. Ver la cuenta no es poder pagarla.
-  const { cuenta, pagos = [], puedeEscribir, puedePagar = false, medios = [] } = datos;
+  // operar la ubicación que debe. Ver la cuenta no es poder pagarla. Anular un
+  // pago pide lo mismo que pagarlo (el permiso de Pagos y operar la ubicación);
+  // el de turno cerrado lo decide la vista previa del servidor.
+  const { cuenta, pagos = [], pagosAnulados = [], puedeEscribir, puedePagar = false, medios = [] } = datos;
   const saldada = cuenta.estado === ESTADO_CUENTA.PAGADA;
 
   return (
@@ -182,16 +220,42 @@ export default function DetalleCuentaPorPagar({ datos, onCambio }) {
 
       <h2 className="text-xs2 font-semibold sunmi-text-muted tracking-wider">PAGOS</h2>
 
-      {pagos.length === 0 ? (
+      {pagos.length === 0 && pagosAnulados.length === 0 ? (
         <SunmiAviso tono="neutral" titulo="Sin pagos">
           Todavía no se registró ningún pago de esta compra.
         </SunmiAviso>
       ) : (
         <SunmiCard className="p-4 divide-y sunmi-divide">
           {pagos.map((p) => (
+            <RenglonDePago
+              key={p.id}
+              pago={p}
+              accion={
+                puedePagar ? (
+                  <SunmiBotonAncho tipo="peligro" className="mt-2" onClick={() => setAnulando(p)}>
+                    Anular este pago
+                  </SunmiBotonAncho>
+                ) : null
+              }
+            />
+          ))}
+          {pagosAnulados.map((p) => (
             <RenglonDePago key={p.id} pago={p} />
           ))}
         </SunmiCard>
+      )}
+
+      {anulando && (
+        <HojaDeAnular
+          titulo="Anular pago"
+          resumen={resumenDelPago(anulando)}
+          url={`/api/finanzas/pagos-proveedores/${cuenta.id}/pagos/${anulando.id}/anular`}
+          onCerrar={() => setAnulando(null)}
+          onAnulado={() => {
+            setAnulando(null);
+            onCambio?.();
+          }}
+        />
       )}
 
       {puedePagar && (

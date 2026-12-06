@@ -8,7 +8,7 @@
 //
 // GET: la vista previa, sin escribir. POST { motivo }: anula. La regla vive en
 // `lib/finanzas/anulacionDePagosServer.js`. Lo usa la herramienta MCP
-// `anular_gasto`; el botón de la pantalla todavía no existe (Figma primero).
+// `anular_gasto` y "Anular gasto" del detalle (`HojaDeAnular`).
 
 import prisma from "@/lib/prisma";
 import { PERMISO_REGISTRAR_GASTOS, gastoEnAlcance } from "@/lib/finanzas/gastos";

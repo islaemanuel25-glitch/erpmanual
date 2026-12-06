@@ -39,7 +39,9 @@ import {
   SELECT_PAGO,
   alcanceDePagos,
   cambiarFechaPrevistaPago,
+  conNombreDeQuienAnulo,
   cuentaEnAlcance,
+  nombresDeQuienAnulo,
   puedePagarLaCuenta,
   serializarCuenta,
   serializarPago,
@@ -93,12 +95,14 @@ export async function GET(req, { params }) {
     });
     const pagos = todos.filter((p) => p.anuladoEn == null);
     const pagosAnulados = todos.filter((p) => p.anuladoEn != null);
+    // Quién anuló, con nombre: la pantalla dice "Anulado por …".
+    const quien = await nombresDeQuienAnulo(prisma, pagosAnulados.map((p) => p.anuladoPorId));
 
     return NextResponse.json({
       ok: true,
       cuenta: serializarCuenta(cuenta),
       pagos: pagos.map(serializarPago),
-      pagosAnulados: pagosAnulados.map(serializarPago),
+      pagosAnulados: pagosAnulados.map((p) => conNombreDeQuienAnulo(serializarPago(p), quien)),
       // Dos respuestas distintas, a propósito. `puedeEscribir` es el permiso, y
       // habilita la fecha prevista de una cuenta que se ve. `puedePagar` además
       // exige operar la ubicación que debe: VER una cuenta no es poder PAGARLA.
