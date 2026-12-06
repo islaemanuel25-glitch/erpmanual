@@ -144,7 +144,20 @@ try {
     `SELECT coalesce(array_agg(proname::text ORDER BY proname), '{}') AS n FROM pg_proc WHERE prosrc LIKE '%' || $1 || '%'`,
     CONFIG_COSTO_ORIGEN
   );
-  igual("solo las funciones de origen del Libro de Costos leen la configuración", lectores[0].n, ["libro_costo_origen", "libro_costo_origen_ref"]);
+  // Desde el 2026-12-06 (`20261206200000_historia_precio_venta`) la lee también
+  // `libro_precio_origen`: el origen de la historia del precio de venta cae al
+  // de costo cuando no se declaró uno de precio. También solo lo copia, y la
+  // llaman solo los dos triggers de la venta, que se exigen AFTER abajo.
+  igual("solo las funciones de origen de los libros de costo y de precio leen la configuración", lectores[0].n, ["libro_costo_origen", "libro_costo_origen_ref", "libro_precio_origen"]);
+  const triggersDeVenta = await c.$queryRawUnsafe(
+    `SELECT coalesce(array_agg(t.tgname::text ORDER BY t.tgname), '{}') AS n,
+            coalesce(bool_and((t.tgtype::int & 2) = 0), true) AS "todosAfter"
+     FROM pg_trigger t JOIN pg_class k ON k.oid = t.tgrelid
+     WHERE NOT t.tgisinternal AND k.relname IN ('ProductoBase', 'ProductoLocal', 'Local')
+       AND t.tgfoid IN (SELECT oid FROM pg_proc WHERE proname LIKE 'libro\\_precio\\_%')`
+  );
+  igual("los de la historia del precio son los dos de la venta", triggersDeVenta[0].n, ["ProductoBase_precio_venta_version", "ProductoLocal_precio_venta_version"]);
+  ok("y son AFTER: tampoco pueden cambiar la fila que se escribe", triggersDeVenta[0].todosAfter === true);
   // tgtype es una máscara: el bit 2 es BEFORE.
   const triggersDeCosto = await c.$queryRawUnsafe(
     `SELECT coalesce(array_agg(t.tgname::text ORDER BY t.tgname), '{}') AS n,
