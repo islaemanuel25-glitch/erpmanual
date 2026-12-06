@@ -1,6 +1,6 @@
 # Módulo: Reportes de Ventas
 
-**Última actualización:** 2026-12-04 02:20
+**Última actualización:** 2026-12-06 00:22
 **Archivos principales:** `app/modulos/reportes-ventas/*`, `components/reportes-ventas/*`, `app/api/reportes-ventas/*`, `lib/reportes-ventas/*`
 
 ## Descripción
@@ -168,6 +168,7 @@ Flujo migrado a páginas reales y desplegado en producción. El detalle muestra 
 - El descriptor `deposito` devuelve `modo: null` para líneas legacy sin `cantidadStock`; evaluar si vale reconstruirlo o dejarlo neutro de forma definitiva
 
 ## Cambios recientes
+- 2026-12-05: fix: anular una venta revierte los puntos y avisa si Tesorería ya verificó la caja
 - 2026-12-04: feat: reportes de ventas filtran por franja horaria y operario
 - 2026-12-03: fix: corregir venta deja elegir la modalidad como la caja
 - 2026-12-03: fix: corregir venta guarda la venta con la misma cuenta que la caja

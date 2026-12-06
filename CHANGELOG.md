@@ -1,5 +1,39 @@
 # Changelog
 
+## [2026-12-06] - Actualización: pos-ventas, reportes-ventas, transferencias, auditoria, pos-transferencias, productos, proveedores
+
+### Modificado
+- **pos-ventas**: fix: anular una venta revierte los puntos y avisa si Tesorería ya verificó la caja
+- **pos-ventas**: feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
+- **pos-ventas**: fix: descartar una venta en espera pregunta y no borra si el chat la cambió
+- **pos-ventas**: feat: listar, consultar y editar ventas en espera desde el chat
+- **reportes-ventas**: fix: anular una venta revierte los puntos y avisa si Tesorería ya verificó la caja
+- **transferencias**: feat: herramientas MCP para anular con compensación (tanda 7)
+- **transferencias**: feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
+- **transferencias**: feat: la Bitácora puede escribir una fila por operación dentro de su transacción
+- **transferencias**: fix: confirmar lee la venta del remito por la transferencia, no con tx.venta
+- **transferencias**: fix: confirmar el remito de una venta anulada frena como cancelar
+- **transferencias**: fix: los censos de migraciones declaran la versión de la venta en espera
+- **auditoria**: feat: el motivo que da el chat queda en la fila de la Bitácora de la ruta
+- **auditoria**: fix: la Bitácora ya no repite una escritura que falló: el choque de clave llega a la ruta
+- **auditoria**: test: candado de que cada operación registrada escribe en su transacción
+- **auditoria**: feat: la Bitácora puede escribir una fila por operación dentro de su transacción
+- **auditoria**: fix: lo que el chat dejó por aceptar se descarta cuando el pedido ya no lo admite
+- **auditoria**: feat: herramienta MCP registrar_pago_proveedor (Pagos a proveedores desde el chat)
+- **auditoria**: feat: herramienta MCP registrar_gasto (Finanzas → Gastos desde el chat)
+- **auditoria**: feat: herramienta MCP contar_stock — contar por dictado dentro del Control de stock
+- **auditoria**: feat: listar, consultar y editar ventas en espera desde el chat
+- **pos-transferencias**: feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
+- **pos-transferencias**: fix: lo que el chat dejó por aceptar se descarta cuando el pedido ya no lo admite
+- **pos-transferencias**: fix: Quitar preparado frena Enviando y deja la línea como Volver a pendiente
+- **pos-transferencias**: refactor: borrar la ruta huérfana eliminarItem de pedidos al depósito
+- **productos**: feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
+- **proveedores**: feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
+- **proveedores**: fix: ningún camino que vuelve a conciliar una lista ata un surtido a una variedad
+- **proveedores**: fix: la carga de listas por archivo respeta los surtidos del proveedor
+- **proveedores**: feat: herramienta MCP procesar_lista_precios sobre el módulo de listas de proveedor
+
+
 ## [2026-12-05] - Actualización: pos-ventas, transferencias, auditoria, productos, reportes-ventas
 
 ### Modificado
