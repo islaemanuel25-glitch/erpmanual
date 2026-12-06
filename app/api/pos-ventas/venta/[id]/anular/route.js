@@ -44,13 +44,13 @@ import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { getGrupoIdDeLocal } from "@/lib/grupos";
 import { bloquearTurno } from "@/lib/caja/cierreRelevoServer";
-import { ESTADO_CIERRE } from "@/lib/caja/cierreRelevo";
 import {
   revertirVenta,
   impactoEnArqueo,
   veredictoAnulacionVentaComun,
   validarMotivoAnulacion,
   ajusteDelCierrePorAnulacion,
+  leerFilasDelCierre,
   leerPuntosDeLaAnulacion,
   leerVerificacionDeLaCaja,
   CODIGOS_ANULAR,
@@ -141,22 +141,7 @@ async function cargar(db, req, params) {
  * filas son siempre las del `venta.turnoId`: no hay otro turno que buscar.
  */
 async function ajusteDelCierre(db, venta) {
-  const [corte, arqueoFinal] = await Promise.all([
-    db.cierrePreparacion.findFirst({
-      where: { turnoId: venta.turnoId, estado: ESTADO_CIERRE.CONFIRMADO },
-      orderBy: { id: "desc" },
-      select: {
-        id: true, turnoId: true, estado: true, efectivoEsperadoCorte: true, totalCambio: true,
-        efectivoRetiradoEsperado: true, totalRetiroContado: true, totalContado: true,
-        diferencia: true, cantidadVentasCorte: true,
-      },
-    }),
-    db.arqueoCaja.findFirst({
-      where: { turnoId: venta.turnoId, tipo: "FINAL" },
-      orderBy: { fechaHora: "desc" },
-      select: { id: true, turnoId: true, tipo: true, efectivoEsperado: true, efectivoContado: true, diferencia: true },
-    }),
-  ]);
+  const { corte, arqueoFinal } = await leerFilasDelCierre(db, venta.turnoId);
   return ajusteDelCierrePorAnulacion({ venta, turno: venta.turno, corte, arqueoFinal });
 }
 

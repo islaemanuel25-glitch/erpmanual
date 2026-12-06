@@ -196,13 +196,18 @@ test("solo usa las rutas de Gastos que existen —y la de turnos a través de Ca
 
 // CAMBIÓ EL 2026-10-15: la quinta es la foto o el archivo del ticket de un
 // gasto, que se sube desde Finanzas y desde "Pagar" del POS.
-test("no se agregó ningún endpoint: las rutas de Gastos son las cinco de la API", () => {
+// CAMBIÓ EL 2026-12-06 (tanda 9): las dos de anular —el gasto entero y un pago
+// suelto—, que usa la herramienta MCP; la pantalla todavía no las llama (el
+// botón se diseña primero en Figma), y el candado de "no hay Anular" sigue.
+test("no se agregó ningún endpoint: las rutas de Gastos son las siete de la API", () => {
   const rutas = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "app/api/finanzas/gastos"], { encoding: "utf8" })
     .split("\n")
     .filter(Boolean)
     .sort();
   assert.deepEqual(rutas, [
+    "app/api/finanzas/gastos/[gastoId]/anular/route.js",
     "app/api/finanzas/gastos/[gastoId]/archivo/route.js",
+    "app/api/finanzas/gastos/[gastoId]/pagos/[pagoId]/anular/route.js",
     "app/api/finanzas/gastos/[gastoId]/pagos/route.js",
     "app/api/finanzas/gastos/[gastoId]/route.js",
     "app/api/finanzas/gastos/categorias/route.js",
