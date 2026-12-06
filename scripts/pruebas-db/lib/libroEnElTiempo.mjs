@@ -15,6 +15,7 @@
 // inmutable. No construye ningún cliente: cada prueba trae el suyo, de la fábrica.
 
 import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,14 +31,59 @@ export const MIGRACIONES = fs
   .map((e) => e.name)
   .sort();
 
-/** Aplica los migration.sql del repo en orden, cada uno en su transacción, como Prisma. */
+// La tabla con que Prisma registra lo aplicado, con su forma de siempre.
+const SQL_TABLA_MIGRACIONES = `CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
+  "id" VARCHAR(36) PRIMARY KEY NOT NULL,
+  "checksum" VARCHAR(64) NOT NULL,
+  "finished_at" TIMESTAMPTZ,
+  "migration_name" VARCHAR(255) NOT NULL,
+  "logs" TEXT,
+  "rolled_back_at" TIMESTAMPTZ,
+  "started_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+  "applied_steps_count" INTEGER NOT NULL DEFAULT 0
+)`;
+
+/**
+ * Aplica los migration.sql del repo en orden, cada uno en su transacción, y lo
+ * anota en `_prisma_migrations` en esa misma transacción, como Prisma.
+ *
+ * Anotarlo no es decoración: hay migraciones que LEEN esa tabla. La de
+ * 20261103120000 (precios del 30/10) toma de ahí cuándo terminó
+ * 20261030230000 y, con filas reales en juego y sin ese dato, falla cerrada.
+ * Producción la tiene; una base de prueba sembrada antes de aplicar, sin
+ * esto, no, y la prueba se caía en una migración que en producción anda.
+ *
+ * Todas van en UNA sesión de psql, cada una entre su BEGIN y su COMMIT: con
+ * un proceso por migración eran 125 arranques de psql y su conexión, y una
+ * suite pasaba la mayor parte de su tiempo en eso. Si una falla, psql se
+ * planta ahí (ON_ERROR_STOP) y su mensaje nombra el archivo, que lleva el
+ * nombre de la migración.
+ *
+ * Un error no lleva la URL (trae la contraseña): solo lo que dijo psql.
+ */
 export function aplicarMigraciones(url, { hasta = null, solo = null } = {}) {
   const lista = solo ?? MIGRACIONES.filter((m) => hasta === null || m < hasta);
+  if (lista.length === 0) return 0;
+  const guion = [`${SQL_TABLA_MIGRACIONES};`];
   for (const m of lista) {
-    execFileSync("psql", [url, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-1", "-f", path.join(DIR_MIGRACIONES, m, "migration.sql")], {
+    const archivo = path.join(DIR_MIGRACIONES, m, "migration.sql");
+    const checksum = createHash("sha256").update(fs.readFileSync(archivo)).digest("hex");
+    guion.push(
+      "BEGIN;",
+      `\\i '${archivo}'`,
+      `INSERT INTO "_prisma_migrations" (id, checksum, finished_at, migration_name, applied_steps_count)
+        VALUES ('${randomUUID()}', '${checksum}', clock_timestamp(), '${m}', 1);`,
+      "COMMIT;"
+    );
+  }
+  try {
+    execFileSync("psql", [url, "-X", "-q", "-v", "ON_ERROR_STOP=1"], {
+      input: `${guion.join("\n")}\n`,
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
     });
+  } catch (e) {
+    throw new Error(`aplicar migraciones: ${String(e.stderr ?? "").trim() || "psql falló"}`);
   }
   return lista.length;
 }
