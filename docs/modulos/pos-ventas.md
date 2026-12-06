@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-06 00:22
+**Última actualización:** 2026-12-06 00:56
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-06: fix: anular no se frena por puntos ya gastados, y la corrección ajusta contra lo vigente
 - 2026-12-05: fix: anular una venta revierte los puntos y avisa si Tesorería ya verificó la caja
 - 2026-12-05: feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
 - 2026-12-05: fix: descartar una venta en espera pregunta y no borra si el chat la cambió
