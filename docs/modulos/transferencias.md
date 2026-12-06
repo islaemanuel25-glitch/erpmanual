@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-05 23:11
+**Última actualización:** 2026-12-06 02:53
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,7 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-06: test: declarar la migración 124 y la anulación de pagos en los censos
 - 2026-12-05: feat: herramientas MCP para anular con compensación (tanda 7)
 - 2026-12-05: feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
 - 2026-12-05: feat: la Bitácora puede escribir una fila por operación dentro de su transacción
