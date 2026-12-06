@@ -538,11 +538,11 @@ test("desactivar al usuario le corta el MCP", async () => {
 
 // ── MCP ────────────────────────────────────────────────────────────────────
 
-test("tools/list con un token de lectura: las catorce herramientas, todas marcadas de solo lectura", async () => {
+test("tools/list con un token de lectura: las quince herramientas, todas marcadas de solo lectura", async () => {
   const r = await mcp(cA1.tokens.access_token, "tools/list");
   const nombres = r.cuerpo.result.tools.map((t) => t.name).sort();
   assert.deepEqual(nombres, [
-    "buscar_productos", "consultar_auditoria_caja", "consultar_bitacora", "consultar_caja", "consultar_compras", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
+    "buscar_productos", "consultar_auditoria_caja", "consultar_bitacora", "consultar_caja", "consultar_compras", "consultar_historial_precios", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
     "consultar_transferencias", "consultar_venta_en_espera", "consultar_ventas", "listar_ubicaciones", "listar_ventas_en_espera", "ver_producto",
   ]);
   for (const t of r.cuerpo.result.tools) assert.equal(t.annotations.readOnlyHint, true, t.name);
@@ -822,9 +822,10 @@ const DE_ESCRITURA = [
   "descartar_venta_en_espera", "anular_pedido_proveedor", "cancelar_pedido_deposito", "borrar_recepcion_preparada",
   "anular_venta", "cancelar_transferencia", "deshacer_lista_proveedor", "deshacer_conteo",
   "anular_gasto", "anular_pago_proveedor",
+  "deshacer_cambio_precio",
 ];
 
-test("tools/list con un token de escritura: las catorce de lectura y las veintiocho de escritura, que no son de solo lectura", async () => {
+test("tools/list con un token de escritura: las quince de lectura y las veintinueve de escritura, que no son de solo lectura", async () => {
   const r = await mcp(eAdmin.tokens.access_token, "tools/list");
   const tools = r.cuerpo.result.tools;
   // Veintiséis de escritura: contar_stock, registrar_gasto, registrar_pago_proveedor y procesar_lista_precios entraron el 2026-12-05,
@@ -832,7 +833,9 @@ test("tools/list con un token de escritura: las catorce de lectura y las veintio
   // Y las cuatro de anular con compensación (tanda 7), en scripts/pruebas-db/mcpAnulaciones.mjs.
   // Catorce de lectura: consultar_caja y consultar_auditoria_caja entraron el 2026-12-05.
   // Y anular_gasto y anular_pago_proveedor (tanda 9, 2026-12-06): veintiocho de escritura.
-  assert.equal(tools.length, 42);
+  // Y deshacer_cambio_precio y consultar_historial_precios (tanda 10, 2026-12-06), en
+  // scripts/pruebas-db/historialDePrecios.mjs: quince de lectura y veintinueve de escritura.
+  assert.equal(tools.length, 44);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -841,7 +844,7 @@ test("tools/list con un token de escritura: las catorce de lectura y las veintio
   assert.equal(tools.find((x) => x.name === "cambiar_costo").annotations.destructiveHint, true);
   assert.equal(tools.find((x) => x.name === "crear_producto").annotations.destructiveHint, false);
   // Las de deshacer se declaran destructivas: el cliente pide confirmación.
-  for (const nombre of ["descartar_venta_en_espera", "anular_pedido_proveedor", "cancelar_pedido_deposito", "borrar_recepcion_preparada", "anular_venta", "cancelar_transferencia", "deshacer_lista_proveedor", "deshacer_conteo", "anular_gasto", "anular_pago_proveedor"]) {
+  for (const nombre of ["descartar_venta_en_espera", "anular_pedido_proveedor", "cancelar_pedido_deposito", "borrar_recepcion_preparada", "anular_venta", "cancelar_transferencia", "deshacer_lista_proveedor", "deshacer_conteo", "anular_gasto", "anular_pago_proveedor", "deshacer_cambio_precio"]) {
     assert.equal(tools.find((x) => x.name === nombre).annotations.destructiveHint, true, nombre);
   }
 });
@@ -2074,8 +2077,9 @@ test("con MCP_ESCRITURA apagado, las herramientas de escritura no aparecen ni se
   try {
     const r = await mcp(eAdmin.tokens.access_token, "tools/list");
     const nombres = r.cuerpo.result.tools.map((t) => t.name);
-    // Las catorce de lectura (con listar y consultar las ventas en espera, consultar_caja y consultar_auditoria_caja, 2026-12-05).
-    assert.equal(nombres.length, 14);
+    // Las quince de lectura (con listar y consultar las ventas en espera, consultar_caja y consultar_auditoria_caja, 2026-12-05,
+    // y consultar_historial_precios, 2026-12-06).
+    assert.equal(nombres.length, 15);
     for (const n of DE_ESCRITURA) assert.ok(!nombres.includes(n), n);
     const llamada = await mcp(eAdmin.tokens.access_token, "tools/call", { name: "cambiar_costo", arguments: { productoId: F.gemeloMcp.id, precioCosto: 1, localId: F.dep.id } });
     assert.ok(llamada.cuerpo.result?.isError || llamada.cuerpo.error);

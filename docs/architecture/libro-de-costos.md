@@ -249,6 +249,37 @@ la escala vieja— [código] [probado]. El detalle, en `docs/modulos/stock.md`.
   estado a las 00:00 (los dos índices de arriba), no por los cambios de un día.
   Se agregan cuando haya una consulta que los pida.
 
+## Quién, por dónde y en qué operación, y la historia del precio de venta (2026-12-06)
+
+Migración `20261206200000_historia_precio_venta` [código] [probado en
+`scripts/pruebas-db/historialDePrecios.mjs`]:
+
+- Las dos tablas del libro suman `usuarioId` y `operacion` (nulas). Las llena
+  la captura leyendo `erpazul.precio_usuario` y `erpazul.precio_operacion`, que
+  el escritor declara en su transacción con `declararContextoDePrecio`
+  (`lib/precios/contextoDePrecio.js`), igual que el origen de costo.
+- `PrecioVentaVersion` guarda cada cambio de `precio_venta` de la ficha
+  (`productoLocalId` nulo) y de cada ubicación, con antes, después, usuario,
+  origen (`PANTALLA`, `MCP`, `MASIVO`, `LISTA_PROVEEDOR`, `RECALCULO_MARGEN`,
+  `DESHACER`; sin declarar, el origen de costo o `SIN_ORIGEN`) y la operación.
+  Comparte `libro_costo_seq`, así que costo y venta se ordenan en una sola
+  línea de tiempo. Inmutable y escrita solo por su captura, con las mismas dos
+  funciones del libro. El antes lo pone el trigger: nunca la pantalla.
+- La operación agrupa un cambio: `editor:<uuid>` por guardado de editar
+  producto, `masivo:<PrecioUpdate.id>`, `lista:<importacionId>` y
+  `deshacer:<uuid>`. Es lo que se le pide a `deshacer_cambio_precio` (MCP) y lo
+  que muestra `consultar_historial_precios`.
+- Deshacer (`lib/precios/historialDePrecios.js`, `planDelDeshacer`): por cada
+  producto en la ubicación, vuelve al antes de la operación por la ruta de
+  editar producto (margen, redondeo y regla de la ubicación). Si una versión de
+  OTRA operación es posterior a la primera de ésta, el producto se saltea y se
+  informa con quién y por dónde.
+
+Límites [código]: `precio_venta_suelto` no tiene historia; los escritores que
+no declaran (compras, recepciones, scripts) dejan `usuarioId` nulo y el origen
+de costo como origen de venta; deshacer una venta de una ubicación que
+heredaba la de la ficha la deja escrita en la ubicación con el mismo valor.
+
 ## Límites conocidos
 
 - **TRUNCATE sobre `ProductoBase` o `ProductoLocal` no deja BAJA**, porque los

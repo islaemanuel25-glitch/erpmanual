@@ -28,6 +28,9 @@ import {
 } from "@/lib/productos/codigoBarraPropio";
 import { validarRecargoServicioPct } from "@/lib/pos-ventas/servicios";
 import { propagarCostoALocales } from "@/lib/precios/propagarCostoALocales";
+import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
+import { ORIGEN_PRECIO, contextoDelEditor, declararContextoDePrecio, esOperacionDeshacer } from "@/lib/precios/contextoDePrecio";
+import { getStore } from "@/lib/auditoria/contexto";
 import {
   TEXTO_CAMBIO_DE_ESCALA,
   cambiarSueltosPorUnidad,
@@ -109,8 +112,37 @@ function detectarCambioFichaMaestra(baseData, base) {
   return null;
 }
 
+// ── CADA ESCRITURA DE PRECIO, EN SU PROPIA TRANSACCIÓN (2026-12-06) ─────────
+//
+// Este editor escribe con el cliente raíz, y ahí una configuración local de la
+// transacción muere antes de escribir: la historia del precio de venta y el
+// libro de costos no sabrían quién cambió el precio ni desde dónde. Por eso
+// cada escritura de costo o de venta pasa por `escribir`, que la corre en una
+// transacción propia con el contexto declarado (`declararContextoDePrecio`) y
+// el origen del costo. Una sentencia sola ya era atómica, así que eso no cambia
+// nada; la propagación del costo, que son varias, pasa a ser todo o nada.
+//
+// `origen` permite pisar el origen del precio de una escritura: la propagación
+// recalcula la venta por margen y queda RECALCULO_MARGEN, con la misma
+// operación que el resto de la edición.
+function escritorDePrecio(contexto) {
+  return (escribir, { origen = contexto.origen } = {}) =>
+    prisma.$transaction(
+      async (tx) => {
+        if (esOperacionDeshacer(contexto.operacion)) {
+          await declararOrigenDeCosto(tx, { origen: ORIGEN_COSTO.DESHACER_CAMBIO_PRECIO });
+        } else {
+          await declararOrigenDeCosto(tx, { origen: ORIGEN_COSTO.EDICION_PRODUCTO });
+        }
+        await declararContextoDePrecio(tx, { ...contexto, origen });
+        return escribir(tx);
+      },
+      { timeout: 30000 }
+    );
+}
+
 // Sincronizar precioCosto/activo a overrides, recalculando precio_venta por margen
-async function syncFromBaseToLocales(baseId, { precioCosto, activo }) {
+async function syncFromBaseToLocales(baseId, { precioCosto, activo }, escribir) {
   if (precioCosto === undefined && activo === undefined) return;
 
   const base = await prisma.productoBase.findUnique({
@@ -127,14 +159,18 @@ async function syncFromBaseToLocales(baseId, { precioCosto, activo }) {
   // y por compra solo al que compraba.
   let propagacion = null;
   if (precioCosto !== undefined && precioCosto !== null) {
-    propagacion = await propagarCostoALocales(prisma, {
-      baseId,
-      costo: precioCosto,
-      margenBase: base.margen,
-      redondeo100: base.redondeo_100 === true,
-      unidadMedida: base.unidad_medida,
-      factorPack: base.factor_pack,
-    });
+    propagacion = await escribir(
+      (tx) =>
+        propagarCostoALocales(tx, {
+          baseId,
+          costo: precioCosto,
+          margenBase: base.margen,
+          redondeo100: base.redondeo_100 === true,
+          unidadMedida: base.unidad_medida,
+          factorPack: base.factor_pack,
+        }),
+      { origen: ORIGEN_PRECIO.RECALCULO_MARGEN }
+    );
 
     const enRiesgo = propagacion.sinMargen.filter((x) => x.bajoCosto);
     if (enRiesgo.length > 0) {
@@ -204,6 +240,13 @@ export async function PUT(req, context) {
     }
 
     const payload = await req.json();
+
+    // Quién, por dónde y en qué operación: lo que leen la historia del precio y
+    // el libro de costos (ver `escritorDePrecio`).
+    const store = getStore();
+    const escribir = escritorDePrecio(
+      contextoDelEditor({ usuarioId: session.id, origenDelPedido: store?.origen ?? null, operacionDePrecio: store?.operacionDePrecio ?? null })
+    );
 
     // ── PROPIEDAD DEL COSTO ──────────────────────────────────────────────
     // El costo (base y override) solo lo administra el DUEÑO del producto:
@@ -389,7 +432,7 @@ export async function PUT(req, context) {
           return NextResponse.json({ ok: false, error: cambio.error, campo: "sueltos_por_unidad" }, { status: 409 });
         }
       }
-      resp = await editarBase(baseId, baseData, operandoEnLocalId, localData);
+      resp = await editarBase(baseId, baseData, operandoEnLocalId, localData, escribir);
     } else {
       // Los sueltos por unidad son de la ficha maestra, como el factor.
       if (sueltos.ok && sueltos.valor !== (baseScope.sueltos_por_unidad ?? null)) {
@@ -409,7 +452,7 @@ export async function PUT(req, context) {
           { status: 403 }
         );
       }
-      resp = await editarOverride(baseId, operandoEnLocalId, localData);
+      resp = await editarOverride(baseId, operandoEnLocalId, localData, escribir);
     }
 
     // El precio del suelto es de ESTA ubicación, como su precio de venta: se
@@ -481,7 +524,7 @@ function validarModoPedido(modoPedido, unidadMedida, factorPack) {
   return "BULTO";
 }
 
-async function editarBase(baseId, baseData, operandoEnLocalId = null, localData = null) {
+async function editarBase(baseId, baseData, operandoEnLocalId = null, localData = null, escribir) {
   // ── EL "ANTES" SE LEE ANTES, QUE ES LO ÚNICO QUE LO HACE POSIBLE ─────────
   //
   // Para decidir en qué ubicaciones el precio efectivo CAMBIA hay que conocer el
@@ -599,11 +642,13 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
 
   let updated;
   try {
-    updated = await prisma.productoBase.update({
-      where: { id: baseId },
-      data: dataFinal,
-      include: { locales: true },
-    });
+    updated = await escribir((tx) =>
+      tx.productoBase.update({
+        where: { id: baseId },
+        data: dataFinal,
+        include: { locales: true },
+      })
+    );
   } catch (e) {
     // Si falla porque los campos modo_envio/modo_stock no existen (migración no ejecutada),
     // intentar sin esos campos
@@ -627,21 +672,27 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
       delete dataFinal.pesoPromedioKg;
       delete dataFinal.actualizaPromedioPorRecepcion;
       delete dataFinal.codigo_barra_secundario;
-      updated = await prisma.productoBase.update({
-        where: { id: baseId },
-        data: dataFinal,
-        include: { locales: true },
-      });
+      updated = await escribir((tx) =>
+        tx.productoBase.update({
+          where: { id: baseId },
+          data: dataFinal,
+          include: { locales: true },
+        })
+      );
     } else {
       throw e;
     }
   }
 
   // sincronizar precioCosto/activo en overrides (locales)
-  await syncFromBaseToLocales(baseId, {
-    precioCosto: baseData.precio_costo,
-    activo: baseData.activo,
-  });
+  await syncFromBaseToLocales(
+    baseId,
+    {
+      precioCosto: baseData.precio_costo,
+      activo: baseData.activo,
+    },
+    escribir
+  );
 
   // Alinear el precio EFECTIVO de la ubicación que acaba de guardar la ficha.
   //
@@ -662,15 +713,17 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
   //
   // `ubicacionesAAlinear` y `opId` se arman al principio de la función, para poder
   // leer el "antes" de estas mismas filas.
-  await prisma.productoLocal.updateMany({
-    where: { baseId, OR: ubicacionesAAlinear },
-    data: {
-      precio_costo: dataFinal.precio_costo,
-      precio_venta: dataFinal.precio_venta,
-      margen: dataFinal.margen,
-      activo: dataFinal.activo,
-    },
-  });
+  await escribir((tx) =>
+    tx.productoLocal.updateMany({
+      where: { baseId, OR: ubicacionesAAlinear },
+      data: {
+        precio_costo: dataFinal.precio_costo,
+        precio_venta: dataFinal.precio_venta,
+        margen: dataFinal.margen,
+        activo: dataFinal.activo,
+      },
+    })
+  );
 
   // ── LA REVISIÓN SE MARCA SOLO DONDE EL PRECIO CAMBIÓ ─────────────────────
   //
@@ -735,7 +788,7 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
 /* ============================================================
    EDITAR OVERRIDE LOCAL
    ============================================================ */
-async function editarOverride(baseId, localId, localData) {
+async function editarOverride(baseId, localId, localData, escribir) {
   const existing = await prisma.productoLocal.findFirst({
     where: { baseId, localId },
   });
@@ -764,7 +817,7 @@ async function editarOverride(baseId, localId, localData) {
   let override;
 
   if (existing) {
-    override = await prisma.productoLocal.update({
+    override = await escribir((tx) => tx.productoLocal.update({
       where: { id: existing.id },
       data: {
         precio_costo: localData.precio_costo ?? undefined,
@@ -787,9 +840,9 @@ async function editarOverride(baseId, localId, localData) {
         descripcion: null,
         ...marcaDeRevision,
       },
-    });
+    }));
   } else {
-    override = await prisma.productoLocal.create({
+    override = await escribir((tx) => tx.productoLocal.create({
       data: {
         baseId,
         localId,
@@ -801,7 +854,7 @@ async function editarOverride(baseId, localId, localData) {
         descripcion: null,
         ...marcaDeRevision,
       },
-    });
+    }));
   }
 
   const base = await prisma.productoBase.findUnique({

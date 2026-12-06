@@ -70,6 +70,7 @@ import { vinculoAPersistirAlAplicar, ORIGEN_ALTA_VINCULO } from "@/lib/proveedor
 import { MODO_LISTA, modoDeImportacion } from "@/lib/proveedores/listas/modoDeLaLista";
 import { cargarLecturasRecordadas, conLoRecordado } from "@/lib/proveedores/listas/cajaRecordada";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
+import { ORIGEN_PRECIO, declararContextoDePrecio, operacionDeLaLista } from "@/lib/precios/contextoDePrecio";
 import { escribirEnLote } from "@/lib/proveedores/listas/escrituraEnLote";
 import { leerAntesParaAuditar, registrarEscriturasEnLote, registrarEnBitacora } from "@/lib/auditoria/interceptor";
 import { seedAuditoria } from "@/lib/auditoria/contexto";
@@ -395,6 +396,8 @@ export async function POST(req, context) {
     const salida = await prisma.$transaction(async (tx) => {
       // Metadata para el Libro de Costos: no cambia qué costo se escribe.
       await declararOrigenDeCosto(tx, { origen: ORIGEN_COSTO.LISTA_PROVEEDOR_APLICAR, referencia: importacionId });
+      // Y para la historia del precio de venta: quién y la operación `lista:<id>`.
+      await declararContextoDePrecio(tx, { origen: ORIGEN_PRECIO.LISTA_PROVEEDOR, operacion: operacionDeLaLista(importacionId), usuarioId });
 
       // Idempotencia dentro de la transacción: dos pedidos simultáneos que
       // hayan pasado el chequeo de afuera no pueden escribir los dos.

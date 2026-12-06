@@ -1304,11 +1304,18 @@ model CostoBaseVersion {
   nombreCongelado      String?
   codigoBarraCongelado String?
 
+  // Quién y qué operación (2026-12-06, `20261206200000_historia_precio_venta`):
+  // los declara quien escribe con `declararContextoDePrecio`. NULL = no lo
+  // declaró, o una versión de antes de esa fecha.
+  usuarioId Int?
+  operacion String?
+
   // El estado de un producto a un instante: la versión con mayor `instante`
   // menor o igual —el candado de la fila hace que, dentro de un producto,
   // `instante` y `version` crezcan juntos—. Y su historia ordenada.
   @@index([productoBaseId, instante, version])
   @@index([txid])
+  @@index([operacion])
 }
 
 model CostoUbicacionVersion {
@@ -1332,10 +1339,49 @@ model CostoUbicacionVersion {
   origenRef       String?
   txid            BigInt
 
+  // Quién y qué operación, como en CostoBaseVersion (2026-12-06).
+  usuarioId Int?
+  operacion String?
+
   // El estado de todas las ubicaciones de un local a un instante —lo que pide
   // el Stock Diario de ese local— y la historia de una sola.
   @@index([localId, productoLocalId, instante, version])
   @@index([txid])
+  @@index([operacion])
+}
+
+// LA HISTORIA DEL PRECIO DE VENTA (2026-12-06, tanda 10 del relevamiento).
+//
+// Una fila por cada cambio de `precio_venta`: de la ficha (`productoLocalId`
+// NULL, el precio general) o de una ubicación. La escriben triggers sobre
+// ProductoBase y ProductoLocal (`20261206200000_historia_precio_venta`), con el
+// antes y el después de la base —OLD y NEW—, nunca los de una pantalla. Nadie
+// más la escribe y nadie la modifica, como el libro de costos.
+//
+// `version` sale de `libro_costo_seq`: costo y venta comparten un solo orden,
+// y con eso el deshacer sabe si después de un cambio alguien tocó el producto.
+// `operacion` agrupa lo que hizo una misma acción (`editor:…`, `masivo:<id>`,
+// `lista:<id>`, `deshacer:…`), y es lo que se le pasa al deshacer.
+//
+// Sin claves foráneas, por lo mismo que el libro de costos: la historia
+// sobrevive a lo que describe.
+model PrecioVentaVersion {
+  version         BigInt   @id
+  productoBaseId  Int
+  productoLocalId Int?
+  localId         Int?
+  instante        DateTime @db.Timestamp(3)
+  dia             DateTime @db.Date
+  precioAntes     Decimal? @db.Decimal(12, 2)
+  precioDespues   Decimal? @db.Decimal(12, 2)
+  usuarioId       Int?
+  origen          String
+  operacion       String?
+  txid            BigInt
+
+  @@index([productoBaseId, version])
+  @@index([localId, productoBaseId, version])
+  @@index([operacion])
 }
 
 // La activación del libro: una sola fila, escrita por `libro_costo_activar()`

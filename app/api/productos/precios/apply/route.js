@@ -7,6 +7,7 @@ import { getDepositoIdDeGrupo } from "@/lib/visibilidad";
 import { alcanceEdicionProducto } from "@/lib/productos/propiedadCosto";
 import { cambioElPrecioEfectivo } from "@/lib/productos/revisionDePrecio";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
+import { ORIGEN_PRECIO, declararContextoDePrecio, operacionDelMasivo } from "@/lib/precios/contextoDePrecio";
 import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 import { seedAuditoria } from "@/lib/auditoria/contexto";
 
@@ -86,6 +87,13 @@ export async function POST(req) {
           usuarioId: session.id ? Number(session.id) : null,
         },
       });
+      // Para la historia del precio y el libro de costos: quién, MASIVO y la
+      // operación `masivo:<id>`, que es la que se le pasa al deshacer.
+      await declararContextoDePrecio(tx, {
+        origen: ORIGEN_PRECIO.MASIVO,
+        operacion: operacionDelMasivo(update.id),
+        usuarioId: session.id ? Number(session.id) : null,
+      });
 
       let applied = 0;
       let soloVenta = 0;
@@ -126,9 +134,10 @@ export async function POST(req) {
         // ANTES de escribir, del lado del servidor. Se lee acá, antes del
         // `updateMany` de la ficha, así que es el valor previo de verdad.
         //
-        // Lo que NO cambia es el histórico: `PrecioUpdateItem` sigue guardando el
-        // `costoAnterior`/`ventaAnterior` que informó el cliente, que es otra
-        // discusión y otra tanda.
+        // Y desde el 2026-12-06 (tanda 10) también el histórico: `PrecioUpdateItem`
+        // guarda el costo y la venta anteriores leídos de la base, no los que
+        // informó el cliente. Lo que el cliente informa sigue decidiendo una sola
+        // cosa: a qué overrides de los locales se les aplica el precio (abajo).
         const baseInfo = await tx.productoBase.findUnique({
           where: { id: productoBaseId },
           select: {
@@ -213,9 +222,10 @@ export async function POST(req) {
             data: {
               precioUpdateId: update.id,
               productoBaseId,
-              costoAnterior,
-              costoNuevo: costoAnterior,
-              ventaAnterior,
+              costoAnterior: baseInfo.precio_costo,
+              costoNuevo: baseInfo.precio_costo,
+              // El de ESTA ubicación antes de escribir, de la base.
+              ventaAnterior: localAntes?.precio_venta ?? ventaEnLaFicha,
               ventaNueva,
             },
           });
@@ -314,9 +324,10 @@ export async function POST(req) {
           data: {
             precioUpdateId: update.id,
             productoBaseId,
-            costoAnterior,
+            // Los de la ficha antes del `updateMany`, leídos de la base.
+            costoAnterior: baseInfo.precio_costo,
             costoNuevo,
-            ventaAnterior,
+            ventaAnterior: ventaEnLaFicha,
             ventaNueva,
           },
         });
