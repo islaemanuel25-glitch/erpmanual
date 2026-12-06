@@ -93,7 +93,7 @@ async function montar() {
   });
   const sesion = sesionDe(cuenta, local.id);
   const pin = (op) => firmarTokenOperador({ operadorId: op.id, nombre: op.nombre, localId: local.id });
-  return { local, producto, cliente, opA, opB, A: { sesion, operador: pin(opA) }, B: { sesion, operador: pin(opB) } };
+  return { local, producto, cliente, opA, opB, pin, A: { sesion, operador: pin(opA) }, B: { sesion, operador: pin(opB) } };
 }
 
 async function desmontar() {
@@ -360,6 +360,11 @@ async function correr() {
 
   const cierre = await leer(await rutaCerrar.POST(pedido(`${BASE}/turnos/cerrar`, f.A, { turnoId: turnoA, montoRealEfectivo: 1000 })));
   requerir("A cierra su caja", cierre.ok === true, `${cierre.status} ${cierre.error ?? ""}`);
+  // Desde el 2026-10-19 cerrar la caja cierra la sesión de PIN de su operador
+  // (`invalidarSesionDeOperador`): A vuelve a poner su PIN, como en el local.
+  // Sin esto la ruta frena con 428 por falta de operador y lo que se prueba
+  // —que la caja CERRADA rechaza— no llega a mirarse.
+  f.A = { ...f.A, operador: f.pin(f.opA) };
   const antesCerrada = await huella();
   const rNuevaCerrada = await cobrar(f.A, turnoA, `${marca}-en-cerrada`);
   ok("una venta nueva en la caja cerrada: rechazada", rNuevaCerrada.ok !== true && rNuevaCerrada.status === 403,

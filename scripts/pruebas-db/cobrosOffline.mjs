@@ -163,7 +163,7 @@ async function montar() {
   });
   const pin = (op) => firmarTokenOperador({ operadorId: op.id, nombre: op.nombre, localId: local.id });
   return {
-    grupo, local, otroLocal, cuenta, otraCuenta, cuentaOtroLocal, opA, opB, producto, productoOtro,
+    grupo, local, otroLocal, cuenta, otraCuenta, cuentaOtroLocal, opA, opB, producto, productoOtro, pin,
     A: { sesion: sesionDe(cuenta, local.id), operador: pin(opA) },
     B: { sesion: sesionDe(cuenta, local.id), operador: pin(opB) },
     AconOtraCuenta: { sesion: sesionDe(otraCuenta, local.id), operador: pin(opA) },
@@ -939,6 +939,11 @@ async function correr() {
     const cCerrada = cobroCola(idCerrada, { turnoId: turnoB, operador: f.opB });
     const cierre = await leer(await rutaCerrar.POST(pedido(`${BASE}/turnos/cerrar`, f.B, { turnoId: turnoB, montoRealEfectivo: 1000 })));
     requerir("B cierra su caja", cierre.ok === true, `${cierre.status} ${cierre.error ?? ""}`);
+    // Desde el 2026-10-19 cerrar la caja cierra la sesión de PIN de su operador
+    // (`invalidarSesionDeOperador`): B vuelve a poner su PIN, como en el local,
+    // y así lo que rechaza su venta es la caja cerrada. El caso sin PIN sobre la
+    // caja cerrada se prueba aparte, abajo, con `f.sinPin`.
+    f.B.operador = f.pin(f.opB);
     await registrarUno(f.B, cCerrada);
     const turnoAntes = await turnoCompleto(turnoB);
     const antes = await huella();

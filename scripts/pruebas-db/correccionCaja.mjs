@@ -147,8 +147,20 @@ const cerrarAbiertos = (f) =>
     data: { cierre: new Date() },
   });
 
+/**
+ * El operador vuelve a poner su PIN. Desde el 2026-10-19 cerrar una caja cierra
+ * la sesión de PIN de su operador en todos los dispositivos
+ * (`invalidarSesionDeOperador`, lib/operador.js): el PIN de antes del corte ya
+ * no vale, y la caja siguiente se abre poniéndolo de nuevo, como en el local.
+ * Mismo arreglo que `ponerPin` de cierreCaja.mjs (5cb80292).
+ */
+function ponerPin(f) {
+  cookieOperador = `${OperadorCookie.nombre}=${firmarTokenOperador({ operadorId: f.operador.id, nombre: f.operador.nombre, localId: f.local.id })}`;
+}
+
 async function turnoNuevo(f, montoInicial) {
   await cerrarAbiertos(f);
+  ponerPin(f);
   return prisma.turno.create({
     data: { localId: f.local.id, vendedorId: f.usuario.id, operadorId: f.operador.id, montoInicial },
   });
@@ -186,6 +198,7 @@ async function retiroParcial(f, turnoId, { cambio, retiro }) {
 
 async function recibirSobre(f, sobreId, desgloseRecibido, extra = {}) {
   await cerrarAbiertos(f);
+  ponerPin(f);
   const res = await leer(await rutaReservar.POST(pedido(`${BASE}/cambios-pendientes/reservar`, f.sesion, { cambioPendienteId: sobreId })));
   if (!res.ok) throw new Error(`reservar: ${res.error}`);
   const r = await leer(

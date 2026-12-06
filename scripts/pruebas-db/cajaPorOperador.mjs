@@ -178,7 +178,7 @@ async function montar() {
 
   return {
     grupo, local, localSinOperario, cuenta, otraCuenta, dueno, cuentaSinOperario, opA, opB, opC,
-    producto, productoSinOperario,
+    producto, productoSinOperario, pin,
     // Los dos operadores en la MISMA cuenta.
     A: { sesion: sesionCuenta, operador: pin(opA, local.id) },
     B: { sesion: sesionCuenta, operador: pin(opB, local.id) },
@@ -547,6 +547,12 @@ async function correr() {
   // A, y que la bandera salteaba la vigencia de la caja. Cada rechazo se mide
   // como CERO escrituras: ni Venta, ni VentaPago, ni stock, ni movimiento de
   // stock, ni movimiento de caja.
+  //
+  // Las cajas de A y de B se cerraron arriba, y desde el 2026-10-19 cerrar una
+  // caja cierra la sesión de PIN de su operador (`invalidarSesionDeOperador`):
+  // los dos vuelven a poner su PIN para abrir la caja nueva, como en el local.
+  f.A.operador = f.pin(f.opA, f.local.id);
+  f.B.operador = f.pin(f.opB, f.local.id);
   const abreA2 = await p.abrir(f.A);
   requerir("A abre una caja nueva", abreA2.ok === true, `${abreA2.status} ${abreA2.error ?? ""}`);
   const abreB2 = await p.abrir(f.B);
@@ -642,6 +648,9 @@ async function correr() {
   // ── La caja de A cierra con una venta legítima todavía en la cola ──────────
   const cierreA2 = await p.cerrarClasico(f.A, turnoA2, 1000 + 2 * 1000);
   requerir("A cierra su caja", cierreA2.ok === true, `${cierreA2.status} ${cierreA2.error ?? ""}`);
+  // El cierre le cerró la sesión de PIN: vuelve a ponerlo. Así lo que rechaza
+  // es la caja cerrada, y no la falta de operador (que daría el mismo "no").
+  f.A.operador = f.pin(f.opA, f.local.id);
   await rechazada("caja cerrada: la venta legítima de A, con su PIN, no se escribe sola",
     () => venderEn(f.A, turnoA2, { origenOffline: true, operadorVoucher: f.voucherA }));
   // Y un reintento de una venta que YA se escribió —la respuesta se perdió— se
