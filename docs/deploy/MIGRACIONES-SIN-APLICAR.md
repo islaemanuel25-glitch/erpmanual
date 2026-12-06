@@ -16,29 +16,24 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **125 migraciones**, la última
-`20261206200000_historia_precio_venta`. Faltan dos, en este orden:
-
-- `20261206230000_prueba_erp` —de esquema y aditiva: los enums
-  `EstadoPruebaErp` y `EstadoRegistroPruebaErp`, las tablas `PruebaErp` y
-  `PruebaErpRegistro` (con su FK entre ellas y nada más), sus dos índices y el
-  índice único parcial `PruebaErp_una_abierta_por_usuario`. No toca ninguna
-  tabla existente. **Va ANTES de levantar la imagen nueva**: el servidor MCP
-  busca la prueba abierta del usuario en cada escritura, y sin la tabla esa
-  consulta falla y la herramienta contesta error. El clasificador tendría que
-  darla aditiva y salir con 0.
-- `20261206233000_reversion_prueba_erp` —de esquema y aditiva: el enum
-  `ReversionPruebaErp` (TOTAL, PARCIAL) y cuatro columnas nulas, `reversion` y
-  `revertidaEn` en `PruebaErp`, `reversion` (JSONB) y `revertidoEn` en
-  `PruebaErpRegistro`. Sin defaults, sin índices, sin tocar otras tablas.
-  **Va ANTES de levantar la imagen nueva**, junto con la anterior: Prisma pide
-  las columnas nuevas en cada lectura de la prueba, y sin ellas cualquier
-  escritura del MCP falla con P2022. El clasificador tendría que darla aditiva
-  y salir con 0.
+Producción está en **127 migraciones**, la última
+`20261206233000_reversion_prueba_erp`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261206230000_prueba_erp` y `20261206233000_reversion_prueba_erp` —de
+esquema y aditivas: los enums `EstadoPruebaErp`, `EstadoRegistroPruebaErp` y
+`ReversionPruebaErp`, las tablas `PruebaErp` y `PruebaErpRegistro` con su FK,
+sus índices y el único parcial `PruebaErp_una_abierta_por_usuario`, y las
+cuatro columnas nulas de la reversión— se aplicaron juntas con el despliegue
+de `3b9d1595` (2026-12-06 23:36 UTC), ANTES de levantar la imagen nueva. El
+primer intento, sobre `6cc22252`, se frenó antes de tocar el servidor porque
+Actions no pudo construir la imagen; el arreglo es `c4346dc3`. El clasificador
+las dio aditivas y salió con 0, sin autorización manual. El contenedor informó
+las **127** del árbol y aplicó las dos; las tablas existen vacías, las cuatro
+columnas existen, y las dos migraciones figuran terminadas y sin revertir.
 
 `20261206200000_historia_precio_venta` —de esquema y aditiva: la tabla
 `PrecioVentaVersion` con sus funciones y sus cuatro triggers, las columnas
