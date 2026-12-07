@@ -39,6 +39,8 @@ const rutaSubir = await import("../../app/api/compras-proveedor/comprobantes/sub
 const rutaRecibir = await import("../../app/api/compras-proveedor/recibir/[id]/route.js");
 const rutaBorrar = await import("../../app/api/compras-proveedor/comprobantes/borrar/[id]/route.js");
 const rutaAnular = await import("../../app/api/compras-proveedor/anular/[id]/route.js");
+const rutaAnularPago = await import("../../app/api/finanzas/pagos-proveedores/[cuentaId]/pagos/[pagoId]/anular/route.js");
+const rutaCuentas = await import("../../app/api/finanzas/pagos-proveedores/route.js");
 const rutaGuardar = await import("../../app/api/transferencias/guardar-recepcion/route.js");
 const rutaRevisar = await import("../../app/api/transferencias/revisar-producto/route.js");
 const rutaConfirmar = await import("../../app/api/transferencias/confirmar-recepcion/route.js");
@@ -107,6 +109,11 @@ async function montarCompras() {
   };
   const cajero = await usuario("cajero", rolCajero, ["pos.usar"]);
   const compras = await usuario("compras", rolCompras, PERMISOS_COMPRAS);
+  // Finanzas: anula el pago y mira la deuda (sección 2c).
+  const PERMISOS_FINANZAS = ["finanzas.ver", "finanzas.pagos_proveedores.registrar"];
+  const rolFinanzas = await prisma.rol.create({ data: { nombre: `${marca}-finanzas`, permisos: PERMISOS_FINANZAS } });
+  creado.roles.push(rolFinanzas.id);
+  const finanzas = await usuario("finanzas", rolFinanzas, PERMISOS_FINANZAS);
 
   const op = await prisma.operadorLocal.create({ data: { nombre: `${marca}-Brenda`, pinHash: "x", localId: local.id } });
   creado.operadorIds.push(op.id);
@@ -126,7 +133,8 @@ async function montarCompras() {
 
   const quienCaja = { sesion: cajero.sesion, operador: firmarTokenOperador({ operadorId: op.id, nombre: op.nombre, localId: local.id }) };
   const quienCompras = { sesion: compras.sesion };
-  return { grupo, deposito, local, turno, proveedor, pl, quienCaja, quienCompras };
+  const quienFinanzas = { sesion: finanzas.sesion };
+  return { grupo, deposito, local, turno, proveedor, pl, quienCaja, quienCompras, quienFinanzas };
 }
 
 let nClave = 0;
@@ -204,6 +212,39 @@ async function casosCompras(f) {
   igual("y su factura también", despues2.comprobantes.map((c) => c.estado), ["ANULADO"]);
   const r3 = await anular(f, sinPagos.id);
   igual("un ANULADO no se anula de nuevo (la regla de siempre, 400)", r3.status, 400);
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("2c · Pagar del POS, anular el pago y anular el pedido: la cuenta queda anulada");
+  // ═════════════════════════════════════════════════════════════════════════
+  // LA DEUDA FANTASMA DE LA AUDITORÍA SOBRE 10530898: `anular/[id]` pasaba el
+  // pedido a Anulado y dejaba su cuenta por pagar vigente. Con el pago ya
+  // anulado, esa cuenta volvía a deber el total: una deuda de una compra que
+  // no existe, en Pendientes de Finanzas.
+  {
+    const pedidoId = await pagarProveedorDesdeElPos(f, "1800");
+    const cuenta = await prisma.cuentaPorPagarProveedor.findUnique({ where: { pedidoProveedorId: pedidoId }, select: { id: true, pagos: { select: { id: true } } } });
+    igual("la compra nace con su cuenta y UN pago", cuenta.pagos.length, 1);
+    const pagoId = cuenta.pagos[0].id;
+    const rp = await leer(rutaAnularPago.POST(
+      pedido(`${BASE}/finanzas/pagos-proveedores/${cuenta.id}/pagos/${pagoId}/anular`, f.quienFinanzas, { cuerpo: { motivo: "se cargó de más" } }),
+      { params: Promise.resolve({ cuentaId: String(cuenta.id), pagoId: String(pagoId) }) }
+    ));
+    igual("Finanzas anula el pago", [rp.status, rp.ok], [200, true]);
+    const pendientes = async () => {
+      const r = await leer(rutaCuentas.GET(pedido(`${BASE}/finanzas/pagos-proveedores?estado=PENDIENTES`, f.quienFinanzas, { metodo: "GET" })));
+      if (!r.ok) throw new Error(`pendientes: ${r.status} ${r.error}`);
+      return r.cuentas.filter((c) => c.id === cuenta.id).map((c) => c.saldo);
+    };
+    igual("con el pago anulado, la cuenta vuelve a deber el total (está en Pendientes)", await pendientes(), [1800]);
+    const ra = await anular(f, pedidoId);
+    igual("anular el pedido contesta ok y dice que anuló la cuenta", [ra.status, ra.ok, ra.cuentaAnulada], [200, true, cuenta.id]);
+    const despues = await prisma.cuentaPorPagarProveedor.findUnique({ where: { id: cuenta.id }, select: { anuladaEn: true, anuladaPorId: true, motivoAnulacion: true } });
+    ok("la cuenta queda anulada, con quién y por qué", despues.anuladaEn != null && despues.anuladaPorId != null && /pedido/.test(despues.motivoAnulacion ?? ""), JSON.stringify(despues));
+    igual("y la deuda ya no la cuenta: fuera de Pendientes", await pendientes(), []);
+    const todas = await leer(rutaCuentas.GET(pedido(`${BASE}/finanzas/pagos-proveedores?estado=TODAS`, f.quienFinanzas, { metodo: "GET" })));
+    const vista = todas.cuentas.find((c) => c.id === cuenta.id);
+    igual("en Todas sigue a la vista, anulada y con saldo cero", [Boolean(vista?.anulacion), vista?.saldo], [true, 0]);
+  }
 
   // ═════════════════════════════════════════════════════════════════════════
   seccion("1a · Borrar el comprobante de una compra RECIBIDA: se rechaza sin borrar");

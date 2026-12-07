@@ -6,6 +6,7 @@ import { pedidoEnAlcance } from "@/lib/compras/scope";
 import { sePuedeAnular, frenoPorPagos } from "@/lib/compras-proveedor/anularPedido";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
+import { anularCuentaDelPedido } from "@/lib/compras-proveedor/anularCuentaDelPedido";
 
 export async function POST(req, { params }) {
   try {
@@ -85,13 +86,25 @@ export async function POST(req, { params }) {
       const freno = frenoPorPagos(vigente.cuentaPorPagar?._count?.pagos ?? 0);
       if (freno) return { rechazo: freno, status: 409 };
 
+      const ahora = new Date();
       const p = await tx.pedidoProveedor.update({
         where: { id: pedidoId },
         data: {
           estado: "ANULADO",
-          fechaAnulado: new Date(),
+          fechaAnulado: ahora,
         },
       });
+      // La deuda se va con el pedido (auditoría sobre 10530898): sin esto, la
+      // cuenta de una compra hecha con "Pagar" del POS, con su pago ya anulado,
+      // quedaba Pendiente con todo su saldo. La misma puerta que anular la
+      // recepción. El freno de arriba ya dejó afuera los pedidos con pagos.
+      const deuda = await anularCuentaDelPedido(tx, {
+        pedidoId,
+        usuarioId: session?.id ?? null,
+        motivo: `Se anuló el pedido #${pedidoId}`,
+        ahora,
+      });
+      if (deuda.pagosVigentes) throw new Error(`La cuenta del pedido #${pedidoId} tiene pagos vigentes.`);
       // Las facturas que pasan a Anulado, con el estado que tenían: es lo que
       // hace falta para deshacerlo.
       const facturas = await tx.comprobanteProveedor.findMany({
@@ -121,6 +134,7 @@ export async function POST(req, { params }) {
             id: String(pedidoId),
             campos: [
               { label: "Estado", antes: vigente.estado, despues: "ANULADO" },
+              ...(deuda.cuenta ? [{ label: `Cuenta por pagar #${deuda.cuenta.id}`, antes: "Vigente", despues: "Anulada" }] : []),
               ...facturas.map((f) => ({
                 label: `Factura #${f.id}${f.numero ? ` · ${[f.tipo, f.puntoVenta, f.numero].filter(Boolean).join(" ")}` : ""}`,
                 antes: f.estado,
@@ -130,14 +144,14 @@ export async function POST(req, { params }) {
           },
         ],
       });
-      return { pedido: p, comprobantes: c.count };
+      return { pedido: p, comprobantes: c.count, cuentaAnulada: deuda.cuenta?.id ?? null };
     });
 
     if (resultado.rechazo) {
       return NextResponse.json({ ok: false, error: resultado.rechazo }, { status: resultado.status });
     }
-    const { pedido: updated, comprobantes } = resultado;
-    return NextResponse.json({ ok: true, item: updated, comprobantesAnulados: comprobantes });
+    const { pedido: updated, comprobantes, cuentaAnulada } = resultado;
+    return NextResponse.json({ ok: true, item: updated, comprobantesAnulados: comprobantes, cuentaAnulada });
   } catch (err) {
     console.error("Error compras-proveedor/anular:", err);
     return NextResponse.json(
