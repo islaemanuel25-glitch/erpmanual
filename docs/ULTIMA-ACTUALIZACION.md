@@ -1,12 +1,16 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-07 02:33
+**Fecha:** 2026-12-07 04:08
 
 ## Módulos modificados recientemente
 
 ### transferencias
-- feat: un solo final para el remito que no llegó (cancelar y recibir todo en 0)
-- Archivos: 2 modificados (2 total)
+- feat: anular una recepción de mercadería ya confirmada (servidor y MCP), feat: un solo final para el remito que no llegó (cancelar y recibir todo en 0)
+- Archivos: 3 modificados (3 total)
+
+### auditoria
+- feat: anular una recepción de mercadería ya confirmada (servidor y MCP)
+- Archivos: 1 modificados (1 total)
 
 
 
