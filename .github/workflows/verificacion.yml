@@ -118,16 +118,31 @@ jobs:
       # "unrecognized configuration parameter". No era el código: el dump de
       # producción sale con el pg_dump del contenedor postgres:16
       # (docs/RESTAURACION-BACKUP.md), así que es el 16 el que hay que probar.
-      # Se instala el 16 y se pone primero en el PATH; el chequeo de abajo falla
-      # en voz alta si algún día la mayor no coincide, en vez de en una
-      # restauración tres pasos más adelante.
-      - name: Cliente de PostgreSQL 16 (el mismo mayor que el servidor)
+      #
+      # Y se saca de la imagen postgres:16, no de apt: el runner es Ubuntu 26.04
+      # y apt no ofrece `postgresql-client-16` (probado: "Unable to locate
+      # package"). La imagen ya está bajada por el servicio, y es literalmente el
+      # binario con el que producción hace el dump (`docker exec erpazul_db
+      # pg_dump`). Solo `pg_dump`: el contenido del dump es lo que cambia entre
+      # mayores. `psql` sigue siendo el del runner, porque varias pruebas lo
+      # lanzan y lo matan a mitad para soltar bloqueos, y detrás de un
+      # `docker run` matar el cliente no mata al contenedor. Los dumps se
+      # escriben en /tmp, que se monta igual, y con el usuario del runner para
+      # que el archivo se pueda leer y borrar después.
+      #
+      # El chequeo del final falla en voz alta si algún día la mayor no
+      # coincide, en vez de en una restauración tres pasos más adelante.
+      - name: pg_dump 16 (el mismo mayor que el servidor y que producción)
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
-          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          bin="$RUNNER_TEMP/pg16"
+          mkdir -p "$bin"
+          printf '%s\n' '#!/usr/bin/env bash' \
+            'exec docker run --rm -i --network host --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp:/tmp postgres:16 pg_dump "$@"' \
+            > "$bin/pg_dump"
+          chmod +x "$bin/pg_dump"
+          echo "$bin" >> "$GITHUB_PATH"
+          export PATH="$bin:$PATH"
           cliente=$(pg_dump --version | sed -E 's/.* ([0-9]+)\..*/\1/')
           servidor=$(psql "$DATABASE_URL" -XAtqc 'SHOW server_version_num' | cut -c1-2)
           echo "pg_dump $cliente contra servidor $servidor"
