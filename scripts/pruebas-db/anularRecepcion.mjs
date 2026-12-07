@@ -61,7 +61,14 @@ const R = {
   conciliacion: await import("../../app/api/compras-proveedor/conciliacion/[pedidoId]/route.js"),
   aceptar: await import("../../app/api/compras-proveedor/comprobantes/aceptar-precio/route.js"),
   vender: await import("../../app/api/pos-ventas/crear/route.js"),
+  anularRecepcion: await import("../../app/api/compras-proveedor/recepcion/anular/[id]/route.js"),
+  obtener: await import("../../app/api/compras-proveedor/obtener/route.js"),
 };
+// La pantalla (sección I): las piezas de verdad, dibujando respuestas de verdad.
+const React = (await import("react")).default;
+const { renderToStaticMarkup } = await import("react-dom/server");
+const { VistaHojaDeAnular, leerVistaPrevia, confirmarAnulacion } = await import("../../components/finanzas/pagos/HojaDeAnular.jsx");
+const { default: PedidoRecibido } = await import("../../components/compras-proveedor/PedidoRecibido.jsx");
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ARNÉS
@@ -605,6 +612,83 @@ try {
     const r = await herramienta("anular_recepcion", uA, { localId: localA.id, recepcion: PH.id, motivo: "no es mía" });
     ok("el local A no anula la recepción del depósito", r.error && r.texto.includes(ERROR_RECEPCION_DE_OTRA_UBICACION) && !r.datos?.confirmacionId, r.texto);
     igual("y nada cambió", [await foto(PH), await estadoDe(PH)], durante);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("I · La pantalla: la vista previa real, la anulación por la ruta y la recepción anulada");
+  // ═════════════════════════════════════════════════════════════════════════
+  //
+  // El botón "Anular recepción" del pedido recibido: la hoja pide la vista
+  // previa con `leerVistaPrevia` y anula con `confirmarAnulacion`, las MISMAS
+  // funciones de la pantalla, contra la ruta real; y lo que se dibuja sale de
+  // esas respuestas y de la de `obtener`, no de datos escritos a mano.
+  {
+    const arvejas = await producto("ARVEJAS");
+    const lentejas = await producto("LENTEJAS");
+    const PI = await pedido([{ p: arvejas, cantidad: 2, costo: 1050 }, { p: lentejas, cantidad: 2, costo: 1050 }]);
+    await confirmar(PI);
+    // Lo que la hoja tiene que avisar: un costo cambiado después y un stock que
+    // ya no alcanza (se contó 1 donde la recepción había dejado 12).
+    const cambio = await herramienta("cambiar_costo", uDep, { productoId: lentejas.baseId, precioCosto: 1200, localId: dep.id });
+    requerir("después, alguien cambia el costo de las lentejas", !cambio.error, cambio.texto);
+    const vistaConteo = await herramienta("contar_stock", uDep, { localId: dep.id, renglones: [{ texto: arvejas.codigo, cantidad: 1 }] });
+    const conteo = await herramienta("contar_stock", uDep, { localId: dep.id, renglones: [{ texto: arvejas.codigo, cantidad: 1 }], confirmacionId: vistaConteo.datos?.confirmacionId });
+    requerir("y se cuentan las arvejas en 1", !conteo.error, conteo.texto);
+
+    const url = `/api/compras-proveedor/recepcion/anular/${PI.id}`;
+    /** El `fetch` de la pantalla, contra los handlers reales de la ruta, como el depósito. */
+    const fetchDeLaPantalla = async (ruta, opciones = {}) => {
+      const metodo = opciones.method ?? "GET";
+      const r = await comoPantalla(uDep, R.anularRecepcion, metodo, ruta, {
+        params: { id: String(PI.id) }, contexto: enDep, cuerpo: opciones.body ? JSON.parse(opciones.body) : undefined,
+      });
+      return { ok: r.status >= 200 && r.status < 300, json: async () => r };
+    };
+    const obtener = async () => {
+      const r = await comoPantalla(uDep, R.obtener, "GET", `/api/compras-proveedor/obtener?id=${PI.id}`, { contexto: enDep });
+      requerir("obtener contesta", r.status === 200 && r.ok, json(r));
+      return r;
+    };
+    const dibujarRecibido = (o) =>
+      renderToStaticMarkup(React.createElement(PedidoRecibido, {
+        pedido: o.item, cuentaPorPagar: o.cuentaPorPagar, anulacion: o.anulacionDeLaRecepcion, permisos: ["*"], filas: [], sinComprobante: [], conciliacion: null,
+      })).replace(/\s+/g, " ");
+
+    const antes = await obtener();
+    igual("confirmada, sin anulación", antes.anulacionDeLaRecepcion, null);
+    ok("y la pantalla ofrece Anular recepción", dibujarRecibido(antes).includes(">Anular recepción</button>"), dibujarRecibido(antes).slice(0, 400));
+
+    const previa = await leerVistaPrevia(url, fetchDeLaPantalla);
+    igual("la vista previa real trae puntos y avisos", [previa.anulable, Array.isArray(previa.puntos), previa.avisos?.map((a) => [a.tono, a.titulo])], [
+      true, true, [["warning", "Queda en negativo 1 producto"], ["neutral", "No se toca 1 costo"]],
+    ]);    ok("los puntos dicen lo que va a pasar, con el importe de la deuda", previa.puntos.some((p) => p.startsWith("Sale del stock")) && previa.puntos.some((p) => /La deuda .* por \$[\d.]+,\d\d se anula\./.test(p)) && previa.puntos.at(-1).includes("queda Anulada. No se borra nada"), json(previa.puntos));
+    ok("el aviso de negativos nombra el producto y cómo queda", previa.avisos[0].items.length === 1 && previa.avisos[0].items[0].includes("ARVEJAS") && previa.avisos[0].items[0].includes("queda en -1"), json(previa.avisos[0]));
+    ok("el de costos, el producto y el cambio posterior", previa.avisos[1].items.length === 1 && previa.avisos[1].items[0].includes("LENTEJAS") && /volvió a cambiar el costo/.test(previa.avisos[1].items[0]), json(previa.avisos[1]));
+    const hoja = renderToStaticMarkup(React.createElement(VistaHojaDeAnular, { titulo: "Anular recepción", textoConfirmar: "Anular recepción", previa, motivo: "", onCerrar: () => {}, onConfirmar: () => {} }));
+    ok("la hoja dibuja los puntos y los avisos de la respuesta real", [...previa.puntos, ...previa.avisos.flatMap((a) => [a.titulo, ...a.items])].every((t) => hoja.includes(t)), hoja.slice(0, 600));
+    ok("y el botón está apagado sin motivo", /<button[^>]*disabled=""[^>]*>Anular recepción<\/button>/.test(hoja), hoja.slice(-600));
+
+    const hecho = await confirmarAnulacion(url, "se cargó dos veces", fetchDeLaPantalla);
+    igual("la anulación por la ruta, con el motivo de la pantalla", [hecho.ok, hecho.pedido?.estado], [true, ESTADO_PEDIDO_RECEPCION_ANULADA]);
+    igual("el motivo quedó escrito", (await estadoDe(PI)).pedido.motivoAnulacionRecepcion, "se cargó dos veces");
+
+    const despues = await obtener();
+    igual("obtener trae quién, cuándo y por qué", [despues.anulacionDeLaRecepcion?.porNombre, despues.anulacionDeLaRecepcion?.motivo, !!despues.anulacionDeLaRecepcion?.en], [uDep.nombre, "se cargó dos veces", true]);
+    const s = dibujarRecibido(despues);
+    ok("la recepción sigue a la vista con 'Anulada' en el tono de peligro", /sunmi-badge-danger[^"]*" ?>Anulada<\/span>/.test(s) && !s.includes("sunmi-badge-success"), s.slice(0, 600));
+    ok("con 'Anulada por … · Motivo: …'", s.includes(`Anulada por ${uDep.nombre} el `) && s.includes(" · Motivo: se cargó dos veces"), s.slice(0, 800));
+    ok("y sin el botón de anular", !s.includes("Anular recepción"), s.slice(0, 800));
+
+    // Con pagos, la hoja no ofrece el botón: muestra el motivo del servidor.
+    const garbanzos = await producto("GARBANZOS");
+    const PP = await pedido([{ p: garbanzos, cantidad: 2, costo: 1050 }]);
+    await confirmar(PP, { pagada: true });
+    const conPagos = await leerVistaPrevia(`/api/compras-proveedor/recepcion/anular/${PP.id}`, async (ruta, opciones = {}) => {
+      const r = await comoPantalla(uDep, R.anularRecepcion, opciones.method ?? "GET", ruta, { params: { id: String(PP.id) }, contexto: enDep });
+      return { ok: r.status >= 200 && r.status < 300, json: async () => r };
+    });
+    const hojaConPagos = renderToStaticMarkup(React.createElement(VistaHojaDeAnular, { titulo: "Anular recepción", textoConfirmar: "Anular recepción", previa: conPagos, motivo: "x", onCerrar: () => {}, onConfirmar: () => {} }));
+    ok("con pagos: el motivo del servidor y ningún botón de anular", conPagos.anulable === false && hojaConPagos.includes(TEXTO_NO_ANULAR_RECEPCION[MOTIVO_NO_ANULAR_RECEPCION.TIENE_PAGOS](1)) && !/>Anular recepción<\/button>/.test(hojaConPagos), hojaConPagos.slice(0, 600));
   }
 } catch (e) {
   fallas.push(`[${seccionActual}] excepción: ${e?.stack ?? e}`);

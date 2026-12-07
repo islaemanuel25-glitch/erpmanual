@@ -10,10 +10,17 @@
 // ningún consumidor cambia. Se agregó porque la lista de ofertas necesita
 // distinguir "está cobrando" de "hay algo que decidir", y con solo ámbar, cian y
 // gris las dos cosas se pintaban igual.
+//
+// ── `red` (2026-12-07), POR LA MISMA RAZÓN ───────────────────────────────
+//
+// Lo anulado —una recepción, un gasto— se decía en verde, el tono de "está
+// bien". `.sunmi-badge-danger` ya existía y sale de `--pos-danger`, definido en
+// los catorce temas. Aditivo como `green`: nadie que no lo pida cambia.
 const PILL_MAP = {
   amber: "sunmi-badge-accent",
   cyan: "sunmi-pill-link",
   green: "sunmi-badge-success",
+  red: "sunmi-badge-danger",
   slate: "sunmi-badge-muted",
 };
 

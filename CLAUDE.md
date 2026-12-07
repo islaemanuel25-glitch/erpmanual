@@ -1043,7 +1043,9 @@ que hace falta para elegir una pieza y para dibujarla.
   (`neutral` | `success` | `danger` | `warning`), `className`. `rounded-2xl p-4`,
   redondel `size-10`, texto 14 px.
 - `SunmiPill` — 33 / 70. Props: `children`, `color`
-  (`amber` | `cyan` | `green` | `slate`). `px-1.5 py-[1px] rounded-md`, 10,5 px.
+  (`amber` | `cyan` | `green` | `red` | `slate`). `px-1.5 py-[1px] rounded-md`,
+  10,5 px. `red` (2026-12-07) es lo anulado —recepción, gasto—, que se pintaba
+  de verde.
 - `SunmiBadgeEstado` — 11 / 11. Prop: `value`. Dice "Activo" / "Inactivo".
   `rounded-md`, 10,5 px.
 - `SunmiLoader` — 99 / 115. Prop: `size` (20). Anillo que gira, `border-2`, en un

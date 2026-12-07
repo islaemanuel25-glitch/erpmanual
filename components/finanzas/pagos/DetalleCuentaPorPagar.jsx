@@ -145,14 +145,14 @@ export function RenglonDePago({ pago, accion = null }) {
 /**
  * "Anulado por Emanuel el 06/12/2026 14:32 · Motivo: …". Quién, cuándo y por
  * qué vienen del servidor (`anulacion.porNombre`, `en`, `motivo`). Lo usan el
- * pago anulado y el gasto anulado.
+ * pago anulado y el gasto anulado; la recepción anulada pide "Anulada".
  */
-export function textoDeLaAnulacion(anulacion) {
-  return `Anulado por ${anulacion?.porNombre || "—"} el ${fechaHoraAR(anulacion?.en)} · Motivo: ${anulacion?.motivo || "—"}`;
+export function textoDeLaAnulacion(anulacion, palabra = "Anulado") {
+  return `${palabra} por ${anulacion?.porNombre || "—"} el ${fechaHoraAR(anulacion?.en)} · Motivo: ${anulacion?.motivo || "—"}`;
 }
 
-export function LineaDeAnulacion({ anulacion }) {
-  return <div className="text-xs2 sunmi-text-muted break-words">{textoDeLaAnulacion(anulacion)}</div>;
+export function LineaDeAnulacion({ anulacion, palabra = "Anulado" }) {
+  return <div className="text-xs2 sunmi-text-muted break-words">{textoDeLaAnulacion(anulacion, palabra)}</div>;
 }
 
 /** El renglón secundario de la hoja de anular un pago: medio · importe · fecha y hora · turno. */

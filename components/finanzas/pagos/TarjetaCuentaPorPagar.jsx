@@ -26,6 +26,16 @@ export const COLOR_ESTADO_CUENTA = Object.freeze({
   [ESTADO_CUENTA.PAGADA]: "green",
 });
 
+/**
+ * Lo anulado va en el tono de PELIGRO, no en el de su estado (2026-12-07): un
+ * gasto o una cuenta anulados quedan "Pagada" en saldo cero y se pintaban de
+ * verde. Lo usan el gasto anulado y la compra con la recepción anulada.
+ */
+export const COLOR_ANULADO = "red";
+export function colorDelEstado(x) {
+  return x?.anulacion ? COLOR_ANULADO : COLOR_ESTADO_CUENTA[x?.estado] || "slate";
+}
+
 /** "Compra #245 · Factura 0001-00012345", o solo la compra si no hay factura. */
 export function rotuloDeCompra(cuenta) {
   const compra = cuenta?.pedidoProveedorId ? `Compra #${cuenta.pedidoProveedorId}` : "Compra";

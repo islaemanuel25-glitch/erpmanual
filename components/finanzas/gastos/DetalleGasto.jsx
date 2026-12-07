@@ -40,7 +40,7 @@ import SunmiBotonAncho from "@/components/sunmi/SunmiBotonAncho";
 import ModalRegistrarPago from "@/components/finanzas/pagos/ModalRegistrarPago";
 import HojaDeAnular from "@/components/finanzas/pagos/HojaDeAnular";
 import { LineaDeAnulacion, Renglon, RenglonDePago, resumenDelPago } from "@/components/finanzas/pagos/DetalleCuentaPorPagar";
-import { COLOR_ESTADO_CUENTA, ImporteConRotulo } from "@/components/finanzas/pagos/TarjetaCuentaPorPagar";
+import { ImporteConRotulo, colorDelEstado } from "@/components/finanzas/pagos/TarjetaCuentaPorPagar";
 import { formatearMoneda } from "@/lib/moneda";
 import { ESTADO_CUENTA, diaLegible } from "@/lib/finanzas/pagosProveedores";
 import { rotuloEstadoDelGasto } from "@/lib/finanzas/calendarioDeGastos";
@@ -68,7 +68,8 @@ export default function DetalleGasto({ datos, onCambio }) {
               Gasto de <span className="sunmi-text-strong">{gasto.local?.nombre || "—"}</span>
             </div>
           </div>
-          <SunmiPill color={COLOR_ESTADO_CUENTA[gasto.estado] || "slate"}>
+          {/* Anulado, en el tono de peligro: en saldo cero queda "Pagada" y se pintaba de verde. */}
+          <SunmiPill color={colorDelEstado(gasto)}>
             {/* El consumo del personal no se paga: dice eso y no "Pagado". */}
             {rotuloEstadoDelGasto(gasto)}
           </SunmiPill>

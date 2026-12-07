@@ -4,7 +4,7 @@ import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { ownerLocalIdDePedido, pedidoEnAlcance } from "@/lib/compras/scope";
-import { SELECT_CUENTA, serializarCuenta } from "@/lib/finanzas/pagosProveedoresServer";
+import { SELECT_CUENTA, nombresDeQuienAnulo, serializarCuenta } from "@/lib/finanzas/pagosProveedoresServer";
 import { esPagoParcial } from "@/lib/compras-proveedor/saldoAlRecibir";
 
 export async function GET(req) {
@@ -90,9 +90,19 @@ export async function GET(req) {
     const ubicacionDuena = duenaId
       ? await prisma.local.findUnique({ where: { id: duenaId }, select: { id: true, nombre: true } })
       : null;
+    // La recepción anulada (2026-12-07): quién, cuándo y por qué, con el
+    // nombre resuelto acá, para la línea "Anulada por … el … · Motivo: …".
+    const anulacionDeLaRecepcion = pedido.recepcionAnuladaEn
+      ? {
+          en: pedido.recepcionAnuladaEn,
+          porNombre: (await nombresDeQuienAnulo(prisma, [pedido.recepcionAnuladaPorId])).get(pedido.recepcionAnuladaPorId) ?? null,
+          motivo: pedido.motivoAnulacionRecepcion ?? null,
+        }
+      : null;
     return NextResponse.json({
       ok: true,
       item,
+      anulacionDeLaRecepcion,
       ubicacionDuena,
       cuentaPorPagar: cuenta,
       pagoParcial: esPagoParcial({ compraConSaldo, cuenta }),

@@ -44,10 +44,26 @@ export function avisosDeTesoreria(previa) {
   return (previa?.cajas || []).map((c) => c?.tesoreria?.aviso).filter(Boolean);
 }
 
-/** Los renglones del servidor, en su orden, sin los avisos de Tesorería (van aparte). */
+/**
+ * Los renglones del servidor, en su orden, sin los avisos de Tesorería (van
+ * aparte). Si la ruta manda `puntos` —el resumen redactado para esta hoja, como
+ * la de anular una recepción, cuyos `renglones` son el detalle para el MCP—,
+ * van ésos tal cual.
+ */
 export function puntosDeLaPrevia(previa) {
+  if (Array.isArray(previa?.puntos)) return previa.puntos;
   const avisos = new Set(avisosDeTesoreria(previa));
   return (previa?.renglones || []).filter((r) => !avisos.has(r));
+}
+
+/**
+ * Los avisos que la ruta redactó para esta hoja (2026-12-07, anular una
+ * recepción): `[{ tono, titulo, items }]`, cada uno con el tono de
+ * `SunmiAviso`. Sin `avisos` en la respuesta, ninguno: las de pagos y gastos no
+ * los mandan.
+ */
+export function avisosDeLaPrevia(previa) {
+  return Array.isArray(previa?.avisos) ? previa.avisos : [];
 }
 
 /** Sin motivo no se confirma. El servidor lo vuelve a exigir. */
@@ -95,6 +111,7 @@ export function VistaHojaDeAnular({
   const puede = previa?.anulable === true;
   const puntos = puede ? puntosDeLaPrevia(previa) : [];
   const avisos = puede ? avisosDeTesoreria(previa) : [];
+  const delServidor = puede ? avisosDeLaPrevia(previa) : [];
 
   return (
     <SunmiModalLayout
@@ -144,6 +161,18 @@ export function VistaHojaDeAnular({
       {avisos.map((a, i) => (
         <SunmiAviso key={i} tono="warning" titulo="Tesorería ya verificó esta caja">
           {a}
+        </SunmiAviso>
+      ))}
+
+      {delServidor.map((a, i) => (
+        <SunmiAviso key={`aviso-${i}`} tono={a.tono} titulo={a.titulo}>
+          {/* El cuerpo de `SunmiAviso` es un <p>: un renglón por producto va
+              en <span> de bloque, porque una lista adentro de un <p> no es HTML. */}
+          {(a.items || []).map((t, j) => (
+            <span key={j} className="block break-words">
+              {t}
+            </span>
+          ))}
         </SunmiAviso>
       ))}
 

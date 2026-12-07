@@ -10,9 +10,10 @@
 //   POST  la anulación, con `{ motivo }`, en una sola transacción.
 //
 // Las reglas están en `lib/compras-proveedor/anularRecepcion.js`; el plan y la
-// escritura, en `anularRecepcionServer.js`. La pantalla todavía no tiene el
-// botón (se diseña primero en Figma): hoy la usa `anular_recepcion` del MCP,
-// por `llamarRuta`, que deja la Bitácora con origen MCP.
+// escritura, en `anularRecepcionServer.js`. La usan el botón "Anular
+// recepción" del pedido recibido (`HojaDeAnular`, con `puntos` y `avisos`) y
+// `anular_recepcion` del MCP, por `llamarRuta`, que deja la Bitácora con
+// origen MCP.
 //
 // ── LOS PERMISOS: RECIBIR Y REVISAR ───────────────────────────────────────
 //
@@ -27,15 +28,18 @@ import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
-import { ERROR_FALTA_MOTIVO_RECEPCION, motivoDeLaAnulacion } from "@/lib/compras-proveedor/anularRecepcion";
+import {
+  ERROR_FALTA_MOTIVO_RECEPCION,
+  PERMISOS_ANULAR_RECEPCION,
+  motivoDeLaAnulacion,
+  vistaDeLaAnulacionParaLaPantalla,
+} from "@/lib/compras-proveedor/anularRecepcion";
 import {
   ErrorAnularRecepcion,
   anularRecepcion,
   planDeAnulacionDeRecepcion,
   renglonesDeLaAnulacion,
 } from "@/lib/compras-proveedor/anularRecepcionServer";
-
-export const PERMISOS_ANULAR_RECEPCION = Object.freeze(["compras.recibir", "compras.revisar"]);
 
 async function contexto(req, params) {
   const ctx = await resolveLocalAndGrupo(req);
@@ -68,6 +72,9 @@ export async function GET(req, { params }) {
       ...(plan.bloqueo ? { codigo: plan.bloqueo.codigo, motivoBloqueo: plan.bloqueo.texto } : {}),
       ...plan,
       renglones: renglonesDeLaAnulacion(plan),
+      // Lo que dibuja la hoja de la pantalla, ya redactado: la pantalla no
+      // calcula nada (`HojaDeAnular`).
+      ...vistaDeLaAnulacionParaLaPantalla(plan),
     });
   } catch (e) {
     if (e instanceof ErrorAnularRecepcion) return rechazo(e);

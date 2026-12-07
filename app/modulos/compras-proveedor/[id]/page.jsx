@@ -251,7 +251,9 @@ export default function DetallePedidoProveedorPage({ params }) {
   // Su pantalla ya no dibuja el encabezado viejo —el que traía su propio
   // Volver— así que sin esto quedaba sin salida. Va al listado de compras y no
   // a la bandeja de recepción: de un pedido ya recibido no se vuelve a recibir.
-  const yaRecibido = pedido?.estado === "RECIBIDO";
+  // Una recepción anulada se sigue viendo con esa pantalla (2026-12-07), y
+  // lleva el mismo Volver.
+  const yaRecibido = pedido?.estado === "RECIBIDO" || Boolean(pedido?.recepcionAnuladaEn);
   useAccionDePagina(
     () =>
       enRecepcion ? (
@@ -338,6 +340,8 @@ export default function DetallePedidoProveedorPage({ params }) {
   // La ubicación dueña del pedido: la que debe la compra y de la que sale el
   // pago inicial. La resuelve el servidor con `ownerLocalIdDePedido`.
   const [ubicacionDuena, setUbicacionDuena] = useState(null);
+  // La recepción anulada, con quién, cuándo y por qué (del servidor), o null.
+  const [anulacionDeLaRecepcion, setAnulacionDeLaRecepcion] = useState(null);
   const [fechaFactura, setFechaFactura] = useState("");
 
   // ── `porDetras`: RELEER EL PEDIDO SIN TIRAR LA PANTALLA (2026-11-15) ────
@@ -361,6 +365,7 @@ export default function DetallePedidoProveedorPage({ params }) {
         setCuentaPorPagar(data.cuentaPorPagar || null);
         setPagoParcial(Boolean(data.pagoParcial));
         setUbicacionDuena(data.ubicacionDuena || null);
+        setAnulacionDeLaRecepcion(data.anulacionDeLaRecepcion || null);
         if (porDetras) return;
         // Inicializar recibidos con la cantidad pedida
         const rec = {};
@@ -1556,7 +1561,9 @@ export default function DetallePedidoProveedorPage({ params }) {
   // la tabla de comprobantes con su cuadradito y un "Detalle (24 items)" vacío.
   //
   // El título y el Volver los pone el shell, igual que en la recepción.
-  if (pedido.estado === "RECIBIDO") {
+  // Y la recepción anulada sigue a la vista en la misma pantalla, marcada
+  // "Anulada" con quién, cuándo y por qué (2026-12-07).
+  if (pedido.estado === "RECIBIDO" || pedido.recepcionAnuladaEn) {
     return (
       <div className="sunmi-bg w-full min-h-full p-2 lg:p-3">
         <PedidoRecibido
@@ -1580,6 +1587,11 @@ export default function DetallePedidoProveedorPage({ params }) {
           cuentaPorPagar={cuentaPorPagar}
           pagoParcial={pagoParcial}
           onVerEnFinanzas={(cuentaId) => router.push(urlDeCuentaPorPagar(cuentaId))}
+          // Anular la recepción: los permisos deciden el botón, la anulación
+          // la muestra y, después de anular, se relee el pedido.
+          permisos={permisosP}
+          anulacion={anulacionDeLaRecepcion}
+          onAnulado={() => cargar({ porDetras: true })}
         />
       </div>
     );

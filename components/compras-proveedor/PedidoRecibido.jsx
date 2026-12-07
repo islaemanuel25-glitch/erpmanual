@@ -42,9 +42,26 @@
 // Son cuatro estados y no un booleano, a propósito — "todavía no sé" y "no se
 // pudo saber" no se pueden dibujar como "no hay".
 
+//
+// ── ANULAR LA RECEPCIÓN (2026-12-07) ──────────────────────────────────────
+//
+// Debajo de la tarjeta de la recepción, "Anular recepción" con los dos
+// permisos, confirmada y no anulada (`ofreceAnularRecepcion`). Abre la hoja de
+// anular de Finanzas tal cual (`HojaDeAnular`): la vista previa y la anulación
+// son la ruta de la recepción, y lo que la hoja dice lo redactó el servidor.
+// Anulada, la recepción sigue a la vista con "Anulada" en el tono de peligro y
+// quién, cuándo y por qué; sin botones. Lo que dependía del papel no se
+// dibuja: sus facturas quedaron anuladas con la recepción.
+
+import { useState } from "react";
+
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiLinkButton from "@/components/sunmi/SunmiLinkButton";
-import { COLOR_ESTADO_CUENTA } from "@/components/finanzas/pagos/TarjetaCuentaPorPagar";
+import SunmiBotonAncho from "@/components/sunmi/SunmiBotonAncho";
+import HojaDeAnular from "@/components/finanzas/pagos/HojaDeAnular";
+import { LineaDeAnulacion } from "@/components/finanzas/pagos/DetalleCuentaPorPagar";
+import { COLOR_ANULADO, colorDelEstado } from "@/components/finanzas/pagos/TarjetaCuentaPorPagar";
+import { ofreceAnularRecepcion } from "@/lib/compras-proveedor/anularRecepcion";
 import SunmiPill from "@/components/sunmi/SunmiPill";
 import { PagoParcial } from "@/components/compras-proveedor/ListadoPedidosProveedor";
 import SunmiSeparator from "@/components/sunmi/SunmiSeparator";
@@ -122,7 +139,16 @@ export default function PedidoRecibido({
   // Navegar lo decide la página, que tiene el router: esta pantalla se dibuja
   // también en los candados, donde no hay ninguno montado.
   onVerEnFinanzas = null,
+  // Los permisos de quien mira: el botón de anular pide los dos de la ruta.
+  permisos = [],
+  // La recepción anulada, `{ en, porNombre, motivo }` del servidor, o null.
+  anulacion = null,
+  // Después de anular: la página relee el pedido.
+  onAnulado = null,
 }) {
+  const [anulando, setAnulando] = useState(false);
+  const anulada = Boolean(anulacion);
+  const ofreceAnular = !anulada && ofreceAnularRecepcion({ permisos, pedido });
   const proveedor = pedido?.proveedor?.nombre || "el proveedor";
   // Las correcciones a mano del papel vienen con la conciliación.
   const correccionesManuales = Array.isArray(conciliacion?.correccionesManuales)
@@ -169,21 +195,40 @@ export default function PedidoRecibido({
       <SunmiCard className="p-3 space-y-1">
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-semibold sunmi-text-strong truncate">Pedido #{pedido?.id}</span>
-          <SunmiPill color="green">Recibido</SunmiPill>
+          {anulada ? <SunmiPill color={COLOR_ANULADO}>Anulada</SunmiPill> : <SunmiPill color="green">Recibido</SunmiPill>}
           {pagoParcial && <PagoParcial />}
         </div>
         <p className="text-sm2 sunmi-text-muted truncate">
           {proveedor} · llegó el {diaMesAR(pedido?.fechaRecibido)} a las{" "}
           {horaAR(pedido?.fechaRecibido)}
         </p>
+        {anulada && <LineaDeAnulacion anulacion={anulacion} palabra="Anulada" />}
       </SunmiCard>
+
+      {ofreceAnular && (
+        <SunmiBotonAncho tipo="peligro" onClick={() => setAnulando(true)}>
+          Anular recepción
+        </SunmiBotonAncho>
+      )}
+
+      {anulando && (
+        <HojaDeAnular
+          titulo="Anular recepción"
+          url={`/api/compras-proveedor/recepcion/anular/${pedido?.id}`}
+          onCerrar={() => setAnulando(false)}
+          onAnulado={(j) => {
+            setAnulando(false);
+            onAnulado?.(j);
+          }}
+        />
+      )}
 
       {/* ── RECIBIDA SIN CERRAR, Y LO QUE SE CORRIGIÓ A MANO ──────────────
           Para la segunda revisión (Secco #256): se recibió con un papel que
           no cerraba —entró el stock y ningún costo se tocó— o alguien puso a
           mano lo que dice un renglón. Las dos cosas las tiene que ver quien
           revisa, dichas como el resto de los textos de esta pantalla. */}
-      {(pedido?.recibidoSinCerrar || correccionesManuales.length > 0) && (
+      {!anulada && (pedido?.recibidoSinCerrar || correccionesManuales.length > 0) && (
         <SunmiCard className="p-3 space-y-1">
           {pedido?.recibidoSinCerrar && (
             <p className="text-sm2 sunmi-text-muted break-words">{pedido.motivoSinCerrar}</p>
@@ -204,7 +249,8 @@ export default function PedidoRecibido({
         <SunmiCard className="p-3 space-y-dato">
           <div className="flex items-center justify-between gap-renglon">
             <span className="text-sm3 sunmi-text-strong">Pago al proveedor</span>
-            <SunmiPill color={COLOR_ESTADO_CUENTA[cuentaPorPagar.estado] || "slate"}>
+            {/* Anulada con la recepción, en el tono de peligro: en saldo cero queda "Pagada" y se pintaba de verde. */}
+            <SunmiPill color={colorDelEstado(cuentaPorPagar)}>
               {cuentaPorPagar.rotuloEstado}
             </SunmiPill>
           </div>
@@ -224,6 +270,10 @@ export default function PedidoRecibido({
           Cada estado dice lo suyo. Lo que no puede pasar —y es de donde salió
           este bloque— es que "todavía no pregunté" se dibuje con el mismo
           cartel que "no hay papel". */}
+      {/* Anulada, lo que sigue no se dibuja: habla del papel y de lo que
+          entró, y las facturas se anularon con la recepción. */}
+      {!anulada && (
+      <>
       {estadoDelPapel === PAPEL.CARGANDO && <SunmiLoader />}
 
       {estadoDelPapel === PAPEL.NO_SE_PUDO && (
@@ -365,6 +415,8 @@ export default function PedidoRecibido({
             ))}
           </SunmiCard>
         </div>
+      )}
+      </>
       )}
     </section>
   );
