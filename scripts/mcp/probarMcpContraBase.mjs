@@ -1854,15 +1854,17 @@ test("#915: lo que mostró la vista previa es lo que muestra la recepción con l
 });
 
 test("#915: el MCP y el motor dan lo mismo", async () => {
+  // La misma división pedida otra vez, ahora por el motor. Desde 2026-12-07 no
+  // se reescribe —era el doble toque que duplicaba partes—: devuelve la que
+  // está, con los MISMOS ids, y lo demás tiene que ser igual a lo del MCP.
+  const idsAntes = (await db.comprobanteLinea.findMany({ where: { divididaDeId: renglon915.lineaId }, orderBy: { id: "asc" } })).map((l) => l.id);
   const delMotor = await dividirRenglon(prismaApp, { grupoId: M915.grupo.id, localId: F.dep.id, lineaId: renglon915.lineaId, partes: SKYY() });
   assert.equal(delMotor.ok, true, delMotor.porque);
-  assert.equal(delMotor.reemplazoUnaDivision, true);
-  // Las partes se rehicieron: otros ids y otro número de renglón; lo demás, igual.
-  const comparable = (x) => ({
-    ...x,
-    reemplazoUnaDivision: null, link: undefined, mensaje: undefined,
-    partes: x.partes.map(({ lineaId: _l, renglon: _r, ...resto }) => resto),
-  });
+  assert.equal(delMotor.yaEstabaDividido, true);
+  assert.equal(delMotor.reemplazoUnaDivision, false);
+  const idsDespues = (await db.comprobanteLinea.findMany({ where: { divididaDeId: renglon915.lineaId }, orderBy: { id: "asc" } })).map((l) => l.id);
+  assert.deepEqual(idsDespues, idsAntes, "no se escribieron partes nuevas");
+  const comparable = (x) => ({ ...x, yaEstabaDividido: null, link: undefined, mensaje: undefined });
   const { link: _link, mensaje: _mensaje, ...delMcp } = divididaPorMcp;
   assert.deepEqual(JSON.parse(JSON.stringify(comparable(delMotor))), JSON.parse(JSON.stringify(comparable(delMcp))));
 });
