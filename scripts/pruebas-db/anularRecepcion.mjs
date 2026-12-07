@@ -488,7 +488,89 @@ try {
   }
 
   // ═════════════════════════════════════════════════════════════════════════
-  seccion("G ·Estado cambiado o confirmación vencida: no aplica");
+  seccion("F2 · Una recepción preparada en DOS llamadas se revierte como una sola");
+  // ═════════════════════════════════════════════════════════════════════════
+  //
+  // El renglón no se reconoce en la primera llamada; elegir su producto es una
+  // SEGUNDA llamada a preparar sobre la misma factura (`yaEstaba`). Las dos
+  // quedan anotadas en la prueba; la segunda queda cubierta por la primera,
+  // que borra la recepción si sigue preparada y la anula si se confirmó.
+  for (const confirmada of [false, true]) {
+    const te = await producto(confirmada ? "TE CONFIRMADO" : "TE PREPARADO");
+    const ini = await herramienta("iniciar_prueba_erp", uDep, { motivo: "Prueba de recepción con un renglón resuelto", localId: dep.id });
+    requerir("abre la prueba", !ini.error, ini.texto);
+    const P = ini.datos.prueba;
+    const FACTURA = {
+      proveedorId: proveedor.id, tipo: "B", numero: `${marca}-F2${confirmada ? "C" : "P"}`, fecha: "2026-12-07", total: 2100, localId: dep.id, sesionPrueba: P.id,
+      renglones: [{ codigoProveedor: `TE-${marca}-${confirmada ? "C" : "P"}`, descripcion: `TE EN SAQUITOS ${confirmada ? "VERDE" : "NEGRO"}`, cantidad: 2, enQueViene: "unidad", precioUnitario: 1050, subtotal: 2100 }],
+    };
+    const antes = await foto({ productos: [te] });
+    const prep = await herramienta("preparar_recepcion_factura", uDep, FACTURA);
+    requerir("prepara, con el renglón pendiente", !prep.error && !!prep.datos?.recepcion?.pedidoId, prep.texto);
+    const pendiente = await c.comprobanteLinea.findFirst({ where: { comprobanteId: Number(prep.datos.recepcion.comprobanteId) }, select: { productoLocalId: true } });
+    requerir("el renglón quedó sin producto", pendiente && pendiente.productoLocalId == null, json(pendiente));
+    const resuelto = await herramienta("preparar_recepcion_factura", uDep, { ...FACTURA, resoluciones: [{ renglon: 1, productoId: te.baseId }] });
+    requerir("lo resuelve con una segunda llamada", !resuelto.error && resuelto.datos?.yaEstaba === true, resuelto.texto);
+    const PF = { id: Number(prep.datos.recepcion.pedidoId), ubicacion: dep, productos: [te] };
+    const regs = await c.pruebaErpRegistro.findMany({ where: { pruebaId: P.id, herramienta: "preparar_recepcion_factura" }, orderBy: { id: "asc" } });
+    // Lo que contestó cada llamada vive en su McpLlamada, que es de donde lo lee la reversión.
+    const llamadas = await c.mcpLlamada.findMany({ where: { id: { in: regs.map((r) => r.mcpLlamadaId) } }, orderBy: { id: "asc" }, select: { resultado: true } });
+    igual(
+      "las dos llamadas quedan anotadas, sobre la misma recepción",
+      [regs.length, ...llamadas.map((l) => [Number(l.resultado?.recepcion?.pedidoId), l.resultado?.yaEstaba === true])],
+      [2, [PF.id, false], [PF.id, true]]
+    );
+    const detalle = await c.pedidoProveedorDetalle.findFirst({ where: { pedidoId: PF.id, productoLocalId: te.pl[dep.id] }, select: { id: true } });
+    ok("la segunda agregó al pedido la línea del producto elegido", !!detalle, json(regs.map((r) => r.filas)));
+    if (confirmada) {
+      await confirmar(PF);
+      ok("la recepción movió el stock", (await foto(PF))[0].stock.find((s) => s[0] === dep.id)[1] === 12, json(await foto(PF)));
+    }
+    const vista = await herramienta("revertir_prueba_erp", uDep, { sesionPrueba: P.id });
+    requerir("previsualiza la reversión", !vista.error && !!vista.datos?.confirmacionId, vista.texto);
+    const items = regs.map((r) => vista.datos.items.find((i) => i.registroId === r.id));
+    igual(
+      `la primera se revierte por ${confirmada ? "anular_recepcion" : "borrar_recepcion_preparada"} y la segunda queda cubierta`,
+      items.map((i) => [i?.decision, i?.comoSeRevierte?.map((x) => x.herramienta)]),
+      [[DECISION.REVERTIR, [confirmada ? "anular_recepcion" : "borrar_recepcion_preparada"]], [DECISION.CUBIERTA, []]]
+    );
+    const hecho = await herramienta("revertir_prueba_erp", uDep, { sesionPrueba: P.id, confirmacionId: vista.datos.confirmacionId });
+    requerir("confirma", !hecho.error && hecho.datos?.ok === true, hecho.texto);
+    igual("stock y costos como antes", await foto(PF), antes);
+    const comprobacion = (await c.pruebaErpRegistro.findUnique({ where: { id: regs[0].id } })).reversion?.comprobacion;
+    igual("la comprobación no encuentra diferencias", comprobacion?.diferencias ?? null, []);
+    ok("la cubierta avisa que el código aprendido queda", items[1]?.permanentes?.some((t) => t.includes("código del proveedor queda vinculado")), json(items[1]));
+    if (confirmada) igual("el pedido queda ANULADO, con su recepción", (await estadoDe(PF)).pedido.estado, "ANULADO");
+    else igual("la factura preparada se borró", (await estadoDe(PF)).facturas, []);
+    igual("la prueba, revertida en total", (await c.pruebaErp.findUnique({ where: { id: P.id } })).reversion, "TOTAL");
+  }
+  // Preparada ANTES de la prueba y completada dentro: revertirla se llevaría
+  // lo que no es de la prueba, así que la segunda llamada queda bloqueada.
+  {
+    const te = await producto("TE DE AFUERA");
+    const FACTURA = {
+      proveedorId: proveedor.id, tipo: "B", numero: `${marca}-F2A`, fecha: "2026-12-07", total: 2100, localId: dep.id,
+      renglones: [{ codigoProveedor: `TE-${marca}-A`, descripcion: "TE EN SAQUITOS ROJO", cantidad: 2, enQueViene: "unidad", precioUnitario: 1050, subtotal: 2100 }],
+    };
+    const prep = await herramienta("preparar_recepcion_factura", uDep, FACTURA);
+    requerir("prepara fuera de la prueba", !prep.error && !!prep.datos?.recepcion?.pedidoId, prep.texto);
+    const ini = await herramienta("iniciar_prueba_erp", uDep, { motivo: "Completa una recepción de antes", localId: dep.id });
+    requerir("abre la prueba", !ini.error, ini.texto);
+    const P = ini.datos.prueba;
+    const resuelto = await herramienta("preparar_recepcion_factura", uDep, { ...FACTURA, sesionPrueba: P.id, resoluciones: [{ renglon: 1, productoId: te.baseId }] });
+    requerir("la completa dentro de la prueba", !resuelto.error && resuelto.datos?.yaEstaba === true, resuelto.texto);
+    const vista = await herramienta("revertir_prueba_erp", uDep, { sesionPrueba: P.id });
+    // Con todo bloqueado la herramienta contesta error, y un error del MCP es
+    // solo texto: el motivo tiene que estar ahí.
+    ok(
+      "queda bloqueada, y el texto dice que la recepción es de antes",
+      vista.error && vista.texto.includes("preparar_recepcion_factura") && vista.texto.includes(`La recepción #${prep.datos.recepcion.pedidoId} ya estaba preparada antes de la prueba`),
+      vista.texto
+    );
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("G·Estado cambiado o confirmación vencida: no aplica");
   // ═════════════════════════════════════════════════════════════════════════
   {
     const harina = await producto("HARINA");
