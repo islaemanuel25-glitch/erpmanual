@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-06 21:57
+**Última actualización:** 2026-12-07 01:10
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,7 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-07: feat: un solo final para el remito que no llegó (cancelar y recibir todo en 0)
 - 2026-12-06: feat: revertir_prueba_erp, revertir una sesión de prueba del MCP con las anulaciones de cada módulo
 - 2026-12-06: feat: sesión de prueba en el MCP (iniciar, consultar y cerrar_prueba_erp)
 - 2026-12-06: feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)

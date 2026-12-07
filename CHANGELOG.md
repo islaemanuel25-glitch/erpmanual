@@ -1,5 +1,24 @@
 # Changelog
 
+## [2026-12-07] - Actualización: transferencias, auditoria, productos, proveedores, pos-ventas
+
+### Modificado
+- **transferencias**: feat: un solo final para el remito que no llegó (cancelar y recibir todo en 0)
+- **transferencias**: feat: revertir_prueba_erp, revertir una sesión de prueba del MCP con las anulaciones de cada módulo
+- **transferencias**: feat: sesión de prueba en el MCP (iniciar, consultar y cerrar_prueba_erp)
+- **transferencias**: feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
+- **transferencias**: test: declarar la migración 124 y la anulación de pagos en los censos
+- **auditoria**: feat: sesión de prueba en el MCP (iniciar, consultar y cerrar_prueba_erp)
+- **auditoria**: test: dos candados reescritos por la historia del precio de venta
+- **auditoria**: feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
+- **auditoria**: test: declarar la migración 124 y la anulación de pagos en los censos
+- **productos**: fix: deshacer un cambio de precio vuelve a heredar de la ficha donde heredaba
+- **productos**: feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
+- **proveedores**: feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
+- **pos-ventas**: feat: anular un pago a proveedor, un gasto o un pago de gasto
+- **pos-ventas**: fix: anular no se frena por puntos ya gastados, y la corrección ajusta contra lo vigente
+
+
 ## [2026-12-06] - Actualización: pos-ventas, reportes-ventas, transferencias, auditoria, pos-transferencias, productos, proveedores
 
 ### Modificado
