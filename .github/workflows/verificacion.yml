@@ -109,6 +109,30 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      # ── EL CLIENTE DE POSTGRES, DE LA MISMA VERSIÓN QUE EL SERVIDOR ─────────
+      #
+      # El runner trae el cliente que le toque a su imagen, no el de la base:
+      # el 2026-12-07 ya era pg_dump 18 contra el servicio postgres:16. pg_dump 18
+      # escribe `SET transaction_timeout = 0;` al principio del dump, el 16 no lo
+      # conoce, y las dos restauraciones del libro de stock dieron rojo con
+      # "unrecognized configuration parameter". No era el código: el dump de
+      # producción sale con el pg_dump del contenedor postgres:16
+      # (docs/RESTAURACION-BACKUP.md), así que es el 16 el que hay que probar.
+      # Se instala el 16 y se pone primero en el PATH; el chequeo de abajo falla
+      # en voz alta si algún día la mayor no coincide, en vez de en una
+      # restauración tres pasos más adelante.
+      - name: Cliente de PostgreSQL 16 (el mismo mayor que el servidor)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          cliente=$(pg_dump --version | sed -E 's/.* ([0-9]+)\..*/\1/')
+          servidor=$(psql "$DATABASE_URL" -XAtqc 'SHOW server_version_num' | cut -c1-2)
+          echo "pg_dump $cliente contra servidor $servidor"
+          test "$cliente" = "$servidor"
+
       # ── PRISMA: generar, validar, aplicar ──────────────────────────────────
       #
       # `generate` va PRIMERO y no es ceremonia: CLAUDE.md tiene una regla entera
