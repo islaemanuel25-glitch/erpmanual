@@ -50,7 +50,7 @@ const { NextRequest } = await import("next/server");
 
 const { flushAuditoria } = await import("../../lib/auditoria/interceptor.js");
 const { getStore, conAuditoriaPropia } = await import("../../lib/auditoria/contexto.js");
-const { ejecutarHerramienta } = await import("../../lib/mcp/servidorMcp.js");
+const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../lib/mcp/servidorMcp.js");
 const { HERRAMIENTAS } = await import("../../lib/mcp/herramientas.js");
 const { HERRAMIENTAS_ESCRITURA } = await import("../../lib/mcp/herramientasEscritura.js");
 const { leerUsuario } = await import("../../lib/mcp/oauthServidor.js");
@@ -104,7 +104,11 @@ function requerir(t, cond, d = "") {
 
 const ORIGEN = "http://ci";
 const MCP = "MCP";
-const HERRAMIENTA = Object.fromEntries([...HERRAMIENTAS, ...HERRAMIENTAS_ESCRITURA].map((h) => [h.nombre, h]));
+// Las herramientas como las publica el servidor (desde el 2026-12-07, las de
+// dos pasos separadas en previsualizar_<nombre> y <nombre>: `lib/mcp/dosPasos.js`).
+const HERRAMIENTA = Object.fromEntries(herramientasDeLaConexion({ puedeEscribir: true }).map((h) => [h.nombre, h]));
+/** Como un cliente: una de dos pasos sin confirmacionId se previsualiza con su previsualizar_<nombre>. */
+const publicada = (nombre, args) => (!args?.confirmacionId && HERRAMIENTA[`previsualizar_${nombre}`] ? `previsualizar_${nombre}` : nombre);
 const leer = async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) });
 const pedido = (url, cookie, cuerpo) => {
   const req = new Request(url, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(cuerpo ?? {}) });
@@ -116,7 +120,7 @@ const conToken = (t) => ({ params: Promise.resolve({ token: t }) });
 /** Corre una herramienta como el usuario, igual que el servidor MCP. */
 async function herramienta(nombre, usuario, args) {
   const u = await leerUsuario(c, usuario.id);
-  const r = await ejecutarHerramienta(HERRAMIENTA[nombre], args, { usuario: u, clienteId: null, origen: ORIGEN, db: c });
+  const r = await ejecutarHerramienta(HERRAMIENTA[publicada(nombre, args)], args, { usuario: u, clienteId: null, origen: ORIGEN, db: c });
   const texto = r.content?.[0]?.text ?? "";
   let datos = null;
   try { datos = JSON.parse(texto); } catch { datos = null; }

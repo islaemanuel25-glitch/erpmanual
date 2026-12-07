@@ -765,7 +765,11 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // Sube a 128 el 2026-12-07: `20261207120000_anular_recepcion`, seis columnas
   // nulas para anular una recepción confirmada, en `PedidoProveedor` y en
   // `CuentaPorPagarProveedor`, con sus CHECK. No toca transferencias.
-  assert.equal(migraciones.length, 128,"aparecio una migracion que nadie declaro aca");
+  // Sube a 130 el 2026-12-07: `20261207150000_origen_movimiento_caja` (un enum
+  // y una columna nula en `CajaMovimiento`) y `20261207150100_origen_venta_correccion`
+  // (una columna nula en `VentaCorreccion`), el origen de la tanda del MCP. No
+  // tocan transferencias.
+  assert.equal(migraciones.length, 130,"aparecio una migracion que nadie declaro aca");
   assert.ok(migraciones.includes("20261206233000_reversion_prueba_erp"));
   assert.ok(migraciones.includes("20261207120000_anular_recepcion"));
   assert.ok(migraciones.includes("20261206230000_prueba_erp"));

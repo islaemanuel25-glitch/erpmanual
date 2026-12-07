@@ -15,6 +15,7 @@ import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { getGrupoIdDeLocal } from "@/lib/grupos";
 import { bloqueoCorreccion } from "@/lib/ventas-internas/integracionVenta";
+import { CANAL, origenDelMovimiento } from "@/lib/caja/origenDelMovimiento";
 import {
   esVentaFiada,
   estadoVentanaCorreccion,
@@ -150,6 +151,7 @@ export async function POST(req, { params }) {
           ventaId: venta.id,
           tipo: "SIMPLE",
           motivo: vm.motivo,
+          origen: origenDelMovimiento(CANAL.POS),
           usuarioId: session.id ?? null,
           operadorId: venta.operadorId ?? null,
           localId: venta.localId,

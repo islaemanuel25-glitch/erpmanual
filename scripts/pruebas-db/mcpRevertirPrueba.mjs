@@ -71,7 +71,10 @@ const HERRAMIENTA = Object.fromEntries(herramientasDeLaConexion({ puedeEscribir:
 
 async function herramienta(nombre, usuario, args, { clienteId = CONEXION, envolverInterna = null } = {}) {
   const u = await leerUsuario(c, usuario.id);
-  const r = await ejecutarHerramienta(HERRAMIENTA[nombre], args, { usuario: u, clienteId, origen: ORIGEN, db: c, envolverInterna });
+  // Como un cliente desde el 2026-12-07 (`lib/mcp/dosPasos.js`): una de dos
+  // pasos sin confirmacionId se previsualiza con su previsualizar_<nombre>.
+  const publicada = !args?.confirmacionId && HERRAMIENTA[`previsualizar_${nombre}`] ? `previsualizar_${nombre}` : nombre;
+  const r = await ejecutarHerramienta(HERRAMIENTA[publicada], args, { usuario: u, clienteId, origen: ORIGEN, db: c, envolverInterna });
   const texto = r.content?.[0]?.text ?? "";
   let datos = null;
   try { datos = JSON.parse(texto); } catch { datos = null; }
@@ -218,12 +221,14 @@ try {
   igual(
     "del último al primero: qué pasa con cada operación",
     items.map((i) => [i.herramienta, i.decision]),
+    // La previsualización queda anotada con su propio nombre desde el
+    // 2026-12-07 (`lib/mcp/dosPasos.js`), y no cambió nada.
     [
       ["cambiar_precio_venta", DECISION.REVERTIR],
       ["contar_stock", DECISION.REVERTIR],
-      ["contar_stock", DECISION.SIN_CAMBIOS],
+      ["previsualizar_contar_stock", DECISION.SIN_CAMBIOS],
       ["registrar_gasto", DECISION.REVERTIR],
-      ["registrar_gasto", DECISION.SIN_CAMBIOS],
+      ["previsualizar_registrar_gasto", DECISION.SIN_CAMBIOS],
       ["armar_carrito_pos", DECISION.REVERTIR],
     ]
   );
@@ -328,6 +333,8 @@ try {
     igual(
       "en la base: el gasto marcado revertido, la venta en espera no",
       (await c.pruebaErpRegistro.findMany({ where: { pruebaId: PC.id, estado: "ANOTADO" }, orderBy: { id: "asc" } }))
+        // Sin la previsualización, que no es una operación (no escribió nada).
+        .filter((r) => !r.herramienta.startsWith("previsualizar_"))
         .filter((r) => r.herramienta !== "registrar_gasto" || r.reversion || r.revertidoEn)
         .map((r) => [r.herramienta, !!r.revertidoEn]),
       [["armar_carrito_pos", false], ["registrar_gasto", true]]

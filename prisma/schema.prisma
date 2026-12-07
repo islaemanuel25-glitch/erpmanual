@@ -2411,6 +2411,12 @@ model VentaCorreccion {
   diffPagos         Json? // [{medio, montoAntes, montoDespues}]
   impactoStock      Json? // [{productoLocalId, nombre, delta, resultante}]
   impactoCaja       Json? // {signo, monto, medios, movimientoIds, cajaMovimientoIds}
+  /// Por dónde entró la corrección (2026-12-07): el chat (MCP), la pantalla o
+  /// el POS, decidido en `lib/caja/origenDelMovimiento.js`, igual que el de
+  /// `CajaMovimiento`. Una venta anulada no deja movimiento de caja, así que su
+  /// origen en la caja sale de acá. La Bitácora solo distingue chat de no-chat.
+  /// null = de antes de la columna ("sin dato").
+  origen            OrigenMovimientoCaja?
   createdAt         DateTime @default(now())
 
   @@unique([ventaId, idempotencyKey])
@@ -3451,6 +3457,13 @@ enum TipoEgresoCaja {
   RETIRO_DUENO
 }
 
+/// Por dónde entró un movimiento de caja (2026-12-07).
+enum OrigenMovimientoCaja {
+  PANTALLA
+  POS
+  MCP
+}
+
 model CajaMovimiento {
   id        Int      @id @default(autoincrement())
   turnoId   Int
@@ -3473,6 +3486,13 @@ model CajaMovimiento {
   /// del POS y los pagos en efectivo de Finanzas; a uno manual sin tipo se lo
   /// clasifica a mano, y solo cambia esto (lib/caja/tipoEgreso.js).
   tipoEgreso TipoEgresoCaja?
+  /// POR DÓNDE ENTRÓ: la pantalla, el POS o el chat (MCP). Lo escribe quien
+  /// crea el movimiento, al crearlo (`lib/caja/origenDelMovimiento.js`), en
+  /// los seis caminos que crean movimientos. Antes no se guardaba y se deducía
+  /// de la Bitácora, que solo anotaba pagos y gastos —y mezclaba el alta con la
+  /// anulación—. Nullable: los anteriores a la columna quedan "sin dato", que
+  /// es la verdad; no se adivina.
+  origen    OrigenMovimientoCaja?
   createdAt DateTime @default(now())
 
   turno   Turno   @relation(fields: [turnoId], references: [id])

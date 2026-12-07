@@ -9,6 +9,7 @@ import { LIMITES_TRANSACCION_DEL_LOCAL } from "@/lib/pos-ventas/candadoDelLocal"
 // Por qué un turno no admite un movimiento: la misma regla que "Pagar".
 import { SELECT_TURNO, rechazoDelTurno } from "@/lib/caja/turnoParaMover";
 import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
+import { CANAL, origenDelMovimiento } from "@/lib/caja/origenDelMovimiento";
 
 export async function POST(req) {
   try {
@@ -133,6 +134,7 @@ export async function POST(req) {
           tipo,
           monto: montoNum,
           motivo: motivo || null,
+          origen: origenDelMovimiento(CANAL.POS),
         },
       });
       // La Bitácora, en la misma transacción (2026-12-05): el Caja +/− a mano,

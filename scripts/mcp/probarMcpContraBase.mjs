@@ -328,6 +328,12 @@ async function herramienta(token, name, args = {}) {
   assert.equal(r.status, 200, JSON.stringify(r.cuerpo));
   return r.cuerpo.result;
 }
+/**
+ * Una de dos pasos, como la llama un cliente desde el 2026-12-07
+ * (`lib/mcp/dosPasos.js`): sin confirmacionId, su previsualizar_<nombre>; con
+ * él, la que aplica.
+ */
+const dosPasos = (token, nombre, args = {}) => herramienta(token, args.confirmacionId ? nombre : `previsualizar_${nombre}`, args);
 const datosDe = (resultado) => {
   assert.ok(!resultado.isError, `la herramienta devolvió error: ${resultado.content?.[0]?.text}`);
   return JSON.parse(resultado.content[0].text);
@@ -840,11 +846,24 @@ test("tools/list con un token de escritura: las quince de lectura y las veintinu
   // Y revertir_prueba_erp (el mismo día), en scripts/pruebas-db/mcpRevertirPrueba.mjs:
   // cuarenta y ocho. Y anular_recepcion (2026-12-07), en
   // scripts/pruebas-db/anularRecepcion.mjs: cuarenta y nueve.
-  assert.equal(tools.length, 49);
+  // Y desde el 2026-12-07 cada una de dos pasos se publica con su
+  // previsualizar_<nombre>, de solo lectura (`lib/mcp/dosPasos.js`): diecinueve
+  // más, sesenta y ocho.
+  assert.equal(tools.length, 49 + 19);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
     assert.equal(t.annotations.readOnlyHint, false, nombre);
+  }
+  const previsualizaciones = tools.filter((x) => x.name.startsWith("previsualizar_"));
+  assert.equal(previsualizaciones.length, 19);
+  for (const p of previsualizaciones) {
+    assert.equal(p.annotations.readOnlyHint, true, p.name);
+    assert.equal(p.annotations.destructiveHint, false, p.name);
+    assert.equal(p.inputSchema.properties.confirmacionId, undefined, `${p.name} no recibe confirmacionId`);
+    const aplica = tools.find((x) => x.name === p.name.slice("previsualizar_".length));
+    assert.ok(aplica, p.name);
+    assert.ok(aplica.inputSchema.required?.includes("confirmacionId"), `${aplica.name} exige el confirmacionId`);
   }
   assert.equal(tools.find((x) => x.name === "cambiar_costo").annotations.destructiveHint, true);
   assert.equal(tools.find((x) => x.name === "crear_producto").annotations.destructiveHint, false);
@@ -995,7 +1014,7 @@ test("crear_producto: el tope de 16 caracteres del código de barras, y el alta 
 // ── ESCRITURA EN DOS PASOS ─────────────────────────────────────────────────
 
 const masivo = (token, extra = {}) =>
-  herramienta(token, "actualizar_costos_masivo", { proveedorId: F.prov.id, costos: [{ productoId: F.masivo1.id, precioCosto: 120 }, { productoId: F.masivo2.id, precioCosto: 130 }], localId: F.dep.id, ...extra });
+  dosPasos(token, "actualizar_costos_masivo", { proveedorId: F.prov.id, costos: [{ productoId: F.masivo1.id, precioCosto: 120 }, { productoId: F.masivo2.id, precioCosto: 130 }], localId: F.dep.id, ...extra });
 
 test("dos pasos: sin id solo previsualiza, antes → después, y no escribe nada", async () => {
   const p = datosDe(await masivo(eAdmin.tokens.access_token));
@@ -1059,7 +1078,7 @@ test("dos pasos: con otros argumentos, de otro usuario o usado dos veces, se rec
 test("precios masivos por margen: previsualiza y aplica en dos pasos", async () => {
   await db.productoBase.updateMany({ where: { id: { in: [F.masivo1.id, F.masivo2.id] } }, data: { precio_costo: 100, precio_venta: 100 } });
   const args = { margen: { porcentaje: 40 }, proveedorId: F.prov.id, localId: F.dep.id };
-  const p = datosDe(await herramienta(eAdmin.tokens.access_token, "actualizar_precios_masivo", args));
+  const p = datosDe(await herramienta(eAdmin.tokens.access_token, "previsualizar_actualizar_precios_masivo", args));
   const ids = p.cambios.map((c) => c.productoBaseId).sort((a, b) => a - b);
   assert.deepEqual(ids, [F.masivo1.id, F.masivo2.id].sort((a, b) => a - b), "solo los que se venden al costo");
   const r = datosDe(await herramienta(eAdmin.tokens.access_token, "actualizar_precios_masivo", { ...args, confirmacionId: p.confirmacionId }));
@@ -3736,7 +3755,7 @@ async function sembrarControl() {
   K.cDueno = await entrar(K.uDueno);
 }
 
-const contar = (t, args) => herramienta(t, "contar_stock", args);
+const contar = (t, args) => dosPasos(t, "contar_stock", args);
 const stockK = async (p, localId) => Number((await db.stockLocal.findFirst({ where: { localId, productoId: p.productoLocalId } })).cantidad);
 const controlDe = (localId) => db.controlStock.findFirst({ where: { localId, estado: "ABIERTO" } });
 const conteosVigentesDe = (p) => db.conteoControlStock.findMany({ where: { productoLocalId: p.productoLocalId, borradoEn: null } });
@@ -4035,7 +4054,7 @@ async function sembrarGastos() {
   G.cat = (nombre) => G.categorias.find((c) => c.nombre === nombre).id;
 }
 
-const registrarGasto = (t, args) => herramienta(t, "registrar_gasto", args);
+const registrarGasto = (t, args) => dosPasos(t, "registrar_gasto", args);
 const esperadoDeLaCaja = async () => (await calcularEsperadoDeTurno(await db.turno.findUnique({ where: { id: G.turno.id }, select: { id: true, montoInicial: true } }), db)).efectivoEsperado;
 const gastosDe = (localId) => db.gasto.count({ where: { localId } });
 
@@ -4331,7 +4350,7 @@ async function sembrarPagos() {
   P.cLocal = await entrar(P.uLocal);
 }
 
-const registrarPago = (t, args) => herramienta(t, "registrar_pago_proveedor", args);
+const registrarPago = (t, args) => dosPasos(t, "registrar_pago_proveedor", args);
 const esperadoDeLaCajaP = async () => (await calcularEsperadoDeTurno(await db.turno.findUnique({ where: { id: P.turno.id }, select: { id: true, montoInicial: true } }), db)).efectivoEsperado;
 const saldoDe = async (c) => estadoDeCuenta(await db.cuentaPorPagarProveedor.findUnique({ where: { id: c.id }, select: { total: true, pagos: { select: { monto: true } } } })).saldo;
 const pagarEnLaPantalla = (c, form, clave) =>
@@ -4666,7 +4685,7 @@ async function sembrarListas() {
   L.cLocal = await entrar(L.uLocal);
 }
 
-const procesar = (args) => herramienta(L.eLocal.tokens.access_token, "procesar_lista_precios", args);
+const procesar = (args) => dosPasos(L.eLocal.tokens.access_token, "procesar_lista_precios", args);
 
 /** Los renglones del papel, en este orden (el renglón es la posición desde 1). */
 const RENGLONES = () => [
@@ -5321,7 +5340,12 @@ test("consultar_caja: con turnoId, los movimientos con su signo suman el esperad
   assert.equal(deTipo(d, TMC.GASTO)[0].origen, "chat");
   assert.equal(deTipo(d, TMC.PAGO_PROVEEDOR)[0].concepto, `Pago a proveedor · ${K.proveedor.nombre}`);
   assert.equal(deTipo(d, TMC.PAGO_PROVEEDOR)[0].origen, "pantalla");
-  assert.equal(deTipo(d, TMC.RETIRO)[0].origen, null);
+  // El ingreso y el retiro manuales los hizo la ruta del POS: desde el
+  // 2026-12-07 el movimiento guarda su origen (`CajaMovimiento.origen`).
+  assert.equal(deTipo(d, TMC.RETIRO)[0].origen, "POS");
+  assert.equal(deTipo(d, TMC.INGRESO)[0].origen, "POS");
+  // La venta anulada desde el POS: el origen que guardó su corrección.
+  assert.equal(deTipo(d, TMC.VENTA_ANULADA)[0].origen, "POS");
 
   // La cerrada: la entrega del cierre aparece, sin entrar al esperado; el esperado es el que guardó el cierre.
   const d2 = datosDe(await consultarCaja(K.tLocal, { localId: K.local.id, turnoId: K.caja2.id }));
@@ -5564,16 +5588,26 @@ test("consultar_auditoria_caja: las diferencias son las de consultar_caja, las d
   assert.deepEqual([b.esperado, b.contado, b.diferencia, b.conDiferencia], [400, null, null, false]);
 });
 
-test("consultar_auditoria_caja: el origen solo sale de la Bitácora — gasto del chat, pago de pantalla, y el resto 'sin dato'", async () => {
+test("consultar_auditoria_caja: el origen es el que guardó el movimiento — gasto del chat, pago de pantalla, lo del POS 'POS', y lo que no es movimiento 'sin dato'", async () => {
+  // Desde el 2026-12-07 cada movimiento guarda por dónde entró. Lo que hizo una
+  // ruta del POS (el retiro y la entrega del cierre, la anulación) dice "POS";
+  // la apertura, el corte, el cierre y la verificación no son movimientos de
+  // caja y siguen sin dato.
   const a = datosDe(await auditoriaCaja(Q.t, { localId: Q.local.id, turnoId: Q.cajaA.id }));
-  for (const e of a.lineaDeTiempo) assert.equal(e.origen, ORIGEN_SIN_DATO, `${e.tipo}: la Bitácora no lo registra`);
-  for (const c of a.correcciones) assert.equal(c.origen, ORIGEN_SIN_DATO);
+  const DEL_POS = new Set([TEA.RETIRO, TEA.ENTREGA_AL_CERRAR]);
+  for (const e of a.lineaDeTiempo) assert.equal(e.origen, DEL_POS.has(e.tipo) ? "POS" : ORIGEN_SIN_DATO, e.tipo);
+  // Las dos correcciones las hizo el POS (la anulación y la simple), y desde el
+  // 2026-12-07 la corrección guarda su origen (`VentaCorreccion.origen`).
+  assert.deepEqual(
+    a.correcciones.map((c) => [c.tipoEnElErp, c.origen]).sort(),
+    [["ANULACION", "POS"], ["SIMPLE", "POS"]]
+  );
   const k = datosDe(await auditoriaCaja(K.tLocal, { localId: K.local.id, turnoId: K.caja1.id }));
   const origen = (tipo) => k.lineaDeTiempo.filter((e) => e.tipo === tipo).map((e) => e.origen);
   assert.deepEqual(origen(TEA.GASTO), ["chat"]);
   assert.deepEqual(origen(TEA.PAGO_PROVEEDOR), ["pantalla"]);
-  assert.deepEqual(origen(TEA.INGRESO), [ORIGEN_SIN_DATO]);
-  assert.deepEqual(origen(TEA.RETIRO), [ORIGEN_SIN_DATO]);
+  assert.deepEqual(origen(TEA.INGRESO), ["POS"]);
+  assert.deepEqual(origen(TEA.RETIRO), ["POS"]);
   assert.deepEqual(origen(TEA.APERTURA), [ORIGEN_SIN_DATO]);
 });
 

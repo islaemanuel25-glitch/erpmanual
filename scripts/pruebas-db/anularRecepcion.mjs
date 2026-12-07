@@ -95,7 +95,10 @@ const HERRAMIENTA = Object.fromEntries(herramientasDeLaConexion({ puedeEscribir:
 
 async function herramienta(nombre, usuario, args) {
   const u = await leerUsuario(c, usuario.id);
-  const r = await ejecutarHerramienta(HERRAMIENTA[nombre], args, { usuario: u, clienteId: CONEXION, origen: ORIGEN, db: c });
+  // Como un cliente desde el 2026-12-07 (`lib/mcp/dosPasos.js`): una de dos
+  // pasos sin confirmacionId se previsualiza con su previsualizar_<nombre>.
+  const publicada = !args?.confirmacionId && HERRAMIENTA[`previsualizar_${nombre}`] ? `previsualizar_${nombre}` : nombre;
+  const r = await ejecutarHerramienta(HERRAMIENTA[publicada], args, { usuario: u, clienteId: CONEXION, origen: ORIGEN, db: c });
   const texto = r.content?.[0]?.text ?? "";
   let datos = null;
   try { datos = JSON.parse(texto); } catch { datos = null; }

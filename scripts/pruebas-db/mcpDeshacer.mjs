@@ -59,7 +59,7 @@ const { NextRequest } = await import("next/server");
 
 const { flushAuditoria } = await import("../../lib/auditoria/interceptor.js");
 const { getStore, conAuditoriaPropia } = await import("../../lib/auditoria/contexto.js");
-const { ejecutarHerramienta } = await import("../../lib/mcp/servidorMcp.js");
+const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../lib/mcp/servidorMcp.js");
 const { HERRAMIENTAS_ESCRITURA } = await import("../../lib/mcp/herramientasEscritura.js");
 const { leerUsuario } = await import("../../lib/mcp/oauthServidor.js");
 const { cookiesDelUsuario } = await import("../../lib/mcp/rutaDelErp.js");
@@ -102,12 +102,16 @@ function requerir(t, cond, d = "") {
 
 const ORIGEN = "http://ci";
 const MCP = "MCP";
-const HERRAMIENTA = Object.fromEntries(HERRAMIENTAS_ESCRITURA.map((h) => [h.nombre, h]));
+// Las herramientas como las publica el servidor (desde el 2026-12-07, las de
+// dos pasos separadas en previsualizar_<nombre> y <nombre>: `lib/mcp/dosPasos.js`).
+const HERRAMIENTA = Object.fromEntries(herramientasDeLaConexion({ puedeEscribir: true }).map((h) => [h.nombre, h]));
+/** Como un cliente: una de dos pasos sin confirmacionId se previsualiza con su previsualizar_<nombre>. */
+const publicada = (nombre, args) => (!args?.confirmacionId && HERRAMIENTA[`previsualizar_${nombre}`] ? `previsualizar_${nombre}` : nombre);
 
 /** Corre una herramienta como el usuario, igual que el servidor MCP. */
 async function herramienta(nombre, usuario, args) {
   const u = await leerUsuario(c, usuario.id);
-  const r = await ejecutarHerramienta(HERRAMIENTA[nombre], args, { usuario: u, clienteId: null, origen: ORIGEN, db: c });
+  const r = await ejecutarHerramienta(HERRAMIENTA[publicada(nombre, args)], args, { usuario: u, clienteId: null, origen: ORIGEN, db: c });
   const texto = r.content?.[0]?.text ?? "";
   let datos = null;
   try { datos = JSON.parse(texto); } catch { datos = null; }

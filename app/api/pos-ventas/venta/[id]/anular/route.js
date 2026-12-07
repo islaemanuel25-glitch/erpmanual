@@ -56,6 +56,7 @@ import {
   CODIGOS_ANULAR,
 } from "@/lib/pos-ventas/reversionVenta";
 import { avisoDeTesoreria } from "@/lib/pos-ventas/avisosDeLaAnulacion";
+import { marcarCanalPos } from "@/lib/caja/origenDelMovimiento";
 
 const j = (body, status = 200) => NextResponse.json(body, { status });
 
@@ -209,6 +210,9 @@ export async function POST(req, { params }) {
     const r = await cargar(prisma, req, params);
     if (r.error) return r.error;
     const { session, ventaId, puedeTurnoCerrado } = r;
+    // La anulación la escribe el motor compartido con la pantalla de Reportes:
+    // el origen que guarda la corrección es del POS (`lib/caja/origenDelMovimiento.js`).
+    marcarCanalPos();
 
     const body = await req.json().catch(() => ({}));
     const vm = validarMotivoAnulacion(body?.motivo);

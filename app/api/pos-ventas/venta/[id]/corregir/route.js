@@ -37,6 +37,7 @@ import { reconstruirConsumoOriginal } from "@/lib/pos-ventas/motorCorreccion";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 import { camposDeLaCorreccion } from "@/lib/auditoria/camposDeBitacora";
+import { CANAL, origenDelMovimiento } from "@/lib/caja/origenDelMovimiento";
 
 const j = (b, s = 200) => NextResponse.json(b, { status: s });
 
@@ -216,7 +217,7 @@ export async function POST(req, { params }) {
 
       const correccion = await tx.ventaCorreccion.create({
         data: {
-          ventaId, tipo: "COMPLETA", motivo: vm.motivo, idempotencyKey,
+          ventaId, tipo: "COMPLETA", motivo: vm.motivo, idempotencyKey, origen: origenDelMovimiento(CANAL.POS),
           usuarioId: session.id ?? null, operadorId: venta.operadorId ?? null, localId, grupoId: grupoId ?? null,
           turnoIdOriginal: turno.turnoId, turnoIdCorreccion: turno.turnoId, turnoCerrado: false,
           versionAntes: expectedVersion, versionDespues: expectedVersion + 1,

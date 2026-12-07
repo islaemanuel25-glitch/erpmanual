@@ -52,6 +52,10 @@ export async function POST(req) {
       puedeEscribir: mcpEscrituraHabilitada() && tieneAlcance(acceso.token.alcance, ALCANCE_ESCRITURA),
       usuario: acceso.usuario,
       clienteId: acceso.token.clienteId,
+      // Solo para correr las rutas del ERP adentro de este proceso. Los
+      // ENLACES que devuelven las herramientas NO salen de acá: adentro del
+      // contenedor este host es el interno (https://49de2beb6774:3000). Salen
+      // de `raizPublicaDelErp()` (lib/mcp/config.js), en un solo lugar.
       origen: new URL(req.url).origin,
       db: prisma,
     });

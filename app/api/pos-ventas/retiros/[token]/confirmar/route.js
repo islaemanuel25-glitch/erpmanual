@@ -43,6 +43,7 @@ import {
 import { bloquearTurno, OPCIONES_TX } from "@/lib/caja/cierreRelevoServer";
 import { autorizarResolucionDeCorte } from "@/lib/caja/llaveDeCorte";
 import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
+import { CANAL, origenDelMovimiento } from "@/lib/caja/origenDelMovimiento";
 
 export async function POST(req, context) {
   try {
@@ -222,6 +223,7 @@ export async function POST(req, context) {
             // Texto para que un humano lea el historial. El vínculo REAL es por
             // id, con UNIQUE en la base: nunca se busca por este texto.
             motivo: motivoRetiroPreparacion(retiro.id),
+            origen: origenDelMovimiento(CANAL.POS),
           },
         });
         movimientoId = mov.id;

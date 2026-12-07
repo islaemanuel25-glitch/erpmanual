@@ -55,6 +55,7 @@ import {
 } from "@/lib/caja/cierreRelevoServer";
 import { autorizarResolucionDeCorte } from "@/lib/caja/llaveDeCorte";
 import { invalidarSesionDeOperador, limpiarCookieDeOperadorCerrado } from "@/lib/operador";
+import { CANAL, origenDelMovimiento } from "@/lib/caja/origenDelMovimiento";
 
 export async function POST(req, context) {
   try {
@@ -349,6 +350,7 @@ export async function POST(req, context) {
             tipo: "RETIRO",
             monto: cuentas.retiroFinal,
             motivo: motivoRetiroCierreRelevo(turno.id),
+            origen: origenDelMovimiento(CANAL.POS),
           },
         });
         movimientoId = mov.id;

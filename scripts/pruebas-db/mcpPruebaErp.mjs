@@ -39,7 +39,7 @@ const { NextRequest } = await import("next/server");
 
 const { flushAuditoria } = await import("../../lib/auditoria/interceptor.js");
 const { getStore, conAuditoriaPropia, seedAuditoria } = await import("../../lib/auditoria/contexto.js");
-const { ejecutarHerramienta } = await import("../../lib/mcp/servidorMcp.js");
+const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../lib/mcp/servidorMcp.js");
 const { HERRAMIENTAS_ESCRITURA } = await import("../../lib/mcp/herramientasEscritura.js");
 const { HERRAMIENTAS_PRUEBA } = await import("../../lib/mcp/herramientasPrueba.js");
 const { abrirRegistro, cerrarRegistro } = await import("../../lib/mcp/pruebaErp.js");
@@ -70,12 +70,16 @@ function requerir(t, cond, d = "") {
 }
 
 const ORIGEN = "http://ci";
-const HERRAMIENTA = Object.fromEntries([...HERRAMIENTAS_ESCRITURA, ...HERRAMIENTAS_PRUEBA].map((h) => [h.nombre, h]));
+// Las herramientas como las publica el servidor (desde el 2026-12-07, las de
+// dos pasos separadas en previsualizar_<nombre> y <nombre>: `lib/mcp/dosPasos.js`).
+const HERRAMIENTA = Object.fromEntries(herramientasDeLaConexion({ puedeEscribir: true }).map((h) => [h.nombre, h]));
+/** Como un cliente: una de dos pasos sin confirmacionId se previsualiza con su previsualizar_<nombre>. */
+const publicada = (nombre, args) => (!args?.confirmacionId && HERRAMIENTA[`previsualizar_${nombre}`] ? `previsualizar_${nombre}` : nombre);
 
 /** Corre una herramienta como el usuario, igual que el servidor MCP, desde la conexión `clienteId`. */
 async function herramienta(nombre, usuario, args, { clienteId = null } = {}) {
   const u = await leerUsuario(c, usuario.id);
-  const r = await ejecutarHerramienta(HERRAMIENTA[nombre], args, { usuario: u, clienteId, origen: ORIGEN, db: c });
+  const r = await ejecutarHerramienta(HERRAMIENTA[publicada(nombre, args)], args, { usuario: u, clienteId, origen: ORIGEN, db: c });
   const texto = r.content?.[0]?.text ?? "";
   let datos = null;
   try { datos = JSON.parse(texto); } catch { datos = null; }
@@ -201,10 +205,11 @@ try {
     "lista las cinco llamadas, en orden (las dos previsualizaciones también)",
     regs.map((r) => [r.herramienta, r.estado, r.ok]),
     [
+      // Desde el 2026-12-07 la previsualización es su propia herramienta.
       ["armar_carrito_pos", "ANOTADO", true],
+      ["previsualizar_registrar_gasto", "ANOTADO", true],
       ["registrar_gasto", "ANOTADO", true],
-      ["registrar_gasto", "ANOTADO", true],
-      ["contar_stock", "ANOTADO", true],
+      ["previsualizar_contar_stock", "ANOTADO", true],
       ["contar_stock", "ANOTADO", true],
     ]
   );

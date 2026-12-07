@@ -29,6 +29,7 @@ import { categoriasDeGasto } from "@/lib/finanzas/gastosServer";
 import { calcularEsperadoDeTurno } from "@/lib/caja/arqueoServer";
 import { proveedorVisibleWhere } from "@/lib/visibilidad";
 import { empleadosDelLocal } from "@/lib/empleados/empleadosServer";
+import { marcarCanalPos } from "@/lib/caja/origenDelMovimiento";
 
 const PERMISO = "pos.usar";
 
@@ -101,6 +102,9 @@ export async function POST(req) {
     const c = await contexto(req);
     if (c.respuesta) return c.respuesta;
     const { localId, grupoId, session } = c.scope;
+    // Lo que se paga desde acá llega a los pagos de Finanzas por adentro: el
+    // movimiento de caja que crean es del POS (`lib/caja/origenDelMovimiento.js`).
+    marcarCanalPos();
 
     const body = await req.json().catch(() => ({}));
     const turnoId = Number(body.turnoId);

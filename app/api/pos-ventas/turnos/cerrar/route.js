@@ -28,6 +28,7 @@ import {
 import { contarCobrosOfflinePendientesDelTurno } from "@/lib/pos-ventas/cobroOfflineServidor";
 import { bloquearTurno } from "@/lib/caja/cierreRelevoServer";
 import { LIMITES_TRANSACCION_DEL_LOCAL } from "@/lib/pos-ventas/candadoDelLocal";
+import { CANAL, origenDelMovimiento } from "@/lib/caja/origenDelMovimiento";
 import {
   CODIGO_COBROS_OFFLINE_PENDIENTES,
   MENSAJE_CIERRE_CON_PENDIENTES_SERVIDOR,
@@ -341,6 +342,7 @@ export async function POST(req) {
             tipo: "RETIRO",
             monto: reparto.retirado,
             motivo: motivoRetiroCierre({ turnoId, destino: destinoRetiro }),
+            origen: origenDelMovimiento(CANAL.POS),
           },
         });
         retiroId = mov.id;
