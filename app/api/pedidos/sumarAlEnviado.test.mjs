@@ -51,9 +51,11 @@ test("9b: las líneas del pedido están en la lista blanca de la bitácora, agru
   assert.match(f, /PosTransferenciaDetalle: \["create", "update", "delete", "deleteMany"\]/);
   // Bajo su pedido (`refId`), y cada línea su propio cambio dentro de la fila:
   // desde `sumar-al-enviado` llegan varias en un request, y con una sola clave
-  // por pedido `mergeCampos` se quedaba con la primera (sección 12b).
-  assert.match(f, /grupoKey: \(e\) => `TransferenciaPOS:\$\{\(e\.despues \|\| e\.antes\)\?\.posTransferenciaId\}:linea:\$\{e\.id\}`/);
-  assert.match(f, /refId: \(e\) => Number\(\(e\.despues \|\| e\.antes\)\?\.posTransferenciaId\)/);
+  // por pedido `mergeCampos` se quedaba con la primera (sección 12b). El
+  // pedido se lee de la fila con `deLaFila` (2026-12-07): del "después" si lo
+  // trae, y si no del "antes".
+  assert.match(f, /grupoKey: \(e\) => `TransferenciaPOS:\$\{deLaFila\(e, "posTransferenciaId"\)\}:linea:\$\{e\.id\}`/);
+  assert.match(f, /refId: \(e\) => Number\(deLaFila\(e, "posTransferenciaId"\)\)/);
 });
 
 test("9c: si se saca todo, el pedido sigue enviado y vacío", () => {
