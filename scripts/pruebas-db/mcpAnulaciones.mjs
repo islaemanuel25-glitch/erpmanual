@@ -410,8 +410,11 @@ try {
   seccion("2 · cancelar_transferencia");
   // ═════════════════════════════════════════════════════════════════════════
   // Un remito de B a A con dos renglones: uno vuelve, el otro es de un producto
-  // que el origen no tiene (y la ruta lo saltea en silencio).
-  const soloEnA = await producto("SOLO EN A", [localA]);
+  // que el origen no tiene. Hasta la tanda 8 (2026-12-07) la ruta lo salteaba en
+  // silencio; ahora lo crea en el origen con el alta de la recepción y vuelve.
+  // Un producto distinto por remito: así cada cancelación crea su propia fila y
+  // la del MCP y la del botón se pueden comparar.
+  const faltantes = [];
   const remito = async ({ origen = localB, destino = localA, cantidad = 5, conFaltante = true } = {}) => {
     const t = await c.transferencia.create({ data: { origenId: origen.id, destinoId: destino.id, estado: "Enviada", creadaPor: uAdmin.id } });
     await c.transferenciaDetalle.create({
@@ -419,11 +422,18 @@ try {
     });
     await c.stockLocal.updateMany({ where: { localId: origen.id, productoId: yerba.pl[origen.id] }, data: { cantidad: { decrement: cantidad }, enTransito: { increment: cantidad } } });
     if (conFaltante) {
+      const soloEnA = await producto(`SOLO EN A ${faltantes.length + 1}`, [localA]);
+      faltantes.push(soloEnA);
+      t.soloEnA = soloEnA;
       await c.transferenciaDetalle.create({
         data: { transferenciaId: t.id, productoId: soloEnA.pl[localA.id], cantidad: 3, unidadEnviada: "UNIDAD", ...(await presentacionDeLaFicha(c, soloEnA.pl[localA.id])) },
       });
     }
     return t;
+  };
+  const enElOrigen = async (soloEnA) => {
+    const pl = await c.productoLocal.findUnique({ where: { localId_baseId: { localId: localB.id, baseId: soloEnA.baseId } }, select: { id: true } });
+    return pl ? stockDe(localB.id, pl.id) : null;
   };
   const estadoDe = async (id) => (await c.transferencia.findUnique({ where: { id }, select: { estado: true } })).estado;
   {
@@ -434,9 +444,12 @@ try {
     ok("la previsualización contesta, con confirmacionId", !p.error && typeof p.datos?.confirmacionId === "string", p.texto);
     const pantalla = await comoPantalla(uA, R.cancelar, "GET", "/api/transferencias/cancelar", { parametros: { id: t.id } });
     igual("los efectos son los del panel de la pantalla", p.datos?.efectos, pantalla.efectos);
-    igual("dice qué vuelve al origen", p.datos?.vuelvenAlOrigen, [{ producto: yerba.nombre, unidades: 5 }]);
-    igual("y el renglón que la ruta saltea, con su motivo", (p.datos?.renglonesQueSeSaltean ?? []).map((x) => x.producto), [soloEnA.nombre]);
-    ok("avisándolo", /NO vuelven al origen/.test(p.datos?.avisoSalteados ?? ""), json(p.datos));
+    igual("dice qué vuelve al origen, el que se crea incluido", p.datos?.vuelvenAlOrigen, [{ producto: yerba.nombre, unidades: 5 }, { producto: t.soloEnA.nombre, unidades: 3 }]);
+    igual("el producto que falta en el origen ya no se saltea: se crea", (p.datos?.seCreanEnElOrigen ?? []).map((x) => [x.producto, x.unidades]), [[t.soloEnA.nombre, 3]]);
+    igual("no queda ningún renglón salteado", p.datos?.renglonesQueSeSaltean, []);
+    ok("avisándolo", /se crean ahí/.test(p.datos?.avisoCreados ?? ""), json(p.datos));
+    ok("y la vista previa de la pantalla también lo lista", (pantalla.efectos ?? []).some((e) => e.startsWith(`${t.soloEnA.nombre}: el producto no existe en el origen: se crea`)), json(pantalla.efectos));
+    igual("con su renglón aparte", (pantalla.renglonesQueSeCrean ?? []).map((x) => [x.producto, x.unidades, x.crea]), [[t.soloEnA.nombre, 3, "PRODUCTO"]]);
     igual("y no escribe nada en el ERP", await foto(), antes);
 
     // Un local que no participa no lo ve.
@@ -457,7 +470,8 @@ try {
     igual("y mueve exactamente lo mismo", [origenBoton.cantidad - origenMcp.cantidad, origenBoton.enTransito - origenMcp.enTransito], [5, -5]);
     const tt = async (id) => c.transferencia.findUnique({ where: { id }, select: { estado: true, motivoCancelacion: true } });
     igual("los dos quedan Cancelada con el mismo motivo", await tt(t.id), await tt(gemelo.id));
-    igual("el renglón salteado no movió nada en A", await stockDe(localA.id, soloEnA.pl[localA.id]), { cantidad: 100, enTransito: 0 });
+    igual("el renglón que faltaba no movió nada en A, el destino", await stockDe(localA.id, t.soloEnA.pl[localA.id]), { cantidad: 100, enTransito: 0 });
+    igual("y en B, el origen, se creó y volvieron las 3, por el chat y por el botón", [await enElOrigen(t.soloEnA), await enElOrigen(gemelo.soloEnA)], [{ cantidad: 3, enTransito: 0 }, { cantidad: 3, enTransito: 0 }]);
     const otra = await herramienta("cancelar_transferencia", uA, { transferencia: t.id, motivo: "se cargó en el local equivocado", confirmacionId: p.datos.confirmacionId });
     ok("reenviar el confirmacionId no aplica", otra.error && /ya se usó/.test(otra.texto), otra.texto);
     const yaCancelada = await herramienta("cancelar_transferencia", uA, { transferencia: t.id, motivo: "otra vez" });
@@ -475,17 +489,29 @@ try {
     const r = await herramienta("cancelar_transferencia", uA, { transferencia: t.id, motivo: "no llegó", confirmacionId: p.datos.confirmacionId });
     ok("confirmar después de cargar la recepción se rechaza", r.error && r.texto.includes(MOTIVO_CONFIRMACION.CAMBIO), r.texto);
     igual("sin cambios", await foto(), antes);
-    // Cargar lo recibido por la pantalla pasa el remito a "Recibiendo": el
-    // rechazo sale por el estado (`puedeCancelarTransferencia`), antes de la
-    // rama CON_RECEPCION, que con estado Enviada solo alcanzan datos viejos.
+    // Cargar lo recibido por la pantalla pasa el remito a "Recibiendo". Desde la
+    // tanda 8 (2026-12-07) Recibiendo se cancela si todo lo guardado es 0; con
+    // algo recibido, el rechazo sale por CON_RECEPCION.
     const conRecepcion = await herramienta("cancelar_transferencia", uA, { transferencia: t.id, motivo: "no llegó" });
-    ok("con recepción cargada: rechazo sin confirmacionId", conRecepcion.error && /Está en "Recibiendo"/.test(conRecepcion.texto) && !/"confirmacionId"/.test(conRecepcion.texto), conRecepcion.texto);
+    ok("con recepción cargada: rechazo sin confirmacionId", conRecepcion.error && /ya tiene cantidades recibidas cargadas/.test(conRecepcion.texto) && !/"confirmacionId"/.test(conRecepcion.texto), conRecepcion.texto);
     // Y a un local ajeno no le cuenta en qué estado está: la ruta mira el
     // estado ANTES que el alcance, así que acá lo diría si la herramienta no
     // mirara el alcance primero.
     const ajeno = await herramienta("cancelar_transferencia", uP, { transferencia: t.id, motivo: "x" });
     ok("un local ajeno no ve el estado de un remito que no es suyo", ajeno.error && /No encontré el remito/.test(ajeno.texto) && !/Recibiendo/.test(ajeno.texto), ajeno.texto);
     igual("y sigue recibiéndose, con lo cargado",[await estadoDe(t.id), Number((await c.transferenciaDetalle.findFirst({ where: { transferenciaId: t.id } })).recibido)], ["Recibiendo", 2]);
+  }
+  // Lo guardado en 0 no impide cancelar desde el chat (tanda 8, 2026-12-07).
+  {
+    const t = await remito({ conFaltante: false });
+    const det = await c.transferenciaDetalle.findFirst({ where: { transferenciaId: t.id } });
+    const g = await comoPantalla(uA, R.guardarRecepcion, "POST", "/api/transferencias/guardar-recepcion", { cuerpo: { transferenciaId: t.id, items: [{ id: det.id, recibido: 0, motivoPrincipal: "Faltante" }] }, contexto: { localId: localA.id, esDeposito: false } });
+    requerir("el destino guarda todo en 0 por la pantalla", g.ok === true, json(g));
+    const p = await herramienta("cancelar_transferencia", uA, { transferencia: t.id, motivo: "no llegó nada" });
+    ok("en Recibiendo con todo en 0 previsualiza con confirmacionId", !p.error && typeof p.datos?.confirmacionId === "string", p.texto);
+    const r = await herramienta("cancelar_transferencia", uA, { transferencia: t.id, motivo: "no llegó nada", confirmacionId: p.datos?.confirmacionId });
+    ok("y confirmar lo cancela", !r.error && r.datos?.aplicado === true, r.texto);
+    igual("queda Cancelada", await estadoDe(t.id), "Cancelada");
   }
   // Vencida.
   {

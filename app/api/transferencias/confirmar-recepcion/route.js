@@ -14,6 +14,7 @@ import {
   ACCIONES_RECEPCION,
 } from "@/lib/transferencias/recepcion";
 import {
+  asegurarProductoEnElLocal,
   cargarDetallesDeRecepcion,
   escalaDeRecepcion,
   esPiezaParaRecepcion,
@@ -27,7 +28,12 @@ import {
 } from "@/lib/transferencias/recepcionServidor";
 import { rotuloConSueltas } from "@/lib/transferencias/presentacionEnvio";
 import { aplicarCorreccionEconomica } from "@/lib/transferencias/aplicarCorreccionEconomica";
-import { motivoVentaAnuladaDelRemito } from "@/lib/transferencias/cancelarTransferencia";
+import {
+  motivoVentaAnuladaDelRemito,
+  motivoDeLaRecepcionEnCero,
+  recepcionTodaEnCero,
+} from "@/lib/transferencias/cancelarTransferencia";
+import { cancelarRemito } from "@/lib/transferencias/cancelarRemito";
 import { getConfigLocalEfectiva } from "@/lib/config/local";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
@@ -334,7 +340,7 @@ export async function POST(req) {
     // ============================================================
     // TODO en transacción para consistencia de stock
     // ============================================================
-    await prisma.$transaction(async (tx) => {
+    const resultado = await prisma.$transaction(async (tx) => {
       // ── 1. EL LOCK, Y ES LO PRIMERO QUE PASA ────────────────────────────
       //
       // `updateMany` condicional sobre la fila de la transferencia. En READ
@@ -368,22 +374,6 @@ export async function POST(req) {
           );
         }
       }
-
-      // Metadata para el Libro de Costos: más abajo se puede crear el
-      // ProductoLocal del destino con un costo. No cambia qué costo se escribe.
-      await declararOrigenDeCosto(tx, {
-        origen: ORIGEN_COSTO.ALTA_POR_TRANSFERENCIA_RECEPCION,
-        referencia: transferenciaId,
-      });
-
-      // Para el Libro de Stock: todo lo que esta transacción mueve —la fila del
-      // destino, el tránsito que se libera y la diferencia que vuelve al origen,
-      // "Producto dañado" incluido— es de esta recepción. La causa de cada
-      // diferencia sigue en `TransferenciaDetalle.motivoPrincipal`.
-      await declararOrigenDeStock(tx, {
-        origen: ORIGEN_STOCK.TRANSFERENCIA_RECEPCION,
-        referencia: String(transferenciaId),
-      });
 
       // ── 2. RECIÉN AHORA SE LEE QUÉ HAY QUE PROCESAR ─────────────────────
       //
@@ -433,6 +423,46 @@ export async function POST(req) {
         );
       }
       const planesFirmes = autoritativo.planes;
+
+      // ── 3.bis · NO LLEGÓ NADA: ES UNA CANCELACIÓN ───────────────────────
+      //
+      // Tanda 8 del relevamiento (2026-12-07). Todo en 0 en todos los
+      // renglones no es una recepción con diferencias: es el remito que no
+      // llegó. Termina por la MISMA función que el botón de cancelar
+      // (`cancelarRemito`): stock al origen, tránsito, la venta ANULADA si la
+      // hay —antes acá se reescribía—, el remito Cancelado con quién, cuándo y
+      // el motivo de los renglones, y el pedido del local Cancelado. La
+      // barrera parte de "Confirmando", el lock que esta ruta ya tomó.
+      //
+      // Va DESPUÉS de las validaciones de arriba —todo revisado, motivo en
+      // cada renglón— y ANTES de declarar los libros: así el Libro de Stock
+      // queda a nombre de la cancelación y no también de una recepción que no
+      // hubo.
+      if (recepcionTodaEnCero(planesFirmes)) {
+        const cancelacion = await cancelarRemito(tx, {
+          transferenciaId,
+          desde: ["Confirmando"],
+          usuarioId,
+          motivo: motivoDeLaRecepcionEnCero(detalles),
+        });
+        return { cancelada: true, ...cancelacion };
+      }
+
+      // Metadata para el Libro de Costos: más abajo se puede crear el
+      // ProductoLocal del destino con un costo. No cambia qué costo se escribe.
+      await declararOrigenDeCosto(tx, {
+        origen: ORIGEN_COSTO.ALTA_POR_TRANSFERENCIA_RECEPCION,
+        referencia: transferenciaId,
+      });
+
+      // Para el Libro de Stock: todo lo que esta transacción mueve —la fila del
+      // destino, el tránsito que se libera y la diferencia que vuelve al origen,
+      // "Producto dañado" incluido— es de esta recepción. La causa de cada
+      // diferencia sigue en `TransferenciaDetalle.motivoPrincipal`.
+      await declararOrigenDeStock(tx, {
+        origen: ORIGEN_STOCK.TRANSFERENCIA_RECEPCION,
+        referencia: String(transferenciaId),
+      });
 
       let tieneDiferencias = false;
 
@@ -526,41 +556,12 @@ export async function POST(req) {
         // ============================================================
         // 🟦 PRODUCTO DESTINO
         // ============================================================
-        let productoDestino = await tx.productoLocal.findUnique({
-          where: {
-            localId_baseId: {
-              localId: transferencia.destinoId,
-              baseId: d.producto.base.id,
-            },
-          },
+        // El alta, si falta, es la de `asegurarProductoEnElLocal`: la misma que
+        // usa cancelar un remito para el origen (tanda 8, 2026-12-07).
+        const { productoLocal: productoDestino } = await asegurarProductoEnElLocal(tx, {
+          localId: transferencia.destinoId,
+          producto: d.producto,
         });
-
-        if (!productoDestino) {
-          productoDestino = await tx.productoLocal.create({
-            data: {
-              localId: transferencia.destinoId,
-              baseId: d.producto.base.id,
-              precio_costo:
-                d.producto.precio_costo || d.producto.base.precio_costo || 0,
-              precio_venta:
-                d.producto.precio_venta || d.producto.base.precio_venta || 0,
-              margen: d.producto.margen || d.producto.base.margen || 0,
-              activo: true,
-            },
-          });
-
-          await tx.stockLocal.create({
-            data: {
-              localId: transferencia.destinoId,
-              productoId: productoDestino.id,
-              cantidad: 0,
-              // NULL: recibir una transferencia crea la fila si falta, pero no
-              // configura límites. Ver `limitesConfiguradosAt` en el esquema.
-              stockMin: null,
-              stockMax: null,
-            },
-          });
-        }
 
         // ============================================================
         // 🟩 SUMAR AL DESTINO (KG para fiambre fijo, unidades normal)
@@ -804,10 +805,24 @@ export async function POST(req) {
         usuarioId,
         grupoId: grupoOrigenId,
       });
+      return null;
     });
 
+    // Con todo en 0 el remito quedó Cancelado: se dice, para que quien llamó
+    // no lo lea como "Recibida".
+    if (resultado?.cancelada) return NextResponse.json({ ok: true, ...resultado });
     return NextResponse.json({ ok: true });
   } catch (err) {
+    // Los frenos de `cancelarRemito` (la rama de todo en 0): nada quedó escrito.
+    if (err.name === "ErrorCancelacion") {
+      return NextResponse.json({ ok: false, codigo: err.code, error: err.message }, { status: err.status || 409 });
+    }
+    if (err.message === "VERSION_DESACTUALIZADA") {
+      return NextResponse.json(
+        { ok: false, codigo: "VENTA_VERSION_DESACTUALIZADA", error: MENSAJES_CORRECCION.VENTA_VERSION_DESACTUALIZADA },
+        { status: 409 }
+      );
+    }
     // ── LOS ABORTOS DE LA CORRECCIÓN ECONÓMICA ──────────────────────────────
     //
     // Van con su código y su texto, no con "Error interno". Es la deuda que

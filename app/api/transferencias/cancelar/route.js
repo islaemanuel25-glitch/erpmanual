@@ -16,9 +16,15 @@
 //   inventado mercadería que la venta sigue cobrando— pero tapaba el síntoma en
 //   vez de revertir las dos cosas juntas.
 //
-// Ahora la reversión es completa y usa las piezas que ya existen:
-// `reversionStockOrigen` para el tránsito según la política con la que el remito
-// nació, y `revertirVenta` para la venta. No hay un motor nuevo.
+// ── Y EL 2026-12-07 (tanda 8 del relevamiento) ──────────────────────────────
+//
+// Lo que esta ruta escribe se mudó a `cancelarRemito`
+// (`lib/transferencias/cancelarRemito.js`), que corre también la recepción
+// confirmada con todo en 0: un remito que no llegó termina igual por los dos
+// caminos. Acá quedan la vista previa, el permiso, el alcance y el motivo. Y
+// desde entonces se cancela también un remito en "Recibiendo" si lo que el
+// destino guardó es todo 0, y el producto que no está en el origen se crea y
+// vuelve —la vista previa lo dice renglón por renglón— en vez de saltearse.
 //
 // ── ERP AZUL NO BORRA LA HISTORIA ───────────────────────────────────────────
 //
@@ -31,70 +37,18 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requirePerm } from "@/lib/authorize";
 import { getCookieValue } from "@/lib/auth";
-import { getGrupoIdDeLocal } from "@/lib/grupos";
-// Qué renglón vuelve al origen y cuál se saltea: una sola regla, que también
-// lee la previsualización del MCP (tanda 7 del relevamiento, 2026-12-05).
-import { renglonesDeLaCancelacion, SELECT_DETALLE_DE_LA_CANCELACION } from "@/lib/transferencias/renglonesDeLaCancelacion";
-import {
-  reversionStockOrigen,
-  politicaDeLaTransferencia,
-} from "@/lib/transferencias/politicasStock";
+// Qué renglón vuelve al origen, cuál se crea y cuál se saltea: una sola regla,
+// que también lee la previsualización del MCP.
+import { renglonesDeLaCancelacion, avisosDeLosRenglones } from "@/lib/transferencias/renglonesDeLaCancelacion";
 import {
   puedeCancelarTransferencia,
   resumenDeLaCancelacion,
   CODIGOS_CANCELAR,
+  ESTADOS_CANCELABLES,
 } from "@/lib/transferencias/cancelarTransferencia";
-import { revertirVenta } from "@/lib/pos-ventas/reversionVenta";
-import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
+import { cancelarRemito, SELECT_TRANSFERENCIA_A_CANCELAR, MENSAJE_YA_PROCESADA } from "@/lib/transferencias/cancelarRemito";
 
 const j = (body, status = 200) => NextResponse.json(body, { status });
-
-/** El select completo. Igual para el preview (GET) y para cancelar (POST). */
-const SELECT_TRANSFERENCIA = {
-  id: true,
-  estado: true,
-  origenId: true,
-  destinoId: true,
-  ventaId: true,
-  origen: { select: { id: true, nombre: true } },
-  destino: { select: { id: true, nombre: true } },
-  // Lo que decide qué renglón vuelve al origen (`renglonesDeLaCancelacion`).
-  detalle: { select: SELECT_DETALLE_DE_LA_CANCELACION },
-  venta: {
-    select: {
-      id: true,
-      numero: true,
-      total: true,
-      esFiado: true,
-      clienteId: true,
-      localId: true,
-      operadorId: true,
-      turnoId: true,
-      version: true,
-      anuladaEn: true,
-      turno: { select: { id: true, cierre: true } },
-      pagos: { select: { medio: true, monto: true } },
-      detalles: {
-        select: {
-          id: true,
-          nombre: true,
-          productoLocalId: true,
-          cantidadStock: true,
-          // Tercer nivel de empaque: lo que `deltaDeDevolucion` necesita para
-          // devolver en la escala de hoy.
-          sueltosPorUnidadCongelado: true,
-          productoBase: { select: { sueltos_por_unidad: true } },
-          componentes: {
-            select: {
-              productoLocalId: true, cantidad: true, sueltosPorUnidadCongelado: true,
-              productoBase: { select: { sueltos_por_unidad: true } },
-            },
-          },
-        },
-      },
-    },
-  },
-};
 
 /** El local desde el que se opera: contexto activo primero, sesión después. */
 function localDeLaSesion(req, session) {
@@ -139,7 +93,7 @@ export async function GET(req) {
 
     const t = await prisma.transferencia.findUnique({
       where: { id },
-      select: SELECT_TRANSFERENCIA,
+      select: SELECT_TRANSFERENCIA_A_CANCELAR,
     });
     if (!t) return j({ ok: false, error: "Transferencia no encontrada" }, 404);
 
@@ -154,6 +108,10 @@ export async function GET(req) {
       motivo: "preview de cancelacion",
     });
 
+    // Los renglones, con la MISMA regla que va a escribir: el producto que no
+    // está en el origen se lista como "se crea", y lo que no vuelve, como tal.
+    const renglones = await renglonesDeLaCancelacion(prisma, t);
+
     return j({
       ok: true,
       cancelable: veredicto.puede,
@@ -161,7 +119,10 @@ export async function GET(req) {
       motivoBloqueo: veredicto.puede ? null : veredicto.error,
       revierteVenta: veredicto.puede ? veredicto.revierteVenta : t.venta != null,
       venta: t.venta ? { id: t.venta.id, numero: t.venta.numero, total: t.venta.total } : null,
-      ...resumenDeLaCancelacion(t),
+      renglonesQueSeCrean: renglones
+        .filter((r) => r.creaEnElOrigen)
+        .map((r) => ({ detalleId: r.detalleId, producto: r.nombre, unidades: r.unidades, crea: r.creaEnElOrigen })),
+      ...resumenDeLaCancelacion(t, avisosDeLosRenglones(renglones)),
     });
   } catch (err) {
     console.error("Error en preview de cancelación:", err);
@@ -183,7 +144,7 @@ export async function POST(req) {
 
     const t = await prisma.transferencia.findUnique({
       where: { id: transferenciaId },
-      select: SELECT_TRANSFERENCIA,
+      select: SELECT_TRANSFERENCIA_A_CANCELAR,
     });
     if (!t) return j({ ok: false, error: "Transferencia no encontrada" }, 404);
 
@@ -207,127 +168,25 @@ export async function POST(req) {
       return j({ ok: false, error: veredicto.error, code: veredicto.codigo }, status);
     }
 
-    const grupoId = t.venta ? await getGrupoIdDeLocal(t.venta.localId) : null;
-
-    const resultado = await prisma.$transaction(async (tx) => {
-      // ── 1 · Barrera atómica ────────────────────────────────────────────────
-      // Lo primero, porque es lo único que otro proceso puede estar tocando en
-      // este instante: el destino registrando la recepción.
-      const lock = await tx.transferencia.updateMany({
-        where: { id: t.id, estado: "Enviada" },
-        data: { estado: "Cancelando" },
-      });
-      if (lock.count === 0) throw new Error("YA_PROCESADA");
-
-      // ── 2 · El tránsito del origen, según la política del remito ───────────
-      //
-      // Acá está lo delicado. Con `DESCONTAR_Y_TRANSITO` —un remito manual— se
-      // devuelve `cantidad` porque esta transferencia fue la que la descontó.
-      // Con `SOLO_TRANSITO` —nació de una venta— NO se devuelve: la descontó la
-      // venta, y de devolverla se encarga la reversión de la venta, más abajo.
-      // Si las dos devolvieran, el origen recuperaría la mercadería dos veces.
-      const politica = politicaDeLaTransferencia(t);
-      const impactoTransito = [];
-      // A nombre de esta transferencia. Si nació de una venta, la reversión de
-      // abajo declara ANULACION_VENTA para lo suyo: cada tramo con su documento.
-      await declararOrigenDeStock(tx, { origen: ORIGEN_STOCK.TRANSFERENCIA_CANCELACION, referencia: String(t.id) });
-      // ── QUÉ RENGLÓN VUELVE, EN `renglonesDeLaCancelacion` ─────────────
-      //
-      // Lo que sigue explica las tres reglas que viven ahí: sin cantidad, con
-      // una cantidad que no se puede leer, o sin el producto en el origen, el
-      // renglón se saltea.
-      //
-      // ── LAS FÍSICAS SALEN DE LA PUERTA CANÓNICA, NO DE LAS COLUMNAS ────
-      //
-      // Decía `toUnidades({cantidad: d.cantidad, unidad: d.unidadEnviada ||
-      // "BULTO", factorPack: base.factor_pack})`. Hoy acertaba, y por los datos y
-      // no por construcción: cero líneas en producción combinan un snapshot
-      // agrupado con `unidadEnviada = BULTO` y `cantidad > 0` —medido el
-      // 2026-09-13—. El día que apareciera una, esto multiplicaba una cantidad
-      // que YA es física por el factor del catálogo y le devolvía al origen el
-      // doble de lo que salió.
-      //
-      // `fisicasEnviadasDe` lee el snapshot con el factor congelado y entiende
-      // esta fila de Prisma. Devuelve `null` cuando el dato no es representable,
-      // y eso se saltea igual que un cero: esta ruta devuelve stock y no puede
-      // inventar cuánto. Con el N CONGELADO al despachar (tercer nivel de
-      // empaque): el origen descontó factor × N por bulto, y es eso lo que
-      // vuelve. Null = 1.
-      //
-      // El detalle apunta al ProductoLocal del DESTINO; el del origen se
-      // resuelve por baseId.
-      for (const r of await renglonesDeLaCancelacion(tx, t)) {
-        if (r.saltea) continue;
-        const { update } = reversionStockOrigen(politica, r.unidades);
-        await tx.stockLocal.updateMany({
-          where: { localId: t.origenId, productoId: r.productoOrigenId },
-          data: update,
-        });
-        impactoTransito.push({
-          baseId: r.baseId,
-          nombre: r.nombre,
-          unidades: r.unidades,
-          politica,
-        });
-      }
-
-      // ── 3 · La venta vinculada, si la hay ──────────────────────────────────
-      //
-      // Se reusa el motor de reversión de ventas. No se escribe uno nuevo.
-      //
-      // `transferencia` se le pasa a propósito y NO es decorativo: es lo que hace
-      // que `impactoEnArqueo` sepa que esta venta tenía remito y devuelva
-      // `deltaEsperado: 0`. Sin ese dato, el motor la trataría como una venta
-      // común y el registro diría que el esperado de alguna caja bajó por el
-      // total cobrado, que es falso.
-      //
-      // Ese mismo dato hace que el motor deje `turnoIdCorreccion` en null y no
-      // pida ajuste de cierre: no hay diferencia que imputar. Ver el bloque de
-      // arriba sobre por qué este flujo no necesita una caja abierta.
-      let reversion = null;
-      if (t.venta) {
-        reversion = await revertirVenta(tx, {
-          venta: { ...t.venta, transferencia: { id: t.id } },
-          grupoId,
-          usuarioId: auth.session.id ?? null,
-          motivo,
-          versionEsperada: t.venta.version,
-          origen: `cancelacion de la transferencia #${t.id}`,
-        });
-      }
-
-      // ── 4 · Cerrar el remito, con su rastro ────────────────────────────────
-      await tx.transferencia.update({
-        where: { id: t.id },
-        data: {
-          estado: "Cancelada",
-          canceladaEn: new Date(),
-          canceladaPorId: auth.session.id ?? null,
-          motivoCancelacion: motivo,
-        },
-      });
-
-      return {
+    // Todo lo que se escribe, en `cancelarRemito`: la barrera desde Enviada o
+    // Recibiendo (con todo en 0, que vuelve a mirar adentro del lock), el stock
+    // al origen, la venta anulada, el remito Cancelado y el pedido del local.
+    // La versión de la venta es la que se evaluó acá: si otro la corrigió
+    // mientras tanto, no se anula a ciegas.
+    const resultado = await prisma.$transaction((tx) =>
+      cancelarRemito(tx, {
         transferenciaId: t.id,
-        politica,
-        lineasLiberadas: impactoTransito.length,
-        venta: reversion
-          ? { id: t.venta.id, numero: t.venta.numero, ...reversion }
-          : null,
-      };
-    });
+        desde: ESTADOS_CANCELABLES,
+        usuarioId: auth.session.id ?? null,
+        motivo,
+        versionVenta: t.venta?.version,
+      })
+    );
 
     return j({ ok: true, ...resultado });
   } catch (err) {
-    if (err.message === "YA_PROCESADA") {
-      return j(
-        {
-          ok: false,
-          error: "Alguien tocó esta transferencia mientras la cancelábamos. Volvé a cargar la pantalla.",
-          code: "YA_PROCESADA",
-        },
-        409
-      );
+    if (err.name === "ErrorCancelacion") {
+      return j({ ok: false, error: err.code === "YA_PROCESADA" ? MENSAJE_YA_PROCESADA : err.message, code: err.code }, err.status || 409);
     }
     if (err.message === "VERSION_DESACTUALIZADA") {
       return j(
