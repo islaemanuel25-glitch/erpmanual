@@ -1,12 +1,16 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-07 11:59
+**Fecha:** 2026-12-07 14:10
 
 ## Módulos modificados recientemente
 
+### productos
+- fix: deshacer un cambio de precio no pisa los precios propios de los locales
+- Archivos: 1 modificados (1 total)
+
 ### transferencias
-- feat: anular una recepción de mercadería ya confirmada (servidor y MCP), feat: un solo final para el remito que no llegó (cancelar y recibir todo en 0)
-- Archivos: 3 modificados (3 total)
+- fix: el local de un no administrador sale de la sesión, nunca de la cookie, feat: anular una recepción de mercadería ya confirmada (servidor y MCP), feat: un solo final para el remito que no llegó (cancelar y recibir todo en 0)
+- Archivos: 4 modificados (4 total)
 
 ### auditoria
 - feat: anular una recepción de mercadería ya confirmada (servidor y MCP)
