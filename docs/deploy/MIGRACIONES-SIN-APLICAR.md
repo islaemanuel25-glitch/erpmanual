@@ -16,20 +16,24 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **128 migraciones**, la última
-`20261207120000_anular_recepcion`. Faltan dos, de la tanda del MCP
-(2026-12-07), las dos de esquema y aditivas, y se aplican ANTES de levantar
-la imagen nueva (la vieja no lee las columnas y no se rompe con ellas):
-
-- `20261207150000_origen_movimiento_caja` — el enum `OrigenMovimientoCaja`
-  (PANTALLA, POS, MCP) y la columna nula `origen` en `CajaMovimiento`. No toca
-  filas: las existentes quedan en NULL ("sin dato").
-- `20261207150100_origen_venta_correccion` — la columna nula `origen` en
-  `VentaCorreccion`, del mismo enum. Depende de la anterior (usa su tipo).
+Producción está en **130 migraciones**, la última
+`20261207150100_origen_venta_correccion`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261207150000_origen_movimiento_caja` y
+`20261207150100_origen_venta_correccion` —de esquema y aditivas: el enum
+`OrigenMovimientoCaja` (PANTALLA, POS, MCP) y la columna nula `origen` en
+`CajaMovimiento` y en `VentaCorreccion`— se aplicaron juntas con el despliegue
+de `c2590ed3` (2026-12-07), ANTES de levantar la imagen nueva y sin
+transacciones largas ni candados sobre esas dos tablas en ese momento. El
+clasificador las dio aditivas y salió con 0, sin autorización manual. El
+contenedor informó las **130** del árbol y aplicó las dos; las dos columnas
+existen y son nulas, el enum tiene sus tres valores, ningún movimiento de caja
+previo quedó con origen (0 de 4469), y las dos migraciones figuran terminadas
+y sin revertir.
 
 `20261207120000_anular_recepcion` —de esquema y aditiva: tres columnas nulas
 en `PedidoProveedor` y tres en `CuentaPorPagarProveedor` para anular una
