@@ -544,12 +544,12 @@ test("desactivar al usuario le corta el MCP", async () => {
 
 // ── MCP ────────────────────────────────────────────────────────────────────
 
-test("tools/list con un token de lectura: las dieciséis herramientas, todas marcadas de solo lectura", async () => {
+test("tools/list con un token de lectura: las diecisiete herramientas, todas marcadas de solo lectura", async () => {
   const r = await mcp(cA1.tokens.access_token, "tools/list");
   const nombres = r.cuerpo.result.tools.map((t) => t.name).sort();
-  // listar_productos_proveedor entró el 2026-12-07.
+  // listar_productos_proveedor y consultar_codigos_proveedor entraron el 2026-12-07.
   assert.deepEqual(nombres, [
-    "buscar_productos", "consultar_auditoria_caja", "consultar_bitacora", "consultar_caja", "consultar_compras", "consultar_historial_precios", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
+    "buscar_productos", "consultar_auditoria_caja", "consultar_bitacora", "consultar_caja", "consultar_codigos_proveedor", "consultar_compras", "consultar_historial_precios", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
     "consultar_transferencias", "consultar_venta_en_espera", "consultar_ventas", "listar_productos_proveedor", "listar_ubicaciones", "listar_ventas_en_espera", "ver_producto",
   ]);
   for (const t of r.cuerpo.result.tools) assert.equal(t.annotations.readOnlyHint, true, t.name);
@@ -830,6 +830,7 @@ const DE_ESCRITURA = [
   "anular_venta", "cancelar_transferencia", "deshacer_lista_proveedor", "deshacer_conteo",
   "anular_gasto", "anular_pago_proveedor", "anular_recepcion",
   "deshacer_cambio_precio",
+  "corregir_codigo_proveedor", "deshacer_correccion_codigo",
 ];
 
 test("tools/list con un token de escritura: las quince de lectura y las veintinueve de escritura, que no son de solo lectura", async () => {
@@ -850,15 +851,18 @@ test("tools/list con un token de escritura: las quince de lectura y las veintinu
   // Y desde el 2026-12-07 cada una de dos pasos se publica con su
   // previsualizar_<nombre>, de solo lectura (`lib/mcp/dosPasos.js`): diecinueve
   // más, sesenta y ocho. Y listar_productos_proveedor (2026-12-07), de lectura:
-  // sesenta y nueve.
-  assert.equal(tools.length, 50 + 19);
+  // sesenta y nueve. Y los códigos del proveedor (2026-12-07):
+  // consultar_codigos_proveedor, de lectura, y corregir_codigo_proveedor y
+  // deshacer_correccion_codigo, de dos pasos, con sus dos previsualizaciones:
+  // setenta y cuatro.
+  assert.equal(tools.length, 53 + 21);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
     assert.equal(t.annotations.readOnlyHint, false, nombre);
   }
   const previsualizaciones = tools.filter((x) => x.name.startsWith("previsualizar_"));
-  assert.equal(previsualizaciones.length, 19);
+  assert.equal(previsualizaciones.length, 21);
   for (const p of previsualizaciones) {
     assert.equal(p.annotations.readOnlyHint, true, p.name);
     assert.equal(p.annotations.destructiveHint, false, p.name);
@@ -2106,8 +2110,9 @@ test("con MCP_ESCRITURA apagado, las herramientas de escritura no aparecen ni se
     const r = await mcp(eAdmin.tokens.access_token, "tools/list");
     const nombres = r.cuerpo.result.tools.map((t) => t.name);
     // Las quince de lectura (con listar y consultar las ventas en espera, consultar_caja y consultar_auditoria_caja, 2026-12-05,
-    // y consultar_historial_precios, 2026-12-06).
-    assert.equal(nombres.length, 15);
+    // y consultar_historial_precios, 2026-12-06). Diecisiete con listar_productos_proveedor
+    // y consultar_codigos_proveedor (2026-12-07): este conteo había quedado en 15 al entrar la primera.
+    assert.equal(nombres.length, 17);
     for (const n of DE_ESCRITURA) assert.ok(!nombres.includes(n), n);
     const llamada = await mcp(eAdmin.tokens.access_token, "tools/call", { name: "cambiar_costo", arguments: { productoId: F.gemeloMcp.id, precioCosto: 1, localId: F.dep.id } });
     assert.ok(llamada.cuerpo.result?.isError || llamada.cuerpo.error);
