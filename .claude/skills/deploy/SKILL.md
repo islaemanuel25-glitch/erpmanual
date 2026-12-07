@@ -287,6 +287,18 @@ que lo trajo este despliegue.
 ## Antes de empezar
 
 - Árbol limpio y todo commiteado. `git status` de la máquina local.
+- **La imagen de pruebas, antes de la suite.** Si la suite, el build o las sondas
+  se corren en `erpazul-test:estable`, primero:
+
+  ```bash
+  git show origin/main:scripts/deploy/imagen-de-pruebas.sh | bash -s -- origin/main
+  ```
+
+  Si la imagen está, no hace nada ni dice nada. Si no está, la reconstruye sola
+  con su receta (`docker/erpazul-test.Dockerfile` de `origin/main`) e informa en
+  una línea que lo hizo: esa línea va al informe del despliegue. Si no puede
+  reconstruirla, sale con 1 y una línea `FRENO`, y no se sigue. Existe porque la
+  imagen faltó en varios despliegues y cada vez se rehízo a mano.
 - Suite en verde. Para enumerar:
   `git ls-files --cached --others --exclude-standard "*.test.mjs"`, y correrlos
   con `node --import ./scripts/alias-loader.mjs --test <archivos>`.
