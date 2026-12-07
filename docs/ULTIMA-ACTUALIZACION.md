@@ -1,34 +1,14 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-07 01:10
+**Fecha:** 2026-12-07 02:33
 
 ## Módulos modificados recientemente
 
 ### transferencias
-- feat: un solo final para el remito que no llegó (cancelar y recibir todo en 0), feat: revertir_prueba_erp, revertir una sesión de prueba del MCP con las anulaciones de cada módulo, feat: sesión de prueba en el MCP (iniciar, consultar y cerrar_prueba_erp)
-- Archivos: 3 modificados (3 total)
-
-### auditoria
-- feat: sesión de prueba en el MCP (iniciar, consultar y cerrar_prueba_erp), test: dos candados reescritos por la historia del precio de venta, feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
-- Archivos: 1 nuevos, 4 modificados (5 total)
-
-### productos
-- fix: deshacer un cambio de precio vuelve a heredar de la ficha donde heredaba, feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
-- Archivos: 2 nuevos, 2 modificados (4 total)
-
-### proveedores
-- feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
-- Archivos: 1 modificados (1 total)
-
-### pos-ventas
-- feat: anular un pago a proveedor, un gasto o un pago de gasto, fix: anular no se frena por puntos ya gastados, y la corrección ajusta contra lo vigente
-- Archivos: 6 modificados (6 total)
+- feat: un solo final para el remito que no llegó (cancelar y recibir todo en 0)
+- Archivos: 2 modificados (2 total)
 
 
-## Archivos nuevos desde última sincronización
-- lib/auditoria/pruebaEnCurso.js
-- app/api/productos/precios/deshacer/route.js
-- app/api/productos/historial-precios/route.js
 
 ## Acción recomendada
 ✅ Subir archivos nuevos al Proyecto Claude en claude.ai
