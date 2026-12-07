@@ -15,14 +15,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { sinComentarios as quitarComentarios } from "../../../scripts/test/sinComentarios.mjs";
 
 const real = JSON.parse(readFileSync("app/modulos/pedidos/enviarCancelar.fixture.json", "utf8"));
 const MENSAJE_409 = "El depósito ya está preparando tu pedido. Ya no se puede cambiar.";
 
-const sinComentarios = (ruta) =>
-  readFileSync(ruta, "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/[^\n]*/g, "");
+// La de los candados (2026-12-07): no se come lo que sigue a un "//" de un string.
+const sinComentarios = (ruta) => quitarComentarios(readFileSync(ruta, "utf8"));
 
 test("9a: lo que se suma después de enviar va al MISMO pedido enviado", () => {
   const pendiente = real.sumarCarritoEnviado.cuerpo.pendiente;
