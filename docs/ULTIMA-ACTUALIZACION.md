@@ -1,8 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-07 20:37
+**Fecha:** 2026-12-07 21:57
 
 ## Módulos modificados recientemente
+
+### productos
+- feat: herramienta MCP de solo lectura listar_productos_proveedor, fix: deshacer un cambio de precio no pisa los precios propios de los locales
+- Archivos: 1 nuevos, 1 modificados (2 total)
 
 ### pos-ventas
 - feat: MCP con previsualizar_* de solo lectura, enlaces con la raíz pública y origen guardado en la caja
@@ -16,11 +20,9 @@
 - fix(auditoria): la Bitácora anota lo que quedó en la base, con su comprobante y sin vacíos falsos, feat: anular una recepción de mercadería ya confirmada (servidor y MCP)
 - Archivos: 3 modificados (3 total)
 
-### productos
-- fix: deshacer un cambio de precio no pisa los precios propios de los locales
-- Archivos: 1 modificados (1 total)
 
-
+## Archivos nuevos desde última sincronización
+- app/api/productos/catalogo-proveedor/route.js
 
 ## Acción recomendada
 ✅ Subir archivos nuevos al Proyecto Claude en claude.ai

@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-07 14:10
+**Última actualización:** 2026-12-07 21:57
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-07: feat: herramienta MCP de solo lectura listar_productos_proveedor
 - 2026-12-07: fix: deshacer un cambio de precio no pisa los precios propios de los locales
 - 2026-12-06: fix: deshacer un cambio de precio vuelve a heredar de la ficha donde heredaba
 - 2026-12-06: feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)
