@@ -16,23 +16,22 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **127 migraciones**, la última
-`20261206233000_reversion_prueba_erp`. Falta una:
-
-- `20261207120000_anular_recepcion` — de esquema y aditiva: tres columnas
-  nulas en `PedidoProveedor` (`recepcionAnuladaEn`, `recepcionAnuladaPorId`,
-  `motivoAnulacionRecepcion`), tres en `CuentaPorPagarProveedor`
-  (`anuladaEn`, `anuladaPorId`, `motivoAnulacion`) y los dos CHECK
-  `*_anulacion_recepcion_completa` / `*_anulacion_completa` que solo miran las
-  columnas nuevas (todo o nada). No toca filas existentes. **Se aplica ANTES de
-  levantar la imagen nueva**: el código nuevo lee esas columnas en la lista de
-  compras y en Finanzas (`SELECT_CUENTA`), y sin ellas esas pantallas fallan
-  con P2022. El tipo de movimiento nuevo del libro de stock,
-  `ANULACION_RECEPCION`, no lleva migración: el origen es texto libre.
+Producción está en **128 migraciones**, la última
+`20261207120000_anular_recepcion`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261207120000_anular_recepcion` —de esquema y aditiva: tres columnas nulas
+en `PedidoProveedor` y tres en `CuentaPorPagarProveedor` para anular una
+recepción ya confirmada, y los dos CHECK `PedidoProveedor_anulacion_recepcion_completa`
+y `CuentaPorPagarProveedor_anulacion_completa` que solo miran las columnas
+nuevas— se aplicó con el despliegue de `cc95219a` (2026-12-07), ANTES de
+levantar la imagen nueva y sin transacciones largas abiertas en ese momento.
+El clasificador la dio aditiva y salió con 0, sin autorización manual. El
+contenedor informó las **128** del árbol y la aplicó; las seis columnas y los
+dos CHECK existen, y la migración figura terminada y sin revertir.
 
 `20261206230000_prueba_erp` y `20261206233000_reversion_prueba_erp` —de
 esquema y aditivas: los enums `EstadoPruebaErp`, `EstadoRegistroPruebaErp` y
