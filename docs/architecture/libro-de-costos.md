@@ -270,25 +270,31 @@ Migración `20261206200000_historia_precio_venta` [código] [probado en
   producto, `masivo:<PrecioUpdate.id>`, `lista:<importacionId>` y
   `deshacer:<uuid>`. Es lo que se le pide a `deshacer_cambio_precio` (MCP) y lo
   que muestra `consultar_historial_precios`.
-- Deshacer (`lib/precios/historialDePrecios.js`, `planDelDeshacer`): por cada
-  producto en la ubicación, vuelve al antes de la operación por la ruta de
-  editar producto (margen, redondeo y regla de la ubicación). Si una versión de
-  OTRA operación es posterior a la primera de ésta, el producto se saltea y se
-  informa con quién y por dónde.
-- Heredar de la ficha también vuelve (corrección del 2026-12-06, antes de
-  desplegar) [código, `scripts/pruebas-db/historialDePrecios.mjs` secciones 4,
-  5, 8 y 9]. En `ProductoLocal`, `precio_venta`, `margen` y `precio_costo` en
-  NULL son "hereda de la ficha". El editor no sabe escribir NULL (para él es
-  "no cambiar") y recalcula el margen desde la venta, así que volver solo los
-  valores dejaba un propio igual al de la ficha: la ubicación quedaba
-  descolgada, el mismo mecanismo que el margen por ubicación. Ahora el plan
-  dice por ubicación si heredaba o tenía propio (`estadoDeLaUbicacion`: el
-  antes NULL de la venta y del margen en `PrecioVentaVersion`, la versión
-  anterior del costo en `CostoUbicacionVersion`), y después del editor el POST
-  de `app/api/productos/precios/deshacer/route.js` —solo con origen MCP y una
-  operación `deshacer:…`— vuelve a NULL lo que heredaba
-  (`herenciaParaRestaurar`). Una ubicación cambiada después por otra operación
-  conserva ese cambio y no vuelve a heredar.
+- Deshacer y anular una recepción usan UNA regla, `restauracionDeVersiones`
+  (`lib/precios/historialDePrecios.js`), reescrita tras la auditoría sobre
+  10530898 [código, `scripts/pruebas-db/historialDePrecios.mjs` secciones 4 a
+  10, `lib/precios/historialDePrecios.test.mjs`]. Lee las versiones de TODAS
+  las ubicaciones del producto y mira cada SERIE por separado —el costo de la
+  ficha, su venta con el margen, y el costo y la venta de cada ubicación—:
+  cada serie vuelve al antes de la primera versión de la acción, NULL
+  incluido (NULL en `precio_venta`, `margen` o `precio_costo` de
+  `ProductoLocal` es "hereda de la ficha"). Una versión posterior de otra
+  acción en la ficha saltea el producto; en una serie de una ubicación, esa
+  serie conserva su cambio (un local que se puso después su precio lo
+  conserva; su costo, si nadie lo tocó, vuelve) y la vista previa lo dice en
+  `conservan`. Lo que la acción no tocó no se escribe: un local creado
+  después, que hereda, sigue heredando. La dueña de la ficha
+  (`puedeEditarCosto`) vuelve la ficha y todas las ubicaciones; un local, solo
+  la suya y sin el costo.
+- La escritura del deshacer es el POST de
+  `app/api/productos/precios/deshacer/route.js` —solo con origen MCP y una
+  operación `deshacer:…`—, un producto por vez: bloquea la ficha, recalcula el
+  plan en su transacción, lo compara con la huella de la vista previa y
+  escribe cada fila directo. Hasta la auditoría escribía el editor de
+  producto, cuya propagación del costo (`propagarCostoALocales`) reescribía
+  todas las ubicaciones: un local que después se había puesto su propio
+  precio lo perdía, aunque la vista previa —que solo miraba la ficha y el
+  depósito— dijera que lo conservaba.
 
 Límites [código]: `precio_venta_suelto` no tiene historia; los escritores que
 no declaran (compras, recepciones, scripts) dejan `usuarioId` nulo y el origen

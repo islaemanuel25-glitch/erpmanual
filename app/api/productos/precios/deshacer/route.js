@@ -9,23 +9,23 @@
 // el costo y el precio actuales, a los que vuelven, y los que no se deshacen
 // porque alguien los tocó después (`planDelDeshacer`).
 //
-// La escritura de los VALORES no está acá. La hace `deshacer_cambio_precio`
-// del MCP por la ruta de editar producto, producto por producto, como la
-// pantalla: con el margen, el redondeo a 100, la regla de la ubicación y la
-// propiedad del costo de esa ruta. Por eso esta ruta pide el permiso de editar
-// productos: es el que va a exigir esa escritura.
+// ── EL POST: ESCRIBIR LO QUE VUELVE, UN PRODUCTO POR VEZ ──────────────────
 //
-// ── EL POST: VOLVER A HEREDAR DE LA FICHA ─────────────────────────────────
+// Hasta la auditoría sobre 10530898 los valores los escribía el editor de
+// producto y este POST solo volvía a NULL lo que heredaba. El editor, usado
+// por la dueña de la ficha, reenvía el costo y `propagarCostoALocales`
+// reescribe TODAS las ubicaciones: un local que después del cambio se había
+// puesto su propio precio lo perdía, y uno creado después que heredaba quedaba
+// con valores fijos. Ahora el POST escribe cada fila —la ficha y cada
+// ubicación— con el valor que guardó la historia, NULL incluido, y nada más
+// (la regla, en `restauracionDeVersiones`).
 //
-// Lo único que el editor no puede volver es el NULL de una ubicación que
-// heredaba de la ficha (para el editor NULL es "no cambiar"). El POST lo hace,
-// DESPUÉS del editor y para un producto: recalcula acá, con la historia, qué
-// campos heredaban antes de la operación y siguen sin cambio posterior
-// (`herenciaParaRestaurar`) y los vuelve a NULL. No recibe valores: solo la
-// operación y el producto. Y solo lo acepta dentro del deshacer del chat —el
-// pedido trae el origen MCP y una operación `deshacer:…` en su contexto, como
-// el editor (`contextoDelEditor`)—: la pantalla no tiene un "volver a heredar"
-// y no se le abre uno por acá.
+// No recibe valores: la operación, el producto y la huella de lo que se vio en
+// la vista previa (`esperado`). En su transacción bloquea la ficha, recalcula
+// el plan de ese producto y, si no es el que se vio, no escribe (409). Y solo
+// lo acepta dentro del deshacer del chat —el pedido trae el origen MCP y una
+// operación `deshacer:…` en su contexto—: la pantalla no tiene un deshacer y
+// no se le abre uno por acá.
 
 import { NextResponse } from "next/server";
 
@@ -37,10 +37,12 @@ import { getDepositoIdDeGrupo } from "@/lib/visibilidad";
 import { getStore } from "@/lib/auditoria/contexto";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { ORIGEN_PRECIO, declararContextoDePrecio, esOperacionDeshacer } from "@/lib/precios/contextoDePrecio";
-import { FORMA_OPERACION_PEDIDA, herenciaParaRestaurar, planDelDeshacer } from "@/lib/precios/historialDePrecios";
+import { FORMA_OPERACION_PEDIDA, huellaDeUnItem, planDelDeshacer } from "@/lib/precios/historialDePrecios";
 
 export const ERROR_HERENCIA_SOLO_DESDE_EL_DESHACER =
-  "Volver a heredar de la ficha solo lo hace el deshacer de un cambio de precio (deshacer_cambio_precio).";
+  "Volver atrás un cambio de precio por acá solo lo hace el deshacer del chat (deshacer_cambio_precio).";
+
+export const ERROR_PLAN_CAMBIO = "El producto cambió desde la previsualización: no se deshizo. Previsualizá de nuevo.";
 
 export const ERROR_OPERACION_INVALIDA =
   "Falta el cambio a deshacer: la operación que muestra el historial de precios (por ejemplo masivo:12 o editor:…).";
@@ -107,24 +109,50 @@ export async function POST(req) {
     }
     const depositoLocalId = await getDepositoIdDeGrupo(scope.grupoId);
 
-    // Leer y escribir en la misma transacción: lo que se vuelve a NULL es lo
-    // que la historia dice en ese momento.
-    const restauradas = await prisma.$transaction(
+    const esperado = body?.esperado === undefined ? undefined : JSON.stringify(body.esperado);
+
+    // Leer y escribir en la misma transacción, con la ficha bloqueada: lo que
+    // se escribe es lo que la historia dice en ese momento.
+    const r = await prisma.$transaction(
       async (tx) => {
-        const aRestaurar = await herenciaParaRestaurar(tx, { operacion, excluir: deshacer, productoBaseId, grupoId: scope.grupoId, localId, depositoLocalId });
-        if (aRestaurar === null) return null;
-        if (!aRestaurar.length) return [];
+        await tx.$queryRaw`SELECT id FROM "ProductoBase" WHERE id = ${productoBaseId} FOR UPDATE`;
+        const plan = await planDelDeshacer(tx, { operacion, grupoId: scope.grupoId, localId, depositoLocalId, productoBaseIds: [productoBaseId] });
+        if (!plan.encontrada) return { status: 404, error: ERROR_OPERACION_NO_ENCONTRADA };
+        const item = plan.items.find((i) => i.productoId === productoBaseId);
+        if (!item) {
+          const s = plan.salteados.find((x) => x.productoId === productoBaseId);
+          return { status: 409, error: s?.texto ?? ERROR_PLAN_CAMBIO };
+        }
+        if (esperado !== undefined && JSON.stringify(huellaDeUnItem(item)) !== esperado) return { status: 409, error: ERROR_PLAN_CAMBIO };
+
         await declararOrigenDeCosto(tx, { origen: ORIGEN_COSTO.DESHACER_CAMBIO_PRECIO });
         await declararContextoDePrecio(tx, { origen: ORIGEN_PRECIO.DESHACER, operacion: deshacer, usuarioId: session.id });
-        for (const r of aRestaurar) await tx.productoLocal.update({ where: { id: r.productoLocalId }, data: r.data });
-        return aRestaurar.map((r) => ({ localId: r.localId, vuelvenAHeredar: Object.keys(r.data) }));
+        if (Object.keys(item.base.data).length) await tx.productoBase.update({ where: { id: productoBaseId }, data: item.base.data });
+        for (const u of item.ubicaciones) {
+          if (Object.keys(u.data).length) await tx.productoLocal.update({ where: { id: u.productoLocalId }, data: u.data });
+        }
+        return {
+          status: 200,
+          item,
+          restauradas: item.ubicaciones
+            .filter((u) => u.vuelveAHeredar.length)
+            .map((u) => ({ localId: u.localId, vuelvenAHeredar: u.vuelveAHeredar })),
+        };
       },
       { timeout: 30000 }
     );
-    if (restauradas === null) return NextResponse.json({ ok: false, error: "El producto no existe en tu empresa." }, { status: 404 });
-    return NextResponse.json({ ok: true, restauradas });
+    if (r.status !== 200) return NextResponse.json({ ok: false, error: r.error }, { status: r.status });
+    return NextResponse.json({
+      ok: true,
+      productoId: productoBaseId,
+      antes: r.item.actual,
+      ahora: r.item.vuelveA,
+      ubicaciones: r.item.ubicaciones.map((u) => ({ localId: u.localId, local: u.local, antes: u.ahora, ahora: u.vuelveA })),
+      conservan: r.item.conservan,
+      restauradas: r.restauradas,
+    });
   } catch (e) {
     console.error("[productos/precios/deshacer POST]", e);
-    return NextResponse.json({ ok: false, error: `No se pudo volver a heredar de la ficha: ${e.message}` }, { status: 500 });
+    return NextResponse.json({ ok: false, error: `No se pudo deshacer el cambio de precio: ${e.message}` }, { status: 500 });
   }
 }

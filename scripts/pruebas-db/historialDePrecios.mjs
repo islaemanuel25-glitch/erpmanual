@@ -52,7 +52,7 @@ const { leerUsuario } = await import("../../lib/mcp/oauthServidor.js");
 const { cookiesDelUsuario } = await import("../../lib/mcp/rutaDelErp.js");
 const { MOTIVO_CONFIRMACION } = await import("../../lib/mcp/confirmaciones.js");
 const { fichaConCosto, fichaConMargen, fichaDelFormulario, pedidoDeGuardado } = await import("../../lib/productos/formularioDeProducto.js");
-const { MOTIVO_SALTEO, TEXTO_SALTEO } = await import("../../lib/precios/historialDePrecios.js");
+const { MOTIVO_SALTEO, TEXTO_SALTEO, TEXTO_CONSERVA_CAMPO = {} } =await import("../../lib/precios/historialDePrecios.js");
 const { operacionDeshacer } = await import("../../lib/precios/contextoDePrecio.js");
 
 const R = {
@@ -327,18 +327,20 @@ try {
     const opDeshacer = a.datos.operacion;
     ok("el deshacer tiene su propia operación", /^deshacer:[0-9a-f-]{36}$/.test(opDeshacer ?? ""), json(opDeshacer));
     const v = await ventaDe(P1, { operacion: opDeshacer });
-    // Las ubicaciones las propaga el editor en el orden de sus filas: se
-    // compara sin orden, la ficha primero.
+    // Desde la auditoría sobre 10530898 el deshacer escribe cada fila directo,
+    // sin el editor: una versión por fila, todas DESHACER (antes eran las
+    // ubicaciones RECALCULO_MARGEN, por la propagación del editor, que es
+    // justo lo que pisaba los precios propios). El depósito vuelve a heredar
+    // el margen en la misma escritura.
     const enOrden = (filas) => filas.map((f) => JSON.stringify(f)).sort();
     igual(
-      "y su historia: la ficha DESHACER, las ubicaciones RECALCULO_MARGEN, y el depósito vuelve a heredar el margen (DESHACER)",
+      "y su historia: una versión DESHACER por fila —la ficha y cada ubicación—, y el depósito vuelve a heredar el margen",
       enOrden(v.map((x) => [x.productoLocalId === null ? "general" : x.localId, n2(x.precioAntes), n2(x.precioDespues), n2(x.margenAntes), n2(x.margenDespues), x.origen, x.usuarioId])),
       enOrden([
         ["general", 1700, 1300, 30, 30, "DESHACER", uAdmin.id],
-        [dep.id, 1700, 1300, 30, 30, "RECALCULO_MARGEN", uAdmin.id],
-        [dep.id, 1300, 1300, 30, null, "DESHACER", uAdmin.id],
-        [localA.id, 1700, 1300, null, null, "RECALCULO_MARGEN", uAdmin.id],
-        [localB.id, 1900, 1500, 50, 50, "RECALCULO_MARGEN", uAdmin.id],
+        [dep.id, 1700, 1300, 30, null, "DESHACER", uAdmin.id],
+        [localA.id, 1700, 1300, null, null, "DESHACER", uAdmin.id],
+        [localB.id, 1900, 1500, 50, 50, "DESHACER", uAdmin.id],
       ])
     );
     igual("el margen de cada ubicación queda como antes del cambio: depósito y A heredan, B el suyo", await margenes(P1), { dep: null, A: null, B: 50 });
@@ -533,6 +535,60 @@ try {
     // Con margen propio, un cambio de la ficha NO le llega: sigue con el suyo.
     await fichaConMargenDesdeElDeposito(P6, 50);
     igual("con su margen propio, el margen de la ficha no le cambia el precio (1000 × 1,55 → 1600)", await precioEnA(P6), 1600);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("10 · el depósito deshace sin pisar el precio propio que un local se puso después");
+  // ═════════════════════════════════════════════════════════════════════════
+  // EL HALLAZGO GRAVE DE LA AUDITORÍA SOBRE 10530898. El plan solo miraba la
+  // ficha y la ubicación del depósito, y el deshacer escribía por el editor,
+  // que propaga el costo y reescribe el precio de TODAS las ubicaciones: el
+  // precio que el local A se había puesto después se perdía —aunque la vista
+  // previa dijera otra cosa— y un local creado después, que heredaba, quedaba
+  // con valores fijos.
+  {
+    const P7 = await producto("Harina");
+    // 1. El depósito cambia el costo desde la pantalla: la ficha y cada
+    //    ubicación se mueven (1234 → 1700; el B con su margen, 1900).
+    const leido = await comoPantalla(uAdmin, R.obtener, "GET", "/api/productos/obtener", { parametros: { id: P7.id }, contexto: enDep });
+    const g = await comoPantalla(uAdmin, R.editar, "PUT", `/api/productos/editar/${P7.id}`, { params: { id: String(P7.id) }, cuerpo: pedidoDeGuardado(fichaConCosto(fichaDelFormulario(leido.item), 1234), { puedeEditarCosto: true }), contexto: enDep });
+    requerir("el depósito cambia el costo", g.ok === true, json(g));
+    const opDep = (await ventaDe(P7, { productoLocalId: null })).at(-1).operacion;
+    igual("todo a 1700, el B a 1900", await precios(P7), { base: [1234, 1700, 30], dep: [1234, 1700], A: [1234, 1700], B: [1234, 1900] });
+    // 2. Después, el local A se pone su propio precio.
+    const propio = await herramienta("cambiar_precio_venta", uA, { productoId: P7.id, precioVenta: 2100 });
+    requerir("el local A se pone su precio", !propio.error, propio.texto);
+    const filaA = await filaDeA(P7);
+    igual("el local A queda con 2100 propio", filaA.venta, 2100);
+    // 3. Y se abre un local C, que hereda todo de la ficha.
+    const localC = await c.local.create({ data: { nombre: `${marca}-localC`, tipo: "local" } });
+    await c.grupoLocal.create({ data: { grupoId: grupo.id, localId: localC.id } });
+    await c.configuracionLocal.create({ data: { localId: localC.id, exigirOperador: false } });
+    const plC = await c.productoLocal.create({ data: { localId: localC.id, baseId: P7.id, activo: true, precio_costo: null, precio_venta: null, margen: null } });
+    const filaC = async () => {
+      const f = await c.productoLocal.findUnique({ where: { id: plC.id }, select: { precio_costo: true, precio_venta: true, margen: true } });
+      return { costo: n2(f.precio_costo), venta: n2(f.precio_venta), margen: n2(f.margen) };
+    };
+
+    // 4. El depósito deshace su cambio.
+    const p = await herramienta("deshacer_cambio_precio", uAdmin, { operacion: opDep, localId: dep.id });
+    requerir("previsualiza", !p.error && p.datos?.confirmacionId, p.texto);
+    const item = p.datos.seDeshace[0];
+    // El costo y el precio son series distintas: el local A conserva el
+    // precio que se puso después, y su costo —que nadie tocó— vuelve.
+    igual(
+      "la vista previa dice la verdad local por local: el depósito y el B vuelven entero; el A solo el costo",
+      item.ubicaciones.map((u) => [u.localId, u.ahora?.costo, u.vuelveA?.costo, u.ahora?.venta, u.vuelveA?.venta]).sort((x, y) => x[0] - y[0]),
+      [[dep.id, 1234, 1000, 1700, 1300], [localA.id, 1234, 1000, 2100, 2100], [localB.id, 1234, 1000, 1900, 1500]].sort((x, y) => x[0] - y[0])
+    );
+    igual("y el local A conserva su precio, con el texto", (item.conservan ?? []).map((u) => [u.localId, u.texto]), [[localA.id, TEXTO_CONSERVA_CAMPO.venta]]);
+    ok("el local C, que la operación no tocó, ni aparece", ![...item.ubicaciones, ...(item.conservan ?? [])].some((u) => u.localId === localC.id), json(item));
+    const a = await herramienta("deshacer_cambio_precio", uAdmin, { operacion: opDep, localId: dep.id, confirmacionId: p.datos.confirmacionId });
+    requerir("aplica", !a.error && a.datos?.aplicado === true && a.datos.ok === true, a.texto);
+    igual("el local A SIGUE con su precio propio de 2100 (y su margen); su costo vuelve a 1000", await filaDeA(P7), { ...filaA, costo: 1000 });
+    igual("el local C sigue heredando: todo NULL", await filaC(), { costo: null, venta: null, margen: null });
+    const fin = await precios(P7);
+    igual("la ficha, el depósito y el B vuelven a como estaban", [fin.base, fin.dep, fin.B], [[1000, 1300, 30], [1000, 1300], [1000, 1500]]);
   }
 } finally {
   await c.local.updateMany({ where: { nombre: { startsWith: "ci-hist-precios-" }, activo: true }, data: { activo: false } }).catch(() => {});
