@@ -563,8 +563,13 @@ jobs:
       AUTH_SECRET: secreto-de-ci-sin-valor-fuera-del-runner
 
     steps:
+      # Historia completa: pedidosEnviarCancelar lee con `git show` la ruta de
+      # antes del bloqueo (e4505d0) para armar el borrador viejo que prueba, y
+      # en un clon superficial ese commit no está.
       - name: Traer el código de ESTA rama
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Node 20 (el mismo del Dockerfile)
         uses: actions/setup-node@v4
