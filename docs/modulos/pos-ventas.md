@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-06 02:53
+**Última actualización:** 2026-12-07 18:52
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-07: feat: MCP con previsualizar_* de solo lectura, enlaces con la raíz pública y origen guardado en la caja
 - 2026-12-06: feat: anular un pago a proveedor, un gasto o un pago de gasto
 - 2026-12-06: fix: anular no se frena por puntos ya gastados, y la corrección ajusta contra lo vigente
 - 2026-12-05: fix: anular una venta revierte los puntos y avisa si Tesorería ya verificó la caja

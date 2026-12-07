@@ -1,8 +1,16 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-07 16:58
+**Fecha:** 2026-12-07 18:52
 
 ## Módulos modificados recientemente
+
+### pos-ventas
+- feat: MCP con previsualizar_* de solo lectura, enlaces con la raíz pública y origen guardado en la caja
+- Archivos: 9 modificados (9 total)
+
+### transferencias
+- feat: MCP con previsualizar_* de solo lectura, enlaces con la raíz pública y origen guardado en la caja, fix: el local de un no administrador sale de la sesión, nunca de la cookie, feat: anular una recepción de mercadería ya confirmada (servidor y MCP)
+- Archivos: 4 modificados (4 total)
 
 ### auditoria
 - fix(auditoria): la Bitácora anota lo que quedó en la base, con su comprobante y sin vacíos falsos, feat: anular una recepción de mercadería ya confirmada (servidor y MCP)
@@ -11,10 +19,6 @@
 ### productos
 - fix: deshacer un cambio de precio no pisa los precios propios de los locales
 - Archivos: 1 modificados (1 total)
-
-### transferencias
-- fix: el local de un no administrador sale de la sesión, nunca de la cookie, feat: anular una recepción de mercadería ya confirmada (servidor y MCP), feat: un solo final para el remito que no llegó (cancelar y recibir todo en 0)
-- Archivos: 4 modificados (4 total)
 
 
 
