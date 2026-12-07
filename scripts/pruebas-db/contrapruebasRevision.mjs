@@ -14,7 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 import { aplicarMigraciones } from "./lib/libroEnElTiempo.mjs";
@@ -1845,6 +1845,35 @@ const conCandado = (clave, fn) => {
   return r;
 };
 
+// ── LA SALIDA DE LA SUITE VA A UN ARCHIVO, NO A UNA TUBERÍA (2026-12-07) ─────
+//
+// Las suites terminan con `process.exit(1)` cuando algo queda rojo, y acá lo
+// rojo es justamente lo que se busca. Con la salida en una tubería, Node la
+// escribe en diferido y `process.exit` corta lo pendiente: se perdía el final
+// —el "Afirmaciones que pasaron" y la lista `✗ [`—, y el caso salía "la suite
+// no llegó a correr" o "NO se pusieron rojas" sobre una suite que había hecho
+// exactamente lo esperado. Más casos a la vez = tubería más lenta = más cortes:
+// por eso parecía que los casos se pisaban. Medido con un hijo que imprime
+// 200.000 renglones y sale con `process.exit(1)`: 0 de 8 conservaron el último
+// renglón por tubería. A un archivo, Node escribe en forma sincrónica y no se
+// pierde nada.
+function correrSuiteAArchivo(raiz, suite, env) {
+  const destino = path.join(raiz, ".salida-de-la-suite.log");
+  const fd = fs.openSync(destino, "w");
+  return new Promise((resolve) => {
+    const hijo = spawn("node", ["--import", "./scripts/alias-loader.mjs", suite], { cwd: raiz, env, stdio: ["ignore", fd, fd] });
+    let leida = false;
+    const leer = (extra = "") => {
+      if (leida) return;
+      leida = true;
+      fs.closeSync(fd);
+      resolve(`${fs.readFileSync(destino, "utf8")}${extra}`);
+    };
+    hijo.on("error", (e) => leer(`\n(no se pudo lanzar la suite: ${e.message})`));
+    hijo.on("close", () => leer());
+  });
+}
+
 async function correrCaso(c) {
   const lineas = [];
   const log = (t) => lineas.push(t);
@@ -1867,18 +1896,7 @@ async function correrCaso(c) {
     }
 
     const suite = c.suite || "scripts/pruebas-db/recepcionTransferencias.mjs";
-    let salida = "";
-    try {
-      const r = await execFileAsync("node", ["--import", "./scripts/alias-loader.mjs", suite], {
-        cwd: raiz,
-        encoding: "utf8",
-        maxBuffer: 64 * 1024 * 1024,
-        env: { ...entornoHijo(), DATABASE_URL: base.url },
-      });
-      salida = `${r.stdout}${r.stderr}`;
-    } catch (e) {
-      salida = `${e.stdout || ""}${e.stderr || ""}`;
-    }
+    const salida = await correrSuiteAArchivo(raiz, suite, { ...entornoHijo(), DATABASE_URL: base.url });
 
     // Que la suite haya CORRIDO: si abortó al montar, el rojo no prueba nada.
     const corrio = /Afirmaciones que pasaron: (\d+)/.exec(salida);
@@ -1887,7 +1905,10 @@ async function correrCaso(c) {
     // transferencias, y un piso de 100 la daría siempre por no corrida.
     if (pasadas < (c.minimo ?? 100)) {
       log(`✗ ${c.n}  la suite no llegó a correr (${pasadas} afirmaciones): el rojo no vale`);
-      log(sinSecreto(salida).split("\n").slice(0, 12).map((l) => `     | ${l}`).join("\n"));
+      // El principio dice si montó; el final, dónde se cayó. Con solo el
+      // principio, una suite que se cortó a mitad se veía igual que una sana.
+      const renglones = sinSecreto(salida).split("\n");
+      log([...renglones.slice(0, 6), ...(renglones.length > 18 ? ["…"] : []), ...renglones.slice(Math.max(6, renglones.length - 12))].map((l) => `     | ${l}`).join("\n"));
       return { ok: false, lineas };
     }
 
