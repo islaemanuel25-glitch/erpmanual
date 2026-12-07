@@ -171,6 +171,20 @@ test("confirmar es el POST a la MISMA ruta, con el motivo", async () => {
   assert.deepEqual(JSON.parse(llamadas[0].opciones.body), { motivo: "se cargó dos veces" });
 });
 
+test("la hoja devuelve la huella de la vista previa: el servidor la compara con el pedido bloqueado", async () => {
+  const llamadas = [];
+  const f = async (url, opciones) => {
+    llamadas.push(JSON.parse(opciones.body));
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const huella = { pedido: [245, "RECIBIDO", null], stock: [[9, 12, 2]] };
+  await confirmarAnulacion("/api/compras-proveedor/recepcion/anular/245", "duplicada", f, { huella });
+  assert.deepEqual(llamadas[0], { motivo: "duplicada", huella });
+  // Y el componente la toma de la vista previa, no de otro lado.
+  const fuente = fs.readFileSync(new URL("../finanzas/pagos/HojaDeAnular.jsx", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  assert.match(fuente, /confirmarAnulacion\(url, motivo, fetch, \{ huella: previa\?\.huella \}\)/);
+});
+
 test("con pagos no se ofrece el botón: se muestra el motivo del servidor", () => {
   const p = conPagos();
   const s = hoja({ previa: p, motivo: "x" });

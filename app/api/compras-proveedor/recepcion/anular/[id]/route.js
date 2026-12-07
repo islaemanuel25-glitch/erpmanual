@@ -37,6 +37,7 @@ import {
 import {
   ErrorAnularRecepcion,
   anularRecepcion,
+  huellaComoViaja,
   planDeAnulacionDeRecepcion,
   renglonesDeLaAnulacion,
 } from "@/lib/compras-proveedor/anularRecepcionServer";
@@ -72,6 +73,9 @@ export async function GET(req, { params }) {
       ...(plan.bloqueo ? { codigo: plan.bloqueo.codigo, motivoBloqueo: plan.bloqueo.texto } : {}),
       ...plan,
       renglones: renglonesDeLaAnulacion(plan),
+      // Lo que se mostró, en la forma que el POST compara: la hoja y el MCP
+      // la mandan de vuelta al confirmar (`huellaAprobada`).
+      huella: huellaComoViaja(plan),
       // Lo que dibuja la hoja de la pantalla, ya redactado: la pantalla no
       // calcula nada (`HojaDeAnular`).
       ...vistaDeLaAnulacionParaLaPantalla(plan),
@@ -92,7 +96,15 @@ export async function POST(req, { params }) {
     if (!motivo) return NextResponse.json({ ok: false, error: ERROR_FALTA_MOTIVO_RECEPCION }, { status: 400 });
 
     const plan = await prisma.$transaction(
-      (tx) => anularRecepcion(tx, { pedidoId: c.pedidoId, grupoId: c.grupoId, localId: c.localId, usuarioId: c.session.id, motivo }),
+      (tx) =>
+        anularRecepcion(tx, {
+          pedidoId: c.pedidoId,
+          grupoId: c.grupoId,
+          localId: c.localId,
+          usuarioId: c.session.id,
+          motivo,
+          huellaAprobada: body?.huella,
+        }),
       { timeout: 60000 }
     );
     return NextResponse.json({

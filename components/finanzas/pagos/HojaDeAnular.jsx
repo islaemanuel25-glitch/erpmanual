@@ -81,11 +81,17 @@ export function leerVistaPrevia(url, f = fetch) {
   return pedir(url, {}, f, "No se pudo saber qué pasaría al anular.");
 }
 
-/** Anular: POST a la MISMA ruta, con el motivo tal cual se escribió. */
-export function confirmarAnulacion(url, motivo, f = fetch) {
+/**
+ * Anular: POST a la MISMA ruta, con el motivo tal cual se escribió. Si la vista
+ * previa trajo `huella` —lo que se mostró, en la forma que el servidor compara
+ * (anular una recepción, 2026-12-07)—, va de vuelta: si algo cambió entre la
+ * vista previa y el botón, el servidor no anula y pide mirarla de nuevo.
+ */
+export function confirmarAnulacion(url, motivo, f = fetch, { huella } = {}) {
+  const cuerpo = huella === undefined || huella === null ? { motivo } : { motivo, huella };
   return pedir(
     url,
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ motivo }) },
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) },
     f,
     "No se pudo anular."
   );
@@ -231,7 +237,7 @@ export default function HojaDeAnular({ titulo, resumen, url, onCerrar, onAnulado
     setEnviando(true);
     setError("");
     try {
-      const j = await confirmarAnulacion(url, motivo);
+      const j = await confirmarAnulacion(url, motivo, fetch, { huella: previa?.huella });
       onAnulado?.(j);
     } catch (e) {
       setError(e.message);

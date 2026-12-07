@@ -25,6 +25,8 @@
 //   E · un renglón dividido de la factura → la división se deshace.
 //   F · revertir_prueba_erp revierte una recepción confirmada en una prueba.
 //   G · el estado cambió, la confirmación venció → no aplica.
+//   G2 · el plan cambió entre la vista previa y el POST → la ruta, con el
+//       pedido bloqueado, compara la huella aprobada y no anula.
 //   H · un local no anula la recepción de otra ubicación.
 //
 // La siembra va directo, como en `mcpDeshacer.mjs`; cada OPERACIÓN va por su
@@ -54,7 +56,7 @@ const { PERMISO_REGISTRAR_PAGOS, ERROR_CUENTA_ANULADA } = await import("../../li
 const { registrarPagoProveedor } = await import("../../lib/finanzas/pagosProveedoresServer.js");
 const { MOTIVO_NO_ANULAR_RECEPCION, TEXTO_NO_ANULAR_RECEPCION, ESTADO_PEDIDO_RECEPCION_ANULADA } = await import("../../lib/compras-proveedor/anularRecepcion.js");
 const { MOTIVO_SALTEO } = await import("../../lib/precios/historialDePrecios.js");
-const { ERROR_RECEPCION_DE_OTRA_UBICACION } = await import("../../lib/compras-proveedor/anularRecepcionServer.js");
+const { ERROR_RECEPCION_DE_OTRA_UBICACION, CODIGO_PLAN_CAMBIO, ERROR_PLAN_CAMBIO } = await import("../../lib/compras-proveedor/anularRecepcionServer.js");
 const { ORIGEN_STOCK } = await import("../../lib/stock/libro/origenesDeStock.js");
 const R = {
   recibir: await import("../../app/api/compras-proveedor/recibir/[id]/route.js"),
@@ -605,6 +607,43 @@ try {
   }
 
   // ═════════════════════════════════════════════════════════════════════════
+  seccion("G2 · El plan cambió entre la vista previa y el botón: la ruta no anula");
+  // ═════════════════════════════════════════════════════════════════════════
+  //
+  // Antes (c2590ed3) la ruta volvía a armar el plan con el pedido bloqueado y
+  // lo aplicaba sin compararlo con el aprobado: la hoja de la pantalla no
+  // comparaba nada, y el MCP comparaba ANTES del bloqueo. Acá el stock cambia
+  // después de la vista previa y el POST lleva la huella de esa vista previa.
+  {
+    const avena = await producto("AVENA");
+    const PG2 = await pedido([{ p: avena, cantidad: 2, costo: 1050 }]);
+    await confirmar(PG2);
+    const url = `/api/compras-proveedor/recepcion/anular/${PG2.id}`;
+    const fetchDep = async (ruta, opciones = {}) => {
+      const r = await comoPantalla(uDep, R.anularRecepcion, opciones.method ?? "GET", ruta, {
+        params: { id: String(PG2.id) }, contexto: enDep, cuerpo: opciones.body ? JSON.parse(opciones.body) : undefined,
+      });
+      return { ok: r.status >= 200 && r.status < 300, json: async () => r };
+    };
+    const previa = await leerVistaPrevia(url, fetchDep);
+    requerir("la vista previa trae la huella que se compara", previa.anulable === true && previa.huella && Array.isArray(previa.huella.stock), json(previa.huella));
+    const vc = await herramienta("contar_stock", uDep, { localId: dep.id, renglones: [{ texto: avena.codigo, cantidad: 30 }] });
+    const cc = await herramienta("contar_stock", uDep, { localId: dep.id, renglones: [{ texto: avena.codigo, cantidad: 30 }], confirmacionId: vc.datos?.confirmacionId });
+    requerir("en el medio se cuenta el stock", !cc.error, cc.texto);
+    const durante = [await foto(PG2), await estadoDe(PG2)];
+    const directo = await comoPantalla(uDep, R.anularRecepcion, "POST", url, { params: { id: String(PG2.id) }, contexto: enDep, cuerpo: { motivo: "duplicada", huella: previa.huella } });
+    igual("la ruta rechaza con 409 y el código del plan cambiado", [directo.status, directo.codigo], [409, CODIGO_PLAN_CAMBIO]);
+    ok("y lo dice con palabras", directo.error === ERROR_PLAN_CAMBIO, json(directo));
+    let rechazo = null;
+    try { await confirmarAnulacion(url, "duplicada", fetchDep, { huella: previa.huella }); } catch (e) { rechazo = e.message; }
+    igual("la hoja de la pantalla también: no anula y muestra el motivo", rechazo, ERROR_PLAN_CAMBIO);
+    igual("y nada cambió", [await foto(PG2), await estadoDe(PG2)], durante);
+    const nueva = await leerVistaPrevia(url, fetchDep);
+    const hecho = await confirmarAnulacion(url, "duplicada", fetchDep, { huella: nueva.huella });
+    igual("con la vista previa nueva, anula", [hecho.ok, hecho.pedido?.estado], [true, ESTADO_PEDIDO_RECEPCION_ANULADA]);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
   seccion("H · Un local no anula en otra ubicación");
   // ═════════════════════════════════════════════════════════════════════════
   {
@@ -671,7 +710,7 @@ try {
     ok("la hoja dibuja los puntos y los avisos de la respuesta real", [...previa.puntos, ...previa.avisos.flatMap((a) => [a.titulo, ...a.items])].every((t) => hoja.includes(t)), hoja.slice(0, 600));
     ok("y el botón está apagado sin motivo", /<button[^>]*disabled=""[^>]*>Anular recepción<\/button>/.test(hoja), hoja.slice(-600));
 
-    const hecho = await confirmarAnulacion(url, "se cargó dos veces", fetchDeLaPantalla);
+    const hecho = await confirmarAnulacion(url, "se cargó dos veces", fetchDeLaPantalla, { huella: previa.huella });
     igual("la anulación por la ruta, con el motivo de la pantalla", [hecho.ok, hecho.pedido?.estado], [true, ESTADO_PEDIDO_RECEPCION_ANULADA]);
     igual("el motivo quedó escrito", (await estadoDe(PI)).pedido.motivoAnulacionRecepcion, "se cargó dos veces");
 
