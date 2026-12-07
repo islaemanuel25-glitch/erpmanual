@@ -43,7 +43,8 @@ const jwt = (await import("jsonwebtoken")).default;
 const { crearProductoVendible } = await import("./fixturePos.mjs");
 const { turnoOperativoDeSesion } = await import("./fixtureTurnoOperativo.mjs");
 const { firmarTokenOperador, firmarVoucherOperador, OperadorCookie } = await import("../../lib/operador.js");
-const { hoyArgentinaISO } = await import("../../lib/fechas/rangoArgentina.js");
+const { hoyArgentinaISO, fechaArgentinaISO, inicioDiaArgentina } = await import("../../lib/fechas/rangoArgentina.js");
+const { relojDeHoy, MARGEN_MINIMO_MS } = await import("./lib/relojDeHoy.mjs");
 
 const rutaAbrir = await import("../../app/api/pos-ventas/turnos/abrir/route.js");
 const rutaActual = await import("../../app/api/pos-ventas/turnos/actual/route.js");
@@ -806,7 +807,16 @@ async function correr() {
   // hay dos: la más vieja con el corte ya tomado —el índice no deja dos
   // operativas de la misma cuenta— y la más reciente, operativa. Y una de la
   // cuenta del mostrador, que no es de dueño.
-  const hace = (min) => new Date(Date.now() - min * 60000);
+  // HOY en Argentina, sea la hora que sea: el POS no deja vender en una caja de
+  // otro día, y con `Date.now() - min` entre las 0:00 y la 1:40 estas cajas
+  // caían ayer (rojo del CI sobre cc95219a, a la 1:12). `relojDeHoy` reparte
+  // los minutos entre el comienzo del día y ahora, en el mismo orden.
+  let ahora = Date.now();
+  if (ahora - inicioDiaArgentina(fechaArgentinaISO(new Date(ahora))).getTime() < MARGEN_MINIMO_MS) {
+    await new Promise((r) => setTimeout(r, MARGEN_MINIMO_MS));
+    ahora = Date.now();
+  }
+  const hace = relojDeHoy({ ahora, inicioDeHoy: inicioDiaArgentina(fechaArgentinaISO(new Date(ahora))).getTime(), mayorMinutos: 300 });
   const viejaVieja = await prisma.turno.create({
     data: { localId: f.local.id, vendedorId: f.dueno.id, montoInicial: 0, apertura: hace(300), cierreEnPreparacionEn: hace(200) },
   });
