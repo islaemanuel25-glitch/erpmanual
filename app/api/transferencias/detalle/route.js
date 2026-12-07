@@ -1,7 +1,7 @@
 // app/api/transferencias/detalle/route.js
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getUsuarioSession, getCookieValue } from "@/lib/auth";
+import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { esFiambreFijo } from "@/lib/conversiones/stock";
 import {
@@ -108,19 +108,11 @@ export async function GET(req) {
 
     // ======================================================
     // SCOPE: non-admin debe ser origen o destino
-    // Resolver localId: cookie de contexto > JWT (consistente con listar)
+    // El local es el de la sesión: un no administrador nunca lo toma de la
+    // cookie del contexto, que no está firmada (auditoría sobre 10530898).
     // ======================================================
     if (!session.esAdmin) {
-      let localId = null;
-      const raw = getCookieValue(req, "erpazul_contexto_activo");
-      if (raw) {
-        try {
-          const parsed = JSON.parse(raw);
-          const ctx = Number(parsed.localId);
-          if (ctx > 0) localId = ctx;
-        } catch {}
-      }
-      if (!localId && session.localId) localId = Number(session.localId);
+      const localId = session.localId ? Number(session.localId) : null;
 
       if (!localId || (transferencia.origenId !== localId && transferencia.destinoId !== localId)) {
         // Lectura ajena (no participa) → 404: no revela existencia del recurso.

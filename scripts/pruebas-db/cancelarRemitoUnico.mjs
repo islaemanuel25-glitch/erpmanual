@@ -51,6 +51,7 @@ const R = {
   guardar: await import("../../app/api/transferencias/guardar-recepcion/route.js"),
   revisar: await import("../../app/api/transferencias/revisar-producto/route.js"),
   confirmar: await import("../../app/api/transferencias/confirmar-recepcion/route.js"),
+  detalle: await import("../../app/api/transferencias/detalle/route.js"),
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -80,10 +81,10 @@ const MOTIVO_RENGLON = "Faltante";
 const MOTIVO = motivoDeLaRecepcionEnCero([{ motivoPrincipal: MOTIVO_RENGLON }]);
 
 /** Una ruta como la llama la pantalla, con la Bitácora volcada a mano. */
-async function llamar(handler, metodo, ruta, sesion, { cuerpo, parametros = {} } = {}) {
+async function llamar(handler, metodo, ruta, sesion, { cuerpo, parametros = {}, cookieExtra = "" } = {}) {
   const url = new URL(ruta, ORIGEN_URL);
   for (const [k, v] of Object.entries(parametros)) url.searchParams.set(k, String(v));
-  const headers = { cookie: `erpazul_sesion=${sesion}` };
+  const headers = { cookie: `erpazul_sesion=${sesion}${cookieExtra ? `; ${cookieExtra}` : ""}` };
   if (cuerpo !== undefined) headers["content-type"] = "application/json";
   const req = new NextRequest(url, { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
   let res;
@@ -390,6 +391,43 @@ try {
     const r2 = await confirmar(m);
     igual("confirmar con todo en 0 se niega: 409 VENTA_ANULADA", [r2.status, r2.codigo], [409, "VENTA_ANULADA"]);
     igual("sin cambios: ni stock, ni venta, ni remito, ni Bitácora", await estadoFinal(m, 0, 0), antes2);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("6 · Un no administrador de OTRO local con la cookie del destino: no cancela ni ve");
+  // ═════════════════════════════════════════════════════════════════════════
+  // EL HALLAZGO DE LA AUDITORÍA SOBRE 10530898: `cancelar` tomaba el local de
+  // la cookie `erpazul_contexto_activo` —que no está firmada— también para un
+  // no administrador, y `detalle` igual. Escribiéndola, el encargado de otro
+  // local cancelaba un remito ajeno (y veía su detalle).
+  {
+    const otro = await c.local.create({ data: { nombre: `${marca}-otro-local`, tipo: "local" } });
+    await c.grupoLocal.create({ data: { grupoId: grupo.id, localId: otro.id } });
+    await c.configuracionLocal.create({ data: { localId: otro.id, exigirOperador: false } });
+    const permisos = ["transferencias.ver", "transferencias.recibir", "transferencias.cancelar"];
+    const rolEnc = await c.rol.create({ data: { nombre: `${marca}-rol-encargado`, permisos } });
+    const firmar = async (nombre, localId) => {
+      const u = await c.usuario.create({ data: { nombre: `${marca}-${nombre}`, email: `${marca}-${nombre}@ci.local`, passwordHash: "x", rolId: rolEnc.id, localId, activo: true } });
+      return jwt.sign({ id: u.id, nombre: u.nombre, email: u.email, rolId: rolEnc.id, rolNombre: null, permisos, esDuenoLocal: false, localId, esDeposito: false }, process.env.AUTH_SECRET, { expiresIn: "1h" });
+    };
+    const deOtro = await firmar("encargado-otro", otro.id);
+    const sinLocal = await firmar("sin-local", null);
+    const cookieDelDestino = `erpazul_contexto_activo=${encodeURIComponent(json({ localId: destino.id, esDeposito: false }))}`;
+    const m = await mundo({ tipo: "pedido" });
+    const antes = await estadoFinal(m, 0, 0);
+    for (const [quien, sesionX] of [["el encargado de otro local", deOtro], ["un usuario sin local", sinLocal]]) {
+      const r = await llamar(R.cancelar, "POST", "/api/transferencias/cancelar", sesionX, { cuerpo: { transferenciaId: m.t.id, motivo: MOTIVO }, cookieExtra: cookieDelDestino });
+      ok(`${quien}, con la cookie del destino, no cancela`, r.status >= 400 && r.ok !== true, json(r));
+      const pv = await llamar(R.cancelar, "GET", "/api/transferencias/cancelar", sesionX, { parametros: { id: m.t.id }, cookieExtra: cookieDelDestino });
+      // La vista previa contesta siempre con un código (es lo que dibuja la hoja).
+      igual(`${quien}: la vista previa dice que está fuera de su alcance`, [pv.cancelable, pv.codigo], [false, "FUERA_DE_ALCANCE"]);
+      const d = await llamar(R.detalle, "GET", "/api/transferencias/detalle", sesionX, { parametros: { id: m.t.id }, cookieExtra: cookieDelDestino });
+      ok(`${quien}: ni el detalle del remito`, d.status >= 400 && d.ok !== true, `${d.status} ${d.error ?? ""}`);
+    }
+    igual("el remito sigue como estaba", await estadoFinal(m, 0, 0), antes);
+    // Y el que sí es del destino, con su sesión, sigue cancelando.
+    const r = await cancelarConBoton(m);
+    igual("el encargado del destino sí cancela", [r.status, r.ok], [200, true]);
   }
 } catch (e) {
   fallas.push(`[excepción] ${e.stack || e.message}`);

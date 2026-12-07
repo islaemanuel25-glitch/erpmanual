@@ -36,7 +36,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requirePerm } from "@/lib/authorize";
-import { getCookieValue } from "@/lib/auth";
+import { getContextoActivo } from "@/lib/contexto";
 // Qué renglón vuelve al origen, cuál se crea y cuál se saltea: una sola regla,
 // que también lee la previsualización del MCP.
 import { renglonesDeLaCancelacion, avisosDeLosRenglones } from "@/lib/transferencias/renglonesDeLaCancelacion";
@@ -50,16 +50,15 @@ import { cancelarRemito, SELECT_TRANSFERENCIA_A_CANCELAR, MENSAJE_YA_PROCESADA }
 
 const j = (body, status = 200) => NextResponse.json(body, { status });
 
-/** El local desde el que se opera: contexto activo primero, sesión después. */
+/**
+ * El local desde el que se opera, con la regla de todas las rutas
+ * (`getContextoActivo`): el de la sesión; solo un administrador sin local fijo
+ * lo toma del contexto activo. Antes leía la cookie primero y para cualquiera,
+ * así que un no administrador cancelaba remitos de otro local escribiéndola.
+ */
 function localDeLaSesion(req, session) {
-  const raw = getCookieValue(req, "erpazul_contexto_activo");
-  if (raw) {
-    try {
-      const ctx = Number(JSON.parse(raw).localId);
-      if (ctx > 0) return ctx;
-    } catch {}
-  }
-  return session.localId ? Number(session.localId) : null;
+  const c = getContextoActivo(req, session);
+  return c.localId ? Number(c.localId) : null;
 }
 
 // ── ACÁ HABÍA UN `turnoAbiertoDe`. SE RETIRÓ EL 2026-08-20 ─────────────────
