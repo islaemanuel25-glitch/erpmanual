@@ -544,12 +544,13 @@ test("desactivar al usuario le corta el MCP", async () => {
 
 // ── MCP ────────────────────────────────────────────────────────────────────
 
-test("tools/list con un token de lectura: las quince herramientas, todas marcadas de solo lectura", async () => {
+test("tools/list con un token de lectura: las dieciséis herramientas, todas marcadas de solo lectura", async () => {
   const r = await mcp(cA1.tokens.access_token, "tools/list");
   const nombres = r.cuerpo.result.tools.map((t) => t.name).sort();
+  // listar_productos_proveedor entró el 2026-12-07.
   assert.deepEqual(nombres, [
     "buscar_productos", "consultar_auditoria_caja", "consultar_bitacora", "consultar_caja", "consultar_compras", "consultar_historial_precios", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
-    "consultar_transferencias", "consultar_venta_en_espera", "consultar_ventas", "listar_ubicaciones", "listar_ventas_en_espera", "ver_producto",
+    "consultar_transferencias", "consultar_venta_en_espera", "consultar_ventas", "listar_productos_proveedor", "listar_ubicaciones", "listar_ventas_en_espera", "ver_producto",
   ]);
   for (const t of r.cuerpo.result.tools) assert.equal(t.annotations.readOnlyHint, true, t.name);
 });
@@ -848,8 +849,9 @@ test("tools/list con un token de escritura: las quince de lectura y las veintinu
   // scripts/pruebas-db/anularRecepcion.mjs: cuarenta y nueve.
   // Y desde el 2026-12-07 cada una de dos pasos se publica con su
   // previsualizar_<nombre>, de solo lectura (`lib/mcp/dosPasos.js`): diecinueve
-  // más, sesenta y ocho.
-  assert.equal(tools.length, 49 + 19);
+  // más, sesenta y ocho. Y listar_productos_proveedor (2026-12-07), de lectura:
+  // sesenta y nueve.
+  assert.equal(tools.length, 50 + 19);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
