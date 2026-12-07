@@ -41,7 +41,18 @@ env:
   IMAGEN: ghcr.io/islaemanuel25-glitch/erpmanual
 
 jobs:
+  # ── SIN PRUEBAS EN VERDE NO HAY IMAGEN (2026-12-07) ─────────────────────────
+  #
+  # `verificacion.yml` corre en las ramas de trabajo, no en `main`: un commit
+  # que llegaba a `main` sin haber pasado por ella —un merge directo, una rama
+  # cuya verificación estaba en rojo— se construía y quedaba listo para
+  # desplegar igual. Ahora la misma verificación (candados, base efímera y
+  # `npm run test:db` entero) corre acá primero, y `construir` la necesita.
+  verificacion:
+    uses: ./.github/workflows/verificacion.yml
+
   construir:
+    needs: verificacion
     runs-on: ubuntu-latest
     timeout-minutes: 45
 

@@ -37,12 +37,20 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  # La llama `build-imagen.yml` en `main` antes de construir (2026-12-07): no se
+  # publica una imagen de un commit cuya verificación no pasó.
+  workflow_call:
 
 concurrency:
   # Una corrida por rama: un push encima de otro cancela la anterior, que ya no
   # informa sobre nada que exista.
-  group: verificacion-${{ github.ref }}
-  cancel-in-progress: true
+  #
+  # Llamada desde `build-imagen.yml` (en `main`), `github.workflow` es el de
+  # quien llama: queda en otro grupo y NO se cancela. Cada commit de `main`
+  # tiene que poder publicar su imagen, y una verificación cancelada dejaría
+  # ese commit sin imagen.
+  group: verificacion-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -512,6 +520,79 @@ jobs:
             echo ""
             echo "Sin secretos y sin contacto con producción."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ── TODAS LAS PRUEBAS CONTRA LA BASE, CON `npm run test:db` (2026-12-07) ─────
+  #
+  # Los pasos de arriba y los de abajo corren pruebas de base una por una,
+  # elegidas a mano: cada prueba nueva había que acordarse de agregarla, y doce
+  # no se agregaron (anular recepción, anular gastos y pagos, las anulaciones y
+  # la reversión del MCP, cancelar remito, historial de precios, la Bitácora
+  # completa…). Con el corredor no hay lista: `scripts/test/correrPruebasDeBase.mjs`
+  # enumera `scripts/pruebas-db` con lo trackeado y lo nuevo, arma una
+  # plantilla con las migraciones y el seed sobre una base vacía, y le da a
+  # cada prueba una base propia. Las contrapruebas de base van solas, con sus
+  # casos en bases propias también.
+  #
+  # Job aparte: corre en paralelo con los otros, así la verificación no tarda
+  # la suma. Usa el MISMO servidor efímero que los demás (postgres:16, el
+  # usuario del servicio es superusuario y puede crear bases).
+  pruebas_de_base:
+    runs-on: ubuntu-latest
+    # Local, con cuatro núcleos: unos 16 minutos (13 de ellos las
+    # contrapruebas). El tope deja margen para un runner más lento.
+    timeout-minutes: 75
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: erpazul
+          POSTGRES_PASSWORD: erpazul_ci
+          POSTGRES_DB: erpazul_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U erpazul -d erpazul_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql://erpazul:erpazul_ci@127.0.0.1:5432/erpazul_ci
+      NODE_ENV: test
+      AUTH_SECRET: secreto-de-ci-sin-valor-fuera-del-runner
+
+    steps:
+      - name: Traer el código de ESTA rama
+        uses: actions/checkout@v4
+
+      - name: Node 20 (el mismo del Dockerfile)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      # Algunas pruebas comparan contra pg_dump: el del mismo mayor que el
+      # servidor, igual que en el job de verificar.
+      - name: pg_dump 16 (el mismo mayor que el servidor y que producción)
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/pg16"
+          mkdir -p "$bin"
+          printf '%s\n' '#!/usr/bin/env bash' \
+            'exec docker run --rm -i --network host --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp:/tmp postgres:16 pg_dump "$@"' \
+            > "$bin/pg_dump"
+          chmod +x "$bin/pg_dump"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: prisma generate
+        run: npx prisma generate
+
+      - name: Todas las pruebas contra la base (npm run test:db)
+        run: npm run test:db
 
   # Finanzas tiene su propio job porque la validación que importa acá es que los
   # handlers REALES lleguen a PostgreSQL. No depende de las contrapruebas
