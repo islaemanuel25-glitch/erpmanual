@@ -22,6 +22,12 @@
 //       interna): frena, dice qué se revirtió y qué no; la siguiente reversión
 //       termina sin repetir lo hecho.
 //   D · una prueba ajena no se revierte; sin permiso de administrador tampoco.
+//   E · dos reversiones a la vez: la prueba está bloqueada, la segunda se
+//       rechaza sin hacer nada y la prueba queda TOTAL (2026-12-07).
+//   F · el proceso se corta entre la anulación y su marca: al volver, la
+//       anulación se reconoce hecha por su estado y no se corre de nuevo.
+//   G · una operación de dos partes con la segunda fallada: el reintento
+//       reconoce la primera (anotada apenas se hizo) y sigue desde la otra.
 //
 // La siembra va directo, como en `mcpAnulaciones.mjs`; cada operación va por
 // su herramienta o su ruta. NO se corre contra producción: `clientePrisma.mjs`
@@ -39,7 +45,8 @@ const { getStore, conAuditoriaPropia } = await import("../../lib/auditoria/conte
 const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../lib/mcp/servidorMcp.js");
 const { leerUsuario } = await import("../../lib/mcp/oauthServidor.js");
 const { ORIGEN_MCP } = await import("../../lib/mcp/rutaDelErp.js");
-const { DECISION } = await import("../../lib/mcp/reversionDePrueba.js");
+const { DECISION, ERROR_REVERSION_EN_CURSO, conLaPruebaBloqueada, estadoDeLaPrueba } = await import("../../lib/mcp/reversionDePrueba.js");
+const { MOTIVO_CONFIRMACION } = await import("../../lib/mcp/confirmaciones.js");
 const { firmarTokenOperador, OperadorCookie } = await import("../../lib/operador.js");
 const { itemCrearPayload } = await import("../../lib/pos-ventas/payloadVenta.js");
 const { calcularEsperadoDeTurno } = await import("../../lib/caja/arqueoServer.js");
@@ -352,6 +359,175 @@ try {
     const f = await foto(C);
     igual("todo como antes", [f.saldo, f.enEspera, f.stock], [antesC.saldo, antesC.enEspera, antesC.stock]);
     igual("y la prueba, revertida en total", (await c.pruebaErp.findUnique({ where: { id: PC.id } })).reversion, "TOTAL");
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("E · Dos reversiones a la vez: la segunda no hace nada, la prueba queda TOTAL");
+  // ═════════════════════════════════════════════════════════════════════════
+  //
+  // Antes (c2590ed3) las dos corrían: la segunda revertía todo y marcaba
+  // TOTAL; la primera, que había previsualizado antes, fallaba en una anulación
+  // ya hecha y marcaba PARCIAL encima.
+  const E = await escenario("E");
+  const antesE = await foto(E);
+  const PE = await operarEnPrueba(E, { motivo: "Prueba E", conPrecio: false, conteo: false, gastoEnEfectivo: false });
+  {
+    const v1 = await herramienta("revertir_prueba_erp", E.admin, { sesionPrueba: PE.id });
+    const v2 = await herramienta("revertir_prueba_erp", E.admin, { sesionPrueba: PE.id });
+    requerir("dos previsualizaciones, dos confirmacionId", !!v1.datos?.confirmacionId && !!v2.datos?.confirmacionId, v1.texto + v2.texto);
+    let soltar;
+    const espera = new Promise((r) => { soltar = r; });
+    let llego;
+    const llegada = new Promise((r) => { llego = r; });
+    // La primera se frena justo antes de su primera anulación, ya adentro.
+    const pausar = async (nombre, args, correr) => {
+      if (args.confirmacionId) { llego(); await espera; }
+      return correr();
+    };
+    const primera = herramienta("revertir_prueba_erp", E.admin, { sesionPrueba: PE.id, confirmacionId: v1.datos.confirmacionId }, { envolverInterna: pausar });
+    await llegada;
+    const segunda = await herramienta("revertir_prueba_erp", E.admin, { sesionPrueba: PE.id, confirmacionId: v2.datos.confirmacionId });
+    // Se rechaza por una de dos: la primera ya anotó su paso pendiente (el plan
+    // cambió) o todavía no (la prueba está bloqueada). Ninguna ejecuta nada.
+    ok(
+      "la segunda se rechaza sin ejecutar",
+      segunda.error && (segunda.texto.includes(ERROR_REVERSION_EN_CURSO) || segunda.texto.includes(MOTIVO_CONFIRMACION.CAMBIO)),
+      segunda.texto
+    );
+    igual("y no revirtió ningún registro", await c.pruebaErpRegistro.count({ where: { pruebaId: PE.id, revertidoEn: { not: null } } }), 0);
+    soltar();
+    const h = await primera;
+    ok("la primera termina", !h.error && h.datos?.revertidas?.length === 2, h.texto);
+    const p = await c.pruebaErp.findUnique({ where: { id: PE.id } });
+    igual("la prueba queda revertida en TOTAL, no PARCIAL", [p.estado, p.reversion], ["CERRADA", "TOTAL"]);
+    const f = await foto(E);
+    igual("todo como antes", [f.saldo, f.enEspera], [antesE.saldo, antesE.enEspera]);
+    igual("una sola fila de reversión en la Bitácora", await c.auditoriaBitacora.count({ where: { accion: "prueba_erp.revertir", entidadId: String(PE.id) } }), 1);
+  }
+  // El bloqueo mismo: con la prueba tomada por una reversión en curso, la
+  // confirmación de otra —con el plan intacto— se rechaza al toque.
+  const E2 = await escenario("E2");
+  const PE2 = await operarEnPrueba(E2, { motivo: "Prueba E2", conPrecio: false, conteo: false, gastoEnEfectivo: false });
+  ok("la reversión tiene con qué bloquear la prueba", typeof conLaPruebaBloqueada === "function", typeof conLaPruebaBloqueada);
+  if (typeof conLaPruebaBloqueada === "function") {
+    const v = await herramienta("revertir_prueba_erp", E2.admin, { sesionPrueba: PE2.id });
+    requerir("previsualiza", !!v.datos?.confirmacionId, v.texto);
+    const prueba = await c.pruebaErp.findUnique({ where: { id: PE2.id } });
+    const registros = await c.pruebaErpRegistro.findMany({ where: { pruebaId: PE2.id } });
+    let soltar;
+    const espera = new Promise((r) => { soltar = r; });
+    let llego;
+    const llegada = new Promise((r) => { llego = r; });
+    const tomada = conLaPruebaBloqueada(c, prueba, estadoDeLaPrueba(prueba, registros), async () => { llego(); await espera; return "hecho"; });
+    await llegada;
+    const r = await herramienta("revertir_prueba_erp", E2.admin, { sesionPrueba: PE2.id, confirmacionId: v.datos.confirmacionId });
+    ok("con la prueba bloqueada, la confirmación se rechaza sin esperar", r.error && r.texto.includes(ERROR_REVERSION_EN_CURSO), r.texto);
+    igual("y no revirtió nada", await c.pruebaErpRegistro.count({ where: { pruebaId: PE2.id, revertidoEn: { not: null } } }), 0);
+    soltar();
+    igual("el que la tenía termina", (await tomada).hecho, "hecho");
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("F · Corte entre la anulación y su marca: al volver se reconoce hecha");
+  // ═════════════════════════════════════════════════════════════════════════
+  //
+  // El proceso se cae justo después de que anular_gasto escribió y antes de
+  // que la reversión lo anotara. Antes, al volver, el gasto anulado bloqueaba
+  // el registro para siempre (la anulación "de afuera" y el "ya anulado").
+  const F = await escenario("F");
+  const antesF = await foto(F);
+  const PF = await operarEnPrueba(F, { motivo: "Prueba F", conPrecio: false, conteo: false, gastoEnEfectivo: false });
+  {
+    const v = await herramienta("revertir_prueba_erp", F.admin, { sesionPrueba: PF.id });
+    requerir("previsualiza: dos se revierten", v.datos?.resumen?.seRevierten === 2, v.texto);
+    const cortar = async (nombre, args, correr) => {
+      const r = await correr();
+      if (nombre === "anular_gasto" && args.confirmacionId) throw new Error("corte simulado después de anular");
+      return r;
+    };
+    const h = await herramienta("revertir_prueba_erp", F.admin, { sesionPrueba: PF.id, confirmacionId: v.datos.confirmacionId }, { envolverInterna: cortar });
+    ok("el corte llega como error", h.error, h.texto);
+    const gasto = await c.gasto.findFirst({ where: { localId: F.local.id, concepto: `Gasto ${marca}` } });
+    ok("el gasto quedó anulado (la anulación se escribió)", gasto?.anuladoEn != null, json(gasto));
+    const reg = await c.pruebaErpRegistro.findFirst({ where: { pruebaId: PF.id, herramienta: "registrar_gasto" } });
+    igual("el registro quedó sin marcar, con el paso pendiente", [!!reg.revertidoEn, reg.reversion?.pendiente?.herramienta], [false, "anular_gasto"]);
+    // Del último al primero: el gasto es posterior al carrito, así que el corte
+    // fue antes de llegar al carrito.
+    igual("el carrito todavía no se revirtió", !!(await c.pruebaErpRegistro.findFirst({ where: { pruebaId: PF.id, herramienta: "armar_carrito_pos" } })).revertidoEn, false);
+    igual("la prueba no quedó marcada (la transacción del bloqueo no llegó a marcarla)", (await c.pruebaErp.findUnique({ where: { id: PF.id } })).reversion, null);
+
+    const v2 = await herramienta("revertir_prueba_erp", F.admin, { sesionPrueba: PF.id });
+    requerir("al volver, previsualiza", !v2.error && !!v2.datos?.confirmacionId, v2.texto);
+    const item = v2.datos.items.find((i) => i.herramienta === "registrar_gasto");
+    igual("el gasto se reconoce hecho: se revierte sin correr la anulación de nuevo", [item?.decision, item?.comoSeRevierte?.map((x) => [x.herramienta, x.hecha === true, x.previsualizacion])], [DECISION.REVERTIR, [["anular_gasto", true, null]]]);
+    const corridas = [];
+    const contar = async (nombre, args, correr) => { corridas.push(nombre); return correr(); };
+    const h2 = await herramienta("revertir_prueba_erp", F.admin, { sesionPrueba: PF.id, confirmacionId: v2.datos.confirmacionId }, { envolverInterna: contar });
+    ok("termina", !h2.error && h2.datos?.revertidas?.map((x) => x.herramienta).join() === "registrar_gasto,armar_carrito_pos", h2.texto);
+    igual(
+      "sin volver a correr ni previsualizar la anulación del gasto: solo la del carrito, que faltaba",
+      [corridas.filter((n) => n.includes("anular_gasto")), corridas.includes("descartar_venta_en_espera")],
+      [[], true]
+    );
+    const p = await c.pruebaErp.findUnique({ where: { id: PF.id } });
+    igual("la prueba, revertida en TOTAL", p.reversion, "TOTAL");
+    const f = await foto(F);
+    igual("todo como antes", [f.saldo, f.enEspera], [antesF.saldo, antesF.enEspera]);
+    const r2 = await c.pruebaErpRegistro.findFirst({ where: { pruebaId: PF.id, herramienta: "registrar_gasto" } });
+    ok("y el registro dice que la anulación se detectó al volver", r2.revertidoEn && r2.reversion?.anulaciones?.some((x) => x.herramienta === "anular_gasto" && x.detectadaAlVolver === true), json(r2.reversion));
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("G · Una operación de dos partes: la hecha se reconoce y se sigue");
+  // ═════════════════════════════════════════════════════════════════════════
+  //
+  // registrar_gasto con DOS gastos se revierte con dos anular_gasto. Falla la
+  // segunda. Antes, el reintento volvía a previsualizar las dos, la primera
+  // contestaba "ya anulado" y el registro quedaba bloqueado para siempre.
+  const G = await escenario("G");
+  const antesG = await foto(G);
+  {
+    const ini = await herramienta("iniciar_prueba_erp", G.admin, { motivo: "Prueba G", localId: G.local.id });
+    requerir("abre la prueba", !ini.error, ini.texto);
+    const PG = ini.datos.prueba;
+    const GASTOS = {
+      localId: G.local.id,
+      gastos: [
+        { categoria: "Alquiler", importe: 1100, formaPago: "pendiente", detalle: `Uno ${marca}` },
+        { categoria: "Alquiler", importe: 2200, formaPago: "pendiente", detalle: `Dos ${marca}` },
+      ],
+      sesionPrueba: PG.id,
+    };
+    const pg = await herramienta("registrar_gasto", G.admin, GASTOS);
+    const g = await herramienta("registrar_gasto", G.admin, { ...GASTOS, confirmacionId: pg.datos?.confirmacionId });
+    requerir("registra los dos gastos en una llamada", !g.error, g.texto);
+    const v = await herramienta("revertir_prueba_erp", G.admin, { sesionPrueba: PG.id });
+    const pasos = v.datos?.items?.find((i) => i.herramienta === "registrar_gasto")?.comoSeRevierte ?? [];
+    requerir("se revierte con dos anular_gasto", pasos.length === 2 && pasos.every((x) => x.herramienta === "anular_gasto"), json(pasos));
+    let confirmadas = 0;
+    const fallarLaSegunda = async (nombre, args, correr) => {
+      if (nombre === "anular_gasto" && args.confirmacionId && (confirmadas += 1) === 2) return { status: 500, datos: { ok: false, error: "falla simulada" } };
+      return correr();
+    };
+    const h = await herramienta("revertir_prueba_erp", G.admin, { sesionPrueba: PG.id, confirmacionId: v.datos.confirmacionId }, { envolverInterna: fallarLaSegunda });
+    ok("frena en la segunda parte", h.error && /falla simulada/.test(h.texto), h.texto);
+    const anulados = async () => (await c.gasto.findMany({ where: { localId: G.local.id, anuladoEn: { not: null } }, select: { id: true } })).length;
+    igual("la primera parte quedó hecha", await anulados(), 1);
+    const reg = await c.pruebaErpRegistro.findFirst({ where: { pruebaId: PG.id, herramienta: "registrar_gasto" } });
+    igual("y anotada apenas se hizo", reg.reversion?.anulaciones?.length, 1);
+
+    const previas = [];
+    const verPrevias = async (nombre, args, correr) => { previas.push(nombre); return correr(); };
+    const v2 = await herramienta("revertir_prueba_erp", G.admin, { sesionPrueba: PG.id }, { envolverInterna: verPrevias });
+    requerir("al volver, se puede revertir", !v2.error && !!v2.datos?.confirmacionId, v2.texto);
+    const item = v2.datos.items.find((i) => i.herramienta === "registrar_gasto");
+    igual("la parte hecha se reconoce, la otra se previsualiza", item.comoSeRevierte.map((x) => x.hecha === true), [true, false]);
+    igual("y solo se previsualiza la que falta", previas, ["previsualizar_anular_gasto"]);
+    const h2 = await herramienta("revertir_prueba_erp", G.admin, { sesionPrueba: PG.id, confirmacionId: v2.datos.confirmacionId });
+    ok("termina", !h2.error && h2.datos?.ok === true, h2.texto);
+    igual("los dos gastos anulados", await anulados(), 2);
+    igual("la prueba, revertida en TOTAL", (await c.pruebaErp.findUnique({ where: { id: PG.id } })).reversion, "TOTAL");
+    igual("el saldo, como antes", (await foto(G)).saldo, antesG.saldo);
   }
 
   // ═════════════════════════════════════════════════════════════════════════
