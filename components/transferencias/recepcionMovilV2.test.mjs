@@ -762,8 +762,12 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // Sube a 127 el 2026-12-06: `20261206233000_reversion_prueba_erp`, un enum y
   // cuatro columnas nulas en las dos tablas de la prueba, para marcarla
   // revertida. No toca transferencias.
-  assert.equal(migraciones.length, 127,"aparecio una migracion que nadie declaro aca");
+  // Sube a 128 el 2026-12-07: `20261207120000_anular_recepcion`, seis columnas
+  // nulas para anular una recepción confirmada, en `PedidoProveedor` y en
+  // `CuentaPorPagarProveedor`, con sus CHECK. No toca transferencias.
+  assert.equal(migraciones.length, 128,"aparecio una migracion que nadie declaro aca");
   assert.ok(migraciones.includes("20261206233000_reversion_prueba_erp"));
+  assert.ok(migraciones.includes("20261207120000_anular_recepcion"));
   assert.ok(migraciones.includes("20261206230000_prueba_erp"));
   assert.ok(migraciones.includes("20261205180000_bitacora_operacion"));
   assert.ok(migraciones.includes("20261205004808_venta_en_espera_version"));

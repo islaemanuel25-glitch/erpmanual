@@ -3781,6 +3781,14 @@ model PedidoProveedor {
   totalReal       Decimal?               @db.Decimal(12, 2)
   nroFactura      String?
   fechaFactura    DateTime?
+  /// ANULACIÓN DE LA RECEPCIÓN (2026-12-07): una recepción confirmada no se
+  /// borra, se marca. "Recepción anulada" sale de `recepcionAnuladaEn` y de
+  /// nada más; los tres van juntos (CHECK). Lo que la anulación hace —stock,
+  /// costos, deuda, el pedido a ANULADO y sus facturas a ANULADO— está en
+  /// `lib/compras-proveedor/anularRecepcionServer.js`.
+  recepcionAnuladaEn       DateTime?
+  recepcionAnuladaPorId    Int?
+  motivoAnulacionRecepcion String?
   creadoPorId     Int?
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
@@ -3877,6 +3885,13 @@ model CuentaPorPagarProveedor {
   total                Decimal   @db.Decimal(12, 2)
   vencimientoProveedor DateTime? @db.Date
   fechaPrevistaPago    DateTime? @db.Date
+  /// ANULACIÓN (2026-12-07): la cuenta de una recepción anulada no se borra, se
+  /// marca, como el gasto. El estado sale de `anuladaEn` y de nada más; los tres
+  /// van juntos (CHECK). Anulada no debe nada (`estadoDeCuenta`) y no recibe
+  /// pagos. Solo se anula sin pagos vigentes.
+  anuladaEn            DateTime?
+  anuladaPorId         Int?
+  motivoAnulacion      String?
   creadoPorId          Int
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt

@@ -68,7 +68,7 @@ export async function GET(req) {
           // "Pago parcial": se recibió confirmando deuda y la cuenta todavía
           // tiene saldo (`esPagoParcial`).
           compraConSaldo: { select: { id: true } },
-          cuentaPorPagar: { select: { total: true, pagos: { where: { anuladoEn: null }, select: { monto: true } } } },
+          cuentaPorPagar: { select: { total: true, anuladaEn: true, pagos: { where: { anuladoEn: null }, select: { monto: true } } } },
           // ── LAS LÍNEAS, SOLO PARA SUMAR EL ESTIMADO ──────────────────────
           //
           // El listado de "Recibir mercadería" muestra cuánta plata está por
@@ -179,7 +179,7 @@ export async function GET(req) {
       totalFacturado: totalesPorPedido.get(p.id) ?? null,
       pagoParcial: esPagoParcial({
         compraConSaldo: p.compraConSaldo,
-        cuenta: p.cuentaPorPagar ? estadoDeCuenta({ total: p.cuentaPorPagar.total, pagos: p.cuentaPorPagar.pagos }) : null,
+        cuenta: p.cuentaPorPagar ? estadoDeCuenta({ total: p.cuentaPorPagar.total, pagos: p.cuentaPorPagar.pagos, anuladaEn: p.cuentaPorPagar.anuladaEn }) : null,
       }),
       fechaConfirmado: p.fechaConfirmado,
       fechaEnviado: p.fechaEnviado,

@@ -821,7 +821,7 @@ const DE_ESCRITURA = [
   "procesar_lista_precios",
   "descartar_venta_en_espera", "anular_pedido_proveedor", "cancelar_pedido_deposito", "borrar_recepcion_preparada",
   "anular_venta", "cancelar_transferencia", "deshacer_lista_proveedor", "deshacer_conteo",
-  "anular_gasto", "anular_pago_proveedor",
+  "anular_gasto", "anular_pago_proveedor", "anular_recepcion",
   "deshacer_cambio_precio",
 ];
 
@@ -838,8 +838,9 @@ test("tools/list con un token de escritura: las quince de lectura y las veintinu
   // Y las tres de la sesión de prueba (iniciar, consultar y cerrar_prueba_erp,
   // 2026-12-06), en scripts/pruebas-db/mcpPruebaErp.mjs: cuarenta y siete.
   // Y revertir_prueba_erp (el mismo día), en scripts/pruebas-db/mcpRevertirPrueba.mjs:
-  // cuarenta y ocho.
-  assert.equal(tools.length, 48);
+  // cuarenta y ocho. Y anular_recepcion (2026-12-07), en
+  // scripts/pruebas-db/anularRecepcion.mjs: cuarenta y nueve.
+  assert.equal(tools.length, 49);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -848,7 +849,7 @@ test("tools/list con un token de escritura: las quince de lectura y las veintinu
   assert.equal(tools.find((x) => x.name === "cambiar_costo").annotations.destructiveHint, true);
   assert.equal(tools.find((x) => x.name === "crear_producto").annotations.destructiveHint, false);
   // Las de deshacer se declaran destructivas: el cliente pide confirmación.
-  for (const nombre of ["descartar_venta_en_espera", "anular_pedido_proveedor", "cancelar_pedido_deposito", "borrar_recepcion_preparada", "anular_venta", "cancelar_transferencia", "deshacer_lista_proveedor", "deshacer_conteo", "anular_gasto", "anular_pago_proveedor", "deshacer_cambio_precio"]) {
+  for (const nombre of ["descartar_venta_en_espera", "anular_pedido_proveedor", "cancelar_pedido_deposito", "borrar_recepcion_preparada", "anular_venta", "cancelar_transferencia", "deshacer_lista_proveedor", "deshacer_conteo", "anular_gasto", "anular_pago_proveedor", "deshacer_cambio_precio", "anular_recepcion"]) {
     assert.equal(tools.find((x) => x.name === nombre).annotations.destructiveHint, true, nombre);
   }
 });

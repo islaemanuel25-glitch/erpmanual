@@ -17,7 +17,18 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **127 migraciones**, la última
-`20261206233000_reversion_prueba_erp`. No falta ninguna.
+`20261206233000_reversion_prueba_erp`. Falta una:
+
+- `20261207120000_anular_recepcion` — de esquema y aditiva: tres columnas
+  nulas en `PedidoProveedor` (`recepcionAnuladaEn`, `recepcionAnuladaPorId`,
+  `motivoAnulacionRecepcion`), tres en `CuentaPorPagarProveedor`
+  (`anuladaEn`, `anuladaPorId`, `motivoAnulacion`) y los dos CHECK
+  `*_anulacion_recepcion_completa` / `*_anulacion_completa` que solo miran las
+  columnas nuevas (todo o nada). No toca filas existentes. **Se aplica ANTES de
+  levantar la imagen nueva**: el código nuevo lee esas columnas en la lista de
+  compras y en Finanzas (`SELECT_CUENTA`), y sin ellas esas pantallas fallan
+  con P2022. El tipo de movimiento nuevo del libro de stock,
+  `ANULACION_RECEPCION`, no lleva migración: el origen es texto libre.
 
 ---
 

@@ -71,8 +71,12 @@ async function sembrarPagoPrevio(url) {
        VALUES ($1, $2, $3, 'RECIBIDO', NOW(), NOW()) RETURNING id`,
       grupo.id, deposito.id, proveedor.id
     );
+    // `select` por lo mismo que el turno: `anuladaEn` y sus compañeras
+    // (anular una recepción, 2026-12-07) llegaron después de Gastos y el
+    // RETURNING del cliente de hoy las pediría.
     const cuenta = await p.cuentaPorPagarProveedor.create({
       data: { grupoId: grupo.id, pedidoProveedorId: pedido.id, proveedorId: proveedor.id, localGastoId: local.id, total: 1000, creadoPorId: u.id },
+      select: { id: true },
     });
     // `select` por lo mismo que el turno: `tipoEgreso` llegó después de Gastos
     // y el RETURNING del cliente de hoy la pediría.
