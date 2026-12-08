@@ -248,14 +248,15 @@ try {
   igual(
     // 21: corregir_codigo_proveedor y deshacer_correccion_codigo (2026-12-07).
     // 23: cambiar_presentacion y deshacer_cambio_presentacion (2026-12-08).
-    "son 23, las de la orden, las de los códigos del proveedor y las de la presentación",
+    // 25: unificar_productos y deshacer_unificacion (2026-12-08).
+    "son 25, las de la orden, las de los códigos del proveedor, las de la presentación y las de unificar",
     [...EJECUCIONES].sort(),
     [
       "actualizar_costos_masivo", "actualizar_precios_masivo", "anular_gasto", "anular_pago_proveedor", "anular_pedido_proveedor",
       "anular_recepcion", "anular_venta", "borrar_recepcion_preparada", "cambiar_presentacion", "cancelar_pedido_deposito", "cancelar_transferencia",
       "contar_stock", "corregir_codigo_proveedor", "descartar_venta_en_espera", "deshacer_cambio_precio", "deshacer_cambio_presentacion", "deshacer_conteo",
-      "deshacer_correccion_codigo", "deshacer_lista_proveedor",
-      "procesar_lista_precios", "registrar_gasto", "registrar_pago_proveedor", "revertir_prueba_erp",
+      "deshacer_correccion_codigo", "deshacer_lista_proveedor", "deshacer_unificacion",
+      "procesar_lista_precios", "registrar_gasto", "registrar_pago_proveedor", "revertir_prueba_erp", "unificar_productos",
     ]
   );
   for (const p of previas) {
