@@ -831,6 +831,7 @@ const DE_ESCRITURA = [
   "anular_gasto", "anular_pago_proveedor", "anular_recepcion",
   "deshacer_cambio_precio",
   "corregir_codigo_proveedor", "deshacer_correccion_codigo",
+  "cambiar_presentacion", "deshacer_cambio_presentacion",
 ];
 
 test("tools/list con un token de escritura: las quince de lectura y las veintinueve de escritura, que no son de solo lectura", async () => {
@@ -854,15 +855,17 @@ test("tools/list con un token de escritura: las quince de lectura y las veintinu
   // sesenta y nueve. Y los códigos del proveedor (2026-12-07):
   // consultar_codigos_proveedor, de lectura, y corregir_codigo_proveedor y
   // deshacer_correccion_codigo, de dos pasos, con sus dos previsualizaciones:
-  // setenta y cuatro.
-  assert.equal(tools.length, 53 + 21);
+  // setenta y cuatro. Y cambiar_presentacion y deshacer_cambio_presentacion
+  // (2026-12-08), de dos pasos, en scripts/pruebas-db/mcpCambiarPresentacion.mjs:
+  // setenta y ocho.
+  assert.equal(tools.length, 55 + 23);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
     assert.equal(t.annotations.readOnlyHint, false, nombre);
   }
   const previsualizaciones = tools.filter((x) => x.name.startsWith("previsualizar_"));
-  assert.equal(previsualizaciones.length, 21);
+  assert.equal(previsualizaciones.length, 23);
   for (const p of previsualizaciones) {
     assert.equal(p.annotations.readOnlyHint, true, p.name);
     assert.equal(p.annotations.destructiveHint, false, p.name);
