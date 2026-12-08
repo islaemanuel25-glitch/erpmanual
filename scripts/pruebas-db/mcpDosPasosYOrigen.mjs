@@ -246,12 +246,14 @@ try {
   const previas = PUBLICADAS.filter((h) => h.nombre.startsWith(PREFIJO_PREVISUALIZAR));
   const EJECUCIONES = previas.map((h) => h.previsualizaPara);
   igual(
-    "son 19, las de la orden",
+    // 21: corregir_codigo_proveedor y deshacer_correccion_codigo (2026-12-07).
+    "son 21, las de la orden y las de los códigos del proveedor",
     [...EJECUCIONES].sort(),
     [
       "actualizar_costos_masivo", "actualizar_precios_masivo", "anular_gasto", "anular_pago_proveedor", "anular_pedido_proveedor",
       "anular_recepcion", "anular_venta", "borrar_recepcion_preparada", "cancelar_pedido_deposito", "cancelar_transferencia",
-      "contar_stock", "descartar_venta_en_espera", "deshacer_cambio_precio", "deshacer_conteo", "deshacer_lista_proveedor",
+      "contar_stock", "corregir_codigo_proveedor", "descartar_venta_en_espera", "deshacer_cambio_precio", "deshacer_conteo",
+      "deshacer_correccion_codigo", "deshacer_lista_proveedor",
       "procesar_lista_precios", "registrar_gasto", "registrar_pago_proveedor", "revertir_prueba_erp",
     ]
   );
