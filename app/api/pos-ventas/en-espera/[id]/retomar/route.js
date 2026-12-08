@@ -20,6 +20,7 @@ import prisma from "@/lib/prisma";
 import { seedAuditoria } from "@/lib/auditoria/contexto";
 import { ERROR_EDITADA_AL_RETOMAR, ERROR_YA_RETOMADA } from "@/lib/pos-ventas/ventaEnEspera";
 import { clienteDelPos, contextoDelPos, productosDelPos, rechazo, vistasDeLasVentas } from "@/lib/pos-ventas/ventaEnEsperaServidor";
+import { mensajeProductoInactivo } from "@/lib/pos-ventas/productoInactivo";
 
 export async function POST(req, { params }) {
   try {
@@ -42,6 +43,14 @@ export async function POST(req, { params }) {
       productoLocalIds: venta.renglones.map((r) => r.productoLocalId),
     });
     if (p.respuesta) return p.respuesta;
+    // Un producto que se apagó después de armarla no se carga a la caja: se
+    // rechaza nombrándolo, y la venta sigue en espera para sacarlo o
+    // descartarla. Cargarla sin él sería venderle al cliente otra cosa.
+    const inactivos = venta.renglones.map((r) => p.productos.get(r.productoLocalId)).filter((pr) => pr?.inactivo);
+    if (inactivos.length) {
+      const nombres = inactivos.map((pr) => mensajeProductoInactivo({ productoBaseId: pr.productoBaseId, nombre: pr.nombre })).join(" ");
+      return rechazo(409, `${nombres} Sacalo de la venta en espera o descartala.`);
+    }
     const cliente = await clienteDelPos({ clienteId: venta.clienteId, grupoId: ctx.grupoId, localId: ctx.localId });
     const v = await vistasDeLasVentas(req, [venta], { localId: ctx.localId, local: ctx.local.nombre });
     if (v.respuesta) return v.respuesta;

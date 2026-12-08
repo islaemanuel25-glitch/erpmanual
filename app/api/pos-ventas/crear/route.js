@@ -1311,6 +1311,7 @@ async function procesarCrear(req, intento) {
         baseStockMap,
         localId,
         esDeposito,
+        aceptarInactivos: esReplayOffline,
       });
 
       // Costo y ganancia totales desde las líneas (combos: costo desde componentes).
@@ -1418,6 +1419,9 @@ async function procesarCrear(req, intento) {
         localId,
         consumoFisicoConsolidado,
         allowNegativeStock: ALLOW_NEGATIVE_STOCK,
+        // El cobro offline ya se cobró: se registra como se cobró, aunque el
+        // producto se haya apagado mientras tanto (ver `ventaConsumo.js`).
+        aceptarInactivos: esReplayOffline,
       });
 
       // Pagos (tenders) — fuente de verdad de la distribución del cobro.
@@ -1820,6 +1824,15 @@ async function procesarCrear(req, intento) {
     if (err.esCobroOfflineDescartado) {
       return NextResponse.json(
         { ok: false, error: err.message, code: CODIGO_COBRO_OFFLINE_DESCARTADO },
+        { status: 409 }
+      );
+    }
+
+    // Un producto inactivo no se vende (`lib/pos-ventas/productoInactivo.js`).
+    // La transacción ya se revirtió sin escribir nada.
+    if (err.esProductoInactivo) {
+      return NextResponse.json(
+        { ok: false, error: err.message, code: CODIGO_RECHAZO_VENTA.PRODUCTO_INACTIVO, productoId: err.productoBaseId },
         { status: 409 }
       );
     }

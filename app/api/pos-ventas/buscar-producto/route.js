@@ -25,6 +25,7 @@ import { buscarProductoLocalPorCodigo } from "@/lib/productos/busquedaCodigoBarr
 import { ofertasVigentesPorProductoLocal } from "@/lib/ofertas/servidor";
 import { descuentoPctDesdePrecios } from "@/lib/ofertas/precio";
 import { CONDICION_PAGO_LABEL } from "@/lib/ofertas/vigencia";
+import { estaInactivo } from "@/lib/pos-ventas/productoInactivo";
 
 const FUZZY_TOP_RESULTS = 10;
 
@@ -586,6 +587,14 @@ async function construirItems(lista, { esDeposito, allowNegativeStock, listaApli
       // Combo inválido para este contexto (otro local, etc.) → se omite del listado.
       console.warn("[pos-ventas/buscar-producto] combo omitido:", e.message);
     }
+  }
+
+  // Un inactivo solo llega acá por `ids` —la venta en espera, armada antes de
+  // que se apagara—: el texto y el código ya lo dejan afuera. Se marca para que
+  // quien lo pidió lo nombre y no lo cargue (`ventaEnEsperaServidor.js`).
+  for (const pl of lista) {
+    const item = byId.get(pl.id);
+    if (item && estaInactivo(pl)) item.inactivo = true;
   }
 
   // ── OFERTA VIGENTE, PARA QUE EL CAJERO LA VEA ANTES DE COBRAR ─────────────
