@@ -544,14 +544,15 @@ test("desactivar al usuario le corta el MCP", async () => {
 
 // ── MCP ────────────────────────────────────────────────────────────────────
 
-test("tools/list con un token de lectura: las dieciocho herramientas, todas marcadas de solo lectura", async () => {
+test("tools/list con un token de lectura: las veintiuna herramientas, todas marcadas de solo lectura", async () => {
   const r = await mcp(cA1.tokens.access_token, "tools/list");
   const nombres = r.cuerpo.result.tools.map((t) => t.name).sort();
   // listar_productos_proveedor y consultar_codigos_proveedor entraron el 2026-12-07;
-  // consultar_historial_producto, el 2026-12-08.
+  // consultar_historial_producto, el 2026-12-08; y las tres de diagnóstico, el
+  // mismo día: se listan para todos y rechazan adentro al que no es administrador.
   assert.deepEqual(nombres, [
-    "buscar_productos", "consultar_auditoria_caja", "consultar_bitacora", "consultar_caja", "consultar_codigos_proveedor", "consultar_compras", "consultar_historial_precios", "consultar_historial_producto", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
-    "consultar_transferencias", "consultar_venta_en_espera", "consultar_ventas", "listar_productos_proveedor", "listar_ubicaciones", "listar_ventas_en_espera", "ver_producto",
+    "buscar_productos", "consultar_auditoria_caja", "consultar_bitacora", "consultar_caja", "consultar_codigos_proveedor", "consultar_compras", "consultar_errores_sistema", "consultar_historial_precios", "consultar_historial_producto", "consultar_llamadas_mcp", "consultar_pedidos_deposito", "consultar_resumen_financiero", "consultar_stock",
+    "consultar_transferencias", "consultar_venta_en_espera", "consultar_ventas", "ejecutar_chequeos_salud", "listar_productos_proveedor", "listar_ubicaciones", "listar_ventas_en_espera", "ver_producto",
   ]);
   for (const t of r.cuerpo.result.tools) assert.equal(t.annotations.readOnlyHint, true, t.name);
 });
@@ -861,7 +862,8 @@ test("tools/list con un token de escritura: las quince de lectura y las veintinu
   // (2026-12-08), de dos pasos, en scripts/pruebas-db/mcpCambiarPresentacion.mjs:
   // setenta y ocho. Y unificar_productos y deshacer_unificacion (2026-12-08), de
   // dos pasos, en scripts/pruebas-db/mcpUnificarProductos.mjs: cuatro más.
-  assert.equal(tools.length, 57 + 25);
+  // Y las tres de diagnóstico (2026-12-08), de lectura: tres más.
+  assert.equal(tools.length, 60 + 25);
   for (const nombre of DE_ESCRITURA) {
     const t = tools.find((x) => x.name === nombre);
     assert.ok(t, nombre);
@@ -2119,7 +2121,8 @@ test("con MCP_ESCRITURA apagado, las herramientas de escritura no aparecen ni se
     // y consultar_historial_precios, 2026-12-06). Diecisiete con listar_productos_proveedor
     // y consultar_codigos_proveedor (2026-12-07): este conteo había quedado en 15 al entrar la primera.
     // Dieciocho con consultar_historial_producto (2026-12-08).
-    assert.equal(nombres.length, 18);
+    // Veintiuna con las tres de diagnóstico (2026-12-08).
+    assert.equal(nombres.length, 21);
     for (const n of DE_ESCRITURA) assert.ok(!nombres.includes(n), n);
     const llamada = await mcp(eAdmin.tokens.access_token, "tools/call", { name: "cambiar_costo", arguments: { productoId: F.gemeloMcp.id, precioCosto: 1, localId: F.dep.id } });
     assert.ok(llamada.cuerpo.result?.isError || llamada.cuerpo.error);

@@ -22,17 +22,26 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { SesionCookie } from "@/lib/auth";
 import { revisarSesionDeCuenta, ACCION_SESION } from "@/lib/sesionCuentaServer";
+import { CABECERA_METODO, CABECERA_RUTA } from "@/lib/diagnostico/registroDeErrores";
 
 export async function proxy(request) {
+  // El camino y el método de la ruta, para el registro de errores
+  // (`lib/diagnostico/registroDeErrores.js`): adentro de una ruta que atrapa su
+  // propio error no hay otra forma de saber cuál era. Se pisan siempre, así que
+  // lo que mande el navegador con ese nombre no vale.
+  request.headers.set(CABECERA_RUTA, request.nextUrl.pathname);
+  request.headers.set(CABECERA_METODO, request.method);
+  const seguir = () => NextResponse.next({ request: { headers: request.headers } });
+
   const token = request.cookies.get(SesionCookie.nombre)?.value;
-  if (!token) return NextResponse.next();
+  if (!token) return seguir();
 
   let revision;
   try {
     revision = await revisarSesionDeCuenta(prisma, token);
   } catch (e) {
     console.error("[sesion] no se pudo revisar la sesión de la cuenta:", e?.message ?? e);
-    return NextResponse.next();
+    return seguir();
   }
 
   if (revision.accion === ACCION_SESION.CORTAR) {
@@ -47,7 +56,7 @@ export async function proxy(request) {
     res.cookies.set(SesionCookie.nombre, revision.token, SesionCookie.opciones);
     return res;
   }
-  return NextResponse.next();
+  return seguir();
 }
 
 export const config = {

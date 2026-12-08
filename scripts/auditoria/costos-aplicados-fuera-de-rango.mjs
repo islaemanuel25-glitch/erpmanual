@@ -70,25 +70,13 @@ const porcentaje = (v) =>
       })} %`
     : "—";
 
-/**
- * ¿Este porcentaje queda fuera del rango?
- *
- * Se escribe acá y no se importa del motor a propósito: el motor lo decide sobre
- * la fila entera —mirando confirmaciones, vínculos y aceptaciones— y lo que este
- * informe necesita es la pregunta desnuda, sobre el número que quedó guardado.
- * Importar `quedaFueraDelRango` traería toda esa lógica y el informe pasaría a
- * contestar otra cosa.
- *
- * Un cero no está afuera de nada: ése es un costo que no se movió.
- */
-function fuera(pct, min, max) {
-  if (min === null || max === null || pct === null) return false;
-  if (pct === 0) return false;
-  return pct < min || pct > max;
-}
-
 async function main() {
   const db = await crearClientePrisma({ nivel: LECTURA });
+  // ¿Este porcentaje queda fuera del rango, y con qué rango se juzga? La
+  // pregunta desnuda, NO `quedaFueraDelRango` del motor: vive en
+  // `lib/auditoria/costosFueraDeRango.js`, que comparte con el chequeo de salud
+  // del MCP. Se importa después de la fábrica, que va primero de todo.
+  const { fueraDelRango: fuera, rangoDeLaFilaAplicada } = await import("../../lib/auditoria/costosFueraDeRango.js");
 
   // Las importaciones que escribieron algo. Una sin filas aplicadas no puede
   // haber escrito un costo, así que no se la mira.
@@ -140,8 +128,7 @@ async function main() {
     const afuera = [];
     for (const f of filas) {
       // El rango de LA FILA gana; el de la cabecera es el respaldo.
-      const min = numero(f.aumentoEsperadoMinPct) ?? minCab;
-      const max = numero(f.aumentoEsperadoMaxPct) ?? maxCab;
+      const { min, max } = rangoDeLaFilaAplicada(f, imp);
       const pct = numero(f.diferenciaPct);
       if (!fuera(pct, min, max)) continue;
       afuera.push({

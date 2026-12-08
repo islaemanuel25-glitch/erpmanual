@@ -18,6 +18,22 @@ export async function register() {
   // falla al cargar el módulo.
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
 
+  // ── EL REGISTRO DE ERRORES ESCUCHA LA CONSOLA ────────────────────────────
+  //
+  // Primero de todo, para que también quede lo que falle en los chequeos de
+  // abajo. Lo que una ruta atrapa y anota con `console.error(…, err)` queda en
+  // `ErrorDelSistema` (`lib/diagnostico/registroDeErrores.js`). Durante el build
+  // no: ahí no hay pedidos ni a quién mostrárselo.
+  if (process.env.NEXT_PHASE !== "phase-production-build") {
+    try {
+      const { instalarCapturaDeConsola } = await import("./lib/diagnostico/registroDeErrores.js");
+      const { getAuditoriaCtx } = await import("./lib/auditoria/contexto.js");
+      instalarCapturaDeConsola({ db: async () => (await import("./lib/prisma.js")).default, leerAuditoria: getAuditoriaCtx });
+    } catch (e) {
+      console.error("[diagnostico] no se pudo instalar el registro de errores:", e?.message ?? e);
+    }
+  }
+
   const { verificarAlArrancar } = await import(
     "./lib/compras-proveedor/comprobante/almacenDisco.js"
   );
@@ -102,5 +118,30 @@ export async function register() {
     }
   } catch (e) {
     console.error("[comprobantes] el chequeo de arranque falló inesperadamente:", e?.message ?? e);
+  }
+}
+
+/**
+ * LO QUE SE ESCAPA DE UNA RUTA, UNA ACCIÓN O UNA PÁGINA, sin que nadie lo
+ * atrape. Next la llama sola. Va al registro de errores con su camino y su
+ * método; no puede tirar ni demorar nada (`registrarError` no tira).
+ */
+export async function onRequestError(error, pedido, contexto) {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  try {
+    const { registrarError, origenDelPedido } = await import("./lib/diagnostico/registroDeErrores.js");
+    const { getAuditoriaCtx } = await import("./lib/auditoria/contexto.js");
+    const { default: prisma } = await import("./lib/prisma.js");
+    const referer = Array.isArray(pedido?.headers?.referer) ? pedido.headers.referer[0] : pedido?.headers?.referer ?? null;
+    const auditoria = getAuditoriaCtx();
+    await registrarError(prisma, error, {
+      origen: origenDelPedido({ ruta: pedido?.path, referer, enMcp: auditoria?.origen === "MCP" }),
+      ruta: pedido?.path ?? null,
+      metodo: pedido?.method ?? null,
+      usuarioId: auditoria?.usuarioId ?? null,
+      contexto: contexto?.routeType ? `${contexto.routeType} ${contexto.routePath ?? ""}`.trim() : null,
+    });
+  } catch {
+    // El registro nunca rompe nada: `registrarError` ya avisa si no pudo.
   }
 }

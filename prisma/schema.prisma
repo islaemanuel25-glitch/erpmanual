@@ -7151,10 +7151,60 @@ model McpLlamada {
   /// Lo que contestó una herramienta que ESCRIBE (acotado). Las de lectura lo
   /// dejan vacío: su respuesta se puede volver a pedir, la de un cambio no.
   resultado   Json?
+  /// Cómo terminó, para filtrar sin leer el texto del error (2026-12-08):
+  /// BIEN, ERROR, RECHAZADA_PERMISO o RECHAZADA_CONFIRMACION
+  /// (`lib/diagnostico/llamadasMcp.js`). Las filas de antes quedan en NULL.
+  estado      String?
+  /// La empresa (`Grupo`) del usuario, por su ubicación (2026-12-08): lo que
+  /// filtra consultar_llamadas_mcp. Las filas de antes quedan en NULL y no se
+  /// muestran a nadie.
+  grupoId     Int?
   creadoEn    DateTime @default(now())
 
   @@index([usuarioId, creadoEn])
   @@index([herramienta, creadoEn])
+  @@index([creadoEn])
+  @@index([grupoId, creadoEn])
+}
+
+/// UNA EXCEPCIÓN DEL SERVIDOR QUE NADIE ESPERABA (2026-12-08).
+///
+/// La deja `lib/diagnostico/registroDeErrores.js`: lo que una ruta atrapa en su
+/// `catch` general y anota con `console.error`, lo que se escapa de una ruta o
+/// acción (`onRequestError` de `instrumentation.js`) y lo que revienta adentro
+/// de una herramienta del MCP. Se lee con `consultar_errores_sistema`.
+///
+/// Sin contraseñas, tokens, cookies ni cuerpos: el mensaje y la pila pasan por
+/// `lib/diagnostico/sensible.js`, y de la ruta se guarda el camino sin la
+/// consulta. Se borra a los 90 días. Sin claves foráneas: el registro tiene que
+/// poder escribirse aunque el usuario ya no exista.
+model ErrorDelSistema {
+  id          Int      @id @default(autoincrement())
+  creadoEn    DateTime @default(now())
+  /// PANTALLA, POS, MCP o SERVIDOR (fuera de un pedido).
+  origen      String
+  /// El camino de la ruta (`/api/pos-ventas/crear`), sin la consulta.
+  ruta        String?
+  /// La herramienta del MCP, si vino de una.
+  herramienta String?
+  metodo      String?
+  usuarioId   Int?
+  /// La empresa (`Grupo`) del usuario, por su ubicación. NULL si el error no
+  /// tenía usuario (un pedido sin sesión, el arranque del servidor).
+  grupoId     Int?
+  /// La operación que se estaba haciendo, si la hay (`unificacion:12`).
+  operacionId String?
+  /// El nombre de la clase del error (`TypeError`, `PrismaClientKnownRequestError`).
+  tipo        String?
+  mensaje     String
+  /// Los primeros renglones de la pila, ya tapados.
+  pila        String?
+  /// El mismo error, aunque cambien los números o el usuario: lo que agrupa.
+  huella      String
+
+  @@index([creadoEn])
+  @@index([huella, creadoEn])
+  @@index([grupoId, creadoEn])
 }
 
 /// La previsualización de un cambio masivo del MCP, esperando que se aplique.
