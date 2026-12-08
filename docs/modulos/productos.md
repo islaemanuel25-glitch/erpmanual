@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-08 12:28
+**Última actualización:** 2026-12-08 19:46
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-08: feat: consultar_historial_producto, el historial completo de un producto por el MCP (solo lectura)
 - 2026-12-08: fix: deshacer_cambio_precio no acepta la operación de un cambio de presentación
 - 2026-12-08: feat: cambiar la presentación (factor del pack y unidad) de productos existentes
 - 2026-12-07: feat: herramienta MCP de solo lectura listar_productos_proveedor
