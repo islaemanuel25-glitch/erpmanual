@@ -301,7 +301,7 @@ try {
   ok("de lo más nuevo a lo más viejo", ev.every((e, i) => i === 0 || (ev[i - 1].instante ?? "") >= (e.instante ?? "")), json(ev.map((e) => [e.instante, e.clave])));
   igual("todos los eventos en una página", [todo.datos.total, todo.datos.totalPaginas, ev.length], [ev.length, 1, todo.datos.total]);
 
-  igual("el alta de la ficha", [de(TIPO.FICHA_CREADA).length, uno("ficha_creada")?.datos?.hoy?.codigoBarra, uno("ficha_creada")?.datos?.hoy?.proveedores], [1, barra, [proveedor.nombre]]);
+  igual("el alta de la ficha", [de(TIPO.FICHA_CREADA).length, uno("ficha_creada")?.datos?.actual?.codigoBarra, uno("ficha_creada")?.datos?.actual?.proveedores], [1, barra, [proveedor.nombre]]);
   {
     const p = uno(`pedido:${compra.id}`);
     const r = uno(`recepcion:${compra.id}`);
