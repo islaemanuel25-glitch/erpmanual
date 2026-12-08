@@ -1,5 +1,20 @@
 # Changelog
 
+## [2026-12-08] - Actualización: proveedores, productos, pos-ventas, transferencias, auditoria
+
+### Modificado
+- **proveedores**: feat: herramientas MCP para consultar, corregir y deshacer códigos del proveedor
+- **productos**: feat: herramienta MCP de solo lectura listar_productos_proveedor
+- **productos**: fix: deshacer un cambio de precio no pisa los precios propios de los locales
+- **pos-ventas**: feat: MCP con previsualizar_* de solo lectura, enlaces con la raíz pública y origen guardado en la caja
+- **transferencias**: feat: MCP con previsualizar_* de solo lectura, enlaces con la raíz pública y origen guardado en la caja
+- **transferencias**: fix: el local de un no administrador sale de la sesión, nunca de la cookie
+- **transferencias**: feat: anular una recepción de mercadería ya confirmada (servidor y MCP)
+- **transferencias**: feat: un solo final para el remito que no llegó (cancelar y recibir todo en 0)
+- **auditoria**: fix(auditoria): la Bitácora anota lo que quedó en la base, con su comprobante y sin vacíos falsos
+- **auditoria**: feat: anular una recepción de mercadería ya confirmada (servidor y MCP)
+
+
 ## [2026-12-07] - Actualización: transferencias, auditoria, productos, proveedores, pos-ventas
 
 ### Modificado
