@@ -499,6 +499,9 @@ try {
   fallas.push(`[${seccionActual}] excepción: ${e.message}`);
   console.error(e);
 } finally {
+  // Las ubicaciones de esta prueba, apagadas: el MCP recorre las primeras 30
+  // por nombre, y las de corridas viejas le tapaban las suyas a otras pruebas.
+  await c.local.updateMany({ where: { nombre: { startsWith: "ci-historial-" }, activo: true }, data: { activo: false } }).catch(() => {});
   await c.$disconnect();
 }
 
