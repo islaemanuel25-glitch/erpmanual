@@ -48,6 +48,13 @@ export const ERROR_OPERACION_INVALIDA =
   "Falta el cambio a deshacer: la operación que muestra el historial de precios (por ejemplo masivo:12 o editor:…).";
 export const ERROR_OPERACION_NO_ENCONTRADA = "No hay ningún cambio de costo o precio con esa operación en tu empresa.";
 
+// Un cambio de presentación (`presentacion:…`) reescribe costos y precios
+// JUNTO con el factor: volver solo los precios dejaría el unitario mal. Se
+// deshace entero con su herramienta (2026-12-08).
+export const ERROR_ES_CAMBIO_DE_PRESENTACION =
+  "Ese cambio es un cambio de presentación (factor del pack): los precios volvieron junto con el factor y se deshacen juntos, con deshacer_cambio_presentacion y la operación presentacion:N de la Bitácora.";
+const esDePresentacion = (operacion) => operacion.startsWith("presentacion:");
+
 export async function GET(req) {
   try {
     const session = getUsuarioSession(req);
@@ -60,6 +67,7 @@ export async function GET(req) {
     if (!FORMA_OPERACION_PEDIDA.test(operacion)) {
       return NextResponse.json({ ok: false, error: ERROR_OPERACION_INVALIDA }, { status: 400 });
     }
+    if (esDePresentacion(operacion)) return NextResponse.json({ ok: false, error: ERROR_ES_CAMBIO_DE_PRESENTACION }, { status: 400 });
     const scope = await resolveScope(req, { explicitLocalId: url.searchParams.get("localId") });
     if (scope.error) {
       return NextResponse.json({ ok: false, error: scope.error, needsContexto: scope.needsContexto }, { status: scope.status });
@@ -96,6 +104,7 @@ export async function POST(req) {
     if (!FORMA_OPERACION_PEDIDA.test(operacion)) {
       return NextResponse.json({ ok: false, error: ERROR_OPERACION_INVALIDA }, { status: 400 });
     }
+    if (esDePresentacion(operacion)) return NextResponse.json({ ok: false, error: ERROR_ES_CAMBIO_DE_PRESENTACION }, { status: 400 });
     if (!Number.isInteger(productoBaseId) || productoBaseId <= 0) {
       return NextResponse.json({ ok: false, error: "Falta el producto." }, { status: 400 });
     }
