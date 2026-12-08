@@ -769,7 +769,11 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // y una columna nula en `CajaMovimiento`) y `20261207150100_origen_venta_correccion`
   // (una columna nula en `VentaCorreccion`), el origen de la tanda del MCP. No
   // tocan transferencias.
-  assert.equal(migraciones.length, 130,"aparecio una migracion que nadie declaro aca");
+  // Sube a 132 el 2026-12-08: `20261208120000_registro_de_errores_y_llamadas`
+  // (la tabla `ErrorDelSistema` y la columna nula `estado` en `McpLlamada`) y
+  // `20261208130000_diagnostico_por_empresa` (`grupoId` nula en las dos), del
+  // diagnóstico por MCP. No tocan transferencias.
+  assert.equal(migraciones.length, 132,"aparecio una migracion que nadie declaro aca");
   assert.ok(migraciones.includes("20261206233000_reversion_prueba_erp"));
   assert.ok(migraciones.includes("20261207120000_anular_recepcion"));
   assert.ok(migraciones.includes("20261206230000_prueba_erp"));

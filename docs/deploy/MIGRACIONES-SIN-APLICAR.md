@@ -17,7 +17,16 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **130 migraciones**, la última
-`20261207150100_origen_venta_correccion`. No falta ninguna.
+`20261207150100_origen_venta_correccion`. Faltan dos, de esquema y aditivas, que
+van juntas y se aplican ANTES de levantar la imagen nueva:
+
+- `20261208120000_registro_de_errores_y_llamadas` — la tabla nueva
+  `ErrorDelSistema` con dos índices, y la columna nula `estado` en `McpLlamada`
+  con un índice por fecha. No toca ninguna fila existente.
+- `20261208130000_diagnostico_por_empresa` — la columna nula `grupoId` con su
+  índice en `ErrorDelSistema` y en `McpLlamada`. No toca ninguna fila existente.
+
+La imagen vieja no lee ni la tabla ni las columnas, así que convive con ellas.
 
 ---
 
