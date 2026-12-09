@@ -30,9 +30,10 @@
 //      exactamente lo mismo que la misma baja hecha sin declarar —que sigue
 //      siendo posible y queda SIN_ORIGEN—, un producto con historial se sigue
 //      rechazando, y la operación siguiente llega sin origen;
-//   F. el RESET OPERATIVO, por su handler: todas las bajas de ProductoLocal y
-//      ProductoBase llegan con RESET_OPERATIVO en una sola transacción, y lo
-//      que se crea después, sin origen.
+//   F. el RESET OPERATIVO, por su handler: con la cuenta por pagar del cierre
+//      se niega antes de empezar (409, issue #102); sin ella, todas las bajas
+//      de ProductoLocal y ProductoBase llegan con RESET_OPERATIVO en una sola
+//      transacción, y lo que se crea después, sin origen.
 //
 // Nivel ESCRITURA: host local y NODE_ENV distinto de production.
 
@@ -609,33 +610,58 @@ try {
           body: JSON.stringify({ password: clave, frase: "REINICIAR TODO", confirmado: true }),
         })
       );
-      return { status: res.status, ...(await res.json().catch(() => ({}))) };
+      const respaldos = await fs.readdir(path.join(temporal, "backups", "reset-operativo")).catch(() => []);
+      return { status: res.status, respaldos: respaldos.length, ...(await res.json().catch(() => ({}))) };
     } finally {
       process.chdir(cwd);
       await fs.rm(temporal, { recursive: true, force: true });
     }
   };
 
-  // ── LO QUE YA HACÍA, Y SIGUE HACIENDO ──────────────────────────────────
+  // ── CON UNA CUENTA POR PAGAR, EL RESET SE NIEGA (issue #102) ───────────
   //
   // El cierre de C1 dejó una cuenta por pagar y un pago. El plan del reset
-  // borra PedidoProveedor pero no CuentaPorPagarProveedor, así que la clave lo
-  // rechaza y la transacción entera se revierte: 500, nada borrado. Es previo a
-  // esta PR —el plan no cambió— y se afirma para ver que, con el origen
-  // declarado, un reset que falla sigue sin dejar nada.
+  // borra PedidoProveedor pero no CuentaPorPagarProveedor, y su clave es
+  // RESTRICT. Hasta el #102 la transacción llegaba al borrado y contestaba
+  // 500; ahora el reset lo ve antes de empezar y contesta 409 diciendo qué
+  // lo impide, sin escribir el respaldo.
   m0 = await marcaDeCaptura();
   const rFalla = await resetear();
-  ok("F: con una cuenta por pagar el reset se sigue rechazando, como antes (500)", rFalla.status === 500, `${rFalla.status}`);
-  igual("F: y no borra ni captura nada: la transacción se revierte entera", [await totales(), (await capturas(m0)).length], [antesF, 0]);
+  ok("F: con una cuenta por pagar el reset se niega con 409", rFalla.status === 409, `${rFalla.status} ${rFalla.error || ""}`);
+  ok("F: y dice qué lo impide", /1 cuenta por pagar/.test(rFalla.error || ""), rFalla.error);
+  igual("F: los bloqueos, con su cantidad", rFalla.bloqueos, [{ tabla: "CuentaPorPagarProveedor", cantidad: 1 }]);
+  igual("F: no escribe el respaldo", rFalla.respaldos, 0);
+  igual("F: y no borra ni captura nada", [await totales(), (await capturas(m0)).length], [antesF, 0]);
 
   // Sin las filas de finanzas que dejó el fixture —fuera del plan del reset—,
   // el reset corre.
   await c.pagoProveedor.deleteMany({ where: { cuenta: { pedidoProveedorId: pedido.id } } });
   await c.cuentaPorPagarProveedor.deleteMany({ where: { pedidoProveedorId: pedido.id } });
 
+  // Un combo adentro del plan (relevado con el #102): el componente cuelga de
+  // ProductoLocal con RESTRICT y el combo con CASCADE. Dos filas cruzadas —A
+  // es combo de B y B de A— hacen que, salga primero la que salga del borrado
+  // de ProductoLocal, haya un componente vivo apuntándola: sin borrar
+  // ComboComponente antes, el reset vuelve al 500 sea cual sea el orden físico.
+  const comboA = await c.productoLocal.findFirst({ orderBy: { id: "asc" }, select: { id: true, localId: true } });
+  const comboB = await c.productoLocal.findFirst({
+    where: { localId: comboA.localId, id: { not: comboA.id } },
+    orderBy: { id: "asc" },
+    select: { id: true, localId: true },
+  });
+  ok("F: hay dos filas del mismo local para el combo", Boolean(comboA && comboB), json([comboA, comboB]));
+  await c.comboComponente.createMany({
+    data: [
+      { comboProductoLocalId: comboA.id, comboLocalId: comboA.localId, componenteProductoLocalId: comboB.id, componenteLocalId: comboB.localId, cantidad: 1 },
+      { comboProductoLocalId: comboB.id, comboLocalId: comboB.localId, componenteProductoLocalId: comboA.id, componenteLocalId: comboA.localId, cantidad: 1 },
+    ],
+  });
+
   m0 = await marcaDeCaptura();
   const rF = await resetear();
   ok("F: el reset contesta 200", rF.status === 200 && rF.ok, `${rF.status} ${rF.error || ""}`);
+  igual("F: y deja su respaldo", rF.respaldos, 1);
+  igual("F: los combos se van con sus productos", await c.comboComponente.count(), 0);
   const capF = bajas(await capturas(m0));
   igual(
     "F: una baja capturada por cada fila y cada base que había",
