@@ -6,6 +6,7 @@ import fs from "fs/promises";
 import path from "path";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
+import { PLAN_RESET, contarBloqueosDelReset, mensajeDeBloqueoDelReset } from "@/lib/admin/resetOperativo";
 
 const TABLAS_PROTEGIDAS_NO_TOCADAS = [
   "Usuario",
@@ -19,29 +20,6 @@ const TABLAS_PROTEGIDAS_NO_TOCADAS = [
   "AreaFisica",
   "Cliente",
   "Operador",
-];
-
-const PLAN_RESET = [
-  "VentaDetalle",
-  "Venta",
-  "MovimientoCuenta",
-  "ClientePuntoMovimiento",
-  "Turno",
-  "TransferenciaDetalle",
-  "Transferencia",
-  "PosTransferenciaDetalle",
-  "PosTransferencia",
-  "PedidoProveedorDetalle",
-  "PedidoProveedor",
-  "PrecioUpdateItem",
-  "PrecioUpdate",
-  "AuditoriaStock",
-  "StockLocal",
-  "ProductoListaPrecio",
-  "ListaPrecio",
-  "ProductoLocal",
-  "ProductoBase",
-  "PosVentaCounter",
 ];
 
 export async function POST(req) {
@@ -110,6 +88,22 @@ export async function POST(req) {
       return NextResponse.json(
         { ok: false, error: "Contrasena incorrecta" },
         { status: 403 }
+      );
+    }
+
+    // ══════════════════════════════════════════════════════
+    // 0) Lo que impide el reset (issue #102): se mira ANTES del
+    //    respaldo, así un reset que no va a correr no deja nada.
+    // ══════════════════════════════════════════════════════
+    const bloqueos = await contarBloqueosDelReset(prisma);
+    if (bloqueos.length > 0) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: mensajeDeBloqueoDelReset(bloqueos),
+          bloqueos: bloqueos.map(({ tabla, cantidad }) => ({ tabla, cantidad })),
+        },
+        { status: 409 }
       );
     }
 
@@ -263,6 +257,10 @@ export async function POST(req) {
         // Productos
         const prodListaPrecio = await tx.productoListaPrecio.deleteMany({});
         const listaPrecio = await tx.listaPrecio.deleteMany({});
+        // Antes que ProductoLocal: la clave del componente es RESTRICT y la
+        // del combo CASCADE. Dejarlo a la cascada falla en cuanto un
+        // componente se borra antes que su combo dentro de la misma sentencia.
+        const comboComponente = await tx.comboComponente.deleteMany({});
         const prodLocal = await tx.productoLocal.deleteMany({});
         const prodBase = await tx.productoBase.deleteMany({});
 
@@ -284,6 +282,7 @@ export async function POST(req) {
           stockLocal: stockLocal.count,
           productoListaPrecio: prodListaPrecio.count,
           listaPrecio: listaPrecio.count,
+          comboComponente: comboComponente.count,
           productoLocal: prodLocal.count,
           productoBase: prodBase.count,
           posVentaCounter: counter.count,
@@ -322,8 +321,20 @@ export async function POST(req) {
           writeErr
         );
       }
+      // Una clave foránea que el chequeo previo no conoce, o una fila
+      // creada entre el chequeo y la transacción: se dice cuál.
+      if (error?.code === "P2003") {
+        const clave = error?.meta?.field_name || error?.meta?.constraint || "desconocida";
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `El reset no se ejecutó y no se borró nada: otra tabla depende de lo que el reset borra (clave ${clave}).`,
+          },
+          { status: 409 }
+        );
+      }
       return NextResponse.json(
-        { ok: false, error: "Error interno al ejecutar el reset" },
+        { ok: false, error: `El reset falló y no se borró nada: ${error?.message || String(error)}` },
         { status: 500 }
       );
     }
