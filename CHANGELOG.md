@@ -1,5 +1,17 @@
 # Changelog
 
+## [2026-12-09] - Actualización: transferencias, auditoria, pos-ventas, productos
+
+### Modificado
+- **transferencias**: fix: los candados de migraciones cuentan las dos del diagnóstico
+- **auditoria**: feat: diagnóstico del sistema por MCP (errores, llamadas y chequeos de salud)
+- **pos-ventas**: feat: el POS no vende productos inactivos
+- **productos**: feat: unificar productos duplicados desde el MCP, y deshacerlo
+- **productos**: feat: consultar_historial_producto, el historial completo de un producto por el MCP (solo lectura)
+- **productos**: fix: deshacer_cambio_precio no acepta la operación de un cambio de presentación
+- **productos**: feat: cambiar la presentación (factor del pack y unidad) de productos existentes
+
+
 ## [2026-12-08] - Actualización: proveedores, productos, pos-ventas, transferencias, auditoria
 
 ### Modificado
