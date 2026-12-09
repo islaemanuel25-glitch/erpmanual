@@ -1,0 +1,93 @@
+# EL ERP DE PRUEBAS: pruebas.operix.cloud
+#
+# La MISMA imagen que producción, contra una copia de su base en un PostgreSQL
+# PROPIO. Se describe entero en docs/deploy/ENTORNO-PRUEBAS.md.
+#
+# Nunca se usa a mano sin los dos argumentos que lo separan de producción:
+#
+#   docker compose --project-directory /srv/produccion/erpazul-pruebas \
+#     -f scripts/pruebas/docker-compose.pruebas.yml <comando>
+#
+# `--project-directory` es donde están su `.env` (APP_IMAGE) y su
+# `.env.pruebas` (los secretos, 600). Lo usan `refrescar.sh` y
+# `actualizar-imagen.sh`, que es por donde se lo toca.
+#
+# ── LO QUE LO SEPARA DE PRODUCCIÓN, UNO POR UNO ───────────────────────────
+#
+# - El proyecto se llama `erpazul-pruebas` (el `name:` de abajo): otra red,
+#   otros contenedores. Un `docker compose` de este archivo no puede alcanzar
+#   a `erpazul_app` ni a `erpazul_db`, ni siquiera por nombre: viven en la red
+#   del proyecto `erpazul`, que no es ésta.
+# - Su base es OTRO PostgreSQL, en otro contenedor y otro volumen. El usuario
+#   de pruebas no existe en el de producción, y el de producción no existe en
+#   éste.
+# - `ENTORNO: pruebas` va escrito ACÁ y no en un `.env`: es lo que apaga toda
+#   integración externa (lib/config/entorno.js), y no depende de que nadie se
+#   acuerde de copiarlo.
+# - Tope de memoria y de CPU en los dos servicios: una consulta pesada o un
+#   refresco no le pueden sacar recursos a producción, que corre en la misma
+#   máquina.
+
+name: erpazul-pruebas
+
+services:
+  db:
+    image: postgres:16
+    container_name: erpazul-pruebas-db
+    restart: unless-stopped
+    env_file:
+      - .env.pruebas
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    # La misma etiqueta que producción, por SHA completo. La pone
+    # `actualizar-imagen.sh` en el `.env` de este directorio, nunca a mano.
+    image: ${APP_IMAGE:?falta APP_IMAGE en el .env del entorno de pruebas}
+    # Igual que producción: descarga, no construye.
+    pull_policy: missing
+    container_name: erpazul-pruebas
+    restart: unless-stopped
+    env_file:
+      - .env.pruebas
+    ports:
+      - "127.0.0.1:3010:3000"
+    environment:
+      NODE_ENV: production
+      ENTORNO: pruebas
+      MCP_HABILITADO: "1"
+      MCP_ESCRITURA: "1"
+      # El OAuth y los enlaces del MCP se emiten para ESTE dominio.
+      MCP_EMISOR: "https://pruebas.operix.cloud"
+      COMPROBANTES_VOLUMEN_PATH: /vol/comprobantes
+      FOTOS_PRODUCTOS_VOLUMEN_PATH: /vol/fotos-productos
+    volumes:
+      - comprobantes:/vol/comprobantes
+      - fotos:/vol/fotos-productos
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 512
+    depends_on:
+      db:
+        condition: service_healthy
+
+# Externos a propósito: los crea `refrescar.sh` (con el centinela y el dueño
+# que la aplicación exige) y así Compose no los borra ni los duplica.
+volumes:
+  pgdata:
+    name: erpazul-pruebas-pgdata
+    external: true
+  comprobantes:
+    name: erpazul-pruebas-comprobantes
+    external: true
+  fotos:
+    name: erpazul-pruebas-fotos-productos
+    external: true

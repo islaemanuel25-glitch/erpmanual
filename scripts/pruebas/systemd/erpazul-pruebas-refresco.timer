@@ -1,0 +1,12 @@
+[Unit]
+Description=Disparo nocturno del refresco del ERP de pruebas
+
+[Timer]
+# 04:17 de Argentina (07:17 UTC). Después del backup diario (03:20 UTC = 00:20
+# de Argentina), así el refresco toma el de esa noche, y fuera del horario de
+# los locales.
+OnCalendar=*-*-* 04:17:00 America/Argentina/Buenos_Aires
+Persistent=true
+
+[Install]
+WantedBy=timers.target

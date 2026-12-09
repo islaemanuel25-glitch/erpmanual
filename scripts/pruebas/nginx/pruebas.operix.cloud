@@ -1,0 +1,49 @@
+# pruebas.operix.cloud — el ERP de pruebas, detrás de Cloudflare (Full strict).
+#
+# Bloque PROPIO, igual que chat.operix.cloud: no comparte nada con el de
+# operix.cloud salvo el certificado de origen, que es *.operix.cloud. La app
+# escucha solo en 127.0.0.1:3010. Procedimiento: docs/deploy/ENTORNO-PRUEBAS.md.
+#
+# noindex: el encabezado en cada respuesta y un robots.txt que niega todo. Es
+# una copia con datos reales; no tiene que aparecer en ningún buscador.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name pruebas.operix.cloud;
+
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name pruebas.operix.cloud;
+
+    ssl_certificate /etc/nginx/ssl/operix-cloud/origin.crt;
+    ssl_certificate_key /etc/nginx/ssl/operix-cloud/origin.key;
+
+    # El mismo tope que producción: se prueban las mismas subidas.
+    client_max_body_size 60m;
+
+    add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+
+    location = /robots.txt {
+        default_type text/plain;
+        add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+        return 200 "User-agent: *\nDisallow: /\n";
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3010;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}

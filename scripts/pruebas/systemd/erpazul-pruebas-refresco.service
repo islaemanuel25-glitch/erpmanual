@@ -1,0 +1,16 @@
+[Unit]
+Description=Refresco nocturno de la base del ERP de pruebas desde el último backup
+Documentation=file:///srv/produccion/erpazul/docs/deploy/ENTORNO-PRUEBAS.md
+
+[Service]
+Type=oneshot
+# El script del commit DESPLEGADO: el checkout de producción lo mueve /deploy, así
+# que el refresco corre siempre la versión que acompaña a la imagen en uso.
+ExecStart=/srv/produccion/erpazul/scripts/pruebas/refrescar.sh
+StandardOutput=journal
+StandardError=journal
+# Comparte la máquina con producción: prioridad baja de CPU y de disco, igual que
+# el backup diario. Los contenedores de pruebas además tienen tope propio.
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=45min

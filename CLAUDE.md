@@ -636,6 +636,13 @@ hecho del proyecto.**
 
 **El VPS se toca solo desde `/deploy` y desde `/backup`. Nada más.**
 
+La única pieza que vive al lado de producción por decisión de Emanuel
+(2026-12-09) es el ERP de pruebas, `pruebas.operix.cloud`: su propio PostgreSQL,
+su propia red de Docker y tope de memoria y CPU. Se maneja solo con
+`scripts/pruebas/` y está en `docs/deploy/ENTORNO-PRUEBAS.md`. No es permiso
+para investigar en el VPS: lo que haga falta medir sigue yendo a la máquina de
+desarrollo.
+
 No se investiga, **no se restauran bases**, **no se levantan contenedores** y
 **no se crean archivos**. Lo que haga falta para entender o medir un módulo
 —recorrer pantallas, sembrar datos, simular una regla, cronometrar— va en la

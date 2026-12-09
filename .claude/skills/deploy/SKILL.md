@@ -1541,6 +1541,33 @@ Está en `.gitignore` a propósito: es el rastro de lo que pasó en esta máquin
 del repo. Si algún día el despliegue se hace desde otro lado, ese lado necesita
 su propia bitácora.
 
+### Y AL FINAL: EL ERP DE PRUEBAS A LA MISMA IMAGEN (desde el 2026-12-09)
+
+Con producción ya cerrada —cinco valores, sonda POST verde, auditoría y
+bitácora—, el entorno de pruebas (`pruebas.operix.cloud`,
+[`docs/deploy/ENTORNO-PRUEBAS.md`](../../../docs/deploy/ENTORNO-PRUEBAS.md))
+pasa a la misma imagen:
+
+```bash
+/srv/produccion/erpazul/scripts/pruebas/actualizar-imagen.sh <SHA_COMPLETO>
+```
+
+Usa la imagen que el paso 4 ya bajó, migra la base de PRUEBAS y recrea solo
+`erpazul-pruebas`. No toca nada de producción. Si falla, vuelve solo a la
+imagen anterior de pruebas.
+
+**SI FALLA, EL DESPLIEGUE DE PRODUCCIÓN NO FALLA.** Va al informe como
+**AVISO**, con la línea `FALLÓ:` que imprimió, y no se revierte producción ni
+se repite el despliegue por esto. El entorno de pruebas existe para probar sin
+consecuencias; que se atrase un despliegue es una consecuencia menor que cortar
+producción otra vez para alinearlo.
+
+Va AL FINAL a propósito: si producción hubiera que revertirla, el entorno de
+pruebas no se movió todavía, y sigue en la misma imagen que la de rollback.
+
+Para mirar sin cambiar nada, `--en-seco` después del SHA: comprueba la imagen y
+dice qué haría.
+
 ### Los cinco valores no ven la base
 
 **Todos miran el SHA del código; ninguno mira el estado del esquema.** Si la
