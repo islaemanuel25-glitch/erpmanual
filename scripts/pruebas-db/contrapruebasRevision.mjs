@@ -1911,6 +1911,69 @@ const CASOS = [
       "ejecutar_chequeos_salud: un no administrador queda afuera",
     ],
   },
+  // ── LA EMPRESA DEL DIAGNÓSTICO (2026-12-09) ──────────────────────────────
+  // En producción, un administrador sin ubicación no podía usar ninguna de las
+  // tres: "no se sabe de qué empresa" y un "pasá localId" que el esquema no
+  // aceptaba. Cada defecto de la resolución nueva tiene que dar rojo, por la
+  // ruta del MCP de verdad.
+  {
+    n: "DG-20",
+    defecto: "la resolución de la empresa ignora el localId pedido",
+    archivo: "lib/diagnostico/empresa.js",
+    suite: "scripts/pruebas-db/diagnosticoDelSistema.mjs",
+    minimo: 100,
+    inyecciones: [{ de: "  if (localIdPedido !== null && localIdPedido !== undefined) {", a: "  if (false) {" }],
+    esperadas: [
+      "ejecutar_chequeos_salud: con el localId que pide el error → anda",
+      "consultar_llamadas_mcp: con un localId de otra empresa → rechazado",
+    ],
+  },
+  {
+    n: "DG-21",
+    defecto: "el localId pedido no se valida contra las empresas del usuario: uno ajeno pasa",
+    archivo: "lib/diagnostico/empresa.js",
+    suite: "scripts/pruebas-db/diagnosticoDelSistema.mjs",
+    minimo: 100,
+    inyecciones: [{ de: ".filter((g) => alcance.includes(g));", a: ".filter(() => true);" }],
+    esperadas: [
+      "consultar_errores_sistema: con un localId de otra empresa → rechazado",
+      "ejecutar_chequeos_salud: con un localId de otra empresa → rechazado",
+      "el administrador de la otra empresa no corre los chequeos de ésta con un local de ella",
+    ],
+  },
+  {
+    n: "DG-22",
+    defecto: "el administrador sin ubicación vuelve a no tener empresa (el defecto de producción)",
+    archivo: "lib/diagnostico/empresa.js",
+    suite: "scripts/pruebas-db/diagnosticoDelSistema.mjs",
+    minimo: 100,
+    inyecciones: [{ de: "  if (!esAdmin) return [];", a: "  return [];" }],
+    esperadas: [
+      "consultar_errores_sistema: administrador sin ubicación y sin localId, con una empresa → anda",
+      "ejecutar_chequeos_salud: administrador sin ubicación y sin localId, con una empresa → anda",
+    ],
+  },
+  {
+    n: "DG-23",
+    defecto: "las de diagnóstico dejan de publicar localId: el error lo pide y el cliente lo rechaza",
+    archivo: "lib/mcp/herramientasDiagnostico.js",
+    suite: "scripts/pruebas-db/diagnosticoDelSistema.mjs",
+    minimo: 100,
+    inyecciones: [{ de: "      chequeo: z.enum(NOMBRES_DE_CHEQUEOS).optional().describe(\"Uno solo, por su nombre. Sin esto, todos.\"),\n      [ARGUMENTO_EMPRESA]: localIdDeLaEmpresa,", a: "      chequeo: z.enum(NOMBRES_DE_CHEQUEOS).optional().describe(\"Uno solo, por su nombre. Sin esto, todos.\")," }],
+    esperadas: [
+      "ejecutar_chequeos_salud: el esquema publicado tiene localId",
+      "ejecutar_chequeos_salud: con el localId que pide el error → anda",
+    ],
+  },
+  {
+    n: "DG-24",
+    defecto: "el registro de llamadas deja de mirar el localId: la del administrador sin ubicación queda sin empresa",
+    archivo: "lib/mcp/servidorMcp.js",
+    suite: "scripts/pruebas-db/diagnosticoDelSistema.mjs",
+    minimo: 100,
+    inyecciones: [{ de: "    const localIdPedido = Number.isInteger(args?.localId) && args.localId > 0 ? args.localId : null;", a: "    const localIdPedido = null;" }],
+    esperadas: ["la llamada con localId queda registrada con esa empresa"],
+  },
 ];
 
 // Sin argumento corren todos. Con un prefijo —`SI-`— solo los casos cuyo número

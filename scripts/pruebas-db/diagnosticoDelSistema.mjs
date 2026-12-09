@@ -18,7 +18,20 @@
 //   · en la carrera entre una unificación y una venta del duplicado —forzada
 //     con el candado de su fila de stock—, la venta no pasa.
 //
-// EL DIAGNÓSTICO, por `ejecutarHerramienta` (lo que corre el servidor MCP):
+// EL DIAGNÓSTICO, por la RUTA del MCP (`/api/mcp`, `tools/call` con un token
+// del OAuth del ERP) desde el 2026-12-09, y antes con la validación del
+// cliente contra el esquema que publica `tools/list` (`additionalProperties`):
+// en producción el `localId` lo rechazó el cliente, no el servidor, que saca
+// las claves de más en silencio. Las herramientas armadas para la prueba
+// (la que revienta, la que anda) siguen por `ejecutarHerramienta`.
+//
+//   · la empresa: con UNA sola, el administrador sin ubicación no pide nada;
+//     con varias, el error nombra localId, que el esquema publica, y con él
+//     anda; un local de otra empresa se rechaza con el mismo texto que uno
+//     que no existe; con ubicación, como antes; el no administrador, afuera;
+//   · cada chequeo, uno por uno y todos juntos, en la empresa limpia y con su
+//     problema sembrado; los trece y las otras dos herramientas, adentro de
+//     una transacción de solo lectura que pone la PRUEBA (no el motor);
 //
 //   · un error provocado queda registrado y agrupado por huella; también los
 //     que entran por la consola y por `onRequestError`;
@@ -62,7 +75,15 @@ const D = {
   chequeos: await import("../../lib/diagnostico/chequeosDeSalud.js"),
   sensible: await import("../../lib/diagnostico/sensible.js"),
 };
-const { ERROR_SOLO_ADMIN } = await import("../../lib/mcp/herramientasDiagnostico.js");
+const { ERROR_SOLO_ADMIN, ERROR_ELEGIR_EMPRESA, ERROR_EMPRESA_AJENA, ARGUMENTO_EMPRESA, HERRAMIENTAS_DIAGNOSTICO, accesoAlDiagnostico } = await import("../../lib/mcp/herramientasDiagnostico.js");
+// Las tres de diagnóstico van por la RUTA del MCP, con un token del OAuth del
+// ERP: la validación del esquema (`additionalProperties` incluido) es la que
+// hace el SDK al registrar la herramienta, y es la que rechazó el `localId`
+// en producción. Llamar a `ejecutarHerramienta` se la saltea (2026-12-09).
+process.env.MCP_HABILITADO = "1";
+const rutaMcp = await import("../../app/api/mcp/route.js");
+const { registrarCliente, emitirTokens } = await import("../../lib/mcp/oauthServidor.js");
+const { recursoMcp, ALCANCE_LECTURA } = await import("../../lib/mcp/config.js");
 const instrumentacion = await import("../../instrumentation.js");
 const R = {
   vender: await import("../../app/api/pos-ventas/crear/route.js"),
@@ -104,9 +125,86 @@ async function correr(h, usuario, args, db = c) {
   try { datos = JSON.parse(texto); } catch { datos = null; }
   return { error: r.isError === true, texto, datos };
 }
-/** Por nombre; una de dos pasos sin confirmacionId, por su previsualizar_. */
+// ── POR LA RUTA DEL MCP ────────────────────────────────────────────────────
+const DIAGNOSTICO = new Set(HERRAMIENTAS_DIAGNOSTICO.map((h) => h.nombre));
+let clienteOauth = null;
+const tokens = new Map();
+async function tokenDe(usuario) {
+  if (!clienteOauth) clienteOauth = (await registrarCliente(c, { nombre: `ci-diagnostico-${Date.now()}`, redirectUris: ["https://ci.invalid/cb"], metodoAutenticacion: "none" })).cliente;
+  if (!tokens.has(usuario.id)) tokens.set(usuario.id, (await emitirTokens(c, { clienteId: clienteOauth.id, usuarioId: usuario.id, recurso: recursoMcp(), alcance: ALCANCE_LECTURA })).access_token);
+  return tokens.get(usuario.id);
+}
+/** Un pedido JSON-RPC a /api/mcp como lo manda un cliente, con el token del usuario. */
+async function alMcp(usuario, method, params = {}) {
+  const res = await rutaMcp.POST(
+    new NextRequest(recursoMcp(), {
+      method: "POST",
+      headers: { authorization: `Bearer ${await tokenDe(usuario)}`, accept: "application/json, text/event-stream", "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    })
+  );
+  return { status: res.status, cuerpo: await res.json().catch(() => null) };
+}
+/**
+ * LO QUE RECHAZÓ EN PRODUCCIÓN: el cliente del chat valida los argumentos contra
+ * el `inputSchema` que publica `tools/list`, con `additionalProperties: false`
+ * —una clave que no está en `properties` no sale—. El servidor no rechaza
+ * (zod saca las claves de más en silencio), así que lo que hay que reproducir
+ * es esa validación, contra el esquema PUBLICADO y no contra el zod. Devuelve
+ * el motivo, o null si pasa. Recorre los objetos anidados.
+ */
+function rechazoDelCliente(esquema, valor, donde = "arguments") {
+  if (!esquema || valor === null || typeof valor !== "object") return null;
+  if (Array.isArray(valor)) {
+    for (const [i, v] of valor.entries()) {
+      const r = rechazoDelCliente(esquema.items, v, `${donde}[${i}]`);
+      if (r) return r;
+    }
+    return null;
+  }
+  if (esquema.type === "object" || esquema.properties) {
+    for (const [k, v] of Object.entries(valor)) {
+      if (!esquema.properties || !(k in esquema.properties)) return `${donde}: additionalProperties — "${k}" no está en el esquema`;
+      const r = rechazoDelCliente(esquema.properties[k], v, `${donde}.${k}`);
+      if (r) return r;
+    }
+  }
+  return null;
+}
+const esquemasPublicados = new Map();
+async function esquemaPublicado(usuario, nombre) {
+  if (!esquemasPublicados.has(nombre)) {
+    const lista = await alMcp(usuario, "tools/list");
+    for (const t of lista.cuerpo?.result?.tools ?? []) esquemasPublicados.set(t.name, t.inputSchema);
+  }
+  return esquemasPublicados.get(nombre);
+}
+
+/**
+ * `tools/call` de verdad, después de la validación del cliente contra el
+ * esquema publicado. `esquema` es true si lo rechazó una de las dos
+ * validaciones de argumentos (antes de correr la herramienta), que es lo que
+ * pasó en producción.
+ */
+async function porElMcp(nombre, usuario, args) {
+  const publicado = await esquemaPublicado(usuario, nombre);
+  if (!publicado) return { error: true, esquema: true, texto: `${nombre} no está en tools/list`, datos: null };
+  const delCliente = rechazoDelCliente(publicado, args ?? {});
+  if (delCliente) return { error: true, esquema: true, texto: delCliente, datos: null };
+  const { status, cuerpo } = await alMcp(usuario, "tools/call", { name: nombre, arguments: args ?? {} });
+  if (status !== 200 || cuerpo?.error) return { error: true, esquema: true, texto: cuerpo?.error?.message ?? `HTTP ${status}`, datos: null };
+  const r = cuerpo.result;
+  const texto = r?.content?.[0]?.text ?? "";
+  let datos = null;
+  try { datos = JSON.parse(texto); } catch { datos = null; }
+  return { error: r?.isError === true, esquema: r?.isError === true && /validation|invalid|Unrecognized|additional/i.test(texto), texto, datos };
+}
+
+/** Por nombre; una de dos pasos sin confirmacionId, por su previsualizar_. Las de diagnóstico, por la ruta del MCP. */
 const herramienta = (nombre, usuario, args) =>
-  correr(HERRAMIENTA[!args?.confirmacionId && HERRAMIENTA[`previsualizar_${nombre}`] ? `previsualizar_${nombre}` : nombre], usuario, args);
+  DIAGNOSTICO.has(nombre)
+    ? porElMcp(nombre, usuario, args)
+    : correr(HERRAMIENTA[!args?.confirmacionId && HERRAMIENTA[`previsualizar_${nombre}`] ? `previsualizar_${nombre}` : nombre], usuario, args);
 async function enDos(nombre, usuario, args) {
   const vista = await herramienta(nombre, usuario, args);
   requerir(`${nombre} previsualiza`, !vista.error && !!vista.datos?.confirmacionId, vista.texto);
@@ -146,6 +244,46 @@ let nClave = 0;
 const clave = () => `${marca}-${(nClave += 1)}`;
 
 try {
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("La empresa con UNA sola empresa: el administrador sin ubicación no pide nada");
+  // ═════════════════════════════════════════════════════════════════════════
+  // Antes de sembrar las empresas de la prueba, la base es la plantilla de
+  // test:db (migraciones + seed): una sola empresa, "Grupo Base". Es el caso
+  // de producción: la cuenta principal, administrador y sin ubicación.
+  const rolPrincipal = await c.rol.create({ data: { nombre: `${marca}-principal`, permisos: ["*"] } });
+  const uPrincipal = await c.usuario.create({ data: { nombre: `${marca}-principal`, email: `${marca}-principal@ci.local`, passwordHash: "x", rolId: rolPrincipal.id, localId: null, activo: true } });
+  const empresasConUbicacion = async () => [...new Set([...(await c.grupoLocal.findMany({ select: { grupoId: true } })), ...(await c.grupoDeposito.findMany({ select: { grupoId: true } }))].map((f) => f.grupoId))];
+  // La plantilla de test:db trae la del seed; la de las contrapruebas, solo
+  // las migraciones y ninguna: entonces se arma una, con su local.
+  if ((await empresasConUbicacion()).length === 0) {
+    const g = await c.grupo.create({ data: { nombre: `${marca}-unica` } });
+    const l = await c.local.create({ data: { nombre: `${marca}-local-unico`, tipo: "local" } });
+    await c.grupoLocal.create({ data: { grupoId: g.id, localId: l.id } });
+  }
+  const empresasAlEmpezar = await empresasConUbicacion();
+  const grupoBase = { id: empresasAlEmpezar[0] };
+  {
+    ok("la base arranca con una sola empresa con ubicaciones (la de test:db, o la que se armó)", empresasAlEmpezar.length === 1, json(empresasAlEmpezar));
+    // tools/list: el esquema publicado de las tres tiene localId y no acepta otra cosa.
+    const lista = await alMcp(uPrincipal, "tools/list");
+    for (const nombre of DIAGNOSTICO) {
+      const t = lista.cuerpo?.result?.tools?.find((x) => x.name === nombre);
+      ok(`${nombre}: el esquema publicado tiene ${ARGUMENTO_EMPRESA}`, !!t?.inputSchema?.properties?.[ARGUMENTO_EMPRESA], json(t?.inputSchema?.properties && Object.keys(t.inputSchema.properties)));
+      // Contraprueba del arnés: con el esquema de antes (sin localId), la
+      // llamada de producción —`{ localId: 1 }`— se rechaza como se rechazó.
+      const { [ARGUMENTO_EMPRESA]: _fuera, ...propiedadesDeAntes } = t?.inputSchema?.properties ?? {};
+      ok(`${nombre}: con el esquema de antes, { localId: 1 } se rechaza como en producción`, /additionalProperties/.test(rechazoDelCliente({ ...t?.inputSchema, properties: propiedadesDeAntes }, { [ARGUMENTO_EMPRESA]: 1 }) ?? ""));
+      const sinNada = await porElMcp(nombre, uPrincipal, {});
+      ok(`${nombre}: administrador sin ubicación y sin localId, con una empresa → anda`, !sinNada.error && sinNada.datos?.ok === true, sinNada.texto);
+      const conBasura = await porElMcp(nombre, uPrincipal, { grupoId: grupoBase.id });
+      ok(`${nombre}: un argumento que el esquema no tiene lo rechaza la validación (la prueba pasa por ella)`, conBasura.error && conBasura.esquema, conBasura.texto);
+    }
+    const r = await porElMcp("ejecutar_chequeos_salud", uPrincipal, {});
+    ok("…y corre los trece chequeos", r.datos?.chequeos?.length === D.chequeos.NOMBRES_DE_CHEQUEOS.length, r.texto.slice(0, 300));
+    const suyas = await c.mcpLlamada.findMany({ where: { usuarioId: uPrincipal.id }, select: { grupoId: true, herramienta: true } });
+    ok("sus llamadas quedan con esa empresa (antes quedaban sin ninguna y no las veía)", suyas.length > 0 && suyas.every((l) => l.grupoId === grupoBase.id), json(suyas));
+  }
+
   // ═════════════════════════════════════════════════════════════════════════
   seccion("Siembra");
   // ═════════════════════════════════════════════════════════════════════════
@@ -194,6 +332,9 @@ try {
   const P = await producto("YERBA PRINCIPAL", { stock: { [dep.id]: 0, [localA.id]: 50 } });
   const DUP = await producto("YERBA DUPLICADA", { stock: { [dep.id]: 0, [localA.id]: 50 } });
   const X = await producto("FIDEOS QUE SE APAGAN", { stock: { [localA.id]: 50 } });
+  // Los tokens del MCP de cada uno, ya emitidos: así las cuentas de filas de
+  // "no escribió nada" no ven el token que se emite en la primera llamada.
+  for (const u of [uDep, uLocal, uOtro, cajero, uPrincipal]) await tokenDe(u);
   ok("siembra lista", true);
 
   // La caja del local A.
@@ -224,8 +365,55 @@ try {
       ok(`${ch.nombre}: 0 en la base limpia`, ch.cantidad === 0 && [D.chequeos.ESTADO_CHEQUEO.OK, D.chequeos.ESTADO_CHEQUEO.INFORMATIVO].includes(ch.estado), json({ estado: ch.estado, cantidad: ch.cantidad, ejemplos: ch.ejemplos, error: ch.error }));
       ok(`${ch.nombre}: dice qué lo resuelve`, typeof ch.resuelve === "string" && ch.resuelve.length > 10);
     }
+    for (const nombre of D.chequeos.NOMBRES_DE_CHEQUEOS) {
+      const uno = await herramienta("ejecutar_chequeos_salud", uDep, { chequeo: nombre });
+      const ch = uno.datos?.chequeos?.[0];
+      ok(`${nombre}, solo: 0 en la base limpia`, !uno.error && uno.datos.chequeos.length === 1 && ch.nombre === nombre && ch.cantidad === 0, uno.texto.slice(0, 300));
+    }
     const despues = await filasDeTodo({ salvo: ["McpLlamada"] });
     igual("los chequeos no escribieron nada (solo la llamada del MCP)", diferencias(antes, despues), []);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("La empresa con varias: localId la elige, un local ajeno se rechaza");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    const NOMBRES_AJENOS = [grupoOtro.nombre, depOtro.nombre, String(grupoOtro.id)];
+    const noDiceNadaDeLaOtra = (texto) => !NOMBRES_AJENOS.some((n) => texto.includes(n));
+    for (const nombre of DIAGNOSTICO) {
+      // Ahora hay tres empresas: el administrador sin ubicación tiene que elegir.
+      const sin = await porElMcp(nombre, uPrincipal, {});
+      ok(`${nombre}: varias empresas y sin localId → el error nombra ${ARGUMENTO_EMPRESA}`, sin.error && !sin.esquema && sin.texto.includes(ERROR_ELEGIR_EMPRESA) && sin.texto.includes(ARGUMENTO_EMPRESA), sin.texto);
+      // Y lo que pide, el esquema lo acepta: con eso anda.
+      const con = await porElMcp(nombre, uPrincipal, { [ARGUMENTO_EMPRESA]: localA.id });
+      ok(`${nombre}: con el localId que pide el error → anda`, !con.error && con.datos?.ok === true, con.texto);
+      // El administrador con ubicación: su local, sin pedir nada, como antes.
+      const propio = await porElMcp(nombre, uDep, {});
+      ok(`${nombre}: con ubicación y sin localId → la de su ubicación, como antes`, !propio.error && propio.datos?.ok === true, propio.texto);
+      const propioLocal = await porElMcp(nombre, uDep, { [ARGUMENTO_EMPRESA]: localB.id });
+      ok(`${nombre}: con un localId de su empresa → anda`, !propioLocal.error && propioLocal.datos?.ok === true, propioLocal.texto);
+      // Un local de OTRA empresa: rechazado, y sin decir nada de ella.
+      const ajeno = await porElMcp(nombre, uDep, { [ARGUMENTO_EMPRESA]: depOtro.id });
+      ok(`${nombre}: con un localId de otra empresa → rechazado`, ajeno.error && !ajeno.esquema && ajeno.texto.includes(ERROR_EMPRESA_AJENA) && ajeno.datos === null, ajeno.texto);
+      ok(`${nombre}: …sin decir nada de la otra empresa`, noDiceNadaDeLaOtra(ajeno.texto), ajeno.texto);
+      const inexistente = await porElMcp(nombre, uDep, { [ARGUMENTO_EMPRESA]: 2_000_000_000 });
+      igual(`${nombre}: …y con el mismo texto que un local que no existe`, inexistente.texto, ajeno.texto);
+      // El que no es administrador sigue afuera, con localId o sin él.
+      for (const args of [{}, { [ARGUMENTO_EMPRESA]: localA.id }]) {
+        const fuera = await porElMcp(nombre, uLocal, args);
+        ok(`${nombre}: un no administrador queda afuera ${json(args)}`, fuera.error && fuera.texto.includes(ERROR_SOLO_ADMIN), fuera.texto);
+      }
+    }
+    // El local solo elige la empresa: los chequeos son de toda ella.
+    const desdeA = await porElMcp("ejecutar_chequeos_salud", uPrincipal, { [ARGUMENTO_EMPRESA]: localA.id });
+    const desdeDep = await porElMcp("ejecutar_chequeos_salud", uDep, {});
+    igual("los chequeos con localId de un local dan lo mismo que con la ubicación del depósito (toda la empresa)", desdeA.datos?.chequeos?.map((x) => [x.nombre, x.cantidad]), desdeDep.datos?.chequeos?.map((x) => [x.nombre, x.cantidad]));
+    // La llamada del administrador sin ubicación queda con la empresa que eligió.
+    const ultima = await c.mcpLlamada.findFirst({ where: { usuarioId: uPrincipal.id, herramienta: "ejecutar_chequeos_salud" }, orderBy: { id: "desc" } });
+    ok("la llamada con localId queda registrada con esa empresa", ultima?.grupoId === grupo.id, json(ultima));
+    // Y la del que tiene que elegir, sin empresa: no la ve nadie por empresa.
+    const sinElegir = await c.mcpLlamada.findFirst({ where: { usuarioId: uPrincipal.id, ok: false }, orderBy: { id: "desc" } });
+    ok("la que no pudo elegir queda sin empresa", sinElegir && sinElegir.grupoId === null, json(sinElegir));
   }
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -554,8 +742,60 @@ try {
     ok("el stock negativo va contado por ubicación", neg?.porUbicacion?.some((g) => g.localId === localB.id && g.productos >= 1), json(neg?.porUbicacion));
     const uno = await herramienta("ejecutar_chequeos_salud", uDep, { chequeo: "stock_negativo" });
     ok("uno solo, por nombre", !uno.error && uno.datos.chequeos.length === 1 && uno.datos.chequeos[0].nombre === "stock_negativo", uno.texto);
+    // Uno por uno, por la ruta del MCP, y elegido por el administrador sin
+    // ubicación con un localId de la empresa: cada uno encuentra lo suyo.
+    for (const nombre of D.chequeos.NOMBRES_DE_CHEQUEOS) {
+      const solo = await herramienta("ejecutar_chequeos_salud", uPrincipal, { chequeo: nombre, [ARGUMENTO_EMPRESA]: localB.id });
+      const ch = solo.datos?.chequeos?.[0];
+      ok(`${nombre}, solo: encuentra su caso`, !solo.error && solo.datos.chequeos.length === 1 && ch.nombre === nombre && ch.cantidad > 0 && esperado[nombre](ch.ejemplos ?? []), solo.texto.slice(0, 300));
+    }
+    // Y desde la otra empresa, el mismo chequeo con un local de ésta: rechazado.
+    const cruzado = await herramienta("ejecutar_chequeos_salud", uOtro, { chequeo: "stock_negativo", [ARGUMENTO_EMPRESA]: localB.id });
+    ok("el administrador de la otra empresa no corre los chequeos de ésta con un local de ella", cruzado.error && cruzado.texto.includes(ERROR_EMPRESA_AJENA) && !cruzado.texto.includes(marca), cruzado.texto);
     const despues = await filasDeTodo({ salvo: ["McpLlamada"] });
     igual("ningún chequeo escribió nada", diferencias(antes, despues), []);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("Nadie escribe: cada chequeo y las otras dos, adentro de una transacción de solo lectura");
+  // ═════════════════════════════════════════════════════════════════════════
+  // Afuera de `ejecutarChequeos` —que ya pone su transacción de solo lectura—:
+  // acá la pone la prueba, así que si un chequeo o una herramienta escribiera,
+  // Postgres lo frenaría aunque alguien sacara esa línea del motor.
+  {
+    const enSoloLectura = (fn) =>
+      c.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
+        return fn(tx);
+      }, { timeout: 60_000 });
+    const contra = await enSoloLectura((tx) => tx.$executeRaw`INSERT INTO "ErrorDelSistema" ("origen", "mensaje", "huella") VALUES ('X', ${marca}, 'ro')`).then(() => null, (e) => e);
+    ok("contraprueba: en esta transacción, escribir falla", /read-only/i.test(contra?.message ?? ""), contra?.message ?? "escribió");
+    const localIds = await D.chequeos.localesDeLaEmpresa(c, grupo.id);
+    for (const ch of D.chequeos.CHEQUEOS) {
+      const r = await enSoloLectura((tx) => ch.correr(tx, { ahora: new Date(), grupoId: grupo.id, localIds })).then((x) => ({ x }), (e) => ({ e }));
+      ok(`${ch.nombre}: corre entero en solo lectura y encuentra su caso`, !r.e && Number(r.x?.cantidad) > 0, r.e?.message ?? json(r.x?.cantidad));
+    }
+    const u = await leerUsuario(c, uDep.id);
+    const principal = await leerUsuario(c, uPrincipal.id);
+    for (const nombre of ["consultar_errores_sistema", "consultar_llamadas_mcp"]) {
+      const h = HERRAMIENTA[nombre];
+      const r = await enSoloLectura((tx) => h.ejecutar({}, null, { usuario: u, db: tx, clienteId: CONEXION })).then((x) => ({ x }), (e) => ({ e }));
+      ok(`${nombre}: corre entera en solo lectura (la empresa incluida)`, !r.e && r.x?.status === 200 && r.x.datos?.ok === true, r.e?.message ?? json(r.x));
+      const p = await enSoloLectura((tx) => h.ejecutar({ [ARGUMENTO_EMPRESA]: localA.id }, null, { usuario: principal, db: tx, clienteId: CONEXION })).then((x) => ({ x }), (e) => ({ e }));
+      ok(`${nombre}: …y eligiendo la empresa con localId`, !p.e && p.x?.status === 200, p.e?.message ?? json(p.x));
+    }
+    const hc = HERRAMIENTA.ejecutar_chequeos_salud;
+    // Ésta abre una transacción por chequeo, así que no corre adentro de otra:
+    // se prueba lo suyo —el acceso y la empresa— en solo lectura, y los
+    // chequeos uno por uno arriba.
+    const acc = await enSoloLectura((tx) => accesoAlDiagnostico({ usuario: principal, db: tx }, { [ARGUMENTO_EMPRESA]: localA.id })).then((x) => ({ x }), (e) => ({ e }));
+    ok("ejecutar_chequeos_salud: elegir la empresa no escribe", !acc.e && acc.x?.grupoId === grupo.id, acc.e?.message ?? json(acc.x));
+    // Y la herramienta entera, con su transacción de solo lectura por chequeo:
+    // ninguna fila cambió salvo la de la llamada.
+    const antes = await filasDeTodo({ salvo: ["McpLlamada"] });
+    const todo = await hc.ejecutar({ [ARGUMENTO_EMPRESA]: localA.id }, null, { usuario: principal, db: c });
+    ok("ejecutar_chequeos_salud entera: corre", todo.status === 200 && todo.datos?.chequeos?.length === D.chequeos.NOMBRES_DE_CHEQUEOS.length, json(todo.datos?.error));
+    igual("…y no cambió ninguna fila", diferencias(antes, await filasDeTodo({ salvo: ["McpLlamada"] })), []);
   }
 
   // ═════════════════════════════════════════════════════════════════════════
