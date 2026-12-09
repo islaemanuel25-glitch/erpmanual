@@ -16,21 +16,24 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **130 migraciones**, la última
-`20261207150100_origen_venta_correccion`. Faltan dos, de esquema y aditivas, que
-van juntas y se aplican ANTES de levantar la imagen nueva:
-
-- `20261208120000_registro_de_errores_y_llamadas` — la tabla nueva
-  `ErrorDelSistema` con dos índices, y la columna nula `estado` en `McpLlamada`
-  con un índice por fecha. No toca ninguna fila existente.
-- `20261208130000_diagnostico_por_empresa` — la columna nula `grupoId` con su
-  índice en `ErrorDelSistema` y en `McpLlamada`. No toca ninguna fila existente.
-
-La imagen vieja no lee ni la tabla ni las columnas, así que convive con ellas.
+Producción está en **132 migraciones**, la última
+`20261208130000_diagnostico_por_empresa`. No falta ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261208120000_registro_de_errores_y_llamadas` y
+`20261208130000_diagnostico_por_empresa` —de esquema y aditivas: la tabla
+`ErrorDelSistema` con sus índices, y las columnas nulas `estado` y `grupoId` en
+`McpLlamada` (más `grupoId` en `ErrorDelSistema`) con sus índices— se
+aplicaron juntas con el despliegue de `657fca92` (2026-12-09), ANTES de
+levantar la imagen nueva y sin transacciones largas ni candados sobre
+`McpLlamada` (2717 filas) en ese momento. El clasificador las dio aditivas y
+salió con 0, sin autorización manual. El contenedor informó las **132** del
+árbol y aplicó las dos; la tabla existe vacía, las tres columnas existen y son
+nulas, los cinco índices existen, y las dos migraciones figuran terminadas y
+sin revertir.
 
 `20261207150000_origen_movimiento_caja` y
 `20261207150100_origen_venta_correccion` —de esquema y aditivas: el enum
