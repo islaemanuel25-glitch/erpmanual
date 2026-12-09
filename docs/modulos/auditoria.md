@@ -1,6 +1,6 @@
 # Modulo: Bitácora de auditoría
 
-**Última actualización:** 2026-12-08 23:41
+**Última actualización:** 2026-12-09 02:56
 
 ## Ubicacion
 - UI: `app/modulos/auditoria/page.jsx`
@@ -38,6 +38,7 @@ paralelo a las islas existentes (AuditoriaStock, PrecioUpdate), que no reemplaza
 - `lib/authorize.js` (`requirePerm`)
 
 ## Cambios recientes
+- 2026-12-09: feat: chequeos de salud con resumen y detalle paginado, filtros y costo vigente contra histórico
 - 2026-12-08: feat: diagnóstico del sistema por MCP (errores, llamadas y chequeos de salud)
 - 2026-12-07: fix(auditoria): la Bitácora anota lo que quedó en la base, con su comprobante y sin vacíos falsos
 - 2026-12-07: feat: anular una recepción de mercadería ya confirmada (servidor y MCP)
