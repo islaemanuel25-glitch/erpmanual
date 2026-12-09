@@ -1497,6 +1497,18 @@ es un dato, y no decirlo hace que la próxima vez nadie sepa si se corrió. Si
 aparece alguno sin elegir, va con su número y su producto — **y no se corrige
 desde acá**: lo que haya que arreglar se arregla desde la aplicación.
 
+**Qué número se informa (desde el 2026-12-09).** El de la primera línea: "Costos
+fuera de rango que NADIE eligió", con sus productos, sus importaciones y cuántos
+siguen fuera HOY (vigentes) y cuántos ya se corrigieron (históricos). Es,
+empresa por empresa, el mismo número que da `costos_fuera_de_rango` en
+`ejecutar_chequeos_salud`: los dos leen la misma consulta,
+`lib/auditoria/costosFueraDeRango.js`. *Por qué se escribe:* un despliegue
+informó "254 costos fuera de rango en 10 productos" mientras el chequeo decía
+162. No era otro criterio: el título de entonces sumaba los **elegidos a mano** y
+todas las empresas, y el "10" era la línea "Con costos fuera de rango", que
+contaba **importaciones**, no productos. Los elegidos a mano ahora van en su
+propia línea, y no se suman al número que se informa.
+
 **ESTE PASO CORRE SIEMPRE, traiga migraciones el despliegue o no.** No depende de
 que la tanda haya tocado el módulo de listas: lo que busca son costos que ya
 estaban escritos de antes, así que el día que no se corre es justamente el día en

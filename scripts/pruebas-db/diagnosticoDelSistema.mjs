@@ -45,6 +45,20 @@
 //     lectura;
 //   · un no administrador queda afuera, y otra empresa no ve nada de ésta.
 //
+// EL RESUMEN Y EL DETALLE PAGINADO (2026-12-09), por la ruta del MCP:
+//
+//   · 237 registros de un chequeo, recorridos de a 1, de a 50 y de a 200: los
+//     237, sin repetir ni saltear, con sus totales y sus productos únicos en
+//     cada página; 201 se rechaza; una página fuera de rango vuelve vacía con
+//     los totales;
+//   · cada filtro de cada chequeo que lo admite, con un valor que está y uno
+//     que no; uno que no admite se rechaza diciendo cuáles sí; una ubicación de
+//     otra empresa se rechaza sin datos;
+//   · un costo fuera de rango corregido después es histórico, uno que cambió
+//     pero sigue afuera y uno que no cambió son vigentes; la auditoría del
+//     despliegue da el mismo número;
+//   · el resumen de los trece es la suma de sus detalles; nada escribe.
+//
 // La siembra (empresas, ubicaciones, usuarios, productos y los problemas de
 // los chequeos) va directo, como en las demás pruebas del MCP: cada problema es
 // un dato que el chequeo tiene que encontrar, no una acción de la aplicación.
@@ -58,6 +72,8 @@ if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-diagnostico-del-
 const jwt = (await import("jsonwebtoken")).default;
 const { NextRequest } = await import("next/server");
 const { z } = await import("zod");
+const { execFileSync } = await import("node:child_process");
+const { fechaArgentinaISO } = await import("../../lib/fechas/rangoArgentina.js");
 
 const { flushAuditoria } = await import("../../lib/auditoria/interceptor.js");
 const { getStore, conAuditoriaPropia } = await import("../../lib/auditoria/contexto.js");
@@ -361,14 +377,16 @@ try {
     const r = await herramienta("ejecutar_chequeos_salud", uDep, {});
     requerir("los chequeos corren", !r.error && r.datos?.ok, r.texto);
     igual("corren los trece", r.datos.chequeos.map((x) => x.nombre), D.chequeos.NOMBRES_DE_CHEQUEOS);
+    ok("sin chequeo es el resumen", r.datos.modo === "resumen", r.datos.modo);
     for (const ch of r.datos.chequeos) {
-      ok(`${ch.nombre}: 0 en la base limpia`, ch.cantidad === 0 && [D.chequeos.ESTADO_CHEQUEO.OK, D.chequeos.ESTADO_CHEQUEO.INFORMATIVO].includes(ch.estado), json({ estado: ch.estado, cantidad: ch.cantidad, ejemplos: ch.ejemplos, error: ch.error }));
+      ok(`${ch.nombre}: 0 en la base limpia`, ch.totalRegistros === 0 && [D.chequeos.ESTADO_CHEQUEO.OK, D.chequeos.ESTADO_CHEQUEO.INFORMATIVO].includes(ch.estado), json({ estado: ch.estado, totalRegistros: ch.totalRegistros, error: ch.error }));
       ok(`${ch.nombre}: dice qué lo resuelve`, typeof ch.resuelve === "string" && ch.resuelve.length > 10);
+      ok(`${ch.nombre}: el resumen dice cómo pedir el detalle`, ch.verDetalle === `pasá chequeo: ${ch.nombre} para ver el detalle` && !("registros" in ch), json(ch));
     }
     for (const nombre of D.chequeos.NOMBRES_DE_CHEQUEOS) {
       const uno = await herramienta("ejecutar_chequeos_salud", uDep, { chequeo: nombre });
-      const ch = uno.datos?.chequeos?.[0];
-      ok(`${nombre}, solo: 0 en la base limpia`, !uno.error && uno.datos.chequeos.length === 1 && ch.nombre === nombre && ch.cantidad === 0, uno.texto.slice(0, 300));
+      const d = uno.datos;
+      ok(`${nombre}, solo: 0 en la base limpia`, !uno.error && d.modo === "detalle" && d.nombre === nombre && d.totalRegistros === 0 && d.totalPaginas === 0 && d.registros.length === 0, uno.texto.slice(0, 300));
     }
     const despues = await filasDeTodo({ salvo: ["McpLlamada"] });
     igual("los chequeos no escribieron nada (solo la llamada del MCP)", diferencias(antes, despues), []);
@@ -407,7 +425,7 @@ try {
     // El local solo elige la empresa: los chequeos son de toda ella.
     const desdeA = await porElMcp("ejecutar_chequeos_salud", uPrincipal, { [ARGUMENTO_EMPRESA]: localA.id });
     const desdeDep = await porElMcp("ejecutar_chequeos_salud", uDep, {});
-    igual("los chequeos con localId de un local dan lo mismo que con la ubicación del depósito (toda la empresa)", desdeA.datos?.chequeos?.map((x) => [x.nombre, x.cantidad]), desdeDep.datos?.chequeos?.map((x) => [x.nombre, x.cantidad]));
+    igual("los chequeos con localId de un local dan lo mismo que con la ubicación del depósito (toda la empresa)", desdeA.datos?.chequeos?.map((x) => [x.nombre, x.totalRegistros]), desdeDep.datos?.chequeos?.map((x) => [x.nombre, x.totalRegistros]));
     // La llamada del administrador sin ubicación queda con la empresa que eligió.
     const ultima = await c.mcpLlamada.findFirst({ where: { usuarioId: uPrincipal.id, herramienta: "ejecutar_chequeos_salud" }, orderBy: { id: "desc" } });
     ok("la llamada con localId queda registrada con esa empresa", ultima?.grupoId === grupo.id, json(ultima));
@@ -697,7 +715,7 @@ try {
       },
     });
     // compras_anuladas_con_deuda
-    S.compraAnulada = await c.pedidoProveedor.create({ data: { grupoId: grupo.id, depositoId: dep.id, creadoEnLocalId: dep.id, proveedorId: proveedor.id, estado: "ANULADO", creadoPorId: uDep.id } });
+    S.compraAnulada = await c.pedidoProveedor.create({ data: { grupoId: grupo.id, depositoId: dep.id, creadoEnLocalId: dep.id, proveedorId: proveedor.id, estado: "ANULADO", fechaAnulado: viejo, creadoPorId: uDep.id } });
     S.cuenta = await c.cuentaPorPagarProveedor.create({ data: { grupoId: grupo.id, pedidoProveedorId: S.compraAnulada.id, proveedorId: proveedor.id, localGastoId: dep.id, total: 1500, creadoPorId: uDep.id } });
     // ventas_en_espera_viejas
     S.esperaVieja = await c.ventaEnEspera.create({ data: { localId: localB.id, origen: "CHAT", autorId: uDep.id, huella: `${marca}-vieja`, creadoEn: viejo } });
@@ -709,11 +727,11 @@ try {
     // transferencias_sin_recibir
     S.transferencia = await c.transferencia.create({ data: { origenId: dep.id, destinoId: localB.id, estado: "Enviada", creadaPor: uDep.id } });
     // bitacora_comprobante_nan
-    S.nan = await c.auditoriaBitacora.create({ data: { accion: "comprobante.cargar", entidad: "Comprobante", entidadId: "NaN", grupoId: grupo.id, usuarioId: uDep.id } });
+    S.nan = await c.auditoriaBitacora.create({ data: { accion: "comprobante.cargar", entidad: "Comprobante", entidadId: "NaN", grupoId: grupo.id, localId: dep.id, usuarioId: uDep.id } });
   }
   const esperado = {
     stock_vs_libro: (ej) => ej.some((e) => e.stockLocalId === S.stockLibro.id),
-    inactivos_con_stock: (ej) => ej.some((e) => e.productoId === X.id && e.localId === localA.id),
+    inactivos_con_stock: (ej) => ej.some((e) => e.productoId === X.id && e.ubicacionId === localA.id),
     stock_negativo: (ej) => ej.some((e) => e.productoId === S.negativo.id && e.cantidad === -3),
     codigo_repetido: (ej) => ej.some((e) => e.codigo === S.rep1.codigo_barra && json(e.productoIds) === json([S.rep1.id, S.rep2.id])),
     vinculos_a_inactivos: (ej) => ej.some((e) => e.tipo === "vínculo" && e.id === S.vinculo.id),
@@ -733,27 +751,268 @@ try {
     requerir("los chequeos corren", !r.error && r.datos?.ok, r.texto);
     for (const ch of r.datos.chequeos) {
       const informativo = ch.nombre === "transferencias_sin_recibir";
-      ok(`${ch.nombre}: encuentra su caso (${ch.cantidad})`, ch.cantidad > 0 && esperado[ch.nombre](ch.ejemplos ?? []), json({ estado: ch.estado, ejemplos: ch.ejemplos?.slice(0, 3), error: ch.error }));
+      ok(`${ch.nombre}: encuentra su caso (${ch.totalRegistros})`, ch.totalRegistros > 0, json({ estado: ch.estado, error: ch.error }));
       ok(`${ch.nombre}: estado ${informativo ? "INFORMATIVO" : "PROBLEMAS"}`, ch.estado === (informativo ? "INFORMATIVO" : "PROBLEMAS"), ch.estado);
     }
     const t = r.datos.chequeos.find((x) => x.nombre === "transferencias_sin_recibir");
-    ok("las transferencias van agrupadas por local", t?.porLocal?.some((g) => g.localId === localB.id && g.transferencias === 1), json(t?.porLocal));
+    ok("las transferencias van agrupadas por local", t?.porLocal?.some((g) => g.ubicacionId === localB.id && g.transferencias === 1), json(t?.porLocal));
     const neg = r.datos.chequeos.find((x) => x.nombre === "stock_negativo");
-    ok("el stock negativo va contado por ubicación", neg?.porUbicacion?.some((g) => g.localId === localB.id && g.productos >= 1), json(neg?.porUbicacion));
+    ok("el stock negativo va contado por ubicación", neg?.porUbicacion?.some((g) => g.ubicacionId === localB.id && g.productos >= 1), json(neg?.porUbicacion));
     const uno = await herramienta("ejecutar_chequeos_salud", uDep, { chequeo: "stock_negativo" });
-    ok("uno solo, por nombre", !uno.error && uno.datos.chequeos.length === 1 && uno.datos.chequeos[0].nombre === "stock_negativo", uno.texto);
+    ok("uno solo, por nombre", !uno.error && uno.datos.modo === "detalle" && uno.datos.nombre === "stock_negativo", uno.texto);
     // Uno por uno, por la ruta del MCP, y elegido por el administrador sin
     // ubicación con un localId de la empresa: cada uno encuentra lo suyo.
     for (const nombre of D.chequeos.NOMBRES_DE_CHEQUEOS) {
       const solo = await herramienta("ejecutar_chequeos_salud", uPrincipal, { chequeo: nombre, [ARGUMENTO_EMPRESA]: localB.id });
-      const ch = solo.datos?.chequeos?.[0];
-      ok(`${nombre}, solo: encuentra su caso`, !solo.error && solo.datos.chequeos.length === 1 && ch.nombre === nombre && ch.cantidad > 0 && esperado[nombre](ch.ejemplos ?? []), solo.texto.slice(0, 300));
+      const d = solo.datos;
+      ok(`${nombre}, solo: encuentra su caso`, !solo.error && d.nombre === nombre && d.totalRegistros > 0 && esperado[nombre](d.registros ?? []), solo.texto.slice(0, 300));
     }
     // Y desde la otra empresa, el mismo chequeo con un local de ésta: rechazado.
     const cruzado = await herramienta("ejecutar_chequeos_salud", uOtro, { chequeo: "stock_negativo", [ARGUMENTO_EMPRESA]: localB.id });
     ok("el administrador de la otra empresa no corre los chequeos de ésta con un local de ella", cruzado.error && cruzado.texto.includes(ERROR_EMPRESA_AJENA) && !cruzado.texto.includes(marca), cruzado.texto);
     const despues = await filasDeTodo({ salvo: ["McpLlamada"] });
     igual("ningún chequeo escribió nada", diferencias(antes, despues), []);
+  }
+
+  const chequeo = (usuario, args) => porElMcp("ejecutar_chequeos_salud", usuario, args);
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("Costos fuera de rango: vigente o histórico, según el costo de hoy");
+  // ═════════════════════════════════════════════════════════════════════════
+  // Una lista en el local A que escribió +45 % sobre un rango de 0 a 10 en
+  // cuatro productos. Después, uno se corrigió a +5 % (dentro del rango), otro
+  // cambió a +30 % (sigue afuera) y otro quedó igual. El cuarto lo eligió una
+  // persona sabiendo: va aparte. La fila sembrada arriba (S.fila) quedó en el
+  // costo de antes de la lista: histórica.
+  {
+    const imp2 = await c.importacionListaProveedor.create({
+      data: { grupoId: grupo.id, proveedorId: proveedor.id, usuarioId: uDep.id, localOperativoId: localA.id, archivoNombre: "lista2.xlsx", archivoTamano: 1, archivoHash: `${marca}-2`, parser: "ci", parserVersion: "1", recargoPct: 0, umbralVariacionPct: 10 },
+    });
+    let nFila = 10;
+    const filaAplicada = (prod, extra = {}) =>
+      c.importacionListaFila.create({
+        data: {
+          importacionId: imp2.id, filaExcel: (nFila += 1), hojaNombre: "Hoja1", codigoCrudo: `Z${nFila}`, codigoNormalizado: `Z${nFila}`, descripcionProveedor: prod.nombre, unidadProveedor: "UN", precioConIva: 1450, recargoPct: 0,
+          estado: "LISTO_PARA_ACTUALIZAR", productoBaseId: prod.id, aplicada: true, aplicadaEn: viejo, diferenciaPct: 45, aumentoEsperadoMinPct: 0, aumentoEsperadoMaxPct: 10, costoAnterior: 1000, costoAplicado: 1450, ...extra,
+        },
+      });
+    S.corregido = await producto("CAFÉ CORREGIDO");
+    S.cambiado = await producto("CAFÉ CAMBIADO");
+    S.igual = await producto("CAFÉ IGUAL");
+    S.elegido = await producto("CAFÉ ELEGIDO");
+    // Lo que escribió la lista.
+    for (const p of [S.corregido, S.cambiado, S.igual, S.elegido]) await c.productoBase.update({ where: { id: p.id }, data: { precio_costo: 1450 } });
+    S.filaCorregida = await filaAplicada(S.corregido);
+    S.filaCambiada = await filaAplicada(S.cambiado);
+    S.filaIgual = await filaAplicada(S.igual);
+    S.filaElegida = await filaAplicada(S.elegido, { fueraDeRangoAceptadaEn: viejo });
+    // Y lo que pasó después.
+    const corregidoEn = new Date();
+    await c.productoBase.update({ where: { id: S.corregido.id }, data: { precio_costo: 1050 } });
+    await c.productoBase.update({ where: { id: S.cambiado.id }, data: { precio_costo: 1300 } });
+
+    const antes = await filasDeTodo({ salvo: ["McpLlamada"] });
+    const r = await chequeo(uDep, { chequeo: "costos_fuera_de_rango", tamanioPagina: 200 });
+    requerir("el detalle de costos corre", !r.error && r.datos?.modo === "detalle", r.texto);
+    const por = new Map(r.datos.registros.map((x) => [x.filaId, x]));
+    const cor = por.get(S.filaCorregida.id);
+    const cam = por.get(S.filaCambiada.id);
+    const igu = por.get(S.filaIgual.id);
+    ok("el corregido después queda histórico", cor?.estado === "histórico" && cor.costoActual === 1050, json(cor));
+    ok("…con la fecha de su última actualización", !!cor?.costoActualDesde && new Date(cor.costoActualDesde).getTime() >= corregidoEn.getTime() - 1000, json(cor));
+    ok("el que cambió pero sigue fuera del rango queda vigente", cam?.estado === "vigente" && cam.costoActual === 1300, json(cam));
+    ok("el que no cambió queda vigente", igu?.estado === "vigente" && igu.costoActual === 1450, json(igu));
+    ok("el que volvió al costo de antes de la lista queda histórico", por.get(S.fila.id)?.estado === "histórico", json(por.get(S.fila.id)));
+    ok("cada registro trae producto, ubicación, proveedor, costo escrito y su fecha, y el costo de hoy", igu && igu.productoId === S.igual.id && igu.ubicacionId === localA.id && igu.ubicacion === localA.nombre && igu.proveedorId === proveedor.id && igu.proveedor === proveedor.nombre && igu.costoAplicado === 1450 && igu.aplicadaEn === viejo.toISOString() && igu.costoActualDesde, json(igu));
+    ok("el elegido a mano no está entre los registros", !por.has(S.filaElegida.id), json([...por.keys()]));
+    igual("los totales separan vigentes e históricos, y cuentan aparte el elegido a mano", { total: r.datos.totalRegistros, vigentes: r.datos.vigentes, historicos: r.datos.historicos, elegidasAMano: r.datos.elegidasAMano, productosUnicos: r.datos.productosUnicos }, { total: 4, vigentes: 2, historicos: 2, elegidasAMano: 1, productosUnicos: 4 });
+    const vig = await chequeo(uDep, { chequeo: "costos_fuera_de_rango", estado: "vigente" });
+    igual("filtrado por estado vigente: el que cambió y el que no", vig.datos?.registros?.map((x) => x.filaId).sort(), [S.filaCambiada.id, S.filaIgual.id].sort());
+    const his = await chequeo(uDep, { chequeo: "costos_fuera_de_rango", estado: "histórico" });
+    igual("filtrado por estado histórico: el corregido y el que volvió", his.datos?.registros?.map((x) => x.filaId).sort(), [S.filaCorregida.id, S.fila.id].sort());
+    const res = (await chequeo(uDep, {})).datos?.chequeos?.find((x) => x.nombre === "costos_fuera_de_rango");
+    igual("el resumen separa vigentes e históricos", { total: res?.totalRegistros, vigentes: res?.vigentes, historicos: res?.historicos, elegidasAMano: res?.elegidasAMano }, { total: 4, vigentes: 2, historicos: 2, elegidasAMano: 1 });
+
+    // La auditoría del despliegue, de verdad y en un proceso aparte: el mismo
+    // número. Antes titulaba con los elegidos a mano adentro (254 contra 162).
+    // El alias-loader marca `__ERPAZUL_ALIAS_LOADER__` para no registrarse dos
+    // veces en el MISMO proceso; heredada, el hijo no lo registraría y "@/…"
+    // no resolvería.
+    const salida = execFileSync(process.execPath, ["--import", "./scripts/alias-loader.mjs", "scripts/auditoria/costos-aplicados-fuera-de-rango.mjs", "--json", "--grupo", String(grupo.id)], { cwd: process.cwd(), env: { ...process.env, __ERPAZUL_ALIAS_LOADER__: "" }, encoding: "utf8" });
+    const auditoria = JSON.parse(salida.slice(salida.indexOf("{")));
+    igual("la auditoría del despliegue da el mismo número que el chequeo", { sinElegir: auditoria.resumen?.sinElegir, vigentes: auditoria.resumen?.vigentes, historicos: auditoria.resumen?.historicos, elegidos: auditoria.resumen?.elegidosAMano, productos: auditoria.resumen?.productos }, { sinElegir: 4, vigentes: 2, historicos: 2, elegidos: 1, productos: 4 });
+    igual("…y lo dice por empresa", auditoria.porEmpresa?.map((e) => [e.grupoId, e.sinElegir]), [[grupo.id, 4]]);
+    igual("…sin escribir nada", diferencias(antes, await filasDeTodo({ salvo: ["McpLlamada"] })), []);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("Chequeos: cada filtro, en cada chequeo que lo admite");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    const antes = await filasDeTodo({ salvo: ["McpLlamada"] });
+    const productosDe = (x) => (Array.isArray(x.productoIds) ? x.productoIds : x.productoId != null ? [x.productoId] : []);
+    const manana = fechaArgentinaISO(new Date(Date.now() + DIA_MS));
+    const ubicacionesDeLaEmpresa = [dep.id, localA.id, localB.id];
+    for (const ch of D.chequeos.CHEQUEOS) {
+      const todo = await chequeo(uDep, { chequeo: ch.nombre, tamanioPagina: 200 });
+      requerir(`${ch.nombre}: el detalle corre`, !todo.error && todo.datos?.modo === "detalle", todo.texto);
+      const regs = todo.datos.registros;
+      const admitidos = D.chequeos.FILTROS_POR_CHEQUEO[ch.nombre];
+      igual(`${ch.nombre}: dice qué filtros admite`, todo.datos.filtros, admitidos);
+      const probar = async (filtro, valor, cumple, etiqueta) => {
+        const r = await chequeo(uDep, { chequeo: ch.nombre, tamanioPagina: 200, [filtro]: valor });
+        const esperados = regs.filter(cumple);
+        ok(`${ch.nombre}: ${filtro} ${etiqueta} (${esperados.length} de ${regs.length})`, !r.error && r.datos.totalRegistros === esperados.length && json(r.datos.registros) === json(esperados) && json(r.datos.filtrosAplicados) === json({ [filtro]: valor }), r.error ? r.texto : json({ total: r.datos.totalRegistros, esperados: esperados.length }));
+        return esperados.length;
+      };
+      const fecha = (x) => x[ch.campoFecha] ?? null;
+      for (const f of admitidos) {
+        let conCaso = 0;
+        if (f === "productoId") {
+          const v = regs.map(productosDe).find((ps) => ps.length)?.[0];
+          if (v) conCaso = await probar(f, v, (x) => productosDe(x).includes(v), "con uno que está");
+          await probar(f, 2_000_000_000, () => false, "con uno que no está → 0");
+        } else if (f === "ubicacionId") {
+          const v = regs.find((x) => x.ubicacionId != null)?.ubicacionId;
+          if (v) conCaso = await probar(f, v, (x) => x.ubicacionId === v, "con una que está");
+          const sinNada = ubicacionesDeLaEmpresa.find((u) => !regs.some((x) => x.ubicacionId === u));
+          if (sinNada) await probar(f, sinNada, () => false, "con una de la empresa sin casos → 0");
+        } else if (f === "proveedorId") {
+          const v = regs.find((x) => x.proveedorId != null)?.proveedorId;
+          if (v) conCaso = await probar(f, v, (x) => x.proveedorId === v, "con uno que está");
+          await probar(f, 2_000_000_000, () => false, "con uno que no está → 0");
+        } else if (f === "desde" || f === "hasta") {
+          const conFecha = regs.find((x) => fecha(x));
+          if (conFecha) {
+            const dia = fechaArgentinaISO(new Date(fecha(conFecha)));
+            conCaso = await probar(f, dia, (x) => fecha(x) && (f === "desde" ? fechaArgentinaISO(new Date(fecha(x))) >= dia : fechaArgentinaISO(new Date(fecha(x))) <= dia), `con el día de un caso (${dia})`);
+          }
+          await probar(f, f === "desde" ? manana : "2000-01-01", () => false, f === "desde" ? "desde mañana → 0" : "hasta el 2000 → 0");
+        } else if (f === "estado") {
+          for (const v of D.chequeos.ESTADOS_DE_REGISTRO) conCaso += await probar(f, v, (x) => x.estado === v, `= ${v}`);
+        }
+        ok(`${ch.nombre}: ${f} se probó con al menos un caso que lo cumple`, conCaso > 0, "la siembra no tiene un caso para este filtro");
+      }
+      // Uno que no admite: rechazado, diciendo cuáles sí.
+      const noAdmitido = D.chequeos.NOMBRES_DE_FILTROS.find((f) => !admitidos.includes(f));
+      if (noAdmitido) {
+        const valor = noAdmitido === "desde" || noAdmitido === "hasta" ? "2026-01-01" : noAdmitido === "estado" ? "vigente" : noAdmitido === "ubicacionId" ? localA.id : 1;
+        const r = await chequeo(uDep, { chequeo: ch.nombre, [noAdmitido]: valor });
+        ok(`${ch.nombre}: ${noAdmitido}, que no admite, se rechaza diciendo cuáles sí`, r.error && !r.esquema && r.datos === null && r.texto.includes(`no admite ${noAdmitido}`) && admitidos.every((a) => r.texto.includes(a)), r.texto);
+      }
+    }
+    // Una ubicación de otra empresa: rechazada, sin datos y sin nombrarla.
+    const ajena = await chequeo(uDep, { chequeo: "stock_negativo", ubicacionId: depOtro.id });
+    ok("con una ubicacionId de otra empresa → rechazado", ajena.error && !ajena.esquema && ajena.datos === null && ajena.texto.includes("no es de esta empresa"), ajena.texto);
+    ok("…sin decir nada de la otra empresa", ![grupoOtro.nombre, depOtro.nombre].some((n) => ajena.texto.includes(n)), ajena.texto);
+    const ajenaCostos = await chequeo(uDep, { chequeo: "costos_fuera_de_rango", ubicacionId: depOtro.id });
+    ok("…también en costos_fuera_de_rango", ajenaCostos.error && ajenaCostos.datos === null && ajenaCostos.texto.includes("no es de esta empresa"), ajenaCostos.texto);
+    // Filtros y página sin chequeo: son del detalle.
+    for (const args of [{ productoId: P.id }, { pagina: 2 }, { tamanioPagina: 10 }]) {
+      const r = await chequeo(uDep, args);
+      ok(`sin chequeo, ${json(args)} se rechaza: es del detalle`, r.error && r.datos === null && r.texto.includes("chequeo"), r.texto);
+    }
+    // El que no es administrador sigue afuera, pida lo que pida.
+    const fuera = await chequeo(uLocal, { chequeo: "stock_negativo", pagina: 1, tamanioPagina: 10, ubicacionId: localA.id });
+    ok("un no administrador queda afuera también pidiendo el detalle", fuera.error && fuera.texto.includes(ERROR_SOLO_ADMIN), fuera.texto);
+    igual("los filtros no escribieron nada", diferencias(antes, await filasDeTodo({ salvo: ["McpLlamada"] })), []);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("Chequeos: el resumen de los trece es la suma de sus detalles");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    const resumen = await chequeo(uDep, {});
+    requerir("el resumen corre", !resumen.error && resumen.datos?.modo === "resumen", resumen.texto);
+    for (const ch of resumen.datos.chequeos) {
+      // De a 2, para que haya varias páginas.
+      const registros = [];
+      let pagina = 1;
+      let paginas = 1;
+      while (pagina <= paginas) {
+        const d = await chequeo(uDep, { chequeo: ch.nombre, pagina, tamanioPagina: 2 });
+        if (d.error) break;
+        registros.push(...d.datos.registros);
+        paginas = d.datos.totalPaginas;
+        pagina += 1;
+      }
+      const definicion = D.chequeos.CHEQUEOS.find((x) => x.nombre === ch.nombre);
+      const unicos = definicion.conProductos ? new Set(registros.flatMap((x) => (Array.isArray(x.productoIds) ? x.productoIds : x.productoId != null ? [x.productoId] : []))).size : null;
+      const deLosDetalles = { total: registros.length, productosUnicos: unicos, ...(definicion.conEstado ? { vigentes: registros.filter((x) => x.estado === "vigente").length, historicos: registros.filter((x) => x.estado === "histórico").length } : {}) };
+      const delResumen = { total: ch.totalRegistros, productosUnicos: ch.productosUnicos, ...(definicion.conEstado ? { vigentes: ch.vigentes, historicos: ch.historicos } : {}) };
+      igual(`${ch.nombre}: el resumen coincide con la suma de su detalle`, delResumen, deLosDetalles);
+    }
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("Chequeos: 237 registros, recorridos de a 1, 50 y 200, sin repetir ni saltear");
+  // ═════════════════════════════════════════════════════════════════════════
+  // Una empresa aparte, para que el número sea exacto: 120 productos con stock
+  // negativo, 117 en los dos locales y 3 en uno solo. 237 registros de
+  // stock_negativo, 120 productos únicos. Todos en -1, así que el orden lo
+  // decide el desempate por id.
+  {
+    const grupoPag = await c.grupo.create({ data: { nombre: `${marca}-paginas` } });
+    const pag1 = await c.local.create({ data: { nombre: `${marca}-pag-1`, tipo: "local" } });
+    const pag2 = await c.local.create({ data: { nombre: `${marca}-pag-2`, tipo: "local" } });
+    for (const l of [pag1, pag2]) await c.grupoLocal.create({ data: { grupoId: grupoPag.id, localId: l.id } });
+    const uPag = await usuario("paginas", rolAdmin.id, pag1.id);
+    await tokenDe(uPag);
+    const sembrados = [];
+    const bases = [];
+    for (let i = 0; i < 120; i += 1) {
+      const b = await c.productoBase.create({ data: { grupoId: grupoPag.id, creadoEnLocalId: pag1.id, nombre: `PAGINA ${i} ${marca}`, codigo_barra: barra(), unidad_medida: "unidad", precio_costo: 100, precio_venta: 150, activo: true } });
+      bases.push(b);
+      for (const l of i < 117 ? [pag1, pag2] : [pag1]) {
+        const pl = await c.productoLocal.create({ data: { localId: l.id, baseId: b.id, activo: true, precio_venta: 150 } });
+        sembrados.push((await c.stockLocal.create({ data: { localId: l.id, productoId: pl.id, cantidad: -1 } })).id);
+      }
+    }
+    requerir("sembrados 237 registros", sembrados.length === 237, String(sembrados.length));
+    const antes = await filasDeTodo({ salvo: ["McpLlamada"] });
+    const recorrer = async (tamanioPagina) => {
+      const vistos = [];
+      const malas = [];
+      let pagina = 1;
+      let paginas = 1;
+      while (pagina <= paginas) {
+        const r = await chequeo(uPag, { chequeo: "stock_negativo", pagina, tamanioPagina });
+        if (r.error) {
+          malas.push(r.texto);
+          break;
+        }
+        const d = r.datos;
+        const largoEsperado = pagina < Math.ceil(237 / tamanioPagina) ? tamanioPagina : 237 - (pagina - 1) * tamanioPagina;
+        if (d.totalRegistros !== 237 || d.totalPaginas !== Math.ceil(237 / tamanioPagina) || d.productosUnicos !== 120 || d.pagina !== pagina || d.tamanioPagina !== tamanioPagina || d.registros.length !== largoEsperado) {
+          malas.push(json({ pagina, totalRegistros: d.totalRegistros, totalPaginas: d.totalPaginas, productosUnicos: d.productosUnicos, largo: d.registros.length }));
+        }
+        vistos.push(...d.registros.map((x) => x.stockLocalId));
+        paginas = d.totalPaginas;
+        pagina += 1;
+      }
+      return { vistos, malas };
+    };
+    for (const tam of [1, 50, 200]) {
+      const { vistos, malas } = await recorrer(tam);
+      ok(`de a ${tam}: cada página trae sus totales (237 registros, 120 productos) y su largo`, malas.length === 0, malas.slice(0, 3).join(" | "));
+      ok(`recorrer las páginas de a ${tam} da 237 sin repetir ni saltear`, vistos.length === 237 && new Set(vistos).size === 237 && json([...vistos].sort((a, b) => a - b)) === json([...sembrados].sort((a, b) => a - b)), json({ vistos: vistos.length, distintos: new Set(vistos).size }));
+    }
+    const porDefecto = await chequeo(uPag, { chequeo: "stock_negativo" });
+    ok("sin tamanioPagina, de a 50 y la página 1", !porDefecto.error && porDefecto.datos.tamanioPagina === 50 && porDefecto.datos.pagina === 1 && porDefecto.datos.registros.length === 50, porDefecto.texto.slice(0, 200));
+    const r201 = await chequeo(uPag, { chequeo: "stock_negativo", tamanioPagina: 201 });
+    ok("tamanioPagina 201 se rechaza", r201.error && r201.esquema && r201.datos === null, r201.texto);
+    const r0 = await chequeo(uPag, { chequeo: "stock_negativo", pagina: 0 });
+    ok("pagina 0 se rechaza", r0.error && r0.datos === null, r0.texto);
+    const fuera = await chequeo(uPag, { chequeo: "stock_negativo", pagina: 99, tamanioPagina: 50 });
+    ok("una página fuera de rango vuelve vacía, con los totales y sin error", !fuera.error && fuera.datos.registros.length === 0 && fuera.datos.totalRegistros === 237 && fuera.datos.totalPaginas === 5 && fuera.datos.productosUnicos === 120 && fuera.datos.pagina === 99, fuera.texto.slice(0, 300));
+    const enUno = await chequeo(uPag, { chequeo: "stock_negativo", ubicacionId: pag2.id, tamanioPagina: 200 });
+    igual("filtrado por un local: 117 registros de 117 productos", { total: enUno.datos?.totalRegistros, unicos: enUno.datos?.productosUnicos, paginas: enUno.datos?.totalPaginas }, { total: 117, unicos: 117, paginas: 1 });
+    const unProducto = await chequeo(uPag, { chequeo: "stock_negativo", productoId: bases[0].id });
+    igual("filtrado por un producto: sus 2 registros, 1 producto único", { total: unProducto.datos?.totalRegistros, unicos: unProducto.datos?.productosUnicos }, { total: 2, unicos: 1 });
+    const resumen = await chequeo(uPag, {});
+    const neg = resumen.datos?.chequeos?.find((x) => x.nombre === "stock_negativo");
+    igual("el resumen dice 237 registros y 120 productos únicos", { total: neg?.totalRegistros, unicos: neg?.productosUnicos, ver: neg?.verDetalle }, { total: 237, unicos: 120, ver: "pasá chequeo: stock_negativo para ver el detalle" });
+    igual("recorrer las páginas no escribió nada", diferencias(antes, await filasDeTodo({ salvo: ["McpLlamada"] })), []);
   }
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -773,7 +1032,7 @@ try {
     const localIds = await D.chequeos.localesDeLaEmpresa(c, grupo.id);
     for (const ch of D.chequeos.CHEQUEOS) {
       const r = await enSoloLectura((tx) => ch.correr(tx, { ahora: new Date(), grupoId: grupo.id, localIds })).then((x) => ({ x }), (e) => ({ e }));
-      ok(`${ch.nombre}: corre entero en solo lectura y encuentra su caso`, !r.e && Number(r.x?.cantidad) > 0, r.e?.message ?? json(r.x?.cantidad));
+      ok(`${ch.nombre}: corre entero en solo lectura y encuentra su caso`, !r.e && r.x?.registros?.length > 0, r.e?.message ?? json(r.x?.registros?.length));
     }
     const u = await leerUsuario(c, uDep.id);
     const principal = await leerUsuario(c, uPrincipal.id);
@@ -802,8 +1061,8 @@ try {
   seccion("Chequeos: el tope corta uno sin tirar a los demás, y nadie escribe");
   // ═════════════════════════════════════════════════════════════════════════
   {
-    const lento = { nombre: "lento", descripcion: "x", resuelve: "x", correr: async (tx) => { await tx.$queryRaw`SELECT pg_sleep(3)`; return { cantidad: 0 }; } };
-    const escribe = { nombre: "escribe", descripcion: "x", resuelve: "x", correr: async (tx) => { await tx.$executeRaw`INSERT INTO "ErrorDelSistema" ("origen", "mensaje", "huella") VALUES ('X', ${marca}, 'x')`; return { cantidad: 0 }; } };
+    const lento = { nombre: "lento", descripcion: "x", resuelve: "x", correr: async (tx) => { await tx.$queryRaw`SELECT pg_sleep(3)`; return { registros: [] }; } };
+    const escribe = { nombre: "escribe", descripcion: "x", resuelve: "x", correr: async (tx) => { await tx.$executeRaw`INSERT INTO "ErrorDelSistema" ("origen", "mensaje", "huella") VALUES ('X', ${marca}, 'x')`; return { registros: [] }; } };
     const despues = D.chequeos.CHEQUEOS.find((x) => x.nombre === "stock_negativo");
     const t0 = Date.now();
     const r = await D.chequeos.ejecutarChequeos(c, { grupoId: grupo.id, chequeos: [lento, escribe, despues], topes: { lento: 300 } });
@@ -812,7 +1071,7 @@ try {
     ok("…sin esperar sus 3 segundos", Date.now() - t0 < 2_800, String(Date.now() - t0));
     ok("el que intenta escribir falla por la transacción de solo lectura", b.estado === "FALLO" && /read-only/i.test(b.error), json(b));
     ok("…y no escribió", (await c.errorDelSistema.count({ where: { mensaje: marca } })) === 0);
-    ok("el de después corrió igual", s.estado === "PROBLEMAS" && s.cantidad > 0, json(s));
+    ok("el de después corrió igual", s.estado === "PROBLEMAS" && s.totalRegistros > 0, json(s));
     igual("el resumen cuenta el cortado y el fallido", { cortados: r.cortados, fallidos: r.fallidos }, { cortados: 1, fallidos: 1 });
     const sinEmpresa = await D.chequeos.ejecutarChequeos(c, {});
     ok("sin empresa no corre ninguno", sinEmpresa.ok === false, json(sinEmpresa));
@@ -834,7 +1093,7 @@ try {
     ok("no ve las llamadas de ésta", !llamadas.error && llamadas.datos.llamadas.every((l) => l.usuario.id === uOtro.id), json(llamadas.datos.llamadas.map((l) => l.usuario)));
     const chequeos = await herramienta("ejecutar_chequeos_salud", uOtro, {});
     requerir("la otra empresa corre sus chequeos", !chequeos.error && chequeos.datos.ok, chequeos.texto);
-    for (const ch of chequeos.datos.chequeos) ok(`${ch.nombre}: la otra empresa da 0`, ch.cantidad === 0, json(ch.ejemplos?.slice(0, 2)));
+    for (const ch of chequeos.datos.chequeos) ok(`${ch.nombre}: la otra empresa da 0`, ch.totalRegistros === 0, json(ch));
   }
 } catch (e) {
   fallas.push(`[${seccionActual}] la prueba se cortó: ${e?.stack ?? e}`);
