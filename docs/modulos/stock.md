@@ -1,6 +1,6 @@
 # Modulo: Stock Locales
 
-**Última actualización:** 2026-12-02 17:02
+**Última actualización:** 2026-12-09 18:05
 
 ## Ubicacion
 - UI: `app/modulos/stock_locales/page.jsx`
@@ -531,6 +531,7 @@ pantalla, por las mismas rutas o por rutas nuevas que usan las mismas funciones:
   orden entre páginas era indefinido.
 
 ## Cambios recientes
+- 2026-12-09: feat(mcp): límites de stock en lote y control de stock completo
 - 2026-12-02: feat: campo de fecha suelto y navegador de período pasan al kit
 - 2026-12-02: feat: el kit suma insignia, botón ancho, cifra grande y encabezado de detalle
 - 2026-11-11: refactor: las 8 cuentas de unidades que quedaban a mano piden a la pieza única — SIN VERIFICAR en pantalla
