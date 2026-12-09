@@ -936,3 +936,9 @@ jobs:
       - name: Contrapruebas de la corrección histórica de caja
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs CH-
 
+      # Límites en lote y control de stock completo del MCP: la huella de los
+      # límites y que deshacer la puesta en cero no sume dos veces. La suite
+      # (mcpStockLimitesYControl) ya corre en `npm run test:db`.
+      - name: Contrapruebas de límites y control de stock del MCP
+        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs MS-
+

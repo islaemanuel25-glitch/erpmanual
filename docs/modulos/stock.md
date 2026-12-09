@@ -497,6 +497,39 @@ leer las transferencias hacia otro local pasando su id. Está fuera del alcance 
 la API del Stock Diario y no se tocó; hay que confirmarlo ejerciéndolo antes de
 corregirlo.
 
+## Límites y Control de stock desde el MCP (2026-12-09)
+
+*(Verificado en código y ejercido contra Postgres en
+`scripts/pruebas-db/mcpStockLimitesYControl.mjs`.)* El MCP hace lo mismo que la
+pantalla, por las mismas rutas o por rutas nuevas que usan las mismas funciones:
+
+- **Límites en lote** — `configurar_limites_stock` y `deshacer_limites_stock`,
+  en dos pasos, hasta 500 productos (`lib/stock/limitesEnLote.js`, rutas
+  `stock_locales/limites/lote` y `limites/deshacer`, permiso `stock.editar`). Se
+  guardan en `StockLocal.stockMin/stockMax`, en la unidad de la fila: en el
+  depósito se piden en bultos y sueltas y se convierten con el embudo del modal
+  (`limiteParaEnviar`, `factorPack`); en un local, en unidades. Se redondean a
+  los dos decimales de la columna. **No hay campo de marca**: "por texto" usa el
+  buscador de la caja. Una regla que la pantalla NO tiene: si el máximo queda
+  menor que el mínimo —también contando el que ya tenía— el lote entero no se
+  aplica. El deshacer devuelve solo los productos que siguen como los dejó la
+  operación. Bitácora `stock.limites` / `stock.limites.deshacer`.
+- **`contar_stock`** acepta `minimo` y `maximo` por renglón, en cualquier
+  combinación, con o sin cantidad; los límites se aplican antes del conteo.
+- **Control de stock** — `consultar_control_stock` (resumen, contados,
+  pendientes, diferencias; paginado), `consultar_historial_controles` y
+  `finalizar_control_stock` con `noContados` obligatorio (`poner_en_cero` |
+  `dejar_como_estan`). Terminar ahora deja una fila en la Bitácora
+  (`stock.control.terminar`), también desde la pantalla.
+- **Deshacer la puesta en cero** — antes NO se podía: deshacer un conteo exige el
+  control abierto y la puesta en cero ocurre al cerrarlo. Ahora
+  `deshacer_conteo` con `controlId` usa `stock_locales/control/puestos-en-cero`:
+  devuelve a cada producto lo que tenía al terminar, sumado a lo que se movió
+  después, con auditoría `CONTROL_PUESTO_EN_CERO_DESHECHO`. No se deshace dos
+  veces. El informe de diferencias del control terminado queda como se congeló.
+- El listado (`stock_locales/listar`) desempata por id: con nombres repetidos el
+  orden entre páginas era indefinido.
+
 ## Cambios recientes
 - 2026-12-02: feat: campo de fecha suelto y navegador de período pasan al kit
 - 2026-12-02: feat: el kit suma insignia, botón ancho, cifra grande y encabezado de detalle

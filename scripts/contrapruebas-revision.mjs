@@ -1391,6 +1391,24 @@ const CASOS = [
     candado: "[37b] un nombre de usuario sin espacios corta adentro de su renglón: no tapa el rótulo ni sale de la tarjeta",
     suite: "components/tesoreria/tesoreriaMovil.test.mjs",
   },
+  {
+    n: "LS-1",
+    defecto: "el plan de límites deja de rechazar un máximo menor que el mínimo",
+    archivo: "lib/stock/limitesEnLote.js",
+    de: "    if (despues.minimo !== null && despues.maximo !== null && despues.maximo < despues.minimo) {",
+    a: "    if (false) {",
+    candado: "1. máximo menor que el mínimo: el producto queda rechazado y el plan lo cuenta",
+    suite: "lib/stock/limitesEnLote.test.mjs",
+  },
+  {
+    n: "LS-2",
+    defecto: "el límite se guarda sin redondear a los dos decimales de la columna",
+    archivo: "lib/stock/limitesEnLote.js",
+    de: "  return { ok: true, valor: Math.round(valor * 100) / 100 };",
+    a: "  return { ok: true, valor };",
+    candado: "2b. lo que queda en la Bitácora es lo que guarda la base, y el deshacer lo devuelve",
+    suite: "lib/stock/limitesEnLote.test.mjs",
+  },
   // `lib/semanaOperativa/unaSolaFuente.test.mjs` NO está acá, y no por olvido:
   // enumera con `git ls-files`, y la copia descartable de este script no lleva
   // `.git`, así que ahí el archivo entero explota antes de llegar al candado y el

@@ -302,7 +302,10 @@ export async function GET(req) {
 
       // Orden movido a DB. Acepta variación menor de collation respecto al
       // localeCompare("es") JS anterior (aceptado explícitamente).
-      const orderByLocal = { base: { nombre: "asc" } };
+      // El id desempata (2026-12-09): con dos productos del mismo nombre el
+      // orden entre páginas no estaba fijo y uno podía repetirse o faltar al
+      // paginar —consultar_control_stock del MCP recorre todas—.
+      const orderByLocal = [{ base: { nombre: "asc" } }, { id: "asc" }];
 
       if (plIdPorCodigo && ctrl) {
         const rows = await prisma.productoLocal.findMany({ where: whereLocal, include: includeLocal });
@@ -526,7 +529,8 @@ export async function GET(req) {
         },
       };
 
-      const orderByDepo = { base: { nombre: "asc" } };
+      // El id desempata, como en el local.
+      const orderByDepo = [{ base: { nombre: "asc" } }, { id: "asc" }];
 
       if (plIdPorCodigoDepo && ctrl) {
         const rows = await prisma.productoLocal.findMany({ where: whereDepo, include: includeDepo });

@@ -45,6 +45,11 @@ Peor transacción de cada herramienta, al máximo de su esquema, contra su tope:
   5 s (la llamada entera tarda 45 s: ver abajo).
 - `deshacer_conteo`, 100 productos: una por producto, la peor 0,2 s de 5 s.
 - `cambiar_presentacion` y su deshacer, 100 productos: 1,8 s de 60 s.
+- `finalizar_control_stock` con `poner_en_cero`, el local entero (~2.100 no
+  contados): 0,7 s de 120 s; y su deshacer (`deshacer_conteo` con `controlId`),
+  3 s de 120 s (agregados el 2026-12-09).
+- `configurar_limites_stock` y `deshacer_limites_stock`, 500 productos: 0,8 s
+  de 30 s (`OPCIONES_TX_LIMITES`).
 
 ## Lo que NO mide todavía, y por qué — inferido del código, sin medir
 

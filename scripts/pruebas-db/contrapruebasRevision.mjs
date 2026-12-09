@@ -2143,6 +2143,30 @@ const CASOS = [
     inyecciones: [{ de: "  if (bloqueada) return `${operacionLegible(bloqueada)} ya no se puede aplicar: ${bloqueada.texto}`;", a: "  if (bloqueada) return MOTIVO_CAMBIO;" }],
     esperadas: ["la ruta nombra la operación 50 que chocó"],
   },
+  // ── Límites en lote y control de stock completo del MCP (2026-12-09) ──────
+  {
+    n: "MS-1",
+    defecto: "aplicar los límites deja de comparar la huella de la vista previa",
+    archivo: "lib/stock/limitesEnLoteServer.js",
+    suite: "scripts/pruebas-db/mcpStockLimitesYControl.mjs",
+    minimo: 30,
+    inyecciones: [{ de: "    if (plan.rechazados || plan.huella !== esperado) {", a: "    if (plan.rechazados) {" }],
+    esperadas: ["con otra huella la ruta no escribe"],
+  },
+  {
+    n: "MS-2",
+    defecto: "deshacer la puesta en cero vuelve a sumar lo que ya se había deshecho",
+    archivo: "lib/stock/control/controlStockServer.js",
+    suite: "scripts/pruebas-db/mcpStockLimitesYControl.mjs",
+    minimo: 30,
+    inyecciones: [{ de: "    const vuelven = elegidos.filter((i) => !i.yaDeshecho && i.stockQueda !== i.stockAhora);", a: "    const vuelven = elegidos.filter((i) => i.stockQueda !== i.stockAhora);" }],
+    esperadas: ["la ruta tampoco deshace dos veces: el stock no vuelve a sumar"],
+  },
+  // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
+  // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
+  // mismo nombre Postgres devuelve igual un orden estable entre páginas. El
+  // defecto es real con tablas grandes y planes paralelos, pero no se puede
+  // provocar en una base de prueba; un caso que no se pone rojo no prueba nada.
 ];
 
 // Sin argumento corren todos. Con un prefijo —`SI-`— solo los casos cuyo número

@@ -21,7 +21,9 @@
 //   · armar_pedido_deposito: 100 renglones;
 //   · contar_stock: 200 renglones; deshacer_conteo: 100 productos;
 //   · unificar_productos y su deshacer: 10 duplicados;
-//   · cambiar_presentacion y su deshacer: 100 productos.
+//   · cambiar_presentacion y su deshacer: 100 productos;
+//   · finalizar_control_stock poniendo en cero el local entero, y su deshacer;
+//   · configurar_limites_stock y su deshacer: 500 productos.
 //
 // Lo medido, y lo que NO corre acá y por qué, está en
 // `docs/architecture/topes-de-transaccion.md`.
@@ -225,6 +227,25 @@ try {
     const doscientos = vinculados.slice(1200, 1400);
     await alMaximo("contar_stock", uAdmin, { localId: local.id, renglones: doscientos.map((p) => ({ texto: p.codigo_barra, cantidad: 90 })) }, 200);
     await alMaximo("deshacer_conteo", uAdmin, { localId: local.id, productos: doscientos.slice(0, 100).map((p) => ({ texto: p.codigo_barra })) }, 100);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("finalizar_control_stock poniendo en cero y su deshacer: el local entero");
+  // ═════════════════════════════════════════════════════════════════════════
+  // El control que abrió contar_stock, con 100 contados: terminar pone en cero
+  // los otros ~2.100 del local, que es la transacción más grande de las dos.
+  {
+    const hecho = await alMaximo("finalizar_control_stock", uAdmin, { localId: local.id, noContados: "poner_en_cero" }, "el local");
+    await alMaximo("deshacer_conteo", uAdmin, { localId: local.id, controlId: hecho.datos?.controlId ?? hecho.datos?.control?.id, todosLosPuestosEnCero: true }, "los puestos en cero");
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("configurar_limites_stock y su deshacer: 500 productos");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    const quinientos = sueltos.slice(0, 500);
+    const hecho = await alMaximo("configurar_limites_stock", uAdmin, { localId: local.id, productos: quinientos.map((p) => ({ productoId: p.id })), minimo: { cantidad: 10 }, maximo: { cantidad: 50 } }, 500);
+    await alMaximo("deshacer_limites_stock", uAdmin, { localId: local.id, operacion: hecho.datos?.operacion }, 500);
   }
 
   // ═════════════════════════════════════════════════════════════════════════
