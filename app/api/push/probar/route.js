@@ -4,12 +4,16 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolverScopeNotif } from "@/lib/notificaciones/scope";
 import { enviarPush, pushConfigurado } from "@/lib/notificaciones/enviarPush";
+import { deshabilitadoEnPruebas, esEntornoPruebas } from "@/lib/config/entorno";
 
 export async function POST(req) {
   try {
     const scope = await resolverScopeNotif(req);
     if (scope.error) {
       return NextResponse.json({ ok: false, error: scope.error }, { status: scope.status });
+    }
+    if (esEntornoPruebas()) {
+      return NextResponse.json({ ok: false, error: deshabilitadoEnPruebas("la notificación push") }, { status: 503 });
     }
     if (!pushConfigurado()) {
       return NextResponse.json(

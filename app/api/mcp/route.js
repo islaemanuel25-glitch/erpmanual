@@ -27,6 +27,7 @@ import { tokenBearer } from "@/lib/mcp/oauth";
 import { validarAcceso } from "@/lib/mcp/oauthServidor";
 import { crearServidorMcp } from "@/lib/mcp/servidorMcp";
 import { CABECERAS_CORS, jsonAbierto, noAutorizado, noEncontrado, preflight } from "@/lib/mcp/http";
+import { conMarcaDePruebas } from "@/lib/mcp/marcaPruebas";
 
 export const dynamic = "force-dynamic";
 
@@ -64,21 +65,27 @@ export async function POST(req) {
     const res = await transporte.handleRequest(req);
     const headers = new Headers(res.headers);
     for (const [k, v] of Object.entries(CABECERAS_CORS)) headers.set(k, v);
-    return new Response(res.body, { status: res.status, headers });
+    // En el ERP de pruebas, todo lo que lee el chat empieza con la marca
+    // (`lib/mcp/marcaPruebas.js`). En producción sale tal cual.
+    return await conMarcaDePruebas(new Response(res.body, { status: res.status, headers }));
   } catch (e) {
     console.error("[mcp] POST /api/mcp falló:", e);
-    return jsonAbierto(
-      { jsonrpc: "2.0", error: { code: -32603, message: "El servidor MCP del ERP falló al atender el pedido." }, id: null },
-      500
+    return conMarcaDePruebas(
+      jsonAbierto(
+        { jsonrpc: "2.0", error: { code: -32603, message: "El servidor MCP del ERP falló al atender el pedido." }, id: null },
+        500
+      )
     );
   }
 }
 
 const sinStream = () =>
-  jsonAbierto(
-    { jsonrpc: "2.0", error: { code: -32000, message: "Este servidor MCP no tiene sesiones: usá POST." }, id: null },
-    405,
-    { Allow: "POST, OPTIONS" }
+  conMarcaDePruebas(
+    jsonAbierto(
+      { jsonrpc: "2.0", error: { code: -32000, message: "Este servidor MCP no tiene sesiones: usá POST." }, id: null },
+      405,
+      { Allow: "POST, OPTIONS" }
+    )
   );
 
 export async function GET(req) {

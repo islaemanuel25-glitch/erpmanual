@@ -90,6 +90,8 @@ export async function register() {
       );
     } else if (v.motivo === "NO_CONFIGURADO") {
       console.log("[comprobantes] sin clave de lectura configurada: no se verifica el modelo.");
+    } else if (v.motivo === "DESHABILITADO_EN_PRUEBAS") {
+      console.log("[comprobantes] entorno de pruebas: la lectura está apagada y no se verifica el modelo.");
     } else {
       // No se pudo preguntar NO es lo mismo que dado de baja, y decirlo como
       // baja mandaría a cambiar un modelo que probablemente esté bien.
