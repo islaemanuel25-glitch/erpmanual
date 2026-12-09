@@ -530,6 +530,34 @@ pantalla, por las mismas rutas o por rutas nuevas que usan las mismas funciones:
 - El listado (`stock_locales/listar`) desempata por id: con nombres repetidos el
   orden entre páginas era indefinido.
 
+### Lo que corrigieron las pruebas reales (2026-12-09)
+
+*(Verificado en código y ejercido por la ruta del MCP, con la validación del
+esquema publicado, en `scripts/pruebas-db/mcpStockReversionYErrores.mjs`;
+contrapruebas MS-3 a MS-10.)*
+
+- **El deshacer de los límites devuelve `limitesConfiguradosAt`** al valor
+  exacto de antes —`null` si nunca se había configurado—, junto con el mínimo y
+  el máximo. La Bitácora del lote guarda la marca de antes y la de después.
+- **`deshacer_conteo` trae el producto** como `{ id, nombre, ubicacion }` (el
+  `id` es el `productoId` de las demás herramientas), en el deshacer de un
+  conteo y en el de la puesta en cero, individual y masivo.
+- **Un solo formato de cantidades**, `textoDeStock` en
+  `lib/stock/control/controlStock.js`: el signo una vez adelante y las partes en
+  positivo —"−2 bultos + 3 sueltas (−27 un)" en el depósito, "−27 un" en un
+  local—. Los positivos se ven como antes. En los datos, `unidades` lleva el
+  signo y `bultos`/`sueltas` son las partes de su valor absoluto.
+- **Bultos para un producto sin pack no se interpretan**: en
+  `configurar_limites_stock` el producto sale rechazado ("no tiene pack:
+  mandalo en sueltas") y el lote no se aplica; en `contar_stock` el renglón sale
+  rechazado y no se aplica nada del pedido. Antes los bultos se tomaban como
+  sueltas.
+- **La lista de no contados de `finalizar_control_stock` va paginada**, como
+  `consultar_control_stock` (50 por defecto, hasta 200, orden por nombre con el
+  id de desempate), con el resumen completo arriba. El `confirmacionId` cubre a
+  TODOS los no contados: su huella lleva producto, stock y costo de cada uno, y
+  un cambio en uno que no estaba en la página vista invalida la confirmación.
+
 ## Cambios recientes
 - 2026-12-09: feat(mcp): límites de stock en lote y control de stock completo
 - 2026-12-02: feat: campo de fecha suelto y navegador de período pasan al kit

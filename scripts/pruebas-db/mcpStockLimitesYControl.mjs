@@ -214,9 +214,13 @@ try {
     const cero = await enDos("configurar_limites_stock", uAdmin, { localId: dep.id, productos: [{ productoId: light.baseId }], minimo: { bultos: 0 } });
     ok("mínimo 0", cero.hecho && !cero.hecho.error, cero.hecho?.texto ?? cero.vista.texto);
     igual("queda en 0, que es un valor", await limitesDe(light), [0, 48]);
-    const sinPack = await enDos("configurar_limites_stock", uAdmin, { localId: dep.id, productos: [{ productoId: yerba.baseId }], minimo: { sueltas: 3 }, maximo: { bultos: 5 } });
-    ok("un producto del depósito sin pack toma las sueltas", sinPack.hecho && !sinPack.hecho.error, sinPack.hecho?.texto ?? sinPack.vista.texto);
-    igual("3 sueltas y 5 'bultos' de 1", await limitesDe(yerba), [3, 5]);
+    // Bultos para un producto sin pack: no se asume nada (2026-12-09).
+    const enBultosSinPack = await herramienta("configurar_limites_stock", uAdmin, { localId: dep.id, productos: [{ productoId: yerba.baseId }], minimo: { sueltas: 3 }, maximo: { bultos: 5 } });
+    ok("un producto del depósito sin pack en bultos: rechazado, sin confirmacionId", enBultosSinPack.error && !enBultosSinPack.datos?.confirmacionId && /no tiene pack/.test(enBultosSinPack.texto), enBultosSinPack.texto);
+    igual("y no escribió", await limitesDe(yerba), [null, null]);
+    const sinPack = await enDos("configurar_limites_stock", uAdmin, { localId: dep.id, productos: [{ productoId: yerba.baseId }], minimo: { sueltas: 3 }, maximo: { sueltas: 5 } });
+    ok("un producto del depósito sin pack va en sueltas", sinPack.hecho && !sinPack.hecho.error, sinPack.hecho?.texto ?? sinPack.vista.texto);
+    igual("3 y 5 sueltas", await limitesDe(yerba), [3, 5]);
   }
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -297,7 +301,7 @@ try {
     ok("un límite rechazado: no da confirmacionId", rechazo.error && !rechazo.datos?.confirmacionId, rechazo.texto);
     ok("y no abrió ningún control", (await c.controlStock.count({ where: { localId: dep.id } })) === 0);
 
-    const soloLimite = await enDos("contar_stock", uAdmin, { localId: dep.id, renglones: [{ texto: yerba.nombre, maximo: { bultos: 9 } }] });
+    const soloLimite = await enDos("contar_stock", uAdmin, { localId: dep.id, renglones: [{ texto: yerba.nombre, maximo: { sueltas: 9 } }] });
     ok("solo límite: aplica", soloLimite.hecho && !soloLimite.hecho.error && !!soloLimite.hecho.datos.operacionLimites, soloLimite.hecho?.texto ?? soloLimite.vista.texto);
     igual("el máximo de la yerba, 9; el stock, el mismo", [await limitesDe(yerba), N((await fila(yerba)).cantidad)], [[3, 9], 7]);
     ok("y sin abrir control", (await c.controlStock.count({ where: { localId: dep.id } })) === 0);
@@ -349,7 +353,8 @@ try {
     const contados = await herramienta("consultar_control_stock", uAdmin, { localId: dep.id, vista: "contados" });
     igual("contados: los de la pantalla, en su orden", contados.datos.items.map((i) => i.productoId), contadosPantalla.map((i) => i.baseId));
     const cl = contados.datos.items.find((i) => i.productoId === clasicas.baseId);
-    igual("en el depósito, en bultos y sueltas y en unidades", [cl.contado.bultos, cl.contado.sueltas, cl.contado.unidades, cl.sistemaAlContar.unidades, cl.diferencia.unidades, cl.diferencia.sueltas, cl.importe], [2, 3, 27, 28, -1, -1, -100]);
+    // Las partes van en positivo y el signo una sola vez, en unidades y en el texto.
+    igual("en el depósito, en bultos y sueltas y en unidades", [cl.contado.bultos, cl.contado.sueltas, cl.contado.unidades, cl.sistemaAlContar.unidades, cl.diferencia.unidades, cl.diferencia.bultos, cl.diferencia.sueltas, cl.diferencia.texto, cl.importe], [2, 3, 27, 28, -1, 0, 1, "−0 bultos + 1 sueltas (−1 un)", -100]);
 
     const pendientesPantalla = await listarTodo(FILTRO_CONTROL.SIN_CONTAR);
     const vistos = [];
