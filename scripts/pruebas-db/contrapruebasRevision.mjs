@@ -1971,7 +1971,9 @@ const CASOS = [
     archivo: "lib/mcp/servidorMcp.js",
     suite: "scripts/pruebas-db/diagnosticoDelSistema.mjs",
     minimo: 100,
-    inyecciones: [{ de: "    const localIdPedido = Number.isInteger(args?.localId) && args.localId > 0 ? args.localId : null;", a: "    const localIdPedido = null;" }],
+    // La línea vive desde el 2026-12-09 en quienLlama, que comparten el
+    // registro de llamadas y el de errores.
+    inyecciones: [{ de: "  localIdPedido: Number.isInteger(args?.localId) && args.localId > 0 ? args.localId : null,", a: "  localIdPedido: null," }],
     esperadas: ["la llamada con localId queda registrada con esa empresa"],
   },
   // ── RESUMEN, DETALLE PAGINADO, FILTROS Y VIGENTE/HISTÓRICO (2026-12-09) ───
@@ -2074,7 +2076,9 @@ const CASOS = [
     defecto: "el tope de corregir códigos queda tan corto que 100 operaciones pasan de la mitad",
     archivo: "lib/proveedores/identidad/correccionDeCodigosServer.js",
     suite: "scripts/pruebas-db/topesDeTransaccion.mjs",
-    minimo: 3,
+    // 2 y no 3: en una máquina lenta las 100 operaciones VENCEN a los 2 s, y
+    // ahí solo pasan la siembra y la vista previa antes del rojo esperado.
+    minimo: 2,
     inyecciones: [{ de: "export const OPCIONES_TX_CORRECCION = Object.freeze({ maxWait: 5_000, timeout: 15_000 });", a: "export const OPCIONES_TX_CORRECCION = Object.freeze({ maxWait: 5_000, timeout: 2_000 });" }],
     esperadas: ["corregir_codigo_proveedor: ninguna transacción pasa de la mitad de su tope"],
   },
