@@ -108,12 +108,31 @@ const anotar = (archivo, r, inicio) => {
 // Las solas arrancan apenas no queda ninguna en cola, sin esperar a que
 // terminen las que están corriendo: si no, los núcleos que se liberan quedan
 // parados mientras la última lenta termina.
+//
+// Cada sola corre, como las demás, en su copia de la plantilla: en CI la base
+// de la corrida está vacía —sin migrar— y topesDeTransaccion explotó ahí con
+// "The table `public.Grupo` does not exist" mientras localmente pasaba, porque
+// erpazul_al sí tiene tablas. Sin plantilla (cuando se pidieron solo solas) no
+// hay de dónde copiar, y corren contra la base de la corrida, como antes.
+let paraSolas = null;
 let solasEnMarcha = null;
 const arrancarSolas = () =>
   (solasEnMarcha ??= (async () => {
     for (const archivo of solas) {
       const inicio = Date.now();
-      anotar(archivo, await correr(["--import", "./scripts/alias-loader.mjs", archivo], env), inicio);
+      if (!paraSolas) {
+        anotar(archivo, await correr(["--import", "./scripts/alias-loader.mjs", archivo], env), inicio);
+        continue;
+      }
+      const nombre = nombreDeBaseDePrueba(BASE_CORRIDA, archivo);
+      try {
+        await paraSolas.copiar(nombre);
+        anotar(archivo, await correr(["--import", "./scripts/alias-loader.mjs", archivo], { ...env, DATABASE_URL: urlDe(nombre) }), inicio);
+      } catch (error) {
+        anotar(archivo, { status: null, signal: null, error, salida: `no se pudo armar su base: ${error?.message || error}` }, inicio);
+      } finally {
+        await paraSolas.tirar(nombre).catch(() => {});
+      }
     }
   })());
 
@@ -142,6 +161,7 @@ if (enParalelo.length > 0) {
         colaDeCopias = r.catch(() => {});
         return r;
       };
+      paraSolas = { copiar, tirar };
       const pendientes = [...enParalelo];
       const trabajador = async () => {
         while (pendientes.length > 0) {

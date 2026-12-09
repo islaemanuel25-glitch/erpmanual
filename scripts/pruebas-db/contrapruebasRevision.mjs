@@ -2231,12 +2231,17 @@ function anclasQueNoAplican(c) {
 }
 
 let fallas = 0;
+// Cuáles, para el renglón final: el que corre las pruebas de base muestra solo
+// las últimas líneas de cada una, y en CI el caso que no probó nada quedaba
+// afuera de esa cola —se sabía cuántos, no cuáles—.
+const queFallaron = [];
 const sueltas = [];
 for (const c of ELEGIDOS) {
   const problemas = anclasQueNoAplican(c);
   if (problemas.length > 0) {
     for (const p of problemas) console.log(`✗ ${c.n}  una inyección no aplica en ${p}`);
     fallas++;
+    queFallaron.push(c.n);
   } else sueltas.push(c);
 }
 
@@ -2358,7 +2363,10 @@ if (sueltas.length > 0) {
           lineas: [`✗ ${c.n}  la contraprueba se cayó: ${sinSecreto(e?.message || e)}`],
         }));
         for (const l of r.lineas) console.log(l);
-        if (!r.ok) fallas++;
+        if (!r.ok) {
+          fallas++;
+          queFallaron.push(c.n);
+        }
       }
     };
     await Promise.all(Array.from({ length: EN_PARALELO }, trabajador));
@@ -2371,5 +2379,5 @@ if (sueltas.length > 0) {
 console.log(`\n(${ELEGIDOS.length} casos, ${EN_PARALELO} a la vez, ${Math.round((Date.now() - inicio) / 1000)} s)`);
 console.log(fallas === 0
   ? `${ELEGIDOS.length}/${ELEGIDOS.length} contrapruebas de base en rojo, como corresponde`
-  : `${fallas} contrapruebas de base NO probaron nada`);
+  : `${fallas} contrapruebas de base NO probaron nada: ${queFallaron.join(", ")}`);
 process.exit(fallas === 0 ? 0 : 1);

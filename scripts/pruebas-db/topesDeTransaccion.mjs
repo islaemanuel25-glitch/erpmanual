@@ -85,11 +85,16 @@ async function alMaximo(nombre, usuario, args, cuantos) {
   const t = performance.now();
   const { resultado: hecho, transacciones, peor } = await medidor.durante(() => llamar(nombre, usuario, args2));
   const ms = performance.now() - t;
-  requerir(`${nombre}: aplica ${cuantos}`, !hecho.error, hecho.texto.slice(0, 400));
   const linea = peor ? `peor transacción ${Math.round(peor.ms)} ms de ${peor.tope} ms (${transacciones.length} transacciones)` : "sin transacciones interactivas";
   console.log(`    ${nombre} × ${cuantos}: ${Math.round(ms)} ms en total; ${linea}`);
-  requerir(`${nombre}: abre al menos una transacción`, transacciones.length > 0, hecho.texto.slice(0, 600));
+  // La mitad del tope se juzga ANTES de exigir que haya aplicado: una
+  // transacción que venció pasó su tope entero, y si el requisito cortaba
+  // primero ese veredicto no se decía nunca. En CI, con el tope de la
+  // contraprueba TT-1 en 2 s, las 100 operaciones vencían y el caso "no
+  // probaba nada" por eso, no porque el candado no mirara.
   ok(`${nombre}: ninguna transacción pasa de la mitad de su tope`, transacciones.every((x) => x.ms <= x.tope / 2), linea);
+  requerir(`${nombre}: aplica ${cuantos}`, !hecho.error, hecho.texto.slice(0, 400));
+  requerir(`${nombre}: abre al menos una transacción`, transacciones.length > 0, hecho.texto.slice(0, 600));
   return hecho;
 }
 
