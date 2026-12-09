@@ -2068,6 +2068,77 @@ const CASOS = [
     inyecciones: [{ de: "  if (filtros[PRODUCTO] !== undefined) p.push(", a: "  if (false) p.push(" }],
     esperadas: ["filtrado por un producto: sus 2 registros, 1 producto único"],
   },
+  // ── Los topes de las transacciones en lote (2026-12-09) ──────────────────
+  {
+    n: "TT-1",
+    defecto: "el tope de corregir códigos queda tan corto que 100 operaciones pasan de la mitad",
+    archivo: "lib/proveedores/identidad/correccionDeCodigosServer.js",
+    suite: "scripts/pruebas-db/topesDeTransaccion.mjs",
+    minimo: 3,
+    inyecciones: [{ de: "export const OPCIONES_TX_CORRECCION = Object.freeze({ maxWait: 5_000, timeout: 15_000 });", a: "export const OPCIONES_TX_CORRECCION = Object.freeze({ maxWait: 5_000, timeout: 2_000 });" }],
+    esperadas: ["corregir_codigo_proveedor: ninguna transacción pasa de la mitad de su tope"],
+  },
+  {
+    n: "TT-2",
+    defecto: "el medidor deja de anotar las transacciones interactivas",
+    archivo: "scripts/pruebas-db/lib/medirTransacciones.mjs",
+    suite: "scripts/pruebas-db/topesDeTransaccion.mjs",
+    minimo: 3,
+    inyecciones: [{ de: '      if (typeof arg !== "function") return original.call(this, arg, opciones);', a: "      return original.call(this, arg, opciones);" }],
+    esperadas: ["corregir_codigo_proveedor: abre al menos una transacción"],
+  },
+  {
+    n: "TT-3",
+    defecto: "el plan de la corrección vuelve a armar el índice de códigos por cada vínculo",
+    archivo: "lib/proveedores/identidad/correccionDeCodigos.js",
+    suite: "scripts/pruebas-db/corregirCodigosEnLote.mjs",
+    minimo: 3,
+    // El defecto de producción tal cual: el índice de `antes` armado de nuevo
+    // por cada código de otro producto, en cada operación que agrega.
+    inyecciones: [
+      {
+        de: "      const formas = formasEnElIndice(indiceAntes, otro.codigoInterno, otro.productoBaseId);",
+        a: "      const formas = formasDelCodigo(antes, otro.codigoInterno, otro.productoBaseId);",
+      },
+    ],
+    esperadas: ["las seis tandas, de 1 a 100 operaciones, aplicaron"],
+  },
+  {
+    n: "CL-1",
+    defecto: "la transacción vencida se informa como una falla cualquiera de la base",
+    archivo: "app/api/proveedores/codigos-vinculos/corregir/route.js",
+    suite: "scripts/pruebas-db/corregirCodigosEnLote.mjs",
+    minimo: 40,
+    inyecciones: [{ de: "  if (esTransaccionVencida(err)) {", a: "  if (false) {" }],
+    esperadas: ["dice cuántas operaciones y cuánto tardó"],
+  },
+  {
+    n: "CL-2",
+    defecto: "el error de una llamada del MCP vuelve a sacar la empresa de la ubicación del usuario",
+    archivo: "lib/diagnostico/registroDeErrores.js",
+    suite: "scripts/pruebas-db/corregirCodigosEnLote.mjs",
+    minimo: 40,
+    inyecciones: [{ de: "        : ctx.empresa\n", a: "        : false\n" }],
+    esperadas: ["con la empresa del localId que eligió el administrador sin ubicación"],
+  },
+  {
+    n: "CL-3",
+    defecto: "la respuesta de corregir vuelve a recortarse a 50 pasos",
+    archivo: "lib/mcp/herramientasCodigosProveedor.js",
+    suite: "scripts/pruebas-db/corregirCodigosEnLote.mjs",
+    minimo: 3,
+    inyecciones: [{ de: "    maxElementos: 2 * MAX_OPERACIONES_CORRECCION,", a: "" }],
+    esperadas: ["100: la respuesta trae los 100 pasos, sin recortar"],
+  },
+  {
+    n: "CL-4",
+    defecto: "el conflicto al aplicar ya no dice qué operación chocó",
+    archivo: "lib/proveedores/identidad/correccionDeCodigosServer.js",
+    suite: "scripts/pruebas-db/corregirCodigosEnLote.mjs",
+    minimo: 40,
+    inyecciones: [{ de: "  if (bloqueada) return `${operacionLegible(bloqueada)} ya no se puede aplicar: ${bloqueada.texto}`;", a: "  if (bloqueada) return MOTIVO_CAMBIO;" }],
+    esperadas: ["la ruta nombra la operación 50 que chocó"],
+  },
 ];
 
 // Sin argumento corren todos. Con un prefijo —`SI-`— solo los casos cuyo número

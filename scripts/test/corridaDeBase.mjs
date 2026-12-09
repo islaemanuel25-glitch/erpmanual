@@ -44,6 +44,8 @@ export const NO_SON_PRUEBAS = Object.freeze({
 export const CORREN_SOLAS = Object.freeze({
   "scripts/pruebas-db/contrapruebasRevision.mjs":
     "Reparte sus 125 casos entre todos los núcleos por su cuenta, cada uno en su base: junto a otras pruebas se pisarían por la CPU y tardaría más, no menos.",
+  "scripts/pruebas-db/topesDeTransaccion.mjs":
+    "Mide cuánto tarda cada transacción contra su tope: con otras pruebas peleando la CPU mediría la carga de la máquina, no la herramienta.",
 });
 
 /**

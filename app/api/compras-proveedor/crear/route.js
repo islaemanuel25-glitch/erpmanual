@@ -12,6 +12,16 @@ import {
   textoItemQueNoCierra,
 } from "@/lib/compras-proveedor/importacion/coherenciaDeLinea";
 
+/**
+ * El tope de la transacción, escrito (2026-12-09). Con el de Prisma, 5 s, el
+ * peor caso que deja pedir crear_pedido_proveedor —300 renglones, cada uno con
+ * su detalle y la memoria del proveedor (`persistirIdentidad`)— midió 1,9 s:
+ * entraba, pero con poco margen para una máquina más cargada. 20 s queda lejos
+ * de los 60 s de margen con que azul-chat lee los eventos. Lo vigila
+ * `scripts/pruebas-db/topesDeTransaccion.mjs`.
+ */
+const OPCIONES_TX_CREAR = Object.freeze({ maxWait: 10_000, timeout: 20_000 });
+
 export async function POST(req) {
   try {
     const ctx = await resolveLocalAndGrupo(req);
@@ -255,7 +265,7 @@ export async function POST(req) {
       // confirmó y no deja que una deducción lo pise.
       await persistirIdentidad(tx, aliases);
       return creado;
-    });
+    }, OPCIONES_TX_CREAR);
 
     // Acá se propagaba el costo de cada línea al costo maestro del producto.
     //
