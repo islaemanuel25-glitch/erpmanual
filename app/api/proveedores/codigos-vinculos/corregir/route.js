@@ -18,18 +18,22 @@ import { resolveScope } from "@/lib/grupos";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { resolverProveedor } from "@/lib/productos/catalogoDelProveedor";
-import { corregirCodigos } from "@/lib/proveedores/identidad/correccionDeCodigosServer";
+import { CAUSA_DEL_RECHAZO, MAX_OPERACIONES_CORRECCION, OPCIONES_TX_CORRECCION, corregirCodigos } from "@/lib/proveedores/identidad/correccionDeCodigosServer";
+import { esTransaccionSinEmpezar, esTransaccionVencida, msQuePasaron } from "@/lib/diagnostico/transaccionVencida";
 
-/** Cuántas operaciones entran en una llamada. */
-const MAX_OPERACIONES = 100;
+/** Cuántas operaciones entran en una llamada: la misma constante que el esquema del MCP. */
+const MAX_OPERACIONES = MAX_OPERACIONES_CORRECCION;
 
 export async function POST(req) {
+  // Para el mensaje si la transacción vence: cuántas eran y cuánto tardó.
+  let cuantas = null;
+  let inicio = null;
   try {
     const session = getUsuarioSession(req);
     if (!session) return NextResponse.json({ ok: false, error: "No autenticado" }, { status: 401 });
 
     const perm = checkPerm(session, "productos.editar");
-    if (!perm.ok) return NextResponse.json({ ok: false, error: perm.error }, { status: perm.status });
+    if (!perm.ok) return NextResponse.json({ ok: false, causa: CAUSA_DEL_RECHAZO.PERMISO, error: `${perm.error} No se cambió nada.` }, { status: perm.status });
 
     const body = await req.json().catch(() => ({}));
     const scope = await resolveScope(req, { explicitLocalId: Number(body?.localId || 0) || null });
@@ -49,6 +53,8 @@ export async function POST(req) {
     }
 
     const aplicar = body?.aplicar === true;
+    cuantas = operaciones.length;
+    inicio = Date.now();
     const out = await corregirCodigos(prisma, {
       grupoId,
       localId,
@@ -71,10 +77,40 @@ export async function POST(req) {
       { status }
     );
   } catch (err) {
+    // A la consola escuchada: queda en el registro de errores, con la empresa
+    // que eligió la llamada del MCP (`empresaDeLaLlamada`).
     console.error("proveedores/codigos-vinculos/corregir", err);
-    return NextResponse.json(
-      { ok: false, error: "No se pudieron corregir los códigos del proveedor: falló la escritura en la base y no se cambió nada. Probá de nuevo en un momento." },
-      { status: 500 }
-    );
+    return NextResponse.json(respuestaDelError(err, { cuantas, ms: inicio ? Date.now() - inicio : null }), { status: 503 });
   }
+}
+
+/**
+ * EL ERROR, DICHO POR LO QUE ES (2026-12-09). Antes los tres casos decían
+ * "probá de nuevo en un momento", y para una transacción vencida eso es
+ * mandar a fallar igual: con las mismas operaciones tarda lo mismo.
+ */
+function respuestaDelError(err, { cuantas, ms }) {
+  if (esTransaccionVencida(err)) {
+    const tardo = msQuePasaron(err) ?? ms;
+    const segundos = (x) => `${(x / 1000).toFixed(1).replace(".", ",")} s`;
+    return {
+      ok: false,
+      causa: CAUSA_DEL_RECHAZO.TIEMPO,
+      error:
+        `No se cambió nada: las ${cuantas ?? "?"} operaciones tardaron ${tardo != null ? segundos(tardo) : "más que el tope"} y la base cortó la transacción a los ${segundos(OPCIONES_TX_CORRECCION.timeout)}, así que se deshizo entera. ` +
+        "Mandarlas de nuevo iguales va a tardar lo mismo: es una falla del ERP y quedó registrada en los errores del sistema.",
+    };
+  }
+  if (esTransaccionSinEmpezar(err)) {
+    return {
+      ok: false,
+      causa: CAUSA_DEL_RECHAZO.BASE,
+      error: `No se cambió nada: la base estaba ocupada y la corrección no llegó a empezar en ${OPCIONES_TX_CORRECCION.maxWait / 1000} s. Volver a mandarla en un momento puede andar.`,
+    };
+  }
+  return {
+    ok: false,
+    causa: CAUSA_DEL_RECHAZO.BASE,
+    error: "No se cambió nada: falló la escritura en la base y la corrección se deshizo entera. Quedó registrado en los errores del sistema; si fue un corte momentáneo de la base, volver a mandarla puede andar.",
+  };
 }
