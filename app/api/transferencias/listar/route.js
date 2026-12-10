@@ -339,7 +339,10 @@ export async function GET(req) {
     // El desglose ve TODAS y marca cada fila con `esOperativo`.
     const desgloseEstado = resumenPorEstado(periodo);
     // Los productos más transferidos son movimiento: sin canceladas.
-    const productos = productosMasTransferidos(periodoOperativo, MAX_PRODUCTOS);
+    // Se agregan todos y se corta acá (2026-12-10): `productosDistintos` dice
+    // cuántos hubo, para que el chat sepa que la lista es un top. Mismo orden.
+    const todosLosProductos = productosMasTransferidos(periodoOperativo, Infinity);
+    const productos = todosLosProductos.slice(0, MAX_PRODUCTOS);
 
     const cuentaEstado = (nombre) =>
       porEstado.find((g) => g.estado === nombre)?._count?._all || 0;
@@ -365,6 +368,7 @@ export async function GET(req) {
       resumenPorEstado: desgloseEstado,
       // Agrupado por producto real de TODO el período, ordenado por importe.
       productosMasTransferidos: productos,
+      productosDistintos: todosLosProductos.length,
       // El barrido llegó al techo: el reporte es parcial y la UI tiene que
       // decirlo. Nunca truncar en silencio.
       truncado,

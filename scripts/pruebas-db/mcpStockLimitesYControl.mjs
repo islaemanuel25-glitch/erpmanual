@@ -353,8 +353,8 @@ try {
     const contados = await herramienta("consultar_control_stock", uAdmin, { localId: dep.id, vista: "contados" });
     igual("contados: los de la pantalla, en su orden", contados.datos.items.map((i) => i.productoId), contadosPantalla.map((i) => i.baseId));
     const cl = contados.datos.items.find((i) => i.productoId === clasicas.baseId);
-    // Las partes van en positivo y el signo una sola vez, en unidades y en el texto.
-    igual("en el depósito, en bultos y sueltas y en unidades", [cl.contado.bultos, cl.contado.sueltas, cl.contado.unidades, cl.sistemaAlContar.unidades, cl.diferencia.unidades, cl.diferencia.bultos, cl.diferencia.sueltas, cl.diferencia.texto, cl.importe], [2, 3, 27, 28, -1, 0, 1, "−0 bultos + 1 sueltas (−1 un)", -100]);
+    // Las unidades con su signo primero y el desglose sin signo (2026-12-10); las partes, en positivo.
+    igual("en el depósito, en bultos y sueltas y en unidades", [cl.contado.bultos, cl.contado.sueltas, cl.contado.unidades, cl.sistemaAlContar.unidades, cl.diferencia.unidades, cl.diferencia.bultos, cl.diferencia.sueltas, cl.diferencia.texto, cl.importe], [2, 3, 27, 28, -1, 0, 1, "−1 un (1 suelta)", -100]);
 
     const pendientesPantalla = await listarTodo(FILTRO_CONTROL.SIN_CONTAR);
     const vistos = [];

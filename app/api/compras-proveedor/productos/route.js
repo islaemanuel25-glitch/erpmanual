@@ -14,6 +14,10 @@ import {
 } from "@/lib/compras-proveedor/busquedaPorPalabras";
 import { esClaveDeAlias } from "@/lib/proveedores/identidad/servicioIdentidad";
 
+// Rediseño Nuevo pedido: el catálogo se arma en una sola pantalla, así que
+// hay que poder mostrar pedidos grandes (100-300 productos) sin paginar.
+const TOPE_DEL_CATALOGO = 1000;
+
 export async function GET(req) {
   try {
     const ctx = await resolveLocalAndGrupo(req);
@@ -177,15 +181,16 @@ export async function GET(req) {
       ];
     }
 
+    const whereProductos = {
+      // Las filas de la ubicación que compra: son las que tienen SU costo y
+      // SU estado. Con las del depósito, un local veía precios y activaciones
+      // que no son los suyos.
+      localId: ubicacionDelPedido,
+      activo: true,
+      base: baseWhere,
+    };
     const productosLocal = await prisma.productoLocal.findMany({
-      where: {
-        // Las filas de la ubicación que compra: son las que tienen SU costo y
-        // SU estado. Con las del depósito, un local veía precios y activaciones
-        // que no son los suyos.
-        localId: ubicacionDelPedido,
-        activo: true,
-        base: baseWhere,
-      },
+      where: whereProductos,
       include: {
         base: {
           select: {
@@ -220,10 +225,11 @@ export async function GET(req) {
         },
       },
       orderBy: { base: { nombre: "asc" } },
-      // Rediseño Nuevo pedido: el catálogo se arma en una sola pantalla, así que
-      // hay que poder mostrar pedidos grandes (100-300 productos) sin paginar.
-      take: 1000,
+      take: TOPE_DEL_CATALOGO,
     });
+    // Cuántos hay de verdad si se llegó al tope (2026-12-10): el chat tiene
+    // que poder decir que el catálogo vino cortado. La pantalla no lo lee.
+    const total = productosLocal.length < TOPE_DEL_CATALOGO ? productosLocal.length : await prisma.productoLocal.count({ where: whereProductos });
 
     const todos = productosLocal.map((pl) => {
       const st = pl.stock[0] || null;
@@ -322,7 +328,7 @@ export async function GET(req) {
       .filter((v) => !baseIdsEnDeposito.has(v.productoBaseId))
       .map((v) => ({ codigoInterno: v.codigoInterno, nombre: v.productoBase?.nombre ?? null }));
 
-    return NextResponse.json({ ok: true, items, codigosSinDeposito });
+    return NextResponse.json({ ok: true, items, codigosSinDeposito, total, recortado: total > productosLocal.length });
   } catch (err) {
     console.error("Error compras-proveedor/productos:", err);
     return NextResponse.json(

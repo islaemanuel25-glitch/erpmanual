@@ -39,9 +39,7 @@ const { NextRequest } = await import("next/server");
 
 const { flushAuditoria } = await import("../../lib/auditoria/interceptor.js");
 const { getStore, conAuditoriaPropia } = await import("../../lib/auditoria/contexto.js");
-const rutaMcp = await import("../../app/api/mcp/route.js");
-const { registrarCliente, emitirTokens } = await import("../../lib/mcp/oauthServidor.js");
-const { recursoMcp, ALCANCE_LECTURA, ALCANCE_ESCRITURA } = await import("../../lib/mcp/config.js");
+const { clienteDelMcp } = await import("./lib/porLaRutaDelMcp.mjs");
 const { declararOrigenDeStock, ORIGEN_STOCK } = await import("../../lib/stock/libro/libroStock.js");
 const { ACCION_AUDITORIA_CONTROL } = await import("../../lib/stock/control/controlStock.js");
 const { firmarTokenOperador, OperadorCookie } = await import("../../lib/operador.js");
@@ -70,72 +68,7 @@ function requerir(t, cond, d = "") {
 const N = (v) => (v == null ? null : Number(v));
 
 // ── POR LA RUTA DEL MCP ────────────────────────────────────────────────────
-let clienteOauth = null;
-const tokens = new Map();
-async function tokenDe(usuario) {
-  if (!clienteOauth) clienteOauth = (await registrarCliente(c, { nombre: `ci-reversion-${Date.now()}`, redirectUris: ["https://ci.invalid/cb"], metodoAutenticacion: "none" })).cliente;
-  if (!tokens.has(usuario.id)) {
-    const t = await emitirTokens(c, { clienteId: clienteOauth.id, usuarioId: usuario.id, recurso: recursoMcp(), alcance: `${ALCANCE_LECTURA} ${ALCANCE_ESCRITURA}` });
-    tokens.set(usuario.id, t.access_token);
-  }
-  return tokens.get(usuario.id);
-}
-async function alMcp(usuario, method, params = {}) {
-  const res = await rutaMcp.POST(
-    new NextRequest(recursoMcp(), {
-      method: "POST",
-      headers: { authorization: `Bearer ${await tokenDe(usuario)}`, accept: "application/json, text/event-stream", "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    })
-  );
-  return { status: res.status, cuerpo: await res.json().catch(() => null) };
-}
-/** La validación del cliente del chat contra el `inputSchema` publicado (ver diagnosticoDelSistema.mjs). */
-function rechazoDelCliente(esquema, valor, donde = "arguments") {
-  if (!esquema || valor === null || typeof valor !== "object") return null;
-  if (Array.isArray(valor)) {
-    for (const [i, v] of valor.entries()) {
-      const r = rechazoDelCliente(esquema.items, v, `${donde}[${i}]`);
-      if (r) return r;
-    }
-    return null;
-  }
-  if (esquema.type === "object" || esquema.properties) {
-    for (const [k, v] of Object.entries(valor)) {
-      if (!esquema.properties || !(k in esquema.properties)) return `${donde}: additionalProperties — "${k}" no está en el esquema`;
-      const r = rechazoDelCliente(esquema.properties[k], v, `${donde}.${k}`);
-      if (r) return r;
-    }
-  }
-  return null;
-}
-const esquemas = new Map();
-async function porElMcp(nombre, usuario, args) {
-  if (!esquemas.has(nombre)) {
-    const lista = await alMcp(usuario, "tools/list");
-    for (const t of lista.cuerpo?.result?.tools ?? []) esquemas.set(t.name, t.inputSchema);
-  }
-  const publicado = esquemas.get(nombre);
-  if (!publicado) return { error: true, esquema: true, texto: `${nombre} no está en tools/list`, datos: null };
-  const delCliente = rechazoDelCliente(publicado, args ?? {});
-  if (delCliente) return { error: true, esquema: true, texto: delCliente, datos: null };
-  const { status, cuerpo } = await alMcp(usuario, "tools/call", { name: nombre, arguments: args ?? {} });
-  if (status !== 200 || cuerpo?.error) return { error: true, esquema: true, texto: cuerpo?.error?.message ?? `HTTP ${status}`, datos: null };
-  const texto = cuerpo.result?.content?.[0]?.text ?? "";
-  let datos = null;
-  try { datos = JSON.parse(texto); } catch { datos = null; }
-  return { error: cuerpo.result?.isError === true, esquema: false, texto, datos };
-}
-const DOS_PASOS = new Set(["configurar_limites_stock", "deshacer_limites_stock", "contar_stock", "deshacer_conteo", "finalizar_control_stock"]);
-/** Una de dos pasos sin confirmacionId va por su previsualizar_, como la llama el chat. */
-const herramienta = (nombre, usuario, args) =>
-  porElMcp(DOS_PASOS.has(nombre) && !args?.confirmacionId ? `previsualizar_${nombre}` : nombre, usuario, args);
-async function enDos(nombre, usuario, args) {
-  const vista = await herramienta(nombre, usuario, args);
-  if (vista.error || !vista.datos?.confirmacionId) return { vista, hecho: null };
-  const hecho = await herramienta(nombre, usuario, { ...args, confirmacionId: vista.datos.confirmacionId });
-  return { vista, hecho };
-}
+const { tokenDe, porElMcp, herramienta, enDos } = clienteDelMcp(c, { prefijo: "ci-reversion" });
 const aplicado = (r) => !!r.hecho && !r.hecho.error;
 const textoDe = (r) => r.hecho?.texto ?? r.vista?.texto;
 
@@ -306,8 +239,9 @@ try {
     for (let p = 1; p <= 2; p++) todos.push(...(await herramienta("finalizar_control_stock", uDep, { ...args, pagina: p })).datos.aCero);
     const n = todos.find((i) => i.productoLocalId === negativo.pl);
     const pos = todos.find((i) => i.productoLocalId === positivo.pl);
-    igual("e3 · −27 con factor 12 en el depósito", [n.stock, n.stockTexto], [-27, "−2 bultos + 3 sueltas (−27 un)"]);
-    igual("e3 · el positivo como siempre", [pos.stock, pos.stockTexto], [30, "2 bultos + 6 sueltas (30 un)"]);
+    // Las unidades con su signo primero y el desglose sin signo, con los números aparte (2026-12-10).
+    igual("e3 · −27 con factor 12 en el depósito", [n.stock, n.stockTexto, n.stockPartes], [-27, "−27 un (2 bultos y 3 sueltas)", { bultos: 2, sueltas: 3 }]);
+    igual("e3 · el positivo", [pos.stock, pos.stockTexto, pos.stockPartes], [30, "30 un (2 bultos y 6 sueltas)", { bultos: 2, sueltas: 6 }]);
 
     // El confirmacionId de la página 1 queda atado al estado COMPLETO: un cambio
     // en un producto de la última página lo invalida. El cambio es de costo: una
@@ -324,7 +258,8 @@ try {
     const v = await herramienta("finalizar_control_stock", uDep, { ...args, pagina: 1, tamanioPagina: 10 });
     const h = await herramienta("finalizar_control_stock", uDep, { ...args, pagina: 1, tamanioPagina: 10, confirmacionId: v.datos.confirmacionId });
     requerir("a · termina el depósito", !h.error && h.datos?.aplicado, h.texto);
-    igual("a · los 59 en cero, no los 10 de la página vista", [h.datos.puestosEnCero, h.datos.productosPuestosEnCero.length], [59, 59]);
+    // Se ponen en cero los 59; la respuesta trae el resumen de todos y la página pedida (2026-12-10).
+    igual("a · los 59 en cero, no los 10 de la página vista", [h.datos.puestosEnCero, h.datos.resumen.productos, h.datos.total, h.datos.productosPuestosEnCero.length], [59, 59, 59, 10]);
     igual("a · el positivo, el negativo, la yerba y el último relleno en 0", await Promise.all([positivo, negativo, yerba, ultimaPagina].map(stock)), [0, 0, 0, 0]);
     igual("a · el contado no se tocó", await stock(contado), 5);
   }
@@ -398,7 +333,9 @@ try {
     const todos = await enDos("deshacer_conteo", uDep, { localId: dep.id, controlId: controlDep, todosLosPuestosEnCero: true });
     requerir("revierte el resto", aplicado(todos), textoDe(todos));
     const d = todos.hecho.datos.deshechos;
-    igual("d · 58: el positivo ya revertido no vuelve a entrar", [d.length, d.some((x) => x.producto.id === positivo.baseId)], [58, false]);
+    // La respuesta trae el resumen de los 58 y la primera página, por nombre: el
+    // positivo, si volviera a entrar, estaría en ella.
+    igual("d · 58: el positivo ya revertido no vuelve a entrar", [todos.hecho.datos.resumen.productos, todos.hecho.datos.total, d.length, d.some((x) => x.producto.id === positivo.baseId)], [58, 58, 50, false]);
     ok("e2 · el deshacer masivo trae cada producto con id, nombre y ubicación", d.every((x) => Number.isInteger(x.producto.id) && x.producto.nombre && x.producto.ubicacion === dep.nombre), json(d.slice(0, 2)));
     const rec = d.find((x) => x.producto.id === recibido.baseId);
     igual("c · el recibido: 12 puestos en cero + 24 que entraron → 36", [rec.devuelto, rec.stockAntes, rec.stockAhora, await stock(recibido)], [12, 24, 36, 36]);
@@ -438,7 +375,7 @@ try {
     const vista = await herramienta("deshacer_conteo", uDep, { localId: dep.id, controlId: fin.hecho.datos.controlId, productos: [{ texto: negativo.nombre }] });
     requerir("previsualiza", !vista.error, vista.texto);
     const n = vista.datos.productos.find((x) => x.producto.id === negativo.baseId);
-    igual("teníaAlTerminar −27: el signo una vez y las partes en positivo", [n.teniaAlTerminar, n.teniaAlTerminarTexto, n.stockQueda, n.stockQuedaTexto], [-27, "−2 bultos + 3 sueltas (−27 un)", -27, "−2 bultos + 3 sueltas (−27 un)"]);
+    igual("teníaAlTerminar −27: las unidades con su signo y el desglose sin signo", [n.teniaAlTerminar, n.teniaAlTerminarTexto, n.teniaAlTerminarPartes, n.stockQuedaTexto], [-27, "−27 un (2 bultos y 3 sueltas)", { bultos: 2, sueltas: 3 }, "−27 un (2 bultos y 3 sueltas)"]);
   }
 } catch (e) {
   // Un requisito que no se cumplió corta la prueba, pero el conteo se imprime

@@ -219,10 +219,14 @@ export async function GET(req) {
       localId,
     });
     const items = conSueltos ? conGemelosSueltos(encontrados) : encontrados;
+    // Cuántos coincidían antes del corte a los más parecidos (2026-12-10): el
+    // chat tiene que poder decir que hay más. La caja no lo lee.
     return NextResponse.json({
       ok: true,
       items,
       origenLista,
+      coincidencias: rankings.length,
+      mostrados: topIds.length,
       ...(fromVoice ? { queryInterpretada } : {}),
     });
   } catch (err) {

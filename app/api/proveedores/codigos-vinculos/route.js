@@ -51,7 +51,7 @@ export async function GET(req) {
 
     const c = await consultarCodigos(prisma, { grupoId, proveedorId: r.proveedor.id, productoId, codigo });
     if (c.status !== 200) return NextResponse.json({ ok: false, error: c.error }, { status: c.status });
-    return NextResponse.json({ ok: true, proveedor: r.proveedor, vinculos: c.vinculos, recortado: c.recortado });
+    return NextResponse.json({ ok: true, proveedor: r.proveedor, vinculos: c.vinculos, recortado: c.recortado, total: c.total, ...(c.quedaronAfuera ? { quedaronAfuera: c.quedaronAfuera, aviso: c.aviso } : {}) });
   } catch (err) {
     console.error("proveedores/codigos-vinculos", err);
     return NextResponse.json(

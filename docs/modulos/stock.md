@@ -543,10 +543,8 @@ contrapruebas MS-3 a MS-10.)*
   `id` es el `productoId` de las demás herramientas), en el deshacer de un
   conteo y en el de la puesta en cero, individual y masivo.
 - **Un solo formato de cantidades**, `textoDeStock` en
-  `lib/stock/control/controlStock.js`: el signo una vez adelante y las partes en
-  positivo —"−2 bultos + 3 sueltas (−27 un)" en el depósito, "−27 un" en un
-  local—. Los positivos se ven como antes. En los datos, `unidades` lleva el
-  signo y `bultos`/`sueltas` son las partes de su valor absoluto.
+  `lib/stock/control/controlStock.js`. Reemplazado el 2026-12-10 (ver abajo):
+  "−2 bultos + 3 sueltas (−27 un)" se podía leer como −21.
 - **Bultos para un producto sin pack no se interpretan**: en
   `configurar_limites_stock` el producto sale rechazado ("no tiene pack:
   mandalo en sueltas") y el lote no se aplica; en `contar_stock` el renglón sale
@@ -557,6 +555,43 @@ contrapruebas MS-3 a MS-10.)*
   id de desempate), con el resumen completo arriba. El `confirmacionId` cubre a
   TODOS los no contados: su huella lleva producto, stock y costo de cada uno, y
   un cambio en uno que no estaba en la página vista invalida la confirmación.
+
+### Un solo criterio, sin recortes y sin ambigüedad (2026-12-10)
+
+*(Verificado en código y ejercido por la ruta del MCP en
+`scripts/pruebas-db/mcpStockCriterioYPaginas.mjs`; contrapruebas MS-11 a
+MS-16. Sale de los controles #6, #7 y #8 del ERP de pruebas, reproducidos en
+`erpazul_al`: los datos del ERP de pruebas no se leyeron.)*
+
+- **Sobrantes y faltantes salen de una sola función**, `resumenDeDiferencias`
+  en `lib/stock/control/controlStock.js`, vía `diferenciasDelControl` en
+  `controlStockServer.js`. La usan `consultar_control_stock`,
+  `consultar_historial_controles` y el informe de la pantalla
+  (`/api/stock_locales/control/diferencias`). Antes el resumen del MCP sacaba
+  los puestos en cero (por eso decía 0 y 0 en el control #6), y el historial y
+  la pantalla los contaban. El MCP era el que estaba mal. La diferencia es
+  contado − sistema: un puesto en cero con stock positivo es faltante y con
+  negativo sobrante. Los signos del historial ya estaban bien.
+- **El desglose**: `contadosAMano`, `puestosEnCero`, `revertidos` (los puestos
+  en cero deshechos después, que se reconocen por la auditoría
+  `PUESTO_EN_CERO_DESHECHO`) y `total`. Cada grupo trae productos, sobrantes,
+  faltantes, sobrante, faltante, neto y sinCosto. Lo revertido no suma en el
+  total ni en el impacto, ni en la pantalla: sus `totales` salen de la misma
+  función. La lista de filas de la pantalla sigue mostrando la fila revertida,
+  y la ruta la marca con `revertido: true`.
+- **`deshacer_conteo` masivo sin recorte**: el resumen completo arriba
+  (productos, unidades, porUnidad, costo, sinCosto y yaDeshechos) y el detalle
+  paginado como `finalizar_control_stock`. El `confirmacionId` cubre a todos.
+  Antes se cortaba en 1000.
+- **Formato único**: primero las unidades con su signo y el desglose entre
+  paréntesis sin signo. "−27 un (2 bultos y 3 sueltas)", "30 un (2 bultos y 6
+  sueltas)", "−24 un (2 bultos)", "−4 un" en un local, "0 un", y "7 un" sin
+  pack. Cada cantidad trae además `xPartes: { bultos, sueltas }` en positivo,
+  solo cuando hay desglose; las unidades con signo van en el campo numérico.
+- **Ningún corte callado**: cada lista del MCP pagina, o dice cuántos quedaron
+  afuera (`lib/mcp/recorte.js`; candado `lib/mcp/recortesDicenCuantos.test.mjs`).
+  El buscador del Control recorre sus páginas buscando un productoId; antes
+  miraba solo las primeras 25.
 
 ## Cambios recientes
 - 2026-12-09: feat(mcp): límites de stock en lote y control de stock completo

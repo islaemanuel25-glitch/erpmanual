@@ -227,6 +227,9 @@ export async function GET(req) {
       hayClientes: ventas.some((v) => v.clienteId != null),
       topProductos,
       productosPorOrden,
+      // Cuántos productos distintos se vendieron (2026-12-10): las listas son
+      // un top de MAX_POR_LISTA y el chat tiene que poder decirlo.
+      productosDistintos: productos.length,
       ...(desglosePorOperario ?? {}),
     });
   } catch (error) {

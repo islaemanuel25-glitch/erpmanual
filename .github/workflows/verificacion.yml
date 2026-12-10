@@ -938,9 +938,11 @@ jobs:
 
       # Límites en lote y control de stock completo del MCP: la huella de los
       # límites y que deshacer la puesta en cero no sume dos veces; y los cinco
-      # errores de las pruebas reales (MS-3 a MS-10). Las suites
-      # (mcpStockLimitesYControl, mcpStockReversionYErrores) ya corren en
-      # `npm run test:db`.
+      # errores de las pruebas reales (MS-3 a MS-10); y el criterio único de
+      # sobrantes y faltantes, el deshacer masivo sin recorte, el formato y los
+      # cortes que dicen cuántos quedaron afuera (MS-11 a MS-16). Las suites
+      # (mcpStockLimitesYControl, mcpStockReversionYErrores,
+      # mcpStockCriterioYPaginas) ya corren en `npm run test:db`.
       - name: Contrapruebas de límites y control de stock del MCP
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs MS-
 

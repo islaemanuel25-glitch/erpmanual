@@ -59,16 +59,19 @@ export async function GET(req) {
       );
     }
 
-    const { items, total, queryInterpretada } = await buscarCatalogoLocal(prisma, {
+    const { items, total, coincidencias, queryInterpretada } = await buscarCatalogoLocal(prisma, {
       localId: origenId,
       q,
       fromVoice,
     });
 
+    // `coincidencias` (2026-12-10): cuántos coincidían antes del corte a los
+    // más parecidos, para que el chat diga que hay más. La pantalla no lo lee.
     return NextResponse.json({
       ok: true,
       items,
       total,
+      coincidencias,
       ...(fromVoice && q ? { queryInterpretada } : {}),
       error: null,
     });

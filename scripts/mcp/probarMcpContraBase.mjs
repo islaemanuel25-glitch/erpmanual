@@ -3944,14 +3944,15 @@ test("contar_stock: en el depósito un pack se cuenta en bultos + sueltas (una c
   assert.deepEqual(
     p.renglones.map((r) => [r.contado, r.contadoTexto, r.stockSistemaAhora, r.diferencia]),
     [
-      [32, "5 bultos + 2 sueltas (32 un)", 40, -8],
+      [32, "32 un (5 bultos y 2 sueltas)", 40, -8],
       [14, "14 un", 15, -1],
     ]
   );
   const r = datosDe(await contar(t, { ...args, confirmacionId: p.confirmacionId }));
   assert.equal(r.abrioControl, true);
   assert.deepEqual([await stockK(K.agua, K.dep.id), await stockK(K.harina, K.dep.id)], [32, 14]);
-  assert.equal(r.contados[0].stockAhoraTexto, "5 bultos + 2 sueltas (32 un)");
+  assert.equal(r.contados[0].stockAhoraTexto, "32 un (5 bultos y 2 sueltas)");
+  assert.deepEqual(r.contados[0].stockAhoraPartes, { bultos: 5, sueltas: 2 });
 });
 
 test("contar_stock: el resultado es el mismo que aceptar en la pantalla (gemelos: uno por el chat, otro por la ruta de la tarjeta)", async () => {

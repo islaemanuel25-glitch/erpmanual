@@ -43,7 +43,10 @@ export async function GET(req) {
       include: INCLUDE_CLIENTE_DEL_POS,
     });
 
-    return NextResponse.json({ ok: true, items: clientes });
+    // Cuántos coinciden de verdad (2026-12-10): la lista va cortada en 20 y el
+    // chat tiene que poder decir que hay más. "Elegir cliente" no lo lee.
+    const total = clientes.length < 20 ? clientes.length : await prisma.cliente.count({ where });
+    return NextResponse.json({ ok: true, items: clientes, total });
   } catch (error) {
     console.error("Error buscando clientes:", error);
     return NextResponse.json(
