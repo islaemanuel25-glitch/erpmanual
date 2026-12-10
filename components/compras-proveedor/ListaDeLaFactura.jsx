@@ -433,6 +433,21 @@ export default function ListaDeLaFactura({
               ))}
             </>
           )}
+          {envases.some((f) => f.cargoAparte) && (
+            <>
+              {/* Un cargo que entra aparte (2026-12-10, el exhibidor de
+                  Pritty): suma a la cuenta por su importe y no toca el costo
+                  de ningún producto. */}
+              <SunmiSeparator label="Cargos aparte, fuera del costo" />
+              {envases.filter((f) => f.cargoAparte).map((f) => (
+                <RenglonDeImporte
+                  key={claveDeFila(f)}
+                  rotulo={`${f.textoCrudo ?? "Cargo"} · ${f.cantidad ?? "—"}`}
+                  valor={f.subtotal}
+                />
+              ))}
+            </>
+          )}
           {envases.some((f) => f.descuento) && (
             <>
               {/* Un descuento del papel: no es producto, y su importe ya bajó
@@ -462,10 +477,10 @@ export default function ListaDeLaFactura({
               ))}
             </>
           )}
-          {envases.some((f) => !f.cargo && !f.descuento && !f.cambio) && (
+          {envases.some((f) => !f.cargo && !f.cargoAparte && !f.descuento && !f.cambio) && (
             <>
               <SunmiSeparator label="Envases" />
-              {envases.filter((f) => !f.cargo && !f.descuento && !f.cambio).map((f) => (
+              {envases.filter((f) => !f.cargo && !f.cargoAparte && !f.descuento && !f.cambio).map((f) => (
                 <RenglonDeImporte
                   key={claveDeFila(f)}
                   rotulo={`${f.textoCrudo ?? "Envase"} · ${f.cantidad ?? "—"}`}
