@@ -17,6 +17,8 @@ CONT_APP="erpazul-pruebas"
 PUERTO_APP="3010"
 USUARIO_DB="erpazul_pruebas"
 BASE="erpazul_pruebas"
+# El recurso OAuth del MCP de pruebas: la audiencia de sus tokens.
+RECURSO_MCP_PRUEBAS="https://pruebas.operix.cloud/api/mcp"
 
 VOL_PGDATA="erpazul-pruebas-pgdata"
 VOL_COMPROBANTES="erpazul-pruebas-comprobantes"
@@ -35,8 +37,18 @@ anotar() {
 
 fallar() {
   anotar "FALLÓ: $*"
+  trap - EXIT
   exit 1
 }
+
+# Si algo corta el script sin pasar por `fallar` —un `set -e` sobre un comando
+# que no se esperaba que fallara—, igual queda anotado. Sin esto, el 2026-12-10
+# un refresco murió en silencio: sin renglón en el log y sin decir dónde.
+# El ERR guarda la línea donde se cortó; el EXIT la anota si salió mal.
+set -E
+LINEA_DEL_CORTE="?"
+trap 'LINEA_DEL_CORTE="$LINENO: $BASH_COMMAND"' ERR
+trap 'cod=$?; if [ "$cod" -ne 0 ]; then anotar "FALLÓ: se cortó con código $cod en la línea $LINEA_DEL_CORTE"; fi' EXIT
 
 # El SHA de la imagen que el entorno de pruebas tiene puesta, o vacío.
 imagen_actual() {

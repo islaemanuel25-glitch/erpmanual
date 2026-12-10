@@ -53,11 +53,11 @@ docker image inspect "$IMG" >/dev/null 2>&1 || fallar "la imagen $IMG no está e
 if [ -z "$DUMP" ]; then
   DUMP="$(find "$BACKUPS_DIR" -maxdepth 1 -type f -regextype posix-extended \
     -regex '.*/(diario-|semanal-|mensual-|pre-[0-9a-f]{8}_)[0-9]{8}_[0-9]{6}\.sql\.gz' \
-    -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)"
+    -printf '%T@ %p\n' | sort -nr | awk 'NR == 1 { sub(/^[^ ]+ /, ""); print }')"
 fi
 [ -n "$DUMP" ] && [ -f "$DUMP" ] || fallar "no hay backup completo en $BACKUPS_DIR"
 gzip -t "$DUMP" || fallar "el backup $DUMP no pasa gzip -t"
-gunzip -c "$DUMP" | tail -20 | grep -q "PostgreSQL database dump complete" ||
+gunzip -c "$DUMP" | tail -20 | grep -c "PostgreSQL database dump complete" >/dev/null ||
   fallar "el backup $DUMP no tiene la marca de fin del dump"
 anotar "refresco desde $(basename "$DUMP") con $IMG"
 
@@ -101,9 +101,84 @@ if ! migrar_base "$NUEVA"; then
   fallar "las migraciones no se aplicaron sobre $NUEVA; el entorno sigue con la base de antes"
 fi
 
-# ── 4. EL CAMBIO, CON LA APP PARADA ───────────────────────────────────────
+# ── 4. EL OAUTH ES DE PRUEBAS, NO DE PRODUCCIÓN (desde el 2026-12-10) ─────
+#
+# El backup trae los clientes y tokens OAuth de PRODUCCIÓN, y la base de antes
+# tiene los de PRUEBAS: los conectores que ChatGPT y Claude registraron contra
+# pruebas.operix.cloud. Reemplazar la base entera tiraba los segundos —el chat
+# insiste con su client_id y recibe "cliente no registrado"— y dejaba los
+# primeros, que son credenciales de producción adentro de una copia.
+#
+# Ahora, con la app PARADA para que no cambie nada a mitad de camino:
+#   1. se guardan de la base de antes los clientes, códigos y tokens de pruebas:
+#      ningún cliente cuyo client_id venga en el backup de producción ni que
+#      tenga un token para otro recurso, y solo códigos y tokens para el MCP de
+#      pruebas;
+#   2. en la base nueva se vacían las tres tablas (lo de producción no queda
+#      nunca, pase lo que pase después) y se carga lo guardado.
+# Si las columnas de esas tablas son las mismas en las dos bases y la carga
+# falla, el refresco falla y el entorno queda como estaba. Si cambiaron entre
+# versiones, se avisa en el log y se sigue con las tablas vacías: el resto del
+# refresco no se rompe por esto.
+TABLAS_OAUTH=(McpClienteOauth McpCodigoOauth McpTokenOauth)
 HABIA_BASE="$(psql_valor -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = '$BASE';")"
 compose_pruebas stop app >/dev/null 2>&1 || true
+reponer_app() { compose_pruebas up -d --no-deps app >/dev/null 2>&1 || true; }
+
+columnas_oauth() {
+  psql_pruebas -d "$1" -At -c "SELECT table_name || '.' || column_name || ':' || data_type FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name IN ('McpClienteOauth','McpCodigoOauth','McpTokenOauth') ORDER BY 1;"
+}
+
+GUARDADO="$PRUEBAS_DIR/oauth-guardado"
+rm -rf "$GUARDADO"
+install -d -m 700 "$GUARDADO"
+AVISO_OAUTH=""
+CLIENTES_CONSERVADOS=0
+if [ "$HABIA_BASE" = "1" ]; then
+  # Los client_id que trae producción: ésos nunca se conservan. Se validan
+  # antes de escribirlos en la consulta (son del ERP: mcp_ y base64url).
+  ids_prod="$(psql_pruebas -d "$NUEVA" -At -c 'SELECT "clientId" FROM "McpClienteOauth";' | { grep -E '^mcp_[A-Za-z0-9_-]+$' || true; } | sed "s/.*/'&'/" | paste -sd, -)"
+  lista="ARRAY[${ids_prod}]::text[]"
+  propios="k.\"clientId\" <> ALL($lista) AND NOT EXISTS (SELECT 1 FROM \"McpTokenOauth\" x WHERE x.\"clienteId\" = k.id AND x.recurso <> '$RECURSO_MCP_PRUEBAS')"
+  psql_pruebas -d "$BASE" -c "COPY (SELECT k.* FROM \"McpClienteOauth\" k WHERE $propios ORDER BY k.id) TO STDOUT WITH (FORMAT csv, HEADER)" >"$GUARDADO/McpClienteOauth.csv" &&
+    psql_pruebas -d "$BASE" -c "COPY (SELECT c.* FROM \"McpCodigoOauth\" c JOIN \"McpClienteOauth\" k ON k.id = c.\"clienteId\" WHERE $propios AND c.recurso = '$RECURSO_MCP_PRUEBAS' ORDER BY c.id) TO STDOUT WITH (FORMAT csv, HEADER)" >"$GUARDADO/McpCodigoOauth.csv" &&
+    psql_pruebas -d "$BASE" -c "COPY (SELECT t.* FROM \"McpTokenOauth\" t JOIN \"McpClienteOauth\" k ON k.id = t.\"clienteId\" WHERE $propios AND t.recurso = '$RECURSO_MCP_PRUEBAS' ORDER BY t.id) TO STDOUT WITH (FORMAT csv, HEADER)" >"$GUARDADO/McpTokenOauth.csv" ||
+    { limpiar_nueva; reponer_app; rm -rf "$GUARDADO"; fallar "no se pudo guardar el OAuth de pruebas; el entorno sigue con la base de antes"; }
+  CLIENTES_CONSERVADOS=$(($(wc -l <"$GUARDADO/McpClienteOauth.csv") - 1))
+fi
+
+# Lo de producción se va SIEMPRE, en su propia transacción, antes de cargar nada.
+psql_pruebas -d "$NUEVA" -c 'TRUNCATE "McpTokenOauth", "McpCodigoOauth", "McpClienteOauth" RESTART IDENTITY;' >/dev/null ||
+  { limpiar_nueva; reponer_app; rm -rf "$GUARDADO"; fallar "no se pudieron vaciar las tablas OAuth de la base nueva"; }
+
+if [ "$HABIA_BASE" = "1" ]; then
+  # Una sola transacción para las tres: o entran todas o ninguna.
+  carga="$GUARDADO/carga.sql"
+  {
+    echo "BEGIN;"
+    for t in "${TABLAS_OAUTH[@]}"; do
+      cols="$(head -1 "$GUARDADO/$t.csv" | sed 's/[^,]*/"&"/g')"
+      echo "COPY \"$t\" ($cols) FROM STDIN WITH (FORMAT csv);"
+      tail -n +2 "$GUARDADO/$t.csv"
+      echo '\.'
+      echo "SELECT setval(pg_get_serial_sequence('\"$t\"', 'id'), COALESCE((SELECT max(id) FROM \"$t\"), 0) + 1, false);"
+    done
+    echo "COMMIT;"
+  } >"$carga"
+  if ! psql_pruebas -d "$NUEVA" -f - <"$carga" >/dev/null; then
+    if [ "$(columnas_oauth "$BASE")" = "$(columnas_oauth "$NUEVA")" ]; then
+      limpiar_nueva; reponer_app; rm -rf "$GUARDADO"
+      fallar "el OAuth de pruebas no se pudo reponer en la base nueva; el entorno sigue con la base de antes"
+    fi
+    AVISO_OAUTH="AVISO: las tablas OAuth cambiaron entre versiones y lo guardado no encaja; el entorno quedó SIN clientes OAuth (los conectores tienen que volver a registrarse)"
+    anotar "$AVISO_OAUTH"
+    CLIENTES_CONSERVADOS=0
+  fi
+fi
+rm -rf "$GUARDADO"
+
+# ── 5. EL CAMBIO, CON LA APP PARADA ───────────────────────────────────────
 psql_pruebas -d postgres -c "DROP DATABASE IF EXISTS $VIEJA WITH (FORCE);" >/dev/null
 if [ "$HABIA_BASE" = "1" ]; then
   psql_pruebas -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$BASE';" >/dev/null
@@ -127,9 +202,26 @@ if ! segundos="$(esperar_app "$SHA")"; then
   fallar "la app de pruebas no contestó en 90 s con la base nueva; se volvió a la base de antes"
 fi
 
+# ── 6. CADA CONECTOR CONSERVADO SIGUE REGISTRADO ──────────────────────────
+#
+# Para cada cliente que quedó, /authorize con su client_id y su redirect_uri
+# tiene que mandar al login del ERP de pruebas, no contestar "cliente no
+# registrado". Es lo que ve el chat al reconectar.
+while IFS='|' read -r cid uri; do
+  [ -n "$cid" ] || continue
+  destino="$(curl -s -m 10 -o /dev/null -w '%{http_code} %{redirect_url}' -G "http://127.0.0.1:$PUERTO_APP/api/oauth/authorize" \
+    --data-urlencode response_type=code --data-urlencode "client_id=$cid" --data-urlencode "redirect_uri=$uri" \
+    --data-urlencode "resource=$RECURSO_MCP_PRUEBAS" --data-urlencode state=refresco \
+    --data-urlencode code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM --data-urlencode code_challenge_method=S256)"
+  case "$destino" in
+    "302 "*"/login?"*) ;;
+    *) volver_atras; fallar "el cliente $cid no quedó registrado (authorize: $destino); se volvió a la base de antes" ;;
+  esac
+done < <(psql_pruebas -d "$BASE" -At -F'|' -c 'SELECT "clientId", "redirectUris"[1] FROM "McpClienteOauth" ORDER BY id;')
+
 psql_pruebas -d postgres -c "DROP DATABASE IF EXISTS $VIEJA WITH (FORCE);" >/dev/null || true
 
 resumen=""
 for t in "${TABLAS[@]}"; do resumen="$resumen $t=${ESPERADO[$t]}"; done
 ULTIMA="$(psql_valor -d "$BASE" -c "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name DESC LIMIT 1;")"
-anotar "OK: $(basename "$DUMP") ->$resumen; última migración $ULTIMA; app arriba a los ${segundos}s"
+anotar "OK: $(basename "$DUMP") ->$resumen; última migración $ULTIMA; app arriba a los ${segundos}s; clientes OAuth de pruebas conservados: $CLIENTES_CONSERVADOS${AVISO_OAUTH:+ ($AVISO_OAUTH)}"

@@ -52,6 +52,26 @@ Todo en `scripts/pruebas/`:
   el entorno queda como estaba. Cada corrida deja un renglón en
   `/srv/produccion/erpazul-pruebas/refrescos.log` y en
   `journalctl --user -u erpazul-pruebas-refresco`.
+- **El refresco conserva el OAuth de pruebas** (desde el 2026-12-10). Antes
+  reemplazaba la base entera, y con eso se perdían los conectores que ChatGPT y
+  Claude registraron contra pruebas: el chat insistía con su client_id y recibía
+  "cliente no registrado". Y quedaban los clientes y tokens de PRODUCCIÓN que
+  trae el backup. Ahora, con la app parada, guarda de la base de antes
+  `McpClienteOauth`, `McpCodigoOauth` y `McpTokenOauth` —sin ningún cliente cuyo
+  client_id venga en el backup ni tokens o códigos para otro recurso que no sea
+  el MCP de pruebas—, vacía esas tres tablas en la base nueva y carga lo
+  guardado. El ERP no tiene una tabla de consentimientos aparte: la autorización
+  vive en los códigos y los tokens. Si la carga falla con las mismas columnas en
+  las dos bases, el refresco falla y el entorno queda como estaba; si las
+  columnas cambiaron entre versiones, lo anota como AVISO y sigue con las tablas
+  vacías. Al final, `/authorize` con cada cliente conservado tiene que mandar al
+  login.
+- **Reponer un cliente OAuth perdido:** `restaurar-cliente-oauth.mjs`, con el
+  client_id y la redirect_uri que se ven en el log de nginx (`/api/oauth/authorize?…`).
+  Corre en un contenedor de la imagen de pruebas que comparte la red de
+  `erpazul-pruebas-db` (`--network container:erpazul-pruebas-db`), con
+  `NODE_ENV=development` y la `DATABASE_URL` de pruebas hacia `127.0.0.1`. Solo
+  clientes públicos (`none`): uno con secreto tiene que registrarse de nuevo.
 - `actualizar-imagen.sh <SHA> [--en-seco]`: el último paso de `/deploy`. Usa la
   imagen que el despliegue ya bajó, migra la base de pruebas y recrea la app de
   pruebas. Si falla, vuelve a la imagen anterior y el despliegue de producción
