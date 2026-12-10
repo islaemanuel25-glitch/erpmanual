@@ -166,17 +166,26 @@ test("LA PANTALLA ESCRIBE AL GUARDAR LA HOJA Y LEE AL ABRIR", () => {
 
 test("Y LA ELECCIÓN DE UNIDAD SE GUARDA Y SE VUELVE A LEER", () => {
   // Llegaba, se usaba para la cuenta de esa llamada y se tiraba.
-  const aceptar = codigoDe("app/api/compras-proveedor/comprobantes/aceptar-precio/route.js");
-  assert.match(aceptar, /data: \{ unidadElegida: String\(body\.unidad\) \}/);
+  // Desde el 2026-12-10 los controles de aceptar viven en
+  // `aceptarPrecioServer.js` (la ruta y el lote del MCP los comparten): la
+  // escritura de la unidad está ahí, y el ORDEN —guardar la elección antes de
+  // cargar la conciliación— lo arman la ruta y el lote, cada uno.
+  const piezas = codigoDe("lib/compras-proveedor/comprobante/aceptarPrecioServer.js");
+  assert.match(piezas, /data: \{ unidadElegida: String\(unidad\) \}/);
   // Y la lectura que usa es la de la conciliación, cargada DESPUÉS de guardar
   // la elección: así la ve igual que la hoja (2026-11-07, una sola lectura).
-  const guarda = aceptar.indexOf("data: { unidadElegida: String(body.unidad) }");
-  const lee = aceptar.indexOf("await cargarConciliacion(");
-  assert.ok(guarda > 0 && lee > guarda, "la conciliación se carga antes de guardar la elección");
+  for (const [quien, fuente] of [
+    ["la ruta", codigoDe("app/api/compras-proveedor/comprobantes/aceptar-precio/route.js")],
+    ["el lote", piezas.slice(piezas.indexOf("export async function aceptarPreciosEnLote"))],
+  ]) {
+    const guarda = fuente.indexOf("await guardarLaUnidadElegida(");
+    const lee = fuente.indexOf("await cargarConciliacion(");
+    assert.ok(guarda > 0 && lee > guarda, `${quien}: la conciliación se carga antes de guardar la elección`);
+  }
   // El renglón de la hoja primero; su precio, con la unidad del mismo renglón
   // (2026-11-09, Cheddar).
-  assert.match(aceptar, /const renglonDeLaHoja = analizadaDeLaHoja \?\? analizada \?\? null;/);
-  assert.match(aceptar, /const analisis = renglonDeLaHoja\?\.precio\s*\?\s*\{ \.\.\.renglonDeLaHoja\.precio,/);
+  assert.match(piezas, /const renglonDeLaHoja = analizadaDeLaHoja \?\? analizada \?\? null;/);
+  assert.match(piezas, /const analisis = renglonDeLaHoja\?\.precio\s*\?\s*\{ \.\.\.renglonDeLaHoja\.precio,/);
   // La conciliación la trae y el análisis la usa, así que sobrevive al refresco
   // para las dos pantallas y no solo para la que la eligió.
   // La carga de la conciliación vive en `conciliacionDelPedido.js` desde Mauro #298.

@@ -137,7 +137,8 @@ test("2 · CON «DEJO MI PRECIO» YA DECIDIDO, EL FRENO NO ES UN AVISO NI BLOQUE
   assert.match(hoja, new RegExp(`Dejás tu precio · ${formatearMoneda(6690).replace(/\$/g, "\\$")} la unidad`));
   assert.match(hoja, /La mercadería entra igual y tu costo no se toca/);
   // Y el servidor no rechaza "dejo mi precio" bajo el freno: era el rojo de la hoja.
-  const ruta = codigoDe("app/api/compras-proveedor/comprobantes/aceptar-precio/route.js");
+  // Los controles de la ruta viven en `aceptarPrecioServer.js` desde el 2026-12-10.
+  const ruta = codigoDe("lib/compras-proveedor/comprobante/aceptarPrecioServer.js");
   assert.match(ruta, /const dejaElMioBajoFreno = decisionPedida === DECISION_DE_PRECIO\.DEJA_EL_MIO && escalaSinDeducir\(comparacion\);/);
   // Desde el 2026-10-29 la guarda deja pasar también un salto de precio que se
   // acepta (`picnicSaltoDePrecio.test.mjs`); "dejo mi precio" sigue pasando.

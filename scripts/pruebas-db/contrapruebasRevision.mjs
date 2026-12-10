@@ -406,7 +406,8 @@ const CASOS = [
   {
     n: "FC-8",
     defecto: "aceptar con el catálogo movido no guarda la decisión y la hoja vuelve a preguntar",
-    archivo: "app/api/compras-proveedor/comprobantes/aceptar-precio/route.js",
+    // La escritura de la ruta vive en sus piezas desde el 2026-12-10.
+    archivo: "lib/compras-proveedor/comprobante/aceptarPrecioServer.js",
     suite: "scripts/pruebas-db/frenoDeCosto.mjs",
     minimo: 20,
     inyecciones: [{ de: "precioEnLaLinea) || catalogoMovido) {", a: "precioEnLaLinea)) {" }],
@@ -2092,6 +2093,17 @@ const CASOS = [
     esperadas: ["corregir_codigo_proveedor: abre al menos una transacción"],
   },
   {
+    n: "TT-4",
+    defecto: "el tope del cierre con las elecciones de precio queda tan corto que 300 renglones pasan de la mitad",
+    archivo: "lib/compras-proveedor/recepcion/cierreConPrecios.js",
+    suite: "scripts/pruebas-db/topesDeTransaccion.mjs",
+    // Todo lo de antes de confirmar_recepcion pasa: siembra, corregir códigos,
+    // los masivos y el pedido de 300.
+    minimo: 20,
+    inyecciones: [{ de: "export const OPCIONES_TX_CIERRE_CON_PRECIOS = Object.freeze({ maxWait: 5_000, timeout: 30_000 });", a: "export const OPCIONES_TX_CIERRE_CON_PRECIOS = Object.freeze({ maxWait: 5_000, timeout: 2_000 });" }],
+    esperadas: ["confirmar_recepcion: ninguna transacción pasa de la mitad de su tope"],
+  },
+  {
     n: "TT-3",
     defecto: "el plan de la corrección vuelve a armar el índice de códigos por cada vínculo",
     archivo: "lib/proveedores/identidad/correccionDeCodigos.js",
@@ -2396,6 +2408,16 @@ const CASOS = [
     minimo: 30,
     inyecciones: [{ de: "(todas || c.localGasto?.id === Number(ubicacion))", a: "(true)" }],
     esperadas: ["la deuda del depósito es la de Finanzas"],
+  },
+  // ── CONFIRMAR UNA RECEPCIÓN GRANDE EN LOTE (2026-12-10) ─────────────────
+  {
+    n: "MC-12",
+    defecto: "las elecciones de precio se guardan fuera de la transacción del cierre y quedan si el cierre falla",
+    archivo: "app/api/compras-proveedor/recibir/[id]/route.js",
+    suite: "scripts/pruebas-db/confirmarRecepcionEnLote.mjs",
+    minimo: 40,
+    inyecciones: [{ de: "      await aceptarPreciosEnLote(tx, {", a: "      await aceptarPreciosEnLote(prisma, {" }],
+    esperadas: ["y no quedó ninguna elección, ni stock, ni costo, ni deuda: la recepción sigue preparada"],
   },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del

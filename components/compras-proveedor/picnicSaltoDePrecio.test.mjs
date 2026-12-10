@@ -106,7 +106,8 @@ test("al guardar con «aceptar» elegido, va por la misma ruta que el caso norma
 });
 
 test("el servidor deja pasar el salto, preguntando lo mismo sobre la fila de la hoja", () => {
-  const ruta = codigoDe("app/api/compras-proveedor/comprobantes/aceptar-precio/route.js");
+  // Los controles de la ruta viven en `aceptarPrecioServer.js` desde el 2026-12-10.
+  const ruta = codigoDe("lib/compras-proveedor/comprobante/aceptarPrecioServer.js");
   assert.match(ruta, /if \(motivoQueFrena && !dejaElMioBajoFreno && !aceptaUnSalto\) \{/);
   // Y lo que frena se pregunta sobre la fila de la hoja si está (2026-11-06).
   assert.match(ruta, /const motivoQueFrena = filaComoLaVeLaHoja != null \? motivoSinComparacion\(filaComoLaVeLaHoja\) : sinComparacion;/);

@@ -140,7 +140,8 @@ test("MORTADELA #530 POR LA MISMA RUTA: CLASIFICACIÓN PRESENTE, PIEZA CONTRA PI
 });
 
 test("LA RUTA ARMA EL ANÁLISIS CON EL RENGLÓN ENTERO, Y SIN COMPARACIÓN LO DICE CON LOS DOS NÚMEROS", () => {
-  const ruta = sinComentarios("../../app/api/compras-proveedor/comprobantes/aceptar-precio/route.js");
+  // Los controles de la ruta viven en `aceptarPrecioServer.js` desde el 2026-12-10.
+  const ruta = sinComentarios("../../lib/compras-proveedor/comprobante/aceptarPrecioServer.js");
   assert.match(ruta, /const renglonDeLaHoja = analizadaDeLaHoja \?\? analizada \?\? null;/);
   assert.match(ruta, /\{ \.\.\.renglonDeLaHoja\.precio, unidad: renglonDeLaHoja\.unidad \?\? null \}/);
   assert.doesNotMatch(ruta, /const analisis = analizadaDeLaHoja\?\.precio/, "el resumen solo, sin la unidad");

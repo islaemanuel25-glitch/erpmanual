@@ -92,7 +92,14 @@ sacaron de las pantallas, no se inventaron.
   con el antes y el después de cada renglón. No tiene anulación: dentro de una
   prueba, `revertir_prueba_erp` la bloquea mostrando el antes.
 - **Confirmar la recepción** (`confirmar_recepcion`): las decisiones de precio
-  van por `aceptar-precio` y el cierre por `recibir`, como los clics de la hoja.
+  y el cierre van en UNA llamada a `recibir`, con el campo `decisionesDePrecio`
+  (la pantalla no lo manda). Hasta el 2026-12-10 iban por `aceptar-precio` una
+  por una, como los clics de la hoja: 300 renglones tardaban más de dos minutos
+  y un corte a mitad dejaba elecciones guardadas sin recepción. Ahora `recibir`
+  las guarda en lote con los controles de esa misma ruta
+  (`lib/compras-proveedor/comprobante/aceptarPrecioServer.js`, que la ruta
+  también usa) en la misma transacción que el cierre: o entra todo o no entra
+  nada (`docs/architecture/topes-de-transaccion.md`).
   El costo por defecto es el más alto de los dos (`decisionDeCostoSugerida`).
   Un monto escrito a mano viaja en `costosElegidos` de `recibir` —campo nuevo,
   la pantalla no lo manda— y no entra si se mueve más del 35 %

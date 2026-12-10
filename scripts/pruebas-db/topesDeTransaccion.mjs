@@ -43,6 +43,7 @@ if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-topes-de-transac
 const { default: prismaDeLaApp } = await import("../../lib/prisma.js");
 const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../lib/mcp/servidorMcp.js");
 const { leerUsuario } = await import("../../lib/mcp/oauthServidor.js");
+const { OPCIONES_TX_CIERRE_CON_PRECIOS } = await import("../../lib/compras-proveedor/recepcion/cierreConPrecios.js");
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ARNÉS
@@ -99,7 +100,7 @@ async function alMaximo(nombre, usuario, args, cuantos) {
   ok(`${nombre}: ninguna transacción pasa de la mitad de su tope`, transacciones.every((x) => x.ms <= x.tope / 2), linea);
   requerir(`${nombre}: aplica ${cuantos}`, !hecho.error, hecho.texto.slice(0, 400));
   requerir(`${nombre}: abre al menos una transacción`, transacciones.length > 0, hecho.texto.slice(0, 600));
-  return hecho;
+  return Object.assign(hecho, { transacciones });
 }
 
 const marca = `ci-topes-${Date.now()}`;
@@ -240,6 +241,19 @@ try {
     }, 300);
     const recibido = await c.pedidoProveedor.findUnique({ where: { id: P.id }, select: { estado: true } });
     ok("confirmar_recepcion: el pedido quedó Recibido", recibido.estado === "RECIBIDO", `${recibido.estado} — ${hecho.texto.slice(0, 200)}`);
+    // ── LAS ELECCIONES Y EL CIERRE, UNA SOLA TRANSACCIÓN (2026-12-10) ──
+    //
+    // Con el costo elegido en cada renglón, las 300 elecciones se guardan
+    // adentro del cierre: una transacción, con el tope explícito de
+    // `OPCIONES_TX_CIERRE_CON_PRECIOS`. Si vuelven a ir una por una, acá
+    // aparecen 150 transacciones más y el aplicar vuelve a tardar minutos. La
+    // otra que se abre es la de la fila de la operación en la bitácora del
+    // MCP (`filaDeLaOperacion`), que estaba antes.
+    ok(
+      "confirmar_recepcion: las 300 elecciones y el cierre van en una sola transacción, con su tope",
+      hecho.transacciones.length === 2 && hecho.transacciones.filter((x) => x.tope === OPCIONES_TX_CIERRE_CON_PRECIOS.timeout).length === 1,
+      hecho.transacciones.map((x) => `${Math.round(x.ms)} de ${x.tope} ms`).join(", ")
+    );
   }
 
   // ═════════════════════════════════════════════════════════════════════════

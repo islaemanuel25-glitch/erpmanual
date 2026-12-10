@@ -325,7 +325,10 @@ test("EL CIERRE NO VUELVE A CALCULAR LA ESCALA DE UN RENGLÓN POR SU CUENTA", ()
   // recalcula; solo sin ninguno de los dos entra `escalaDelCosto`.
   assert.match(ruta, /const escala = tienePapel \|\| costoElegido !== null\s*\? \{ unidad: "BULTO", requiereDecision: false \}\s*: escalaDelCosto\(/);
   // Aceptar el precio tampoco lee el renglón por su cuenta: usa la conciliación.
-  const aceptar = leer("../../app/api/compras-proveedor/comprobantes/aceptar-precio/route.js");
+  // La ruta y sus controles, que viven en `aceptarPrecioServer.js` desde el 2026-12-10.
+  const aceptar =
+    leer("../../app/api/compras-proveedor/comprobantes/aceptar-precio/route.js") +
+    leer("../../lib/compras-proveedor/comprobante/aceptarPrecioServer.js");
   assert.ok(!aceptar.includes("analizarPrecioDeLinea("), "aceptar-precio volvió a leer el renglón por su cuenta");
   // El precio de la lectura, llevado a la unidad del catálogo (la pieza de un
   // fiambre vuelve al kilo, 2026-11-07; un pack queda igual) y de ahí a la de la

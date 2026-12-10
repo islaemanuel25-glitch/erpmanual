@@ -1,5 +1,5 @@
 // app/api/compras-proveedor/recibir/[id]/route.js
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
@@ -62,6 +62,13 @@ import { PERMISO_REGISTRAR_PAGOS, PERMISO_VER_FINANZAS, leerFechaOpcional } from
 import { urlDeCuentaPorPagar } from "@/lib/finanzas/contextoFinanzas";
 import { crearNotificacion } from "@/lib/notificaciones/crearNotificacion";
 import {
+  EleccionRechazada,
+  aceptarPreciosEnLote,
+  costoComoLoMandaLaPantalla,
+  leerDecisionesDePrecio,
+} from "@/lib/compras-proveedor/comprobante/aceptarPrecioServer";
+import { OPCIONES_TX_CIERRE_CON_PRECIOS } from "@/lib/compras-proveedor/recepcion/cierreConPrecios";
+import {
   CODIGO_SALDO_SIN_CONFIRMAR,
   TIPO_NOTIFICACION_SALDO,
   confirmaElSaldo,
@@ -90,8 +97,8 @@ class CierreYaHecho extends Error {}
  * `serializarCuenta`, la misma de Finanzas—. Si el pedido no terminó RECIBIDO
  * —lo anularon mientras tanto—, no es un reintento y se dice.
  */
-async function respuestaDelCierre(pedidoId, { repetido = false, decisionesDeCosto = [] } = {}) {
-  const updated = await prisma.pedidoProveedor.findUnique({
+async function respuestaDelCierre(pedidoId, { repetido = false, decisionesDeCosto = [] } = {}, db = prisma) {
+  const updated = await db.pedidoProveedor.findUnique({
     where: { id: pedidoId },
     include: {
       proveedor: { select: { id: true, nombre: true } },
@@ -154,7 +161,32 @@ async function resolverProductoLocalDestino(tx, ownerLocalId, depositoId, det, b
   return created.id;
 }
 
-export async function POST(req, { params }) {
+// ── LAS ELECCIONES DE PRECIO, EN LA MISMA TRANSACCIÓN QUE EL CIERRE ────────
+// (2026-12-10)
+//
+// `decisionesDePrecio` lo manda solo confirmar_recepcion del MCP: las
+// elecciones de costo de cada renglón —aceptar el del papel o dejar el del
+// ERP— que la pantalla guarda una por una con `aceptar-precio` antes de
+// cerrar. Llamar a esa ruta 300 veces tardaba 143 s y, como cada una era su
+// propia transacción, un corte a mitad dejaba la hoja medio marcada. Con el
+// campo, las elecciones se guardan en lote (`aceptarPreciosEnLote`, con los
+// controles de esa misma ruta) y el cierre corre después, todo adentro de UNA
+// transacción con su tope (`OPCIONES_TX_CIERRE_CON_PRECIOS`): o entra todo o
+// no entra nada. Sin el campo —la pantalla— el cierre es el de siempre.
+export async function POST(req, contexto) {
+  const crudo = await req.clone().json().catch(() => ({}));
+  if (crudo?.decisionesDePrecio === undefined || crudo?.decisionesDePrecio === null) {
+    return cerrarLaRecepcion(prisma, req, contexto);
+  }
+  return cerrarConLasElecciones(req, contexto, crudo);
+}
+
+/**
+ * El cierre de la recepción. `prisma` es el cliente con el que lee y escribe:
+ * el de siempre para la pantalla, o la transacción de las elecciones de
+ * precio envuelta por `conLaTransaccion` (sus `$transaction` corren adentro).
+ */
+async function cerrarLaRecepcion(prisma, req, { params }) {
   try {
     const ctx = await resolveLocalAndGrupo(req);
     if (ctx.error) {
@@ -245,7 +277,7 @@ export async function POST(req, { params }) {
     // cuenta, ni pago—: se devuelve lo que quedó, marcado `repetido`. Quien
     // reintenta necesita saber cómo terminó, no un "estado inválido".
     if (pedido.estado === "RECIBIDO") {
-      return respuestaDelCierre(pedidoId, { repetido: true });
+      return respuestaDelCierre(pedidoId, { repetido: true }, prisma);
     }
 
     // Solo ENVIADO → RECIBIDO
@@ -1534,7 +1566,7 @@ export async function POST(req, { params }) {
     // recibe tiene derecho a saber qué costos se escribieron y cuáles no, y con
     // qué diferencia porcentual. Sin esto, no escribir un costo sería tan
     // silencioso como escribirlo mal.
-    return respuestaDelCierre(pedidoId, { repetido: false, decisionesDeCosto });
+    return respuestaDelCierre(pedidoId, { repetido: false, decisionesDeCosto }, prisma);
   } catch (err) {
     // Otro envío del mismo cierre terminó primero: se devuelve cómo quedó. El
     // P2002 es la red de abajo del lock —el UNIQUE de la cuenta por pedido o
@@ -1572,6 +1604,109 @@ export async function POST(req, { params }) {
           operacion: "recibir la mercadería de este pedido",
           quedo:
             "No entró nada: el cierre corre entero en una transacción, así que o entra todo o no entra nada.",
+        }),
+      },
+      { status: 500 }
+    );
+  }
+}
+
+/** La respuesta de un cierre que no terminó bien: viaja afuera para que la transacción vuelva atrás. */
+class CierreQueNoTermino extends Error {
+  constructor(respuesta) {
+    super("el cierre no terminó");
+    this.respuesta = respuesta;
+  }
+}
+
+/**
+ * La transacción, con la forma del cliente que espera `cerrarLaRecepcion`: su
+ * `$transaction` corre la función adentro de la misma transacción en vez de
+ * abrir otra.
+ */
+function conLaTransaccion(tx) {
+  return new Proxy(tx, {
+    get: (t, clave) => (clave === "$transaction" ? (fn) => fn(t) : Reflect.get(t, clave)),
+  });
+}
+
+/**
+ * Guarda las elecciones de precio y cierra la recepción en UNA transacción.
+ * Si una elección no pasa los controles de la hoja, si el cierre frena o si
+ * la transacción vence, no queda nada: ni una elección, ni stock, ni costo,
+ * ni deuda, y la recepción sigue preparada.
+ */
+async function cerrarConLasElecciones(req, contexto, crudo) {
+  const noEntro = "No entró nada: ni las elecciones de precio, ni la mercadería, ni la deuda.";
+  let pedidoId = null;
+  try {
+    const ctx = await resolveLocalAndGrupo(req);
+    if (ctx.error) return NextResponse.json({ ok: false, error: ctx.error }, { status: ctx.status });
+    const { grupoId, localId, session } = ctx;
+    // Las dos de la pantalla: elegir el precio pide recibir y cerrar pide crear.
+    for (const permiso of ["compras.recibir", "compras.crear"]) {
+      const perm = checkPerm(session, permiso);
+      if (!perm.ok) return NextResponse.json({ ok: false, error: perm.error }, { status: perm.status });
+    }
+    const { decisiones, error } = leerDecisionesDePrecio(crudo.decisionesDePrecio);
+    if (error) return NextResponse.json({ ok: false, error: `${error} ${noEntro}`, queHacer: error }, { status: 400 });
+
+    pedidoId = Number((await contexto.params)?.id);
+    const pedido = pedidoId
+      ? await prisma.pedidoProveedor.findUnique({
+          where: { id: pedidoId },
+          select: { id: true, grupoId: true, estado: true, proveedorId: true, depositoId: true, creadoEnLocalId: true },
+        })
+      : null;
+    // Lo que no es un pedido Enviado de esta ubicación lo contesta el cierre
+    // de siempre —no encontrado, fuera de alcance, ya recibido— sin guardar
+    // ninguna elección.
+    if (!pedido || !pedidoEnAlcance(pedido, { grupoId, localId }) || pedido.estado !== "ENVIADO") {
+      return cerrarLaRecepcion(prisma, req, contexto);
+    }
+
+    return await prisma.$transaction(async (tx) => {
+      await aceptarPreciosEnLote(tx, {
+        grupoId,
+        localId,
+        pedidoId,
+        proveedorId: pedido.proveedorId,
+        decisiones,
+        usuarioId: session?.id ?? null,
+        nombre: (i) => `La elección ${i + 1}`,
+      });
+      // Los costos que la pantalla manda al cerrar, releídos con las
+      // elecciones ya escritas: la pantalla los toma de la respuesta de cada
+      // aceptación.
+      const costos = { ...(crudo.costos ?? {}) };
+      for (const d of await tx.pedidoProveedorDetalle.findMany({ where: { pedidoId }, select: { id: true, precioCosto: true } })) {
+        costos[d.id] = costoComoLoMandaLaPantalla(d.precioCosto);
+      }
+      const { decisionesDePrecio: _elecciones, ...cuerpo } = crudo;
+      const delCierre = new NextRequest(req.url, { method: "POST", headers: req.headers, body: JSON.stringify({ ...cuerpo, costos }) });
+      const respuesta = await cerrarLaRecepcion(conLaTransaccion(tx), delCierre, contexto);
+      if (respuesta.status !== 200) throw new CierreQueNoTermino(respuesta);
+      return respuesta;
+    }, OPCIONES_TX_CIERRE_CON_PRECIOS);
+  } catch (err) {
+    if (err instanceof CierreQueNoTermino) return err.respuesta;
+    if (err instanceof EleccionRechazada) {
+      return NextResponse.json({ ok: false, error: `${err.message} ${noEntro}`, queHacer: err.message }, { status: err.status });
+    }
+    // Otro envío del mismo cierre terminó primero.
+    if (err instanceof CierreYaHecho || err?.code === "P2002") {
+      if (pedidoId) return respuestaDelCierre(pedidoId, { repetido: true });
+    }
+    if (esParaLaPersona(err)) {
+      return NextResponse.json({ ok: false, error: `${err.message} ${noEntro}`, queHacer: err.message }, { status: 409 });
+    }
+    console.error("Error compras-proveedor/recibir (con elecciones de precio):", err);
+    return NextResponse.json(
+      {
+        ok: false,
+        error: errorInesperado({
+          operacion: "recibir la mercadería de este pedido",
+          quedo: `${noEntro} Las elecciones y el cierre corren en una sola transacción.`,
         }),
       },
       { status: 500 }

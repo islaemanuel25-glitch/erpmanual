@@ -142,7 +142,8 @@ test("#530 AL ACEPTAR: LA LÍNEA DEL PEDIDO GUARDA EL KILO, Y LA IDA Y VUELTA DA
 });
 
 test("LA RUTA DE ACEPTAR ESCRIBE EN LA LÍNEA EL PRECIO EN LA UNIDAD DEL CATÁLOGO, Y DECIDE EN LA MISMA UNIDAD", () => {
-  const ruta = sinComentarios("../../app/api/compras-proveedor/comprobantes/aceptar-precio/route.js");
+  // La escritura de la ruta vive en `aceptarPrecioServer.js` desde el 2026-12-10.
+  const ruta = sinComentarios("../../lib/compras-proveedor/comprobante/aceptarPrecioServer.js");
   assert.match(ruta, /const enElCatalogo = costoDelDepositoEnLaUnidadDelCatalogo\(\{ base, costo: precioAEscribir \}\)/);
   assert.match(ruta, /costoParaUnidad\(\{ costoMaestro: enElCatalogo, unidad: detalle\.unidad, producto: base \}\)/);
   assert.match(ruta, /precioPropio: costoDelCatalogoEnLaUnidadDelDeposito\(\{ base, costo: detalle\.precioCosto \}\)/);

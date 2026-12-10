@@ -59,8 +59,46 @@ Agregadas el 2026-12-10 con las herramientas de compras desde el chat:
   agregar y eliminar ítem), así que la llamada tarda 3 a 4 s.
 - `cambiar_estado_pedido_proveedor`, un pedido de 300: 0,006 s de 5 s.
 - `confirmar_recepcion`, 300 renglones del papel con el costo elegido en cada
-  uno: la peor 1,4 s de 5 s (152 transacciones: la de cada precio aceptado y
-  la de recibir).
+  uno: hasta el 2026-12-10 la peor era 1,4 s de 5 s, en 152 transacciones (la
+  de cada precio aceptado y la de recibir). Desde el lote (ver abajo) es UNA:
+  las 300 elecciones y el cierre, 3,9 s de 30 s (`OPCIONES_TX_CIERRE_CON_PRECIOS`,
+  en `lib/compras-proveedor/recepcion/cierreConPrecios.js`). El candado exige
+  además que sea una sola, con ese tope.
+
+## confirmar_recepcion en lote y todo o nada — medido el 2026-12-10
+
+Qué era lo lento, medido sobre un pedido de 300: cada elección de costo pasaba
+por la ruta `aceptar-precio` de la pantalla, y cada llamada volvía a cargar el
+universo del proveedor (`cargarContexto`, ~115 ms) y la conciliación entera
+del pedido (`cargarConciliacion`, ~250 ms) para decidir UN renglón: ≈113 s de
+los 127 s del aplicar. Además cada elección era su propia transacción, así que
+un fallo o un corte después de la elección 249 dejaba 249 elecciones guardadas
+con la recepción sin confirmar — comprobado provocando el fallo en el renglón
+250 y un vencimiento, con el código de antes.
+
+Ahora `recibir/[id]` acepta `decisionesDePrecio` (solo lo manda el MCP) y en
+UNA transacción guarda las elecciones con `aceptarPreciosEnLote` —que lee una
+vez lo que no depende del renglón y valida cada una con `planDeAceptacion`, la
+misma función que usa la ruta de la pantalla— y después corre el mismo cierre
+de siempre (`cerrarLaRecepcion`, con el cliente de la transacción). Si una
+elección no pasa, si el cierre frena o si la transacción vence, no queda nada.
+
+Duraciones del aplicar, antes y después (previsualizar: 0,1 a 0,5 s en los dos):
+
+- 16 renglones: 5,0 s → 0,8 s con costo masivo; 4,5 s → 0,6 s por renglón.
+- 100 renglones: 29,7 s → 2,1 s masivo; 30,3 s → 1,8 s por renglón.
+- 300 renglones: 134,8 s → 6,3 s masivo; 126,5 s → 4,4 s por renglón.
+
+Lo prueba `scripts/pruebas-db/confirmarRecepcionEnLote.mjs` (duración, el
+fallo en el renglón 250, el vencimiento, y un gemelo hecho por las rutas de la
+pantalla que tiene que quedar igual), con las contrapruebas MC-12 (elecciones
+fuera de la transacción) y TT-4 (el tope).
+
+Lo que NO cambió: la pantalla. La hoja de Corregir guarda cada elección en el
+momento con `aceptar-precio`, que sigue recargando el universo y la
+conciliación en cada clic (~0,4 s por clic sobre 300 renglones), y una
+elección guardada queda aunque nadie confirme: es a propósito, para que la
+hoja sobreviva a un refresco. No se tocó.
 
 ## Lo que NO mide todavía, y por qué — inferido del código, sin medir
 
@@ -92,7 +130,8 @@ Leído en el código, sin correrlo al máximo; queda para la próxima tanda:
 - La ruta del catálogo del proveedor (`/api/compras-proveedor/productos`) trae
   como mucho 1.000 productos: en un proveedor con más, `crear_pedido_proveedor`
   no encuentra los que quedan afuera.
-- `confirmar_recepcion` con 300 renglones y un costo elegido en cada uno tardó
+- ARREGLADO el mismo 2026-12-10 (ver "confirmar_recepcion en lote", arriba).
+  Lo que se había anotado: `confirmar_recepcion` con 300 renglones y un costo elegido en cada uno tardó
   143 s de punta a punta (2026-12-10): cada costo elegido pasa por la ruta
   `aceptar-precio` de la pantalla, uno por uno, como los clics de la hoja, y
   cada llamada tarda casi un segundo. No vence ninguna transacción, pero un

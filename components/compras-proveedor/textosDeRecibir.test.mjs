@@ -30,6 +30,8 @@ const ARCHIVOS = [
   "components/compras-proveedor/CorregirComprobante.jsx",
   "app/api/compras-proveedor/comprobantes/borrar/[id]/route.js",
   "app/api/compras-proveedor/comprobantes/aceptar-precio/route.js",
+  // Sus textos se mudaron acá el 2026-12-10.
+  "lib/compras-proveedor/comprobante/aceptarPrecioServer.js",
   "app/api/compras-proveedor/recepcion/correccion/route.js",
   "app/api/compras-proveedor/comprobantes/vincular/route.js",
   "app/api/compras-proveedor/recibir/[id]/route.js",

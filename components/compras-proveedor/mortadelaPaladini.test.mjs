@@ -118,11 +118,17 @@ test("EL SELECT DE LA PANTALLA TRAE LO QUE HACE FALTA PARA PASAR EL KILO A LA PI
 });
 
 test("LA RUTA DE ACEPTAR PRECIO USA ESE SELECT Y PREGUNTA SOBRE LA FILA DE LA HOJA", () => {
-  const fuente = fs
-    .readFileSync(new URL("../../app/api/compras-proveedor/comprobantes/aceptar-precio/route.js", import.meta.url), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\/\/[^\n]*/g, "");
-  assert.match(fuente, /pedidoProveedorDetalle\.findMany\(\{\s*where: \{ pedidoId: linea\.comprobante\.pedidoId \},\s*select: DETALLE_SELECT,/);
+  // Los controles de la ruta viven en `aceptarPrecioServer.js` desde el
+  // 2026-12-10: las líneas del pedido se cargan ahí, una vez por pedido, y la
+  // ruta le pasa el pedido del papel.
+  const sin = (rel) =>
+    fs
+      .readFileSync(new URL(rel, import.meta.url), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/[^\n]*/g, "");
+  const fuente = sin("../../lib/compras-proveedor/comprobante/aceptarPrecioServer.js");
+  assert.match(fuente, /pedidoProveedorDetalle\.findMany\(\{ where: \{ pedidoId \}, select: DETALLE_SELECT \}\)/);
+  assert.match(sin("../../app/api/compras-proveedor/comprobantes/aceptar-precio/route.js"), /cargarElPedidoYElProveedor\(prisma, \{[\s\S]{0,80}?pedidoId: linea\.comprobante\.pedidoId,/);
   assert.match(fuente, /const motivoQueFrena = filaComoLaVeLaHoja != null \? motivoSinComparacion\(filaComoLaVeLaHoja\) : sinComparacion;/);
   assert.match(fuente, /if \(motivoQueFrena && !dejaElMioBajoFreno && !aceptaUnSalto\) \{/);
 });
