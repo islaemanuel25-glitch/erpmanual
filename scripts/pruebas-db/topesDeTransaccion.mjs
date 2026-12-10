@@ -18,6 +18,8 @@
 //   · deshacer_correccion_codigo: el deshacer de esas 100;
 //   · actualizar_costos_masivo y actualizar_precios_masivo: 500 productos;
 //   · crear_pedido_proveedor: 300 renglones;
+//   · editar_pedido_proveedor: 300 cambios y 300 altas, y 300 bajas;
+//   · cambiar_estado_pedido_proveedor y confirmar_recepcion: 300 renglones;
 //   · armar_pedido_deposito: 100 renglones;
 //   · contar_stock: 200 renglones; deshacer_conteo: 100 productos;
 //   · unificar_productos y su deshacer: 10 duplicados;
@@ -198,6 +200,46 @@ try {
     }));
     const hecho = await alMaximo("crear_pedido_proveedor", uAdmin, { proveedorId: arcor.id, localId: dep.id, renglones }, 300);
     ok("crear_pedido_proveedor: el pedido se creó", hecho.datos?.creado !== false, hecho.texto.slice(0, 300));
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("editar_pedido_proveedor, cambiar_estado y confirmar_recepcion: 300 renglones");
+  // ═════════════════════════════════════════════════════════════════════════
+  // Sobre el borrador de 300 que dejó crear_pedido_proveedor: cada arreglo del
+  // esquema de la edición a su máximo (300 cambios + 300 altas en una llamada,
+  // 300 bajas en otra), después confirmarlo y enviarlo, y recibirlo con los
+  // 300 renglones del papel ajustados uno por uno.
+  {
+    const P = await c.pedidoProveedor.findFirst({ where: { proveedorId: arcor.id, estado: "BORRADOR" }, orderBy: { id: "desc" }, select: { id: true } });
+    requerir("hay un borrador de 300", !!P);
+    const enElPedido = vinculados.slice(300, 600);
+    const nuevos = vinculados.slice(600, 900);
+    await alMaximo("editar_pedido_proveedor", uAdmin, {
+      pedido: P.id, localId: dep.id,
+      cambiar: enElPedido.map((p) => ({ productoId: p.id, cantidad: 3, precio: 620 })),
+      agregar: nuevos.map((p) => ({ productoId: p.id, cantidad: 2 })),
+    }, "300 cambios y 300 altas");
+    await alMaximo("editar_pedido_proveedor", uAdmin, { pedido: P.id, localId: dep.id, quitar: nuevos.map((p) => p.id) }, "300 bajas");
+    await alMaximo("cambiar_estado_pedido_proveedor", uAdmin, { pedido: P.id, localId: dep.id, estado: "enviado" }, "un pedido de 300");
+
+    // El papel, como lo deja preparar_recepcion_factura cuando todo machea:
+    // cada renglón vinculado a su línea. Sembrado directo, como en
+    // mcpComprasYRecepcion.mjs: la lectura del papel es de un modelo externo.
+    const detalles = await c.pedidoProveedor.findUnique({ where: { id: P.id }, select: { detalles: { select: { id: true, productoLocalId: true }, orderBy: { id: "asc" } } } });
+    requerir("el pedido quedó con 300", detalles.detalles.length === 300, String(detalles.detalles.length));
+    const comp = await c.comprobanteProveedor.create({ data: { grupoId: grupo.id, proveedorId: arcor.id, pedidoId: P.id, localOperativoId: dep.id, estado: "CARGADO", totalLeido: null, tipo: "X", numero: `${marca}-papel` } });
+    await c.comprobanteLinea.createMany({
+      data: detalles.detalles.map((d, i) => ({
+        comprobanteId: comp.id, orden: i + 1, textoCrudo: `ARTICULO ${300 + i}`, cantidad: 3, netoUnitario: 630, subtotalImpreso: 1890, costoFinalRenglon: 1890,
+        tipoRenglon: "MERCADERIA", productoLocalId: d.productoLocalId, pedidoDetalleId: d.id,
+      })),
+    });
+    const hecho = await alMaximo("confirmar_recepcion", uAdmin, {
+      recepcion: P.id, localId: dep.id,
+      renglones: detalles.detalles.map((_, i) => ({ renglon: i + 1, costo: i % 2 === 0 ? "papel" : "erp" })),
+    }, 300);
+    const recibido = await c.pedidoProveedor.findUnique({ where: { id: P.id }, select: { estado: true } });
+    ok("confirmar_recepcion: el pedido quedó Recibido", recibido.estado === "RECIBIDO", `${recibido.estado} — ${hecho.texto.slice(0, 200)}`);
   }
 
   // ═════════════════════════════════════════════════════════════════════════

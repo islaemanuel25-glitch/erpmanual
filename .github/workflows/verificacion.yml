@@ -946,3 +946,12 @@ jobs:
       - name: Contrapruebas de límites y control de stock del MCP
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs MS-
 
+      # Compras y recepción desde el chat: editar solo un borrador, el costo
+      # más alto por defecto, la marca de la variación normal, los bloqueos de
+      # duplicada, sin vínculo, sin permiso y diferencia que no se guarda, el
+      # tope del costo a mano, los faltantes (pendientes y redondeo a bulto) y
+      # la cuenta corriente separada por local. La suite (mcpComprasYRecepcion)
+      # ya corre en `npm run test:db`.
+      - name: Contrapruebas de compras y recepción del MCP
+        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs MC-
+
