@@ -301,7 +301,7 @@ export async function POST(req, { params }) {
     const { elegidos: costosElegidos, malos: costosElegidosMalos } = leerCostosElegidos(body.costosElegidos);
     if (costosElegidosMalos.length) {
       return NextResponse.json(
-        { ok: false, error: `El costo elegido de la línea ${costosElegidosMalos.join(", ")} tiene que ser un número mayor que cero.` },
+        { ok: false, error: `Hay costos elegidos que no son un número mayor que cero (detalle del pedido ${costosElegidosMalos.join(", ")}). No entró nada.` },
         { status: 400 }
       );
     }

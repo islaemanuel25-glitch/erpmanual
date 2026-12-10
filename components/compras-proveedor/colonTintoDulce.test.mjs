@@ -310,13 +310,20 @@ test("EL CIERRE NO VUELVE A CALCULAR LA ESCALA DE UN RENGLÓN POR SU CUENTA", ()
   assert.match(ruta, /laCantidadCuadraDeLaFila\(\{ fila: filaDelPapel, fisicas: incremento \}\)/);
   // El costo, con la lectura aceptada.
   assert.match(ruta, /costoMaestroDeLaLectura\(\{/);
-  assert.match(ruta, /const costoMaestro = tienePapel\s*\? deLaLectura\?\.costoMaestro \?\? null/);
+  // Desde el 2026-12-10 un costo escrito a mano (`costosElegidos`, solo lo
+  // manda confirmar_recepcion del MCP) va primero: ya viene en la escala del
+  // costo maestro y alguien lo dijo. Con papel y sin costo elegido, sigue
+  // siendo la lectura aceptada y nada más.
+  assert.match(ruta, /const costoMaestro = costoElegido !== null\s*\? costoElegido\s*: tienePapel\s*\? deLaLectura\?\.costoMaestro \?\? null/);
+  assert.match(ruta, /const deLaLectura = tienePapel && costoElegido === null\s*\? costoMaestroDeLaLectura\(\{/);
   // Y ninguna deducción propia: ni la del aviso viejo ni la escala del costo
   // de la línea para un renglón con papel.
   for (const propia of ["elPapelCuentaUnidades", "unidadesQueDiceElRenglon", "unidadesQueDiceLaDescripcion", "laCantidadCuadraConElPrecio(", "deducirUnidad("]) {
     assert.ok(!ruta.includes(propia), `el cierre volvió a deducir con ${propia}`);
   }
-  assert.match(ruta, /const escala = tienePapel\s*\? \{ unidad: "BULTO", requiereDecision: false \}\s*: escalaDelCosto\(/);
+  // Con papel —o con un costo elegido, que tampoco se deduce— la escala no se
+  // recalcula; solo sin ninguno de los dos entra `escalaDelCosto`.
+  assert.match(ruta, /const escala = tienePapel \|\| costoElegido !== null\s*\? \{ unidad: "BULTO", requiereDecision: false \}\s*: escalaDelCosto\(/);
   // Aceptar el precio tampoco lee el renglón por su cuenta: usa la conciliación.
   const aceptar = leer("../../app/api/compras-proveedor/comprobantes/aceptar-precio/route.js");
   assert.ok(!aceptar.includes("analizarPrecioDeLinea("), "aceptar-precio volvió a leer el renglón por su cuenta");
