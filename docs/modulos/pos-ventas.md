@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-10 10:20
+**Última actualización:** 2026-12-10 14:14
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-10: refactor: borrar el probador viejo del MCP contra la base
 - 2026-12-10: fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
 - 2026-12-08: feat: el POS no vende productos inactivos
 - 2026-12-07: feat: MCP con previsualizar_* de solo lectura, enlaces con la raíz pública y origen guardado en la caja
