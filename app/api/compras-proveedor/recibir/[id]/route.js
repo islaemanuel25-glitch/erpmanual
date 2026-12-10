@@ -11,6 +11,7 @@ import { kilosQueFacturaElRenglon } from "@/lib/compras-proveedor/comprobante/pr
 import { esRenglonDeCambio } from "@/lib/compras-proveedor/comprobante/lector/lecturaInterpretada";
 import { QUE_TRAER_DE_CADA_HOJA } from "@/lib/compras-proveedor/comprobante/fusionarHojas";
 import { RENGLON_VIGENTE } from "@/lib/compras-proveedor/recepcion/renglonDividido";
+import { costoElegidoPuedeEntrar, leerCostosElegidos } from "@/lib/compras-proveedor/recepcion/costoElegido";
 import { renglonesSinProductoDelMcp } from "@/lib/compras-proveedor/comprobante/lecturaDesdeDatos";
 import { renglonesDeSurtidoSinDividir } from "@/lib/compras-proveedor/comprobante/surtido";
 import { conElVeredictoDeHoy } from "@/lib/compras-proveedor/comprobante/lecturaGuardada";
@@ -291,6 +292,19 @@ export async function POST(req, { params }) {
     const costosAceptados = new Set(
       (Array.isArray(body.costosAceptados) ? body.costosAceptados : []).map(Number).filter(Number.isFinite)
     );
+    // ── UN COSTO ESCRITO A MANO (2026-12-10) ─────────────────────────────
+    //
+    // `{ pedidoDetalleId: costoMaestro }`. Lo manda `confirmar_recepcion` del
+    // MCP cuando la persona dice un monto que no es ni el del papel ni el del
+    // ERP; la pantalla no lo manda, así que sin él todo sigue igual. Ver
+    // `lib/compras-proveedor/recepcion/costoElegido.js`.
+    const { elegidos: costosElegidos, malos: costosElegidosMalos } = leerCostosElegidos(body.costosElegidos);
+    if (costosElegidosMalos.length) {
+      return NextResponse.json(
+        { ok: false, error: `El costo elegido de la línea ${costosElegidosMalos.join(", ")} tiene que ser un número mayor que cero.` },
+        { status: 400 }
+      );
+    }
 
     // ── LO QUE LLEGÓ SIN NINGÚN PAPEL ────────────────────────────────────
     //
@@ -308,6 +322,7 @@ export async function POST(req, { params }) {
     for (const d of llegaronSinPapel) {
       costosExcluidos.add(d.id);
       costosAceptados.delete(d.id);
+      costosElegidos.delete(d.id);
     }
 
     // ── UN CAMBIO DE MERCADERÍA NO MUEVE STOCK NI COSTO (2026-11-25) ──────
@@ -1225,7 +1240,14 @@ export async function POST(req, { params }) {
         // escala del costo anotado en la línea la contesta la regla única.
         const filasConPapel = filasDelPapel.get(det.id) ?? [];
         const tienePapel = filasConPapel.length > 0 || detallesConPapel.has(det.id);
-        const deLaLectura = tienePapel
+        // Un costo escrito a mano manda sobre la lectura y sobre la escala: ya
+        // está en la escala del costo maestro y alguien lo dijo.
+        const costoElegido = costosElegidos.get(det.id) ?? null;
+        if (costoElegido !== null && !costosExcluidos.has(det.id)) {
+          const puede = costoElegidoPuedeEntrar({ costo: costoElegido, anterior: base?.precio_costo ?? null });
+          if (!puede.puede) throw new ErrorParaLaPersona(`${base?.nombre || "Un producto"}: ${puede.porque} No entró nada.`);
+        }
+        const deLaLectura = tienePapel && costoElegido === null
           ? costoMaestroDeLaLectura({
               filas: filasConPapel,
               base,
@@ -1233,7 +1255,7 @@ export async function POST(req, { params }) {
             })
           : null;
         const aceptadoDelPapel = deLaLectura !== null;
-        const escala = tienePapel
+        const escala = tienePapel || costoElegido !== null
           ? { unidad: "BULTO", requiereDecision: false }
           : escalaDelCosto({
               costo: costoFinal,
@@ -1261,7 +1283,9 @@ export async function POST(req, { params }) {
         }
 
         // Reconfirmar el costo real/maestro del producto con el costo recibido (solo costo).
-        const costoMaestro = tienePapel
+        const costoMaestro = costoElegido !== null
+          ? costoElegido
+          : tienePapel
           ? deLaLectura?.costoMaestro ?? null
           : escala.requiereDecision
           ? null
@@ -1290,7 +1314,8 @@ export async function POST(req, { params }) {
         });
         // Aceptado en esta recepción: lo que mandó quien llama, o lo que la
         // hoja de Corregir ya dejó guardado para ESTE costo.
-        const aceptada = costosAceptados.has(det.id) || aceptadoDelPapel;
+        // Y un costo escrito a mano es, por definición, uno que alguien eligió.
+        const aceptada = costosAceptados.has(det.id) || aceptadoDelPapel || costoElegido !== null;
         const decision = decidirEscrituraDeCosto({
           clasificacion,
           excluidaAMano: costosExcluidos.has(det.id),

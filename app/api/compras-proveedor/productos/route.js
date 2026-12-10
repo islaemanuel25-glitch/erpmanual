@@ -296,6 +296,13 @@ export async function GET(req) {
         stockActual,
         stockMin,
         stockMax,
+        // Los mismos tres en la unidad del stock, sin pasar a bultos enteros
+        // (2026-12-10): `consultar_faltantes_proveedor` del chat descuenta lo
+        // pedido y no recibido en unidades y recién redondea al final. La
+        // pantalla no los lee.
+        stockUnidades: cantidadRaw,
+        stockMinUnidades: stockMinRaw,
+        stockMaxUnidades: stockMaxRaw,
         faltante,
         sugerido,
         sinParametros,
