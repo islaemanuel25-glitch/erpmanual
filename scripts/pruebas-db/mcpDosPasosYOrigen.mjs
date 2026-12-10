@@ -251,15 +251,17 @@ try {
     // 25: unificar_productos y deshacer_unificacion (2026-12-08).
     // 28: configurar_limites_stock, deshacer_limites_stock y
     // finalizar_control_stock (2026-12-09).
-    "son 28, las de la orden, las de los códigos del proveedor, las de la presentación, las de unificar y las de stock",
+    // 31: editar_pedido_proveedor, cambiar_estado_pedido_proveedor y
+    // confirmar_recepcion (2026-12-10).
+    "son 31, las de la orden, las de los códigos del proveedor, las de la presentación, las de unificar, las de stock y las de compras",
     [...EJECUCIONES].sort(),
     [
       "actualizar_costos_masivo", "actualizar_precios_masivo", "anular_gasto", "anular_pago_proveedor", "anular_pedido_proveedor",
-      "anular_recepcion", "anular_venta", "borrar_recepcion_preparada", "cambiar_presentacion", "cancelar_pedido_deposito", "cancelar_transferencia",
-      "configurar_limites_stock",
+      "anular_recepcion", "anular_venta", "borrar_recepcion_preparada", "cambiar_estado_pedido_proveedor", "cambiar_presentacion", "cancelar_pedido_deposito", "cancelar_transferencia",
+      "configurar_limites_stock", "confirmar_recepcion",
       "contar_stock", "corregir_codigo_proveedor", "descartar_venta_en_espera", "deshacer_cambio_precio", "deshacer_cambio_presentacion", "deshacer_conteo",
       "deshacer_correccion_codigo", "deshacer_limites_stock", "deshacer_lista_proveedor", "deshacer_unificacion",
-      "finalizar_control_stock", "procesar_lista_precios", "registrar_gasto", "registrar_pago_proveedor", "revertir_prueba_erp", "unificar_productos",
+      "editar_pedido_proveedor", "finalizar_control_stock", "procesar_lista_precios", "registrar_gasto", "registrar_pago_proveedor", "revertir_prueba_erp", "unificar_productos",
     ]
   );
   for (const p of previas) {
