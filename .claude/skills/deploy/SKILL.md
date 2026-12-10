@@ -1568,6 +1568,14 @@ pruebas no se movió todavía, y sigue en la misma imagen que la de rollback.
 Para mirar sin cambiar nada, `--en-seco` después del SHA: comprueba la imagen y
 dice qué haría.
 
+**Si existe `~/.config/systemd/user/erpazul-pruebas-refresco.service.d/interino.conf`,
+se borra acá** y se corre `systemctl --user daemon-reload`, siempre que el
+despliegue haya llevado `1d31240c` o algo posterior. Es el arreglo interino del
+2026-12-10: el refresco que conserva el OAuth de pruebas estaba en main y sin
+desplegar, así que el timer corría el script del clon. Con el despliegue, el
+checkout de producción ya lo trae y el timer tiene que volver a correr el del
+commit desplegado. Va en el informe en una línea.
+
 ### Los cinco valores no ven la base
 
 **Todos miran el SHA del código; ninguno mira el estado del esquema.** Si la
