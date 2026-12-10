@@ -1,27 +1,30 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-09 23:12
+**Fecha:** 2026-12-10 10:20
 
 ## Módulos modificados recientemente
 
-### stock
-- feat(mcp): límites de stock en lote y control de stock completo
-- Archivos: 4 nuevos, 1 modificados (5 total)
+### pos-transferencias
+- fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
+- Archivos: 1 modificados (1 total)
+
+### pos-ventas
+- fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
+- Archivos: 1 modificados (1 total)
 
 ### proveedores
-- fix: corregir_codigo_proveedor ya no vence con muchas operaciones: el plan armaba el índice de códigos una vez por vínculo
+- fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
 - Archivos: 1 modificados (1 total)
 
-### auditoria
-- feat: chequeos de salud con resumen y detalle paginado, filtros y costo vigente contra histórico
+### reportes-ventas
+- fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
+- Archivos: 1 modificados (1 total)
+
+### transferencias
+- fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
 - Archivos: 1 modificados (1 total)
 
 
-## Archivos nuevos desde última sincronización
-- app/api/stock_locales/control/historial/route.js
-- app/api/stock_locales/control/puestos-en-cero/route.js
-- app/api/stock_locales/limites/deshacer/route.js
-- app/api/stock_locales/limites/lote/route.js
 
 ## Acción recomendada
 ✅ Subir archivos nuevos al Proyecto Claude en claude.ai

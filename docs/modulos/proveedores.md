@@ -1,6 +1,6 @@
 # Modulo: Proveedores
 
-**Última actualización:** 2026-12-09 14:39
+**Última actualización:** 2026-12-10 10:20
 
 ## Ubicacion
 - UI: `app/modulos/proveedores/page.jsx`
@@ -71,6 +71,7 @@ enum DiaPedido {
 ```
 
 ## Cambios recientes
+- 2026-12-10: fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
 - 2026-12-09: fix: corregir_codigo_proveedor ya no vence con muchas operaciones: el plan armaba el índice de códigos una vez por vínculo
 - 2026-12-07: feat: herramientas MCP para consultar, corregir y deshacer códigos del proveedor
 - 2026-12-06: feat: historia del precio de venta y deshacer un cambio de costo y precio (MCP)

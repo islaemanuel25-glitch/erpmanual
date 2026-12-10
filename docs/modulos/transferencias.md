@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-08 23:41
+**Última actualización:** 2026-12-10 10:20
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,7 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-10: fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
 - 2026-12-08: fix: los candados de migraciones cuentan las dos del diagnóstico
 - 2026-12-07: feat: MCP con previsualizar_* de solo lectura, enlaces con la raíz pública y origen guardado en la caja
 - 2026-12-07: fix: el local de un no administrador sale de la sesión, nunca de la cookie

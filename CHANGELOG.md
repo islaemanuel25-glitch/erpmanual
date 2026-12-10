@@ -1,5 +1,15 @@
 # Changelog
 
+## [2026-12-10] - Actualización: pos-transferencias, pos-ventas, proveedores, reportes-ventas, transferencias
+
+### Modificado
+- **pos-transferencias**: fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
+- **pos-ventas**: fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
+- **proveedores**: fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
+- **reportes-ventas**: fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
+- **transferencias**: fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
+
+
 ## [2026-12-09] - Actualización: transferencias, auditoria, pos-ventas, productos
 
 ### Modificado
