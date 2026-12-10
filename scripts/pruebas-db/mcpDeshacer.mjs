@@ -785,8 +785,7 @@ try {
   if (almacen) await rm(almacen, { recursive: true, force: true }).catch(() => {});
   // Las ubicaciones de esta prueba (de esta corrida y de las anteriores),
   // apagadas: el MCP recorre las primeras 30 por nombre, y las "ci-…" que
-  // quedan activas tapan "Local 1" en las pruebas sin local de
-  // `scripts/mcp/probarMcpContraBase.mjs`.
+  // quedan activas tapan "Local 1" en las pruebas sin local de otras suites.
   await c.local.updateMany({ where: { nombre: { startsWith: "ci-deshacer-" }, activo: true }, data: { activo: false } }).catch(() => {});
   await c.$disconnect();
 }

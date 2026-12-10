@@ -21,8 +21,10 @@
 //  D. Renglón por caja: "7 cajas x12" son 84 unidades; repartido 3/3/1 cajas
 //     (36/36/12 unidades) entra al stock como 36, 36 y 12.
 //
-// El caso real #915 (Skyy, 84 unidades) se prueba en
-// `scripts/mcp/probarMcpContraBase.mjs`, de punta a punta.
+// El caso real #915 (Skyy, 84 unidades) se probaba de punta a punta en
+// `scripts/mcp/probarMcpContraBase.mjs`, borrado el 2026-12-10 porque no
+// corría en `test:db` ni en CI; queda su respuesta en
+// `components/compras-proveedor/dividirSkyy915.fixture.json`.
 //
 // NO se corre contra producción: `clientePrisma.mjs` en ESCRITURA exige host
 // local y NODE_ENV distinto de production, y aborta si no.

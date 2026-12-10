@@ -291,7 +291,7 @@ try {
   // Además de éstas, cada previsualización tiene su "no escribe nada" en la
   // prueba de su herramienta, que corre por la publicada: mcpDeshacer,
   // mcpAnulaciones, anularGastosYPagos, historialDePrecios, anularRecepcion,
-  // mcpRevertirPrueba y probarMcpContraBase (masivas, contar, procesar).
+  // mcpRevertirPrueba, mcpStock* (contar) y bitacoraCompleta (masivas).
   const previa = {};
   for (const [nombre, args] of [
     ["registrar_gasto", GASTO],

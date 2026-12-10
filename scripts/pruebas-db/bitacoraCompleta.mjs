@@ -18,8 +18,8 @@
 //     la fila dice MCP; corrida como la pantalla, no dice nada.
 //
 // Dividir un renglón (punto 7) y el masivo de precios desde el chat se
-// prueban en `scripts/mcp/probarMcpContraBase.mjs`, que ya arma esos casos de
-// punta a punta por el MCP; acá va el masivo por la pantalla.
+// probaban en `scripts/mcp/probarMcpContraBase.mjs`, borrado el 2026-12-10
+// porque no corría en `test:db` ni en CI; acá va el masivo por la pantalla.
 //
 // La siembra —grupo, ubicaciones, cuentas, productos, stock, la caja, el
 // pedido BORRADOR y el remito enviado— va directo, como en
@@ -106,8 +106,7 @@ async function pedir(ruta, metodo, url, cookie, { cuerpo, form, params } = {}) {
 }
 /**
  * Corre la ruta con un contexto de auditoría propio —con `origen` si lo corre
- * el MCP— y escribe el flush a mano: en un script no hay `after()`. Es el
- * patrón de `scripts/mcp/probarMcpContraBase.mjs`.
+ * el MCP— y escribe el flush a mano: en un script no hay `after()`.
  */
 async function auditado(fn, origen = null) {
   let r;

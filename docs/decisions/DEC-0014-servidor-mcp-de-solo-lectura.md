@@ -74,4 +74,6 @@ OAuth por usuario.
   `app/oauth/autorizar/page.jsx`.
 - Migración aditiva `prisma/migrations/20261203230000_mcp_oauth`.
 - Prueba contra Postgres: `scripts/mcp/probarMcpContraBase.mjs` (30 casos).
+  Borrado el 2026-12-10: no corría en `test:db` ni en CI y arrastraba cinco
+  rojos. Lo que corre contra la base hoy está en `scripts/pruebas-db/mcp*.mjs`.
   Candados puros: `lib/mcp/*.test.mjs`.

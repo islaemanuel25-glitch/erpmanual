@@ -9,8 +9,9 @@
 //
 // ── DE DÓNDE SALE EL FIXTURE ──────────────────────────────────────────────
 //
-// `dividirSkyy915.fixture.json` NO se escribió a mano: lo escribe
-// `scripts/mcp/probarMcpContraBase.mjs` con `REGENERAR_FIXTURE_915=1`, y es lo
+// `dividirSkyy915.fixture.json` NO se escribió a mano: lo escribió el probador
+// viejo del MCP (`scripts/mcp/probarMcpContraBase.mjs`, borrado el 2026-12-10
+// porque no corría en `test:db` ni en CI) con `REGENERAR_FIXTURE_915=1`, y es lo
 // que contestaron la ruta de dividir (con `soloVer`) y la de la conciliación
 // contra la base de desarrollo. Un fixture "razonable" escrito a mano es cómo
 // un candado termina probando una combinación que el endpoint nunca manda.

@@ -82,8 +82,7 @@ async function pedir(ruta, metodo, url, cookie, body = undefined, params = undef
 }
 /**
  * Corre la ruta adentro de un contexto de auditoría propio y escribe la
- * Bitácora a mano: en un script no hay `after()` que la dispare. Es el patrón
- * de `scripts/mcp/probarMcpContraBase.mjs`.
+ * Bitácora a mano: en un script no hay `after()` que la dispare.
  */
 async function auditado(fn, opciones) {
   let r;
