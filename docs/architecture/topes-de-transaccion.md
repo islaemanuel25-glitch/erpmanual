@@ -51,6 +51,17 @@ Peor transacción de cada herramienta, al máximo de su esquema, contra su tope:
 - `configurar_limites_stock` y `deshacer_limites_stock`, 500 productos: 0,8 s
   de 30 s (`OPCIONES_TX_LIMITES`).
 
+Agregadas el 2026-12-10 con las herramientas de compras desde el chat:
+
+- `editar_pedido_proveedor`, 300 cambios y 300 altas en una llamada: la peor
+  0,01 s de 5 s; y 300 bajas en otra: una transacción por baja, la peor
+  0,01 s de 5 s. Usa las rutas de la pantalla renglón por renglón (editar,
+  agregar y eliminar ítem), así que la llamada tarda 3 a 4 s.
+- `cambiar_estado_pedido_proveedor`, un pedido de 300: 0,006 s de 5 s.
+- `confirmar_recepcion`, 300 renglones del papel con el costo elegido en cada
+  uno: la peor 1,4 s de 5 s (152 transacciones: la de cada precio aceptado y
+  la de recibir).
+
 ## Lo que NO mide todavía, y por qué — inferido del código, sin medir
 
 Leído en el código, sin correrlo al máximo; queda para la próxima tanda:
@@ -81,3 +92,13 @@ Leído en el código, sin correrlo al máximo; queda para la próxima tanda:
 - La ruta del catálogo del proveedor (`/api/compras-proveedor/productos`) trae
   como mucho 1.000 productos: en un proveedor con más, `crear_pedido_proveedor`
   no encuentra los que quedan afuera.
+- `confirmar_recepcion` con 300 renglones y un costo elegido en cada uno tardó
+  143 s de punta a punta (2026-12-10): cada costo elegido pasa por la ruta
+  `aceptar-precio` de la pantalla, uno por uno, como los clics de la hoja, y
+  cada llamada tarda casi un segundo. No vence ninguna transacción, pero un
+  cliente del chat con un límite de espera más corto puede cortar antes de la
+  respuesta. El stock, el costo y la deuda entran juntos en la última llamada
+  (recibir); lo que puede quedar a medias son las decisiones de precio ya
+  guardadas en el papel, como si la persona hubiera dejado la hoja a medio
+  marcar (inferido del código, sin cortar una llamada a propósito). Sin elegir costo por renglón (el mayor, por defecto)
+  solo se aceptan los renglones donde gana el papel.

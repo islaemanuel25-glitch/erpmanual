@@ -73,6 +73,52 @@ negocio, o que un "subí todo un 10 %" se ejecute sin que nadie vea qué toca.
   operativo cuando lo tiene). Las rutas de reportes de ventas aceptan esos
   parámetros opcionales; sin ellos contestan lo mismo que antes.
 
+## Compras y recepción desde el chat (2026-12-10)
+
+Verificado en código y contra Postgres (`scripts/pruebas-db/mcpComprasYRecepcion.mjs`,
+contrapruebas `MC-`). Las herramientas están en `lib/mcp/herramientasCompras.js`
+y llaman a las rutas de la pantalla; las reglas que no estaban claras se
+sacaron de las pantallas, no se inventaron.
+
+- **Estados de pedido**: el ERP tiene Borrador, Confirmado, Enviado, Recibido y
+  Anulado (`EstadoPedidoProveedor`). No hizo falta inventar ninguno.
+  `cambiar_estado_pedido_proveedor` confirma un borrador o lo marca enviado
+  (sobre un borrador, confirma y envía, como la pantalla). No hay vuelta a
+  borrador.
+- **Editar** (`editar_pedido_proveedor`): solo en Borrador, que es lo único que
+  la pantalla edita, aunque la ruta de quitar ítems acepte uno enviado. Pasa
+  por `editar-item`, `agregar-item` y `eliminar-item`. Esa ruta de editar no
+  escribe fila en la Bitácora (anterior a esta tanda); la operación del MCP sí,
+  con el antes y el después de cada renglón. No tiene anulación: dentro de una
+  prueba, `revertir_prueba_erp` la bloquea mostrando el antes.
+- **Confirmar la recepción** (`confirmar_recepcion`): las decisiones de precio
+  van por `aceptar-precio` y el cierre por `recibir`, como los clics de la hoja.
+  El costo por defecto es el más alto de los dos (`decisionDeCostoSugerida`).
+  Un monto escrito a mano viaja en `costosElegidos` de `recibir` —campo nuevo,
+  la pantalla no lo manda— y no entra si se mueve más del 35 %
+  (`lib/compras-proveedor/recepcion/costoElegido.js`). Pide también
+  `compras.crear`, como la ruta de recibir, y lo pregunta antes de escribir.
+- **Defecto anotado, no arreglado** (no cambia ninguna pantalla):
+  `aceptar-precio` guarda la diferencia en `ComprobanteLinea.diferenciaPct`,
+  `Decimal(6,3)`; una diferencia de 1000 % o más desborda y la ruta contesta
+  500. La pantalla, entonces, no puede aceptar ese precio, y el MCP lo bloquea
+  antes de escribir con el mismo criterio
+  (`DIFERENCIA_PCT_QUE_SE_PUEDE_GUARDAR`).
+- **Diferencia conocida con la pantalla**: el Corregir de la pantalla llama
+  además a `recepcion/correccion` y `marcar-revisada`; el MCP no.
+- **Faltantes** (`consultar_faltantes_proveedor`): máximo − stock − pendiente de
+  recibir, en el formato de compra y para arriba a bulto entero; sin máximo,
+  hasta el mínimo. Los renglones que devuelve los acepta
+  `crear_pedido_proveedor` tal cual. La ruta del catálogo trae tres campos
+  nuevos, aditivos: `stockUnidades`, `stockMinUnidades`, `stockMaxUnidades`.
+- **Cuenta corriente** (`consultar_cuenta_corriente_proveedor`): lee la misma
+  ruta que Finanzas (`/api/finanzas/pagos-proveedores`), sin las anuladas, por
+  ubicación; `todasLasUbicaciones` da el total con el desglose por local.
+- Sin migración. La operación madre de cada escritura pasa su `operacionId` a
+  las filas que escriben las rutas (`conAuditoriaPropia` y `llamarRuta`). Que
+  las filas del `after()` de una ruta cuelguen de la madre está verificado
+  solo como mecanismo: en un script `after()` no corre.
+
 ## Consecuencias
 
 - Una regla de negocio que cambie en la ruta cambia también para el chat, sin
