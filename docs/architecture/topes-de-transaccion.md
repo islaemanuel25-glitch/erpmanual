@@ -89,6 +89,23 @@ Duraciones del aplicar, antes y después (previsualizar: 0,1 a 0,5 s en los dos)
 - 100 renglones: 29,7 s → 2,1 s masivo; 30,3 s → 1,8 s por renglón.
 - 300 renglones: 134,8 s → 6,3 s masivo; 126,5 s → 4,4 s por renglón.
 
+**2026-12-11, en Actions dio rojo:** 300 masivo tardaba 11,0–11,7 s contra el
+tope de 10 s de la prueba (aquí, 7,5 s). Medido con el registro de sentencias
+de Postgres (verificado): la transacción grande hacía 4.907 sentencias a ~1,6 ms
+cada una y el tiempo sigue a esa cuenta. Sobraban ~2.100 lecturas renglón por
+renglón —el renglón del papel, sus hermanos, la línea del pedido antes de
+escribirla y las cuatro que `actualizarCostoRealProducto` hace por producto—, y
+ahora cada una es una consulta para todos. Quedaron 2.814 sentencias; lo que
+queda son escrituras, una por fila, y la lectura de la auditoría antes de cada
+update. En esta máquina, 300 renglones: 7,5 → 5,4 s masivo y 5,4 → 3,9 s por
+renglón; lo escrito es idéntico al de antes en las 8 situaciones de la prueba.
+
+Que masivo tarde más que "por renglón" no es el camino: en la prueba "por
+renglón" acepta el papel en la mitad de los renglones y deja el costo del ERP
+en la otra mitad, así que cambia 150 costos y masivo cambia 300. Cada costo que
+cambia son unas siete escrituras más (el producto, su ubicación, la línea del
+pedido, el renglón del papel y sus lecturas de auditoría).
+
 Lo prueba `scripts/pruebas-db/confirmarRecepcionEnLote.mjs` (duración, el
 fallo en el renglón 250, el vencimiento, y un gemelo hecho por las rutas de la
 pantalla que tiene que quedar igual), con las contrapruebas MC-12 (elecciones
