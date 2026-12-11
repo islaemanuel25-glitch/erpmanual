@@ -4,7 +4,7 @@ import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { subtotalLinea } from "@/lib/compras-proveedor/calculoPedido";
-import { costoLineaAMaestro, actualizarCostoRealProducto } from "@/lib/compras-proveedor/costoMaestro";
+import { costoLineaAMaestro, actualizarCostoRealProducto, precargarCostoReal } from "@/lib/compras-proveedor/costoMaestro";
 import { bultosEnFraccion, comoViene, escalaDelCosto } from "@/lib/unidades/reglaDeUnidades";
 import { esFiambreFijoEnUbicacion, elDepositoCuentaPorKilo, sueltosParaCongelar, toUnidades } from "@/lib/conversiones/stock";
 import { kilosQueFacturaElRenglon } from "@/lib/compras-proveedor/comprobante/precioDeLinea";
@@ -920,6 +920,17 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
 
       let totalFacturaComputed = 0;
 
+      // ── LO QUE EL COSTO NUEVO LEE, DE UNA VEZ (2026-12-11) ─────────────
+      //
+      // `actualizarCostoRealProducto` leía cuatro veces por producto: con 300
+      // renglones que cambian el costo eran 1.200 idas a la base adentro de
+      // esta transacción, ~1,9 s. Solo cuando el que recibe es el depósito:
+      // un local puede crear su ubicación del producto en este mismo bucle
+      // (`resolverProductoLocalDestino`) y la precarga no la vería.
+      const precargaDelCosto = Number(ownerLocalId) === Number(pedido.depositoId)
+        ? await precargarCostoReal(tx, pedido.detalles.map((d) => d.productoLocalId))
+        : null;
+
       for (const det of pedido.detalles) {
         // ── LO QUE NADIE CONTÓ NO ENTRA AL STOCK ──────────────────────────
         //
@@ -1446,6 +1457,7 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
             // que recibe una compra de un producto del depósito NO toca el costo.
             operadoDesdeLocalId: ownerLocalId,
             depositoLocalId: pedido.depositoId,
+            precarga: precargaDelCosto,
           });
         }
       }
