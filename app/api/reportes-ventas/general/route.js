@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
-import { resolveVistaOperativa, getGrupoIdDeLocal } from "@/lib/grupos";
-import { getContextoActivo } from "@/lib/contexto";
+import { localDelReporte } from "@/lib/reportes-ventas/alcanceDelReporte";
 // Qué ventas entran y cómo se suman vive en una pieza compartida: la consume
 // también la integración con Azul Chat, y los dos tienen que dar lo mismo.
 import {
@@ -57,48 +56,13 @@ export async function GET(req) {
     // `whereVentasDelPeriodo`; acá solo se decide el local.
     const where = {};
 
-    // Scope estricto por UBICACIÓN. Nunca queda sin filtro (antes: admin sin
-    // localId veía TODOS los grupos).
-    //  - No-admin: SIEMPRE su local; localId ajeno por query → 403.
-    //  - Admin con qLocal: debe ser un local de SU grupo activo → filtra por él.
-    //  - Admin sin qLocal: contexto (vista global explícita = todo el grupo;
-    //    contexto de un local = ese local; sin contexto → 409).
-    const qLocal = Number(localIdParam) || 0;
-    if (!session.esAdmin) {
-      const propio = Number(session.localId) || 0;
-      if (!propio) {
-        return NextResponse.json({ ok: false, error: "Sin alcance autorizado." }, { status: 403 });
-      }
-      if (qLocal && qLocal !== propio) {
-        return NextResponse.json({ ok: false, error: "Local fuera de tu alcance." }, { status: 403 });
-      }
-      where.localId = propio;
-    } else if (qLocal) {
-      // Grupo EFECTIVO del admin: su grupo activo (cookie erpazul_grupo_activo) o,
-      // si no está seteado, el grupo del LOCAL DEL CONTEXTO ACTIVO (misma fuente de
-      // verdad que resolveVistaOperativa, ver lib/grupos.js). Se deriva del CONTEXTO
-      // del admin, NO del local solicitado, para que no pueda consultar otro grupo
-      // pasando otro localId. El local pedido debe pertenecer a ese grupo efectivo.
-      const gLocal = await getGrupoIdDeLocal(qLocal);
-      let grupoEfectivo = Number(session.grupoId) || 0;
-      if (!grupoEfectivo) {
-        const ctx = getContextoActivo(req, session);
-        if (ctx?.localId) grupoEfectivo = (await getGrupoIdDeLocal(ctx.localId)) || 0;
-      }
-      if (!grupoEfectivo || !gLocal || gLocal !== grupoEfectivo) {
-        return NextResponse.json({ ok: false, error: "Local fuera de tu grupo activo." }, { status: 403 });
-      }
-      where.localId = qLocal;
-    } else {
-      const vista = await resolveVistaOperativa(req);
-      if (vista.error) {
-        return NextResponse.json(
-          { ok: false, error: vista.error, needsContexto: vista.needsContexto },
-          { status: vista.status }
-        );
-      }
-      where.localId = vista.modo === "GLOBAL" ? { in: vista.localIds } : vista.localId;
+    // Scope estricto por UBICACIÓN: la regla vive en `alcanceDelReporte.js`,
+    // compartida con la ruta de ventas por medio de pago.
+    const alcance = await localDelReporte(req, session, localIdParam);
+    if (!alcance.ok) {
+      return NextResponse.json(alcance.cuerpo, { status: alcance.status });
     }
+    where.localId = alcance.localId;
 
     // Obtener ventas con detalles
     // ── FILTROS OPCIONALES DEL MCP: FRANJA HORARIA Y OPERARIO ─────────────
