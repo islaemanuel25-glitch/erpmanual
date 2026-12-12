@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026-12-12] - Actualización: reportes-ventas
+
+### Modificado
+- **reportes-ventas**: feat: herramienta MCP analizar_ventas_por_medio_pago, de solo lectura
+- **reportes-ventas**: refactor: sacar el alcance de local del reporte general a una pieza
+
+
 ## [2026-12-10] - Actualización: pos-transferencias, pos-ventas, proveedores, reportes-ventas, transferencias
 
 ### Modificado
