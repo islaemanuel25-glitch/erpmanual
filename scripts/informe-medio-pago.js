@@ -59,7 +59,7 @@ const plata = (n) => Number(Number(n).toFixed(2));
 // ── EL INFORME ──────────────────────────────────────────────────────────────
 
 const COLUMNAS = [
-  "local_id", "local", "semana_desde", "semana_hasta", "medio", "tipo_real", "franja", "puesto",
+  "local_id", "local", "semana_desde", "semana_hasta", "medio", "tipo_modalidad", "tipo_real", "franja", "puesto",
   "producto_id", "producto", "categoria", "unidad", "cantidad", "tickets",
   "importe_bruto", "costo", "comisiones", "neto_recibido", "ganancia_neta", "rentabilidad_pct",
 ];
@@ -72,7 +72,7 @@ for (const localId of LOCALES) {
     if (pagina === 1) analisisPorLocal.set(localId, r);
     for (const f of r.filas) {
       lineas.push(renglon([
-        f.localId, f.local, f.periodo.desde, f.periodo.hasta, f.medio, f.tipoReal, f.franja, f.puesto,
+        f.localId, f.local, f.periodo.desde, f.periodo.hasta, f.medio, f.tipoModalidad, f.tipoReal, f.franja, f.puesto,
         f.productoId, f.nombre, f.categoria, f.unidad, f.cantidad, f.tickets,
         f.importeBruto, f.costo, f.comisiones, f.netoRecibido, f.gananciaNeta, f.rentabilidadPct,
       ]));
@@ -114,8 +114,10 @@ for (const localId of LOCALES) {
   comparar(localId, "comisiones", s.totalComisiones, a.totales.comisiones);
   comparar(localId, "neto recibido", s.totalNeto, a.totales.netoRecibido);
   comparar(localId, "ganancia neta", s.gananciaNeta, a.totales.gananciaNeta);
+  // El reporte desglosa por tipo contable; las filas del análisis (medio +
+  // modalidad) se juntan por el suyo.
   for (const d of desglosarPorMedio(ventas)) {
-    const m = a.porMedio.filter((x) => x.medio === d.formaPago);
+    const m = a.porMedio.filter((x) => x.tipoContable === d.formaPago);
     comparar(localId, `${d.formaPago}: importe`, d.total, m.reduce((x, y) => x + y.importeBruto, 0));
     comparar(localId, `${d.formaPago}: comisión`, d.comision, m.reduce((x, y) => x + y.comisiones, 0));
   }

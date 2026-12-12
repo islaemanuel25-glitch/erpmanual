@@ -8,9 +8,9 @@
 // cálculo está en `lib/reportes-ventas/ventasPorMedioPago.js`.
 //
 //   localId=N        un local, con la regla del reporte general;
-//   alcance=todos    solo administrador: los locales de su grupo, como la
-//                    vista global del reporte (manda sobre localId, que el
-//                    MCP pone siempre con el local del contexto);
+//   alcance=todos    las ubicaciones que quien pide ve en Reportes de ventas
+//                    (`todosLosLocalesDelReporte`): un administrador global,
+//                    todas; un no administrador, la suya. Manda sobre localId;
 //   sin localId      la regla del reporte general (el local del contexto).
 
 import { NextResponse } from "next/server";

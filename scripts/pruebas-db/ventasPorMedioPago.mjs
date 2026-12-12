@@ -26,7 +26,13 @@
 //   9. PARIDAD: mismo rango y local que `/api/reportes-ventas/general`, totales
 //      idénticos de bruto, costo, comisión, neto y ganancia, el desglose por
 //      medio y la suma de los productos;
-//  10. por la ruta del MCP: la herramienta está en tools/list y contesta.
+//  10. por la ruta del MCP: la herramienta está en tools/list y contesta;
+//  11. con modalidades guardadas, cada una es su fila ("Mercado Pago · Débito
+//      o QR") y sus filas suman exacto el total del medio, que se compara
+//      contra la consulta filtrada por el medio solo.
+//
+// Y del 2026-12-12 en adelante: cada período se corta al rango pedido (5), y
+// "todos" son las ubicaciones que el usuario ve en Reportes (7).
 //
 // Las ventas entran por `/api/pos-ventas/crear`, la anulación por el motor real
 // (`revertirVenta`), el consumo por su ruta. Escrito directo, como en
@@ -82,9 +88,11 @@ const deposito = await c.local.create({ data: { nombre: `${marca}-depo`, es_depo
 const localA = await c.local.create({ data: { nombre: `${marca}-A` } });
 const localB = await c.local.create({ data: { nombre: `${marca}-B` } });
 const localX = await c.local.create({ data: { nombre: `${marca}-X` } });
+// C cobra Mercado Pago con modalidades: "Débito o QR" y "Crédito".
+const localC = await c.local.create({ data: { nombre: `${marca}-C` } });
 await c.grupoDeposito.create({ data: { grupoId: grupo.id, localId: deposito.id } });
-for (const [g, l] of [[grupo, localA], [grupo, localB], [grupoOtro, localX]]) await c.grupoLocal.create({ data: { grupoId: g.id, localId: l.id } });
-for (const l of [deposito, localA, localB]) await c.configuracionLocal.create({ data: { localId: l.id, exigirOperador: true, allowNegativeStock: true } });
+for (const [g, l] of [[grupo, localA], [grupo, localB], [grupo, localC], [grupoOtro, localX]]) await c.grupoLocal.create({ data: { grupoId: g.id, localId: l.id } });
+for (const l of [deposito, localA, localB, localC]) await c.configuracionLocal.create({ data: { localId: l.id, exigirOperador: true, allowNegativeStock: true } });
 
 const rolAdmin = await c.rol.create({ data: { nombre: `${marca}-admin`, permisos: ["*"] } });
 const rolEncargado = await c.rol.create({ data: { nombre: `${marca}-encargado`, permisos: DEFAULT_PERMISOS_SISTEMA[ENCARGADO] } });
@@ -93,6 +101,9 @@ const usuario = (nombre, rolId, localId) =>
 const adminA = await usuario("admin-a", rolAdmin.id, localA.id);
 const adminB = await usuario("admin-b", rolAdmin.id, localB.id);
 const adminD = await usuario("admin-d", rolAdmin.id, deposito.id);
+const adminC = await usuario("admin-c", rolAdmin.id, localC.id);
+// Sin local fijo: el administrador que elige ubicación, de cualquier grupo.
+const adminGlobal = await usuario("admin-global", rolAdmin.id, null);
 const encargadoA = await usuario("encargado-a", rolEncargado.id, localA.id);
 ok("el ENCARGADO tiene reportes.ver: es un rol real que ve el reporte", DEFAULT_PERMISOS_SISTEMA[ENCARGADO].includes("reportes.ver"));
 
@@ -101,24 +112,26 @@ const sesion = (u, permisos = ["*"], esDeposito = false) =>
 const opA = await crearOperadorDeCaja(c, { localId: localA.id, nombre: `${marca}-opA` });
 const opB = await crearOperadorDeCaja(c, { localId: localB.id, nombre: `${marca}-opB` });
 const opD = await crearOperadorDeCaja(c, { localId: deposito.id, nombre: `${marca}-opD` });
-const cajaDe = { [localA.id]: [adminA, opA], [localB.id]: [adminB, opB], [deposito.id]: [adminD, opD] };
+const opC = await crearOperadorDeCaja(c, { localId: localC.id, nombre: `${marca}-opC` });
+const cajaDe = { [localA.id]: [adminA, opA], [localB.id]: [adminB, opB], [deposito.id]: [adminD, opD], [localC.id]: [adminC, opC] };
 const cookieCaja = (local) => {
   const [u, op] = cajaDe[local.id];
   return [`erpazul_sesion=${sesion(u, ["*"], local.id === deposito.id)}`, `${OperadorCookie.nombre}=${firmarTokenOperador({ operadorId: op.id, nombre: op.nombre, localId: local.id })}`].join("; ");
 };
 const turno = {};
-for (const l of [localA, localB, deposito]) turno[l.id] = await abrirTurnoDePrueba(c, { localId: l.id, vendedorId: cajaDe[l.id][0].id, operadorId: cajaDe[l.id][1].id });
+for (const l of [localA, localB, deposito, localC]) turno[l.id] = await abrirTurnoDePrueba(c, { localId: l.id, vendedorId: cajaDe[l.id][0].id, operadorId: cajaDe[l.id][1].id });
 
 const lata = await crearProductoVendible(c, { grupoId: grupo.id, localId: localA.id, nombre: `${marca}-lata`, precioVenta: 1000, precioCosto: 600, stock: 1000 });
 const latasB = await crearProductoVendible(c, { grupoId: grupo.id, localId: localB.id, nombre: `${marca}-lataB`, precioVenta: 1000, precioCosto: 600, stock: 1000 });
 const lataD = await crearProductoVendible(c, { grupoId: grupo.id, localId: deposito.id, nombre: `${marca}-lataD`, precioVenta: 1000, precioCosto: 600, stock: 1000 });
+const lataC = await crearProductoVendible(c, { grupoId: grupo.id, localId: localC.id, nombre: `${marca}-lataC`, precioVenta: 500, precioCosto: 300, stock: 1000 });
 // El queso se vende por kilo: la ficha lo dice, `crearProductoVendible` la crea por unidad.
 const queso = await crearProductoVendible(c, { grupoId: grupo.id, localId: localA.id, nombre: `${marca}-queso`, precioVenta: 12000, precioCosto: 8000, stock: 100 });
 await c.productoBase.update({ where: { id: queso.baseId }, data: { unidad_medida: "kg" } });
 // El costo que el POS congela en la venta es el del local: `crearProductoVendible`
 // lo deja vacío, y la venta guardaría costo 0.
 // La línea viaja con el costo que la caja leyó, como la manda el POS.
-for (const [p, costo] of [[lata, 600], [latasB, 600], [lataD, 600], [queso, 8000]]) {
+for (const [p, costo] of [[lata, 600], [latasB, 600], [lataD, 600], [queso, 8000], [lataC, 300]]) {
   await c.productoLocal.update({ where: { id: p.productoLocalId }, data: { precio_costo: costo } });
   p.costo = costo;
 }
@@ -132,7 +145,7 @@ async function vender(local, lineas, pagos, { clienteId = null } = {}) {
     headers: { cookie: cookieCaja(local), "content-type": "application/json" },
     body: json({
       clientTxnId: `${marca}-${++nTxn}`, localId: local.id, turnoId: turno[local.id].id, clienteId,
-      formaPago: pagos.length > 1 ? "mixto" : pagos[0].medio.toLowerCase(), totalPantalla: total, pagos,
+      formaPago: pagos.length > 1 ? "mixto" : (pagos[0].medio ?? "mercadopago").toLowerCase(), totalPantalla: total, pagos,
       items: lineas.map((l) => ({ productoBaseId: l.p.baseId, nombre: "x", precio: l.precio, cantidad: l.cantidad, precioCosto: l.p.costo, esServicio: false })),
     }),
   }));
@@ -168,6 +181,33 @@ await enHora(V.domingo, "2026-12-06T15:00:00-03:00");
 await enHora(V.enB, "2026-12-03T15:00:00-03:00");
 await enHora(V.depoComercial, "2026-12-03T11:00:00-03:00");
 await enHora(V.depoInterna, "2026-12-03T11:30:00-03:00");
+
+// Local C. Primero Mercado Pago SIN modalidad, como cobraba antes de
+// configurarlas; después el medio con sus dos modalidades, por la ruta real
+// ({ medioCobroLocalId, modalidadId, monto }), que congela medioNombre,
+// modalidadNombre y, en `medio`, el tipo contable de la modalidad.
+V.cSinModalidad = await vender(localC, [{ p: lataC, precio: 500, cantidad: 2 }], [{ medio: "MERCADOPAGO", monto: 1000 }]);
+const medioMPC = await c.medioCobroLocal.create({
+  data: { localId: localC.id, nombre: "Mercado Pago", activo: true, orden: 10, tipoContable: "MERCADOPAGO", procesador: "MERCADOPAGO" },
+});
+const modQR = await c.medioCobroModalidadLocal.create({
+  data: { medioCobroLocalId: medioMPC.id, nombre: "Débito o QR", tipoContable: "DEBITO", recargoPct: 0, comisionPct: 3, orden: 1 },
+});
+const modCredito = await c.medioCobroModalidadLocal.create({
+  data: { medioCobroLocalId: medioMPC.id, nombre: "Crédito", tipoContable: "CREDITO", recargoPct: 0, comisionPct: 6, orden: 2 },
+});
+V.cQR = await vender(localC, [{ p: lataC, precio: 500, cantidad: 4 }], [{ medioCobroLocalId: medioMPC.id, modalidadId: modQR.id, monto: 2000 }]);
+V.cCredito = await vender(localC, [{ p: lataC, precio: 500, cantidad: 2 }], [{ medioCobroLocalId: medioMPC.id, modalidadId: modCredito.id, monto: 1000 }]);
+// Mixta: 500 en efectivo y 1.500 con Débito o QR.
+V.cMixta = await vender(localC, [{ p: lataC, precio: 500, cantidad: 4 }], [{ medio: "EFECTIVO", monto: 500 }, { medioCobroLocalId: medioMPC.id, modalidadId: modQR.id, monto: 1500 }]);
+await enHora(V.cSinModalidad, "2026-12-01T10:00:00-03:00");
+await enHora(V.cQR, "2026-12-02T11:00:00-03:00");
+await enHora(V.cCredito, "2026-12-03T12:00:00-03:00");
+await enHora(V.cMixta, "2026-12-04T17:00:00-03:00");
+igual("C: lo que congeló cada pago (medio, medioNombre, modalidad)",
+  (await c.ventaPago.findMany({ where: { ventaId: { in: [V.cQR, V.cCredito] } }, orderBy: { ventaId: "asc" }, select: { medio: true, medioNombre: true, modalidadNombre: true, comision: true } }))
+    .map((p) => [p.medio, p.medioNombre, p.modalidadNombre, plata(p.comision)]),
+  [["DEBITO", "Mercado Pago", "Débito o QR", 60], ["CREDITO", "Mercado Pago", "Crédito", 60]]);
 
 {
   const venta = await c.venta.findUnique({
@@ -207,6 +247,7 @@ const analizar = (params, cookie = cookieAdmin(adminA)) =>
 const reporte = (localId, cookie = cookieAdmin(adminA)) =>
   get(rutaReporte, `http://ci/api/reportes-ventas/general?${new URLSearchParams({ fechaDesde: DESDE, fechaHasta: HASTA, localId: String(localId) })}`, cookie);
 const medio = (r, m) => r.porMedio.find((x) => x.medio === m);
+const cookieGlobal = `erpazul_sesion=${sesion(adminGlobal)}`;
 const fila = (r, f) => r.filas.filter((x) => Object.entries(f).every(([k, v]) => x[k] === v));
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -239,12 +280,13 @@ igual("en el depósito solo la comercial: la interna no entra", [depo.totales.ti
 
 seccion("2 · Pago mixto: se parte sin duplicar");
 const r = conConsumo;
-igual("efectivo: 2.000 + 300 + 1.000", medio(r, "efectivo").importeBruto, 3300);
-igual("mercadopago: 7.000 + 1.700", medio(r, "mercadopago").importeBruto, 8700);
-igual("la comisión es toda de Mercado Pago: 490 + 119", [medio(r, "mercadopago").comisiones, medio(r, "efectivo").comisiones], [609, 0]);
-igual("el ticket de la mixta va entero a Mercado Pago (el mayor)", [medio(r, "efectivo").tickets, medio(r, "mercadopago").tickets], [2, 2]);
-igual("tipoReal de Mercado Pago sin modalidad: no registrado", medio(r, "mercadopago").tipoReal, "no registrado");
-igual("participación: 3.300 y 8.700 sobre 12.000", [medio(r, "efectivo").participacionPct, medio(r, "mercadopago").participacionPct], [27.5, 72.5]);
+const MP_SIN = "Mercado Pago · sin registrar";
+igual("efectivo: 2.000 + 300 + 1.000", medio(r, "Efectivo").importeBruto, 3300);
+igual("Mercado Pago sin modalidad: 7.000 + 1.700", medio(r, MP_SIN).importeBruto, 8700);
+igual("la comisión es toda de Mercado Pago: 490 + 119", [medio(r, MP_SIN).comisiones, medio(r, "Efectivo").comisiones], [609, 0]);
+igual("el ticket de la mixta va entero a Mercado Pago (el mayor)", [medio(r, "Efectivo").tickets, medio(r, MP_SIN).tickets], [2, 2]);
+igual("Mercado Pago sin modalidad: tipoReal no registrado, sin tipoModalidad", [medio(r, MP_SIN).tipoReal, medio(r, MP_SIN).tipoModalidad], ["no registrado", null]);
+igual("participación: 3.300 y 8.700 sobre 12.000", [medio(r, "Efectivo").participacionPct, medio(r, MP_SIN).participacionPct], [27.5, 72.5]);
 ok("el control cierra: por medio contra sin separar", r.control.aplica && r.control.cierra, json(r.control));
 igual("diferencias en cero, peso por peso", Object.values(r.control.diferencias), [0, 0, 0, 0, 0, 0]);
 {
@@ -253,8 +295,8 @@ igual("diferencias en cero, peso por peso", Object.values(r.control.diferencias)
 }
 {
   const dia = await analizar({ localId: String(localA.id), agrupacion: "dia" });
-  const ef = fila(dia, { nombre: `${marca}-lata`, medio: "efectivo" }).find((x) => x.periodo.desde === "2026-12-02");
-  const mp = fila(dia, { nombre: `${marca}-lata`, medio: "mercadopago" }).find((x) => x.periodo.desde === "2026-12-02");
+  const ef = fila(dia, { nombre: `${marca}-lata`, medio: "Efectivo" }).find((x) => x.periodo.desde === "2026-12-02");
+  const mp = fila(dia, { nombre: `${marca}-lata`, medio: MP_SIN }).find((x) => x.periodo.desde === "2026-12-02");
   igual("la lata de la mixta en efectivo: 300 de bruto y cantidad 0", [ef.importeBruto, ef.cantidad, ef.tickets], [300, 0, 0]);
   igual("en Mercado Pago: 1.700, las 2 latas y el ticket", [mp.importeBruto, mp.cantidad, mp.tickets], [1700, 2, 1]);
   igual("el costo (1.200) se parte igual: 180 y 1.020", [ef.costo, mp.costo], [180, 1020]);
@@ -288,11 +330,18 @@ seccion("5 · Semana que cruza de mes");
   const lun = await analizar({ localId: String(localA.id), agrupacion: "semana" });
   igual("de lunes: una sola semana, del 30/11 al 6/12", lun.porPeriodo.map((p) => [p.periodo.desde, p.periodo.hasta, p.tickets]), [["2026-11-30", "2026-12-06", 4]]);
   const dom = await analizar({ localId: String(localA.id), agrupacion: "semana", inicioSemana: "domingo" });
-  igual("de domingo: 29/11–5/12 con tres, y 6/12–12/12 con una",
-    dom.porPeriodo.map((p) => [p.periodo.desde, p.periodo.hasta, p.tickets]), [["2026-11-29", "2026-12-05", 3], ["2026-12-06", "2026-12-12", 1]]);
+  // Cada período, cortado al rango pedido (30/11 al 6/12): ni el 29/11 ni el
+  // 7/12 en adelante se consultaron.
+  igual("de domingo: 30/11–5/12 con tres, y el 6/12 solo con una",
+    dom.porPeriodo.map((p) => [p.periodo.desde, p.periodo.hasta, p.tickets]), [["2026-11-30", "2026-12-05", 3], ["2026-12-06", "2026-12-06", 1]]);
   igual("la comparación entre períodos dice la variación", dom.porPeriodo[1].variacionBrutoPct, plata(((1000 - 11000) / 11000) * 100));
   const mes = await analizar({ localId: String(localA.id), agrupacion: "mes" });
-  igual("por mes: noviembre y diciembre", mes.porPeriodo.map((p) => [p.periodo.desde, p.periodo.hasta, p.importeBruto]), [["2026-11-01", "2026-11-30", 2000], ["2026-12-01", "2026-12-31", 10000]]);
+  igual("por mes: noviembre (solo el 30) y diciembre (hasta el 6)", mes.porPeriodo.map((p) => [p.periodo.desde, p.periodo.hasta, p.importeBruto]), [["2026-11-30", "2026-11-30", 2000], ["2026-12-01", "2026-12-06", 10000]]);
+  // Un rango que empieza y termina a mitad de semana: martes 1/12 al jueves 3/12.
+  const medio3 = await analizar({ localId: String(localA.id), agrupacion: "semana", fechaDesde: "2026-12-01", fechaHasta: "2026-12-03" });
+  igual("del martes al jueves: una semana, 1/12–3/12, con la de las 23:30 y la de las 00:30",
+    medio3.porPeriodo.map((p) => [p.periodo.desde, p.periodo.hasta, p.tickets]), [["2026-12-01", "2026-12-03", 2]]);
+  ok("y las filas de productos dicen el mismo período", medio3.filas.length > 0 && medio3.filas.every((f) => f.periodo.desde === "2026-12-01" && f.periodo.hasta === "2026-12-03"), json(medio3.filas.map((f) => f.periodo)));
 }
 
 seccion("6 · Por kilo y por unidad, sin sumar cantidades");
@@ -311,15 +360,21 @@ seccion("7 · Quién ve qué");
   const ajeno = await analizar({ localId: String(localB.id) }, cookieEncargado);
   igual("un encargado de A pidiendo B: 403", ajeno.status, 403);
   const todosNoAdmin = await analizar({ alcance: "todos" }, cookieEncargado);
-  igual("un encargado pidiendo todos: 403", todosNoAdmin.status, 403);
+  igual("un encargado pidiendo todos: solo el suyo, como en Reportes", [todosNoAdmin.status, todosNoAdmin.locales?.map((l) => l.id)], [200, [localA.id]]);
   const propio = await analizar({ localId: String(localA.id) }, cookieEncargado);
   igual("su propio local, sí", [propio.status, propio.totales?.tickets], [200, 4]);
   const otroGrupo = await analizar({ localId: String(localX.id) });
   igual("un admin pidiendo un local de otro grupo: 403", otroGrupo.status, 403);
   const todos = await analizar({ alcance: "todos" });
-  igual("un admin con todos: su grupo (depósito, A y B), sin X", todos.locales.map((l) => l.id).sort((a, b) => a - b), [deposito.id, localA.id, localB.id].sort((a, b) => a - b));
-  igual("y la comparación entre locales", todos.porLocal.map((l) => [l.localId, l.tickets, l.importeBruto]), [[deposito.id, 1, 1000], [localA.id, 4, 12000], [localB.id, 1, 3000]].sort((a, b) => a[0] - b[0]));
+  igual("un admin con local fijo y todos: su grupo (depósito, A, B y C), sin X", todos.locales.map((l) => l.id).sort((a, b) => a - b), [deposito.id, localA.id, localB.id, localC.id].sort((a, b) => a - b));
+  igual("y la comparación entre locales", todos.porLocal.map((l) => [l.localId, l.tickets, l.importeBruto]),
+    [[deposito.id, 1, 1000], [localA.id, 4, 12000], [localB.id, 1, 3000], [localC.id, 4, 6000]].sort((a, b) => a[0] - b[0]));
   ok("todos también cierra", todos.control.cierra, json(todos.control));
+  // Un administrador sin local fijo elige cualquier ubicación en Reportes: los
+  // locales de los DOS grupos. Antes tomaba solo el grupo de la primera.
+  const global = await analizar({ alcance: "todos" }, cookieGlobal);
+  const ve = new Set(global.locales?.map((l) => l.id));
+  ok("un admin global con todos: los dos grupos (depósito, A, B, C y X)", global.status === 200 && [deposito.id, localA.id, localB.id, localC.id, localX.id].every((id) => ve.has(id)), json(global.locales));
 }
 
 seccion("8 · No escribe nada");
@@ -338,15 +393,23 @@ seccion("8 · No escribe nada");
 }
 
 seccion("9 · Paridad con Reportes de ventas");
-for (const [local, cookie] of [[localA, cookieAdmin(adminA)], [localB, cookieAdmin(adminB)], [deposito, cookieAdmin(adminD)]]) {
+for (const [local, cookie] of [[localA, cookieAdmin(adminA)], [localB, cookieAdmin(adminB)], [deposito, cookieAdmin(adminD)], [localC, cookieAdmin(adminC)]]) {
   const rep = await reporte(local.id, cookie);
   const an = await analizar({ localId: String(local.id), limite: "100" }, cookie);
   const s = rep.resumen;
   igual(`${local.nombre}: bruto, costo, comisión, neto y ganancia idénticos al reporte`,
     [an.totales.importeBruto, an.totales.costo, an.totales.comisiones, an.totales.netoRecibido, an.totales.gananciaNeta, an.totales.tickets],
     [Number(s.totalBruto), Number(s.totalCostos), Number(s.totalComisiones), Number(s.totalNeto), Number(s.gananciaNeta), s.cantidadVentas]);
+  // El reporte desglosa por tipo contable (`desglosarPorMedio`): las filas del
+  // análisis, juntadas por el suyo, tienen que dar lo mismo.
+  const porTipo = {};
+  for (const m of an.porMedio) {
+    porTipo[m.tipoContable] ??= [m.tipoContable, 0, 0];
+    porTipo[m.tipoContable][1] = plata(porTipo[m.tipoContable][1] + m.importeBruto);
+    porTipo[m.tipoContable][2] = plata(porTipo[m.tipoContable][2] + m.comisiones);
+  }
   igual(`${local.nombre}: el desglose por medio, idéntico`,
-    an.porMedio.map((m) => [m.medio, m.importeBruto, m.comisiones]).sort(),
+    Object.values(porTipo).sort(),
     rep.desglosePago.map((d) => [d.formaPago, plata(d.total), plata(d.comision)]).sort());
   const prod = rep.productosPorOrden.vendidos;
   const sumaRep = (k) => plata(prod.reduce((a, p) => a + p[k], 0));
@@ -364,6 +427,39 @@ seccion("10 · Por la ruta del MCP");
   igual("con mediosPago solo Mercado Pago: 7.000 + 1.700", res.datos?.totales?.importeBruto, 8700);
   const ajena = await mcp.herramienta("analizar_ventas_por_medio_pago", encargadoA, { localId: localB.id, desde: DESDE, hasta: HASTA });
   ok("por el MCP, el encargado de A pidiendo B tampoco entra", ajena.error && !ajena.datos?.totales, ajena.texto.slice(0, 120));
+}
+
+seccion("11 · Medio y modalidad");
+{
+  const cookie = cookieAdmin(adminC);
+  const rc = await analizar({ localId: String(localC.id), franjas: "00:00-16:00,16:00-24:00" }, cookie);
+  const de = (m) => medio(rc, m);
+  igual("cada modalidad, su fila: bruto, comisión y tickets",
+    ["Mercado Pago · Débito o QR", "Mercado Pago · Crédito", MP_SIN, "Efectivo"].map((m) => [m, de(m)?.importeBruto, de(m)?.comisiones, de(m)?.tickets]),
+    [["Mercado Pago · Débito o QR", 3500, 105, 2], ["Mercado Pago · Crédito", 1000, 60, 1], [MP_SIN, 1000, 70, 1], ["Efectivo", 500, 0, 0]]);
+  igual("el tipo de cada modalidad, y el no registrado sin inferir",
+    [de("Mercado Pago · Débito o QR").tipoModalidad, de("Mercado Pago · Crédito").tipoModalidad, de(MP_SIN).tipoModalidad, de(MP_SIN).tipoReal],
+    ["DEBITO", "CREDITO", null, "no registrado"]);
+  const mpC = rc.porMedioCobro.find((g) => g.medioCobro === "Mercado Pago");
+  const suma = (k) => plata(rc.porMedio.filter((m) => m.medioCobro === "Mercado Pago").reduce((a, m) => a + m[k], 0));
+  const IMP = ["importeBruto", "costo", "comisiones", "netoRecibido", "gananciaNeta", "tickets"];
+  igual("Σ de las modalidades de Mercado Pago = su total, en los cinco importes y los tickets", IMP.map(suma), IMP.map((k) => mpC[k]));
+  // El total del medio sacado por OTRO camino: la consulta filtrada por el
+  // medio solo, que es la que el filtro usa (con todas sus modalidades).
+  const soloMP = await analizar({ localId: String(localC.id), mediosPago: "mercadopago" }, cookie);
+  igual("el medio solo, como filtro: el mismo total que la suma de sus modalidades",
+    IMP.map((k) => soloMP.totales[k]), IMP.map((k) => mpC[k]));
+  igual("participación del medio: 5.500 de 6.000", mpC.participacionPct, plata((5500 / 6000) * 100));
+  const credito = await analizar({ localId: String(localC.id), mediosPago: "Mercado Pago · Crédito" }, cookie);
+  igual("filtro medio + modalidad: solo Crédito", [credito.totales.importeBruto, credito.porMedio.map((m) => m.medio)], [1000, ["Mercado Pago · Crédito"]]);
+  const sin = await analizar({ localId: String(localC.id), mediosPago: "mercadopago:sin registrar" }, cookie);
+  igual("filtro 'sin registrar': solo la que no guardó modalidad", [sin.totales.importeBruto, sin.porMedio.map((m) => m.medio)], [1000, [MP_SIN]]);
+  const franja = (m, f) => rc.porMedioYFranja.find((x) => x.medio === m && x.franja === f);
+  igual("por franja, con la misma separación: la mixta de las 17:00 en 16–24",
+    [franja("Mercado Pago · Débito o QR", "16:00–24:00")?.importeBruto, franja("Mercado Pago · Débito o QR", "00:00–16:00")?.importeBruto, franja("Efectivo", "16:00–24:00")?.importeBruto],
+    [1500, 2000, 500]);
+  igual("Σ de medio × franja = totales", plata(rc.porMedioYFranja.reduce((a, x) => a + x.importeBruto, 0)), rc.totales.importeBruto);
+  ok("y el total sigue cerrando contra la venta entera", rc.control.cierra, json(rc.control));
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
