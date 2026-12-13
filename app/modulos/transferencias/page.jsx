@@ -426,6 +426,10 @@ export default function TransferenciasPage() {
 
       const url = new URL("/api/transferencias/listar", window.location.origin);
       url.searchParams.set("page", String(pagina));
+      // Los totales del período en TODAS las páginas: cada carga pisa el
+      // resumen, el desglose y los productos, y al volver del detalle se
+      // reconstruye directo en la página en la que estaba.
+      url.searchParams.set("totales", "1");
       if (filtros.estado) url.searchParams.set("estado", filtros.estado);
       if (filtros.fechaDesde) url.searchParams.set("fechaDesde", filtros.fechaDesde);
       if (filtros.fechaHasta) url.searchParams.set("fechaHasta", filtros.fechaHasta);

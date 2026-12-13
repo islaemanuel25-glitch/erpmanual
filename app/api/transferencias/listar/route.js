@@ -60,6 +60,13 @@ export async function GET(req) {
     const estado = searchParams.get("estado") || "";
     const fechaDesde = searchParams.get("fechaDesde") || "";
     const fechaHasta = searchParams.get("fechaHasta") || "";
+    // ¿Se piden los totales del período? Son el barrido entero —hasta
+    // MAX_TRANSFERENCIAS con su detalle—, la consulta más pesada de la ruta.
+    // Van en la página 1 o con `totales=1`; las demás páginas traen solo sus
+    // filas. El 2026-12-10 el chat pidió muchas páginas a la vez, cada una con
+    // su barrido, y se llevó las conexiones del POS. La pantalla pide
+    // `totales=1` siempre: vuelve del detalle a la página en la que estaba.
+    const conTotales = page === 1 || searchParams.get("totales") === "1";
 
     const where = {};
 
@@ -202,7 +209,9 @@ export async function GET(req) {
       // filas, y un período de exactamente 5000 se marcaría como truncado sin
       // faltarle nada. La fila extra es la que responde esa pregunta; después se
       // descarta y los agregados se calculan sobre las primeras MAX.
-      prisma.transferencia.findMany({
+      //
+      // Solo con `conTotales`: sin él no se consulta nada.
+      conTotales && prisma.transferencia.findMany({
         where,
         orderBy: { createdAt: "desc" },
         take: MAX_TRANSFERENCIAS + 1,
@@ -299,50 +308,62 @@ export async function GET(req) {
     // Los tres salen de `valorizacionPeriodo` —el barrido sin paginar—, nunca de
     // `items`, que trae 25 filas. Calcularlos sobre `items` haría que el
     // desglose cambiara al pasar de página.
+    //
+    // Sin `conTotales` no hubo barrido: la respuesta trae solo las filas, los
+    // conteos y el resumen sin importe.
     // ======================================
-    // Decide truncamiento y descarta la fila sonda. La comparación es
-    // estrictamente MAYOR: recibir MAX de MAX + 1 pedidas significa que el
-    // período entra completo.
-    const { truncado, periodo } = recortarPeriodo(valorizacionPeriodo, MAX_TRANSFERENCIAS);
+    let totales = null;
+    if (conTotales) {
+      // Decide truncamiento y descarta la fila sonda. La comparación es
+      // estrictamente MAYOR: recibir MAX de MAX + 1 pedidas significa que el
+      // período entra completo.
+      const { truncado, periodo } = recortarPeriodo(valorizacionPeriodo, MAX_TRANSFERENCIAS);
 
-    // ── LO QUE SE MOVIÓ DE VERDAD ─────────────────────────────────────────
-    //
-    // Las canceladas se sacan ACÁ, una sola vez, y de acá cuelgan los tres
-    // agregados de movimiento. Antes entraban en todos: el importe del período
-    // decía que el depósito había despachado plata que nunca salió.
-    //
-    // `periodo` completo se conserva para el desglose por estado, que es el
-    // único que tiene que verlas — "cuántas se cancelaron" es justamente lo que
-    // ese bloque contesta.
-    const periodoOperativo = soloOperativas(periodo);
+      // ── LO QUE SE MOVIÓ DE VERDAD ───────────────────────────────────────
+      //
+      // Las canceladas se sacan ACÁ, una sola vez, y de acá cuelgan los tres
+      // agregados de movimiento. Antes entraban en todos: el importe del período
+      // decía que el depósito había despachado plata que nunca salió.
+      //
+      // `periodo` completo se conserva para el desglose por estado, que es el
+      // único que tiene que verlas — "cuántas se cancelaron" es justamente lo que
+      // ese bloque contesta.
+      const periodoOperativo = soloOperativas(periodo);
 
-    // Importe ENVIADO de TODO el período filtrado. Antes esta clave sumaba solo
-    // la página visible pese a llamarse "global": con más de 25 resultados el
-    // importe cambiaba al pasar de página.
-    //
-    // Y desde el 2026-09-11 tampoco cambia por la otra puerta: contesta cuánto
-    // se despachó, no cuánto se contó, así que el total de un mes cerrado no se
-    // mueve porque un local termine de recibir un remito viejo.
-    const totalCostoGlobal = desdeCentavos(
-      periodoOperativo.reduce(
-        (acc, t) =>
-          acc +
-          // El origen decide cómo se valoriza el fiambre de pieza fija: en el
-          // depósito la cantidad está en piezas y su costo, por kilo.
-          importeDeDetalleCentavos(t.detalle, {
-            origenEsDeposito: origenEsDepositoDe(t, "listar/totalDelPeriodo"),
-          }),
-        0
-      )
-    );
+      // Importe ENVIADO de TODO el período filtrado. Antes esta clave sumaba solo
+      // la página visible pese a llamarse "global": con más de 25 resultados el
+      // importe cambiaba al pasar de página.
+      //
+      // Y desde el 2026-09-11 tampoco cambia por la otra puerta: contesta cuánto
+      // se despachó, no cuánto se contó, así que el total de un mes cerrado no se
+      // mueve porque un local termine de recibir un remito viejo.
+      const totalCostoGlobal = desdeCentavos(
+        periodoOperativo.reduce(
+          (acc, t) =>
+            acc +
+            // El origen decide cómo se valoriza el fiambre de pieza fija: en el
+            // depósito la cantidad está en piezas y su costo, por kilo.
+            importeDeDetalleCentavos(t.detalle, {
+              origenEsDeposito: origenEsDepositoDe(t, "listar/totalDelPeriodo"),
+            }),
+          0
+        )
+      );
 
-    // El desglose ve TODAS y marca cada fila con `esOperativo`.
-    const desgloseEstado = resumenPorEstado(periodo);
-    // Los productos más transferidos son movimiento: sin canceladas.
-    // Se agregan todos y se corta acá (2026-12-10): `productosDistintos` dice
-    // cuántos hubo, para que el chat sepa que la lista es un top. Mismo orden.
-    const todosLosProductos = productosMasTransferidos(periodoOperativo, Infinity);
-    const productos = todosLosProductos.slice(0, MAX_PRODUCTOS);
+      // Los productos más transferidos son movimiento: sin canceladas.
+      // Se agregan todos y se corta acá (2026-12-10): `productosDistintos` dice
+      // cuántos hubo, para que el chat sepa que la lista es un top. Mismo orden.
+      const todosLosProductos = productosMasTransferidos(periodoOperativo, Infinity);
+
+      totales = {
+        totalCostoGlobal,
+        // El desglose ve TODAS y marca cada fila con `esOperativo`.
+        desgloseEstado: resumenPorEstado(periodo),
+        productos: todosLosProductos.slice(0, MAX_PRODUCTOS),
+        productosDistintos: todosLosProductos.length,
+        truncado,
+      };
+    }
 
     const cuentaEstado = (nombre) =>
       porEstado.find((g) => g.estado === nombre)?._count?._all || 0;
@@ -352,7 +373,7 @@ export async function GET(req) {
       items,
       total,
       totalPages,
-      totalCostoGlobal,
+      ...(totales && { totalCostoGlobal: totales.totalCostoGlobal }),
       // Métricas del período completo (mismo `where` que el listado), para la
       // franja superior de la pantalla.
       resumen: {
@@ -360,18 +381,20 @@ export async function GET(req) {
         enviadas: cuentaEstado("Enviada"),
         recibidas: cuentaEstado("Recibida"),
         conDiferencias,
-        importeTotal: totalCostoGlobal,
+        ...(totales && { importeTotal: totales.totalCostoGlobal }),
       },
-      // Una fila por estado realmente presente. `conDiferencias` viaja DENTRO de
-      // la fila (solo es informativo en "Recibida"): no es un estado ni una fila
-      // aparte, así la columna de transferencias sigue sumando `total`.
-      resumenPorEstado: desgloseEstado,
-      // Agrupado por producto real de TODO el período, ordenado por importe.
-      productosMasTransferidos: productos,
-      productosDistintos: todosLosProductos.length,
-      // El barrido llegó al techo: el reporte es parcial y la UI tiene que
-      // decirlo. Nunca truncar en silencio.
-      truncado,
+      ...(totales && {
+        // Una fila por estado realmente presente. `conDiferencias` viaja DENTRO de
+        // la fila (solo es informativo en "Recibida"): no es un estado ni una fila
+        // aparte, así la columna de transferencias sigue sumando `total`.
+        resumenPorEstado: totales.desgloseEstado,
+        // Agrupado por producto real de TODO el período, ordenado por importe.
+        productosMasTransferidos: totales.productos,
+        productosDistintos: totales.productosDistintos,
+        // El barrido llegó al techo: el reporte es parcial y la UI tiene que
+        // decirlo. Nunca truncar en silencio.
+        truncado: totales.truncado,
+      }),
       error: null,
     });
 
