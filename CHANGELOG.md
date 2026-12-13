@@ -1,5 +1,14 @@
 # Changelog
 
+## [2026-12-13] - Actualización: transferencias, reportes-ventas
+
+### Modificado
+- **transferencias**: fix: el chat no puede dejar al POS sin conexiones a la base
+- **reportes-ventas**: fix: medio de pago con su modalidad, períodos cortados al rango y "todos" como en Reportes
+- **reportes-ventas**: feat: herramienta MCP analizar_ventas_por_medio_pago, de solo lectura
+- **reportes-ventas**: refactor: sacar el alcance de local del reporte general a una pieza
+
+
 ## [2026-12-12] - Actualización: reportes-ventas
 
 ### Modificado
