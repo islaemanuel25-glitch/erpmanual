@@ -51,7 +51,7 @@ import SunmiModalLayout, { NIVEL_MODAL_GLOBAL } from "@/components/sunmi/SunmiMo
 import SunmiPaginador from "@/components/sunmi/SunmiPaginador";
 import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelectAdv";
 import SunmiTable from "@/components/sunmi/SunmiTable";
-import { StockQueNoCoincide, textoSinAceptar } from "@/components/stock_locales/control/PantallaControlStock";
+import { textoSinAceptar } from "@/components/stock_locales/control/PantallaControlStock";
 import { CLASE_TONO } from "@/components/stock_locales/control/TarjetaConteo";
 import { InsigniaEnCurso } from "@/components/transferencias/EstadoTransferenciaBadge";
 import FiltroEstadoCompacto from "@/components/transferencias/FiltroEstadoCompacto";
@@ -68,17 +68,20 @@ import {
   momentoDelControl,
   porcentajeDeAvance,
   textoCantidad,
-  textoDeLaDiferencia,
   textoDeUnidad,
   textoDelMaximo,
+  textoNumero,
   totalDeCasilleros,
 } from "@/lib/stock/control/controlStock";
 import {
   TEXTO_TERMINAR_CONTROL,
+  TITULO_REVISION_A_CORREGIR,
+  diferenciaAlContar,
   faltanteDelInforme,
   importeDeLaDiferencia,
-  previaDelConteo,
-  textoDeLaPrevia,
+  lecturaDelPanel,
+  stockDeLaFila,
+  textoRevisionAlDia,
   vecinoEnLaLista,
 } from "@/lib/stock/control/controlStockEscritorio";
 
@@ -108,27 +111,44 @@ function Marca({ tono, children }) {
 
 // ── LAS CELDAS ────────────────────────────────────────────────────────────
 //
-// Todas de dos renglones, sin partir: las filas miden siempre lo mismo, estén
-// contadas o no.
+// Las filas miden siempre lo mismo, estén contadas o no y tenga el nombre uno o
+// dos renglones: el producto RESERVA dos renglones para el nombre —un renglón
+// invisible de dos líneas en la misma celda de la grilla— y las demás columnas
+// tienen dos renglones sin partir, que entran en ese alto.
 
 function CeldaProducto({ item, categoria }) {
   const debajo = [categoria, item.codigoBarra].filter(Boolean).join(" · ");
   return (
     <>
-      <span className="block truncate font-semibold sunmi-text-strong">{item.nombre}</span>
+      <span className="grid font-semibold sunmi-text-strong" data-nombre-producto="">
+        <span aria-hidden="true" className="invisible col-start-1 row-start-1">
+          {" "}
+          <br />
+          {" "}
+        </span>
+        <span className="col-start-1 row-start-1 break-words">{item.nombre}</span>
+      </span>
       <span className="block truncate text-xs2 sunmi-text-muted">{debajo || " "}</span>
     </>
   );
 }
 
+// De un contado, el stock AL CONTAR —el de su diferencia— y debajo el actual;
+// de uno sin contar, el actual. El máximo, si lo pasa, va en el mismo renglón
+// de abajo.
 function CeldaStock({ item, unidadFisica }) {
-  const stock = Number(item.stock ?? 0);
-  const tono = stock < 0 ? "sunmi-text-danger" : item.stockAlto ? "sunmi-text-warning" : "sunmi-text-strong";
+  const fila = stockDeLaFila(item, unidadFisica);
+  const tono = fila.valor < 0 ? "sunmi-text-danger" : item.stockAlto ? "sunmi-text-warning" : "sunmi-text-strong";
+  const nota = item.stockAlto ? `${fila.nota} · ${textoDelMaximo(item.stockAlto)}` : fila.nota;
   return (
     <>
-      <span className={`block whitespace-nowrap tabular-nums font-medium ${tono}`}>{textoCantidad(stock, unidadFisica)}</span>
-      <span data-maximo-stock={item.stockAlto ? "" : undefined} className="block whitespace-nowrap text-xs2 tabular-nums sunmi-text-warning">
-        {item.stockAlto ? textoDelMaximo(item.stockAlto) : " "}
+      <span className={`block whitespace-nowrap tabular-nums font-medium ${tono}`}>{fila.texto}</span>
+      <span
+        data-maximo-stock={item.stockAlto ? "" : undefined}
+        data-stock-de-la-fila={item.conteo ? "al contar" : "actual"}
+        className={`block whitespace-nowrap text-xs2 tabular-nums ${item.stockAlto ? "sunmi-text-warning" : "sunmi-text-muted"}`}
+      >
+        {nota}
       </span>
     </>
   );
@@ -137,11 +157,11 @@ function CeldaStock({ item, unidadFisica }) {
 function CeldaContado({ item, unidadFisica }) {
   const conteo = item.conteo;
   if (!conteo) return <SinDato />;
-  const d = textoDeLaDiferencia(conteo.diferencia, unidadFisica);
+  const d = diferenciaAlContar(conteo, unidadFisica);
   return (
     <>
       <span className={`block whitespace-nowrap tabular-nums font-medium ${CLASE_TONO[d.tono]}`}>{textoCantidad(conteo.total, unidadFisica)}</span>
-      <span className="block truncate text-xs2 sunmi-text-muted">{`${conteo.contadoPor ?? ""} · ${horaDelConteo(conteo.en)}`}</span>
+      <span className="block whitespace-nowrap text-xs2 sunmi-text-muted">{`${conteo.contadoPor ?? ""} · ${horaDelConteo(conteo.en)}`}</span>
     </>
   );
 }
@@ -149,11 +169,13 @@ function CeldaContado({ item, unidadFisica }) {
 function CeldaDiferencia({ item, unidadFisica }) {
   const conteo = item.conteo;
   if (!conteo) return <SinDato />;
-  const d = textoDeLaDiferencia(conteo.diferencia, unidadFisica);
+  // La histórica: lo contado contra el stock al contar. La misma que el panel
+  // en lectura y que el filtro "Con diferencia".
+  const d = diferenciaAlContar(conteo, unidadFisica);
   return (
     <>
-      <span className={`block whitespace-nowrap tabular-nums font-medium ${CLASE_TONO[d.tono]}`}>
-        {textoCantidad(conteo.diferencia, unidadFisica)}
+      <span data-diferencia-al-contar="" className={`block whitespace-nowrap tabular-nums font-medium ${CLASE_TONO[d.tono]}`}>
+        {d.texto}
       </span>
       <span className="block text-xs2">{" "}</span>
     </>
@@ -202,7 +224,7 @@ function CeldaAcciones({ item, ocupado, onContar, onEstaBien }) {
             onEstaBien(item);
           }}
           disabled={ocupado}
-          className="min-h-0 px-3 py-1.5 text-sm2"
+          className="min-h-0 px-2 py-1.5 text-sm2"
         >
           ✓ Está bien
         </SunmiAccionRapida>
@@ -246,9 +268,16 @@ function PanelDelConteo({ c, item, esDeposito, categoria, costoUnitario, foco, o
   }, [foco]);
 
   const escrito = totalDeCasilleros(valores, casilleros);
-  const previa = previaDelConteo({ item, escrito: escrito.total ?? null });
-  const textoPrevia = textoDeLaPrevia(previa, casilleros.unidadFisica);
-  const importe = importeDeLaDiferencia(previa.diferencia, costoUnitario);
+  // Sin tocar, un contado se LEE: la diferencia al contar, la misma de la
+  // tabla. Con algo escrito —uno nuevo o "Corregir"—, lo escrito contra el
+  // stock actual, rotulado. La plata sigue a la diferencia que se muestra.
+  const lectura = lecturaDelPanel({
+    item,
+    escrito: escrito.total ?? null,
+    editando: pendiente || tocado,
+    unidadFisica: casilleros.unidadFisica,
+  });
+  const importe = importeDeLaDiferencia(lectura.diferencia, costoUnitario);
   const unidad = textoDeUnidad(casilleros.unidadFisica);
 
   // Las mismas puertas que la tarjeta: "Aceptar" con algo escrito sin guardar,
@@ -347,7 +376,7 @@ function PanelDelConteo({ c, item, esDeposito, categoria, costoUnitario, foco, o
       </div>
 
       <div>
-        <div className="text-sm2 sunmi-text-muted">Stock del sistema</div>
+        <div className="text-sm2 sunmi-text-muted">Stock actual</div>
         <div className={`text-xl3 font-bold tabular-nums ${stockDelSistema < 0 ? "sunmi-text-danger" : "sunmi-text-strong"}`}>
           {textoCantidad(stockDelSistema, casilleros.unidadFisica)}
         </div>
@@ -374,13 +403,16 @@ function PanelDelConteo({ c, item, esDeposito, categoria, costoUnitario, foco, o
         )}
       </div>
 
-      {/* La diferencia: siempre ocupa su lugar, haya algo escrito o no. */}
-      <div className="rounded-lg sunmi-surface-soft px-3 py-2">
-        <div className="text-xs2 sunmi-text-muted">Diferencia</div>
-        <div className={`text-sm3 font-semibold tabular-nums ${textoPrevia ? CLASE_TONO[textoPrevia.tono] : "sunmi-text-muted"}`}>
-          {textoPrevia ? textoPrevia.texto : "—"}
-        </div>
-      </div>
+      {/* La diferencia, con QUÉ compara: siempre tres renglones rotulados,
+          haya algo escrito o no, así nada se mueve al pasar de leer a editar. */}
+      <dl className="rounded-lg sunmi-surface-soft px-3 py-2 space-y-0.5" data-lectura-panel={lectura.modo}>
+        {lectura.renglones.map((r) => (
+          <div key={r.rotulo} className="flex items-baseline justify-between gap-3 text-sm2">
+            <dt className="sunmi-text-muted">{r.rotulo}</dt>
+            <dd className={`whitespace-nowrap font-semibold tabular-nums ${r.tono ? CLASE_TONO[r.tono] : "sunmi-text-strong"}`}>{r.valor}</dd>
+          </div>
+        ))}
+      </dl>
 
       {costoUnitario != null ? (
         <div className="flex items-baseline justify-between gap-3 text-sm2 tabular-nums">
@@ -405,12 +437,74 @@ function PanelDelConteo({ c, item, esDeposito, categoria, costoUnitario, foco, o
           <span />
         )}
         {siguiente ? (
-          <SunmiLinkButton onClick={() => onElegir(siguiente)} className="min-w-0 truncate text-sm2 no-underline">
+          <SunmiLinkButton onClick={() => onElegir(siguiente)} className="min-w-0 break-words text-right text-sm2 no-underline">
             Siguiente: {siguiente.nombre} ›
           </SunmiLinkButton>
         ) : null}
       </div>
     </SunmiCard>
+  );
+}
+
+// ── LA REVISIÓN DE LO CONTADO ─────────────────────────────────────────────
+
+/**
+ * COPIA de `StockQueNoCoincide` de `PantallaControlStock` (el celular no se
+ * toca), con un solo cambio: los textos dicen QUÉ comparan. La revisión mira el
+ * stock ACTUAL contra lo contado más lo que entró y salió después; "Con
+ * diferencia" mira lo contado contra el stock AL CONTAR. Son dos preguntas
+ * distintas, y sin decirlo se leían como contradictorias.
+ */
+function RevisionDeLoContado({ c, conDiferencia }) {
+  if (!c.revision) return <RevisionEnUnRenglon texto="Revisando el stock de lo contado…" />;
+  if (c.revision.error) return <RevisionEnUnRenglon texto={`No se pudo revisar lo contado: ${c.revision.error}`} tono="danger" />;
+  const revisados = c.revision.productos ?? [];
+  const productos = revisados.filter((p) => p.corregir && p.reconstruible !== false);
+  const sinLibro = revisados.filter((p) => p.reconstruible === false);
+  if (productos.length === 0 && sinLibro.length === 0) {
+    return <RevisionEnUnRenglon texto={textoRevisionAlDia(revisados.length, conDiferencia)} />;
+  }
+  return (
+    <section data-revision-control="" className="rounded-xl2 border sunmi-border-warning sunmi-state-warning-soft p-4 space-y-3">
+      <h2 className="text-xs2 font-semibold tracking-wider sunmi-text-warning">{TITULO_REVISION_A_CORREGIR}</h2>
+      {productos.length > 1 ? (
+        <SunmiButton color="primary" type="button" onClick={c.corregirTodos} disabled={c.ocupado} className="w-full">
+          {`Corregir todos (${productos.length})`}
+        </SunmiButton>
+      ) : null}
+      {sinLibro.map((p) => (
+        <div key={p.productoLocalId} className="text-xs2">
+          <span className="text-sm3 font-medium sunmi-text-strong break-words">{p.nombre}</span>
+          <span className="sunmi-text-muted">{` · no se corrige: ${p.motivoNoReconstruible}`}</span>
+        </div>
+      ))}
+      {productos.map((p) => (
+        <div key={p.productoLocalId} className="flex items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <div className="text-sm3 font-medium sunmi-text-strong break-words">{p.nombre}</div>
+            <div className="text-xs2 sunmi-text-muted tabular-nums">
+              {`contado ${textoNumero(p.contado)} · después ${textoNumero(p.posteriores)} · debería ${textoCantidad(p.deberia, p.unidadFisica)} · stock actual ${textoCantidad(p.actual, p.unidadFisica)}`}
+            </div>
+            {p.filasDeOtroLocal?.length ? (
+              <div className="text-xs2 sunmi-text-warning">{`Tiene ${p.filasDeOtroLocal.length === 1 ? "una fila" : `${p.filasDeOtroLocal.length} filas`} de stock de otro local`}</div>
+            ) : null}
+          </div>
+          <SunmiButton color="secondary" type="button" onClick={() => c.corregirProducto(p.productoLocalId)} disabled={c.ocupado} className="shrink-0">
+            Corregir
+          </SunmiButton>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** COPIA de `RevisionEnUnRenglon` de `PantallaControlStock`. */
+function RevisionEnUnRenglon({ texto, tono = null }) {
+  return (
+    <section data-revision-control="" className="rounded-xl2 sunmi-border p-4 space-y-1">
+      <h2 className="text-xs2 font-semibold tracking-wider sunmi-text-muted">REVISIÓN DE LO CONTADO</h2>
+      <p className={`text-sm3 ${tono === "danger" ? "sunmi-text-danger" : "sunmi-text-muted"}`}>{texto}</p>
+    </section>
   );
 }
 
@@ -542,6 +636,10 @@ export default function ControlStockEscritorio({ c, puedeGestionar }) {
   ];
 
   const unidadDe = (item) => casillerosDe(item, esDeposito).unidadFisica;
+  // El producto se queda con todo el ancho que sobra (`max-w-0 w-full`: la
+  // tabla no lo deja empujar a las demás) y parte el nombre en dos renglones;
+  // las secundarias miden lo que su contenido (`w-px`) y no se parten.
+  const SECUNDARIA = "w-px whitespace-nowrap";
   const columnas = [
     {
       clave: "producto",
@@ -549,13 +647,26 @@ export default function ControlStockEscritorio({ c, puedeGestionar }) {
       tdClassName: "max-w-0 w-full",
       render: (i) => <CeldaProducto item={i} categoria={nombreCategoria.get(i.categoriaId)} />,
     },
-    { clave: "stock", titulo: "Stock sistema", align: "der", render: (i) => <CeldaStock item={i} unidadFisica={unidadDe(i)} /> },
-    { clave: "contado", titulo: "Contado", align: "der", render: (i) => <CeldaContado item={i} unidadFisica={unidadDe(i)} /> },
-    { clave: "diferencia", titulo: "Diferencia", align: "der", render: (i) => <CeldaDiferencia item={i} unidadFisica={unidadDe(i)} /> },
+    {
+      clave: "stock",
+      titulo: "Stock sistema",
+      align: "der",
+      tdClassName: SECUNDARIA,
+      render: (i) => <CeldaStock item={i} unidadFisica={unidadDe(i)} />,
+    },
+    { clave: "contado", titulo: "Contado", align: "der", tdClassName: SECUNDARIA, render: (i) => <CeldaContado item={i} unidadFisica={unidadDe(i)} /> },
+    {
+      clave: "diferencia",
+      titulo: "Diferencia",
+      align: "der",
+      tdClassName: SECUNDARIA,
+      render: (i) => <CeldaDiferencia item={i} unidadFisica={unidadDe(i)} />,
+    },
     {
       clave: "acciones",
       titulo: "",
       align: "der",
+      tdClassName: SECUNDARIA,
       render: (i) => <CeldaAcciones item={i} ocupado={c.ocupado} onContar={(x) => elegir(x, true)} onEstaBien={estaBien} />,
     },
   ].map((col) => ({ ...col, thClassName: "text-xs2 uppercase tracking-wider sunmi-text-muted" }));
@@ -643,7 +754,7 @@ export default function ControlStockEscritorio({ c, puedeGestionar }) {
 
       {c.aviso ? <SunmiAviso tono="danger">{c.aviso}</SunmiAviso> : null}
       {c.errorLista ? <SunmiAviso tono="danger">{c.errorLista}</SunmiAviso> : null}
-      {puedeGestionar ? <StockQueNoCoincide c={c} /> : null}
+      {puedeGestionar ? <RevisionDeLoContado c={c} conDiferencia={n.conDiferencia} /> : null}
 
       {/* ── 3 · LA LISTA Y EL PRODUCTO ───────────────────────────────────── */}
       <div className="grid grid-cols-3 items-start gap-4">
@@ -658,7 +769,7 @@ export default function ControlStockEscritorio({ c, puedeGestionar }) {
                 columnas={columnas}
                 filas={c.items}
                 claveFila={(i) => i.id}
-                densidad="comoda"
+                densidad="normal"
                 vacio="No hay productos con este filtro."
                 onClickFila={(i) => elegir(i)}
                 filaSeleccionada={(i) => i.id === producto?.id}
