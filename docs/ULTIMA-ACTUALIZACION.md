@@ -1,11 +1,11 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-14 20:24
+**Fecha:** 2026-12-14 22:05
 
 ## Módulos modificados recientemente
 
 ### stock
-- feat: control de stock — vista de escritorio desde 1024 px, feat: control de stock — `control/productos` contesta también el costo por unidad
+- fix: control de stock escritorio — una sola diferencia por pregunta, y la tabla entra entera, feat: control de stock — vista de escritorio desde 1024 px, feat: control de stock — `control/productos` contesta también el costo por unidad
 - Archivos: 2 nuevos, 5 modificados (7 total)
 
 ### pos-transferencias
