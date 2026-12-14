@@ -22,13 +22,16 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 
 import ControlStockEscritorio from "@/components/stock_locales/control/ControlStockEscritorio.jsx";
 import { CONSULTA_ESCRITORIO } from "@/hooks/useEsEscritorio.js";
-import { FILTRO_CONTROL, VISTA_CONTROL } from "@/lib/stock/control/controlStock.js";
+import { FILTRO_CONTROL, VISTA_CONTROL, casillerosDe, sigueEnElChip } from "@/lib/stock/control/controlStock.js";
 import {
+  MODO_PANEL,
   TEXTO_TERMINAR_CONTROL,
+  diferenciaAlContar,
   faltanteDelInforme,
   importeDeLaDiferencia,
-  previaDelConteo,
-  textoDeLaPrevia,
+  lecturaDelPanel,
+  stockDeLaFila,
+  textoRevisionAlDia,
   vaEnEscritorio,
   vecinoEnLaLista,
 } from "@/lib/stock/control/controlStockEscritorio.js";
@@ -65,28 +68,103 @@ test("los archivos de la vista del celular, y lo copiado de Recibir transferenci
 
 // ── LAS CUENTAS ────────────────────────────────────────────────────────────
 
-test("la previa de un recuento es la que guarda el servidor: contra el stock vivo, más lo ya ajustado", () => {
-  const coca = real.listaAntesDelRecuento.items[0];
-  const guardado = real.recuentoIgualDeLaCoca.item.conteo;
-  const previa = previaDelConteo({ item: coca, escrito: guardado.total });
-  assert.deepEqual(previa, { sistema: guardado.sistema, contado: guardado.total, diferencia: guardado.diferencia });
+// ── LAS DOS DIFERENCIAS (2026-12-14) ───────────────────────────────────────
+//
+// Los dos casos de Mini El 7 que se contradecían, con los valores guardados en
+// producción (leídos con `consultar_control_stock`, vista contados): la 361
+// LATA X24 se contó 24 con 24 en el sistema y después entraron 14 (hoy 38); el
+// 3D 43gr se contó 4 con 0 en el sistema y hoy hay 4. La FORMA del ítem es la
+// de la lista real del fixture (`listaAntesDelRecuento`); solo cambian los
+// valores, que son los del dato guardado.
+const forma = real.listaAntesDelRecuento.items[0];
+const lata = {
+  ...forma,
+  id: 361,
+  nombre: "361 LATA X24",
+  codigoBarra: null,
+  stock: 38,
+  conteo: { total: 24, contadoPor: "Emanuel", en: "2026-12-13T14:00:00.000Z", sistema: 24, diferencia: 0 },
+};
+const tresD = {
+  ...forma,
+  id: 43,
+  nombre: "3D 43gr",
+  stock: 4,
+  conteo: { total: 4, contadoPor: "Emanuel", en: "2026-12-13T14:05:00.000Z", sistema: 0, diferencia: 4 },
+};
+const unidadDe = (item) => casillerosDe(item, false).unidadFisica;
+
+test("la forma de los casos es la del endpoint: `sistema + diferencia = total`, como lo guarda el servidor", () => {
+  for (const i of [forma, ...real.listaConDiferencia.items, lata, tresD]) {
+    assert.equal(Number(i.conteo.sistema) + Number(i.conteo.diferencia), Number(i.conteo.total), i.nombre);
+  }
+  // Y el filtro del servidor es el mismo predicado que el del cliente: todo lo
+  // que contestó "Con diferencia" tiene diferencia al contar distinta de cero.
+  for (const i of real.listaConDiferencia.items) assert.equal(sigueEnElChip(i, FILTRO_CONTROL.CON_DIFERENCIA), true, i.nombre);
 });
 
-test("la previa sin nada escrito: el conteo guardado, o solo el sistema", () => {
-  const coca = real.listaAntesDelRecuento.items[0];
-  assert.deepEqual(previaDelConteo({ item: coca }), { sistema: coca.conteo.sistema, contado: coca.conteo.total, diferencia: coca.conteo.diferencia });
+test("un contado cuyo stock cambió después: tabla, panel y filtro dicen la MISMA diferencia, la de al contar", () => {
+  for (const [item, esperada, conDiferencia] of [
+    [lata, "0 un", false],
+    [tresD, "4 un", true],
+  ]) {
+    const u = unidadDe(item);
+    const tabla = diferenciaAlContar(item.conteo, u);
+    const panel = lecturaDelPanel({ item, escrito: item.conteo.total, editando: false, unidadFisica: u });
+    assert.equal(tabla.texto, esperada, `${item.nombre}: la columna`);
+    assert.equal(panel.modo, MODO_PANEL.LECTURA, `${item.nombre}: sin tocar, el panel lee`);
+    assert.deepEqual(panel.renglones[2], { rotulo: "Diferencia", valor: esperada, tono: tabla.tono }, `${item.nombre}: el panel`);
+    assert.equal(panel.diferencia, tabla.valor, `${item.nombre}: la plata sale de la misma`);
+    assert.equal(sigueEnElChip(item, FILTRO_CONTROL.CON_DIFERENCIA), conDiferencia, `${item.nombre}: el filtro`);
+    assert.equal(tabla.valor !== 0, conDiferencia, `${item.nombre}: el filtro y la columna, de acuerdo`);
+  }
+  const l = lecturaDelPanel({ item: lata, editando: false, unidadFisica: unidadDe(lata) });
+  assert.deepEqual(
+    l.renglones.map((r) => [r.rotulo, r.valor]),
+    [
+      ["Stock al contar", "24 un"],
+      ["Contado", "24 un"],
+      ["Diferencia", "0 un"],
+    ]
+  );
+  assert.equal(importeDeLaDiferencia(l.diferencia, 1075), 0, "la LATA no tiene plata de diferencia: no es −$15.050");
+  // La columna STOCK SISTEMA dice a qué stock se refiere.
+  assert.deepEqual(stockDeLaFila(lata, unidadDe(lata)), { valor: 24, texto: "24 un", nota: "al contar · actual 38" });
+  assert.deepEqual(stockDeLaFila(tresD, unidadDe(tresD)), { valor: 0, texto: "0 un", nota: "al contar · actual 4" });
   const aceite = real.listaAntesDeEstaBien.items[0];
-  assert.deepEqual(previaDelConteo({ item: aceite }), { sistema: aceite.stock, contado: null, diferencia: null });
-  assert.equal(textoDeLaPrevia(previaDelConteo({ item: aceite }), "UNIDAD"), null);
+  assert.equal(stockDeLaFila(aceite, unidadDe(aceite)).nota, "actual");
 });
 
-test("'9 de 12 · faltan 3 un', y el tono de la diferencia", () => {
-  const p = previaDelConteo({ item: { stock: 12, conteo: null }, escrito: 9 });
-  assert.deepEqual(textoDeLaPrevia(p, "UNIDAD"), { texto: "9 de 12 · faltan 3 un", tono: "danger" });
-  assert.deepEqual(textoDeLaPrevia(previaDelConteo({ item: { stock: 12, conteo: null }, escrito: 12 }), "UNIDAD"), {
-    texto: "12 de 12 · coincide",
-    tono: "success",
-  });
+test("al corregir: lo escrito contra el STOCK ACTUAL, rotulado — 39 contra 38 sobra 1, y la plata sigue esa cuenta", () => {
+  const u = unidadDe(lata);
+  const p = lecturaDelPanel({ item: lata, escrito: 39, editando: true, unidadFisica: u });
+  assert.equal(p.modo, MODO_PANEL.EDITANDO);
+  assert.equal(p.diferencia, 1);
+  assert.deepEqual(
+    p.renglones.map((r) => [r.rotulo, r.valor]),
+    [
+      ["Stock actual", "38 un"],
+      ["Ingresado", "39 un"],
+      ["Contra stock actual 38", "sobra 1 un"],
+    ]
+  );
+  assert.equal(importeDeLaDiferencia(p.diferencia, 1075), 1075);
+  // Contar uno nuevo es la misma cuenta; y con 24 escritos sobre la LATA, la
+  // diferencia es contra 38, no contra el 24 de al contar.
+  assert.equal(lecturaDelPanel({ item: lata, escrito: 24, editando: true, unidadFisica: u }).renglones[2].valor, "faltan 14 un");
+  const aceite = real.listaAntesDeEstaBien.items[0];
+  const nuevo = lecturaDelPanel({ item: aceite, escrito: Number(aceite.stock) + 2, editando: true, unidadFisica: unidadDe(aceite) });
+  assert.equal(nuevo.renglones[2].valor, "sobran 2 un");
+  // Sin tocar, uno sin contar no inventa diferencia.
+  assert.deepEqual(lecturaDelPanel({ item: aceite, unidadFisica: unidadDe(aceite) }).diferencia, null);
+});
+
+test("la revisión dice qué compara y nombra el filtro 'Con diferencia' con su número", () => {
+  const t = textoRevisionAlDia(6, 4);
+  assert.match(t, /stock actual es lo contado más lo que entró y salió después/);
+  assert.match(t, /"Con diferencia" \(4\)/);
+  assert.doesNotMatch(textoRevisionAlDia(6, 0), /Con diferencia/, "sin diferencias al contar no las nombra");
+  assert.doesNotMatch(t, /coincide con lo contado/, "la frase del celular, que contradecía al filtro, no está");
 });
 
 test("la plata de la diferencia da lo mismo que el informe, fila por fila", () => {
@@ -207,14 +285,58 @@ test("la tabla: columnas, acciones según el estado y todas las filas del mismo 
   assert.ok(t.includes(`${coca.conteo.contadoPor} ·`), "debajo de lo contado, quién");
   const filas = h.split("<tbody")[1].split("</tbody>")[0].split("<tr").slice(1);
   assert.equal(filas.length, 2);
+  // El producto reserva dos renglones para el nombre —uno invisible de dos
+  // líneas en la misma celda— más el de la categoría; las otras tres celdas de
+  // datos, dos renglones sin partir. Contada o no, la misma estructura.
   const renglones = filas.map((f) => (f.match(/class="block/g) || []).length);
-  assert.deepEqual(renglones, [8, 8], "dos renglones en cada una de las cuatro celdas de datos, contada o no");
+  assert.deepEqual(renglones, [7, 7], "un renglón debajo del nombre y dos en cada una de las otras tres celdas");
+  for (const f of filas) {
+    assert.match(f, /data-nombre-producto=""[^>]*>\s*<span aria-hidden="true" class="invisible col-start-1 row-start-1">[^<]*<br\/>/, "la reserva de dos renglones");
+    assert.match(f, /class="col-start-1 row-start-1 break-words">/, "el nombre se parte, no se corta");
+  }
+  const f = fuente("components/stock_locales/control/ControlStockEscritorio.jsx");
+  assert.doesNotMatch(f.match(/function CeldaProducto[\s\S]*?\n}/)[0], /truncate[^"]*font-semibold|font-semibold[^"]*truncate/, "el nombre sin puntos suspensivos");
 });
 
-test("el panel: el producto, el stock del sistema, la cantidad y Aceptar; nada guarda solo", () => {
+test("un contado con el stock cambiado después, dibujado: la fila y el panel dicen 0, el actual va aparte", () => {
+  const revisados = Array.from({ length: 6 }, (_, k) => ({ productoLocalId: k + 1, nombre: `p${k}`, corregir: false }));
+  const cContados = {
+    ...c,
+    chip: FILTRO_CONTROL.CONTADOS,
+    items: [lata, tresD],
+    contadores: { ...c.contadores, contados: 6, conDiferencia: 4 },
+    revision: { productos: revisados },
+  };
+  const dibujar = (cc) =>
+    renderToStaticMarkup(
+      React.createElement(AppRouterContext.Provider, { value: {} }, React.createElement(ControlStockEscritorio, { c: cc, puedeGestionar: true }))
+    );
+  const h = dibujar(cContados);
+  const filaLata = h.split("<tbody")[1].split("<tr")[1];
+  assert.match(texto(filaLata), /361 LATA X24 .*24 un al contar · actual 38 24 un .* 0 un/);
+  assert.match(filaLata, /data-diferencia-al-contar="" [^>]*>0 un</);
+  const panel = texto(h.split("data-panel-conteo")[1]);
+  assert.match(panel, /Stock actual 38 un/);
+  assert.match(panel, /Stock al contar 24 un Contado 24 un Diferencia 0 un/);
+  assert.doesNotMatch(panel, /faltan 14/, "sin tocar no compara contra el actual");
+  const t = texto(h);
+  assert.match(t, /REVISIÓN DE LO CONTADO Revisé 6 contados: el stock actual es lo contado más lo que entró y salió después\. .*"Con diferencia" \(4\)/);
+  // El 3D 43gr elegido: la misma diferencia en la fila y en el panel.
+  const h3 = dibujar({ ...cContados, items: [tresD, lata] });
+  assert.match(h3.split("<tbody")[1].split("<tr")[1], /data-diferencia-al-contar="" [^>]*>4 un</);
+  assert.match(texto(h3.split("data-panel-conteo")[1]), /Stock al contar 0 un Contado 4 un Diferencia 4 un/);
+  // Corrigiendo la LATA con 39 escrito sin aceptar: contra el stock actual.
+  const valor = Object.keys(casillerosDe(lata, false).modo === "desglose" ? { bultos: 1 } : { valor: 1 })[0];
+  const h39 = dibujar({ ...cContados, borradores: { [lata.id]: { valores: { [valor]: "39" } } } });
+  assert.match(texto(h39.split("data-panel-conteo")[1]), /Stock actual 38 un Ingresado 39 un Contra stock actual 38 sobra 1 un/);
+  assert.match(h39.split("<tbody")[1].split("<tr")[1], /data-diferencia-al-contar="" [^>]*>0 un</, "la tabla no cambia mientras se escribe");
+});
+
+test("el panel: el producto, el stock actual, la cantidad y Aceptar; nada guarda solo", () => {
   const t = texto(html());
   assert.match(t, new RegExp(`${aceite.nombre} .*Sin contar`));
-  assert.ok(t.includes("Stock del sistema"));
+  assert.ok(t.includes("Stock actual"));
+  assert.ok(!t.includes("Stock del sistema"), "el panel dice a qué stock se refiere");
   assert.ok(t.includes("✓ Aceptar"));
   assert.ok(t.includes(`Siguiente: ${coca.nombre} ›`));
   const f = fuente("components/stock_locales/control/ControlStockEscritorio.jsx");

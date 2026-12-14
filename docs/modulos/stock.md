@@ -1,6 +1,6 @@
 # Modulo: Stock Locales
 
-**Última actualización:** 2026-12-14 20:24
+**Última actualización:** 2026-12-14 22:05
 
 ## Ubicacion
 - UI: `app/modulos/stock_locales/page.jsx`
@@ -594,6 +594,7 @@ MS-16. Sale de los controles #6, #7 y #8 del ERP de pruebas, reproducidos en
   miraba solo las primeras 25.
 
 ## Cambios recientes
+- 2026-12-14: fix: control de stock escritorio — una sola diferencia por pregunta, y la tabla entra entera
 - 2026-12-14: feat: control de stock — vista de escritorio desde 1024 px
 - 2026-12-14: feat: control de stock — `control/productos` contesta también el costo por unidad
 - 2026-12-09: feat(mcp): límites de stock en lote y control de stock completo
