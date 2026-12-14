@@ -40,12 +40,17 @@ const NOMBRE = "erpazul_venta_duplicada_prueba";
 const urlPrueba = (() => {
   const u = new URL(process.env.DATABASE_URL);
   u.pathname = `/${NOMBRE}`;
+  // Diez pedidos a la vez más el que retiene el candado no entran en el pool
+  // por defecto de Prisma (núcleos × 2 + 1): vencían esperando una conexión
+  // libre (P2028) sin llegar a la ruta, y la prueba medía el pool, no la ruta.
+  u.searchParams.set("connection_limit", "40");
+  u.searchParams.set("pool_timeout", "30");
   return u.toString();
 })();
 
 if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-venta-duplicada-0123456789abcdef";
 const SECRETO = process.env.AUTH_SECRET;
-const PERMISOS = ["pos.usar", "transferencias.crear", "transferencias.ver"];
+const PERMISOS = ["pos.usar", "transferencias.crear", "transferencias.ver", "pos_transferencias.ver", "pos_transferencias.enviar"];
 
 let firmarTokenOperador;
 let OperadorCookie;
@@ -276,6 +281,208 @@ try {
     const r = await cobrar({ clienteId: miniUnidas.id, items: carrito([1, 2, 3, 1, 2, 2]) });
     ok("se escribe (no es la gemela de la #1)", r.ok && !r.isDuplicate, JSON.stringify(r));
     igual("huella: una venta y una transferencia", [delta(antes, await huella()).ventas, delta(antes, await huella()).transferencias], [1, 1]);
+  }
+
+  // ── 8 a 12. COMO LO HACE EL NAVEGADOR ──────────────────────────────────────
+  //
+  // Hasta acá los ids los ponía la prueba. Desde acá salen del MISMO código que
+  // usa la pantalla (lib/pos-ventas/intentoCobro.js): cada "pestaña" tiene su
+  // memoria y su id de pestaña, y comparte con las otras el almacenamiento de
+  // la caja, como localStorage. Se simula el peor caso de la pantalla: que el
+  // freno síncrono del doble toque no alcance y TODOS los toques salgan.
+  //
+  // Cada escenario corre dos veces: con el cliente vinculado (venta interna,
+  // con transferencia; además la frena el control de gemelas del servidor) y
+  // SIN cliente, donde lo único que evita la segunda venta es el id.
+  const IC = await import("../../lib/pos-ventas/intentoCobro.js");
+  const SIMULTANEOS = 10;
+  const CAJA = `posVentasCarritoEnCurso_v1:${depo.id}:${cuenta.id}:${op.id}`;
+  const almacen = () => {
+    const m = new Map();
+    return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+  };
+  const pestana = (storage, id) => ({ storage, id, ref: null });
+  // Lo que hace `ejecutarCobro` con el toque: todo lo síncrono antes del pedido.
+  const tocarCobrar = (p, { clienteId, items, pierdeRespuesta = false }) => {
+    const total = totalDe(items);
+    const cuerpo = { localId: depo.id, turnoId, clienteId, formaPago: "EFECTIVO", items, pagos: [{ medio: "EFECTIVO", monto: total }] };
+    const huellaCarrito = IC.huellaDeCarrito(cuerpo, op.id);
+    const base = IC.intentoDeEstaPestana({ storage: p.storage, claveCaja: CAJA, pestana: p.id, memoria: p.ref, huellaCarrito });
+    const intento = IC.intentoParaCobro(base, { huella: IC.huellaDeCobro(cuerpo, op.id), huellaCarrito });
+    p.ref = intento;
+    IC.guardarIntento(p.storage, CAJA, intento);
+    return cobrar({ clientTxnId: intento.clientTxnId, clienteId, items }).then((r) => {
+      // La respuesta se cortó en el camino: la pantalla no se enteró de nada.
+      if (pierdeRespuesta) return r;
+      if (r.ok) IC.anotarConfirmado(p.storage, CAJA, intento, p.id);
+      if (r.ok) p.ref = null;
+      return r;
+    });
+  };
+  // Los toques salen mientras el candado del local está tomado: llegan todos
+  // al servidor antes de que el primero termine (red lenta).
+  const aLaVez = async (toques) => {
+    const candado = await retenerCandadoDelLocal(c, depo.id);
+    let pedidos = [];
+    let esperando = 0;
+    try {
+      pedidos = toques.map((t) => t());
+      esperando = await esperarEnCandadoDelLocal(c, depo.id, toques.length);
+    } finally {
+      await candado.soltar();
+    }
+    return { r: await Promise.all(pedidos), esperando };
+  };
+  const contar = async (antes) => {
+    const d = delta(antes, await huella());
+    return { ventas: d.ventas, transferencias: d.transferencias };
+  };
+  let carritoUnico = 0;
+  // Un carrito distinto por escenario: con cliente, dos escenarios no son gemelos.
+  const otroCarrito = () => {
+    carritoUnico += 1;
+    return carrito([carritoUnico + 3, 1, 0, 0, carritoUnico % 2, 2]);
+  };
+  const variantes = [
+    { nombre: "con cliente vinculado", clienteId: () => miniUnidas.id, transferencia: 1 },
+    { nombre: "sin cliente", clienteId: () => null, transferencia: 0 },
+  ];
+
+  for (const v of variantes) {
+    seccion(`8. doble clic: ${SIMULTANEOS} toques en la misma pestaña, ${v.nombre}`);
+    {
+      const items = otroCarrito();
+      const antes = await huella();
+      const a = pestana(almacen(), "A");
+      const { r, esperando } = await aLaVez(Array.from({ length: SIMULTANEOS }, () => () => tocarCobrar(a, { clienteId: v.clienteId(), items })));
+      ok(`los ${SIMULTANEOS} llegaron juntos al servidor`, esperando >= SIMULTANEOS, `esperando=${esperando}`);
+      igual("todos responden ok con el mismo número", [r.every((x) => x.ok), new Set(r.map((x) => x.numero)).size], [true, 1]);
+      igual("una venta", await contar(antes), { ventas: 1, transferencias: v.transferencia });
+    }
+
+    seccion(`9. dos pestañas a la vez, ${SIMULTANEOS / 2} toques cada una, ${v.nombre}`);
+    {
+      const items = otroCarrito();
+      const antes = await huella();
+      const caja = almacen();
+      const a = pestana(caja, "A");
+      const b = pestana(caja, "B");
+      // A toca primero; B toca mientras el pedido de A sigue en camino.
+      const toques = Array.from({ length: SIMULTANEOS }, (_, i) => () => tocarCobrar(i % 2 ? b : a, { clienteId: v.clienteId(), items }));
+      const { r, esperando } = await aLaVez(toques);
+      ok(`los ${SIMULTANEOS} llegaron juntos al servidor`, esperando >= SIMULTANEOS, `esperando=${esperando}`);
+      igual("todos responden ok con el mismo número", [r.every((x) => x.ok), new Set(r.map((x) => x.numero)).size], [true, 1]);
+      igual("una venta", await contar(antes), { ventas: 1, transferencias: v.transferencia });
+    }
+
+    seccion(`10. red lenta: el primer toque no responde y se reintenta ${SIMULTANEOS - 1} veces, ${v.nombre}`);
+    {
+      const items = otroCarrito();
+      const antes = await huella();
+      const a = pestana(almacen(), "A");
+      // Todos salen con el primero todavía sin respuesta, y a ninguno le llega
+      // la suya. Después, ya con la red de vuelta, el cajero toca una vez más.
+      const { r, esperando } = await aLaVez(Array.from({ length: SIMULTANEOS }, () => () =>
+        tocarCobrar(a, { clienteId: v.clienteId(), items, pierdeRespuesta: true })));
+      ok(`los ${SIMULTANEOS} llegaron juntos al servidor`, esperando >= SIMULTANEOS, `esperando=${esperando}`);
+      const tarde = await tocarCobrar(a, { clienteId: v.clienteId(), items });
+      igual("el reintento con la red de vuelta recibe la misma venta, como ya registrada",
+        [tarde.ok, tarde.isDuplicate, tarde.numero], [true, true, r.find((x) => !x.isDuplicate)?.numero]);
+      igual("una venta", await contar(antes), { ventas: 1, transferencias: v.transferencia });
+    }
+
+    seccion(`11. recarga a mitad del cobro: ${SIMULTANEOS - 1} toques desde la pantalla recargada, ${v.nombre}`);
+    {
+      const items = otroCarrito();
+      const antes = await huella();
+      const caja = almacen();
+      const a = pestana(caja, "A");
+      // La recarga pierde la memoria; conserva el almacenamiento de la caja y
+      // el id de la pestaña (sessionStorage).
+      const recargada = pestana(caja, "A");
+      const toques = [() => tocarCobrar(a, { clienteId: v.clienteId(), items })];
+      for (let i = 1; i < SIMULTANEOS; i++) toques.push(() => tocarCobrar(recargada, { clienteId: v.clienteId(), items }));
+      const { r, esperando } = await aLaVez(toques);
+      ok(`los ${SIMULTANEOS} llegaron juntos al servidor`, esperando >= SIMULTANEOS, `esperando=${esperando}`);
+      igual("todos responden ok con el mismo número", [r.every((x) => x.ok), new Set(r.map((x) => x.numero)).size], [true, 1]);
+      igual("una venta", await contar(antes), { ventas: 1, transferencias: v.transferencia });
+    }
+
+    seccion(`12. pestaña vieja: A ya cobró, la B toca ${SIMULTANEOS} veces el mismo carrito, ${v.nombre}`);
+    {
+      const items = otroCarrito();
+      const antes = await huella();
+      const caja = almacen();
+      const a = pestana(caja, "A");
+      const b = pestana(caja, "B");
+      const primera = await tocarCobrar(a, { clienteId: v.clienteId(), items });
+      ok("A cobra", primera.ok && !primera.isDuplicate, JSON.stringify(primera));
+      const { r } = await aLaVez(Array.from({ length: SIMULTANEOS }, () => () => tocarCobrar(b, { clienteId: v.clienteId(), items })));
+      igual("B recibe la venta de A, como ya registrada", [r.every((x) => x.ok && x.isDuplicate), new Set(r.map((x) => x.numero)).size, r[0].numero], [true, 1, primera.numero]);
+      igual("una venta", await contar(antes), { ventas: 1, transferencias: v.transferencia });
+      // Y A, con el cliente siguiente que lleva lo mismo, vende otra vez.
+      if (v.clienteId() === null) {
+        const siguiente = await tocarCobrar(a, { clienteId: null, items });
+        ok("A: la venta siguiente con el mismo carrito es otra venta", siguiente.ok && !siguiente.isDuplicate, JSON.stringify(siguiente));
+      }
+    }
+  }
+
+  // ── 13 a 15. TRANSFERENCIAS ARMADAS A MANO ─────────────────────────────────
+  //
+  // El envío no tiene id de cobro: la llave es el pedido (`posId`), y la ruta
+  // lo pasa de Borrador a Enviando con un update condicionado, bajo candado de
+  // fila. Doble clic, dos pestañas, reintento y recarga son el mismo pedido
+  // mandado otra vez.
+  const rutaNueva = await import("../../app/api/pos-transferencias/nueva/route.js");
+  const rutaAgregar = await import("../../app/api/pos-transferencias/agregarItem/route.js");
+  const rutaEnviar = await import("../../app/api/pos-transferencias/enviar/route.js");
+  const pedirGet = (url) => {
+    const req = new Request(url, { method: "GET", headers: { cookie: cookies(quien) } });
+    Object.defineProperty(req, "nextUrl", { value: new URL(url), configurable: true });
+    return req;
+  };
+  const abrirPantalla = async () => leer(await rutaNueva.GET(pedirGet(`${BASE}/pos-transferencias/nueva?destinoId=${mini.id}`)));
+  const borradores = () => c.posTransferencia.count({ where: { origenId: depo.id, destinoId: mini.id, estado: { in: ["Borrador", "Preparando"] } } });
+
+  seccion(`13. ${SIMULTANEOS} pestañas abren "Transferencia nueva" a la vez`);
+  let posId = null;
+  {
+    const antes = await borradores();
+    const r = await Promise.all(Array.from({ length: SIMULTANEOS }, () => abrirPantalla()));
+    ok("todas abren", r.every((x) => x.ok), JSON.stringify(r.find((x) => !x.ok)));
+    const ids = new Set(r.map((x) => x.item?.id));
+    igual("todas trabajan sobre el MISMO borrador", ids.size, 1);
+    igual("y hay un solo borrador", (await borradores()) - antes, 1);
+    posId = [...ids][0];
+  }
+
+  seccion(`14. doble clic y dos pestañas: ${SIMULTANEOS} "Enviar" del mismo pedido a la vez`);
+  {
+    const agregado = await leer(await rutaAgregar.POST(pedido(`${BASE}/pos-transferencias/agregarItem`, quien, {
+      posId, productoLocalId: productos[0].productoLocalId, cantidad: 4, tipo: "manual",
+    })));
+    ok("se arma el pedido", agregado.ok, JSON.stringify(agregado));
+    const antes = await huella();
+    const r = await Promise.all(Array.from({ length: SIMULTANEOS }, () =>
+      rutaEnviar.POST(pedido(`${BASE}/pos-transferencias/enviar`, quien, { posId })).then(leer)));
+    const salieron = r.filter((x) => x.ok);
+    const yaEnviado = r.filter((x) => x.status === 409);
+    igual(`sale uno, los otros ${SIMULTANEOS - 1} leen que ya se envió`, [salieron.length, yaEnviado.length], [1, SIMULTANEOS - 1]);
+    const d = delta(antes, await huella());
+    igual("una transferencia, el stock movido una vez", [d.transferencias, d.stock[0]], [1, -4]);
+  }
+
+  seccion("15. reintento con la respuesta perdida, y recarga después de enviar");
+  {
+    const antes = await huella();
+    const reintento = await leer(await rutaEnviar.POST(pedido(`${BASE}/pos-transferencias/enviar`, quien, { posId })));
+    igual("el reintento: 409, no sale otra", [reintento.status, reintento.ok], [409, false]);
+    const recarga = await abrirPantalla();
+    ok("la recarga abre un borrador NUEVO y vacío, no el enviado", recarga.ok && recarga.item?.id !== posId, JSON.stringify(recarga.item));
+    const enviarVacio = await leer(await rutaEnviar.POST(pedido(`${BASE}/pos-transferencias/enviar`, quien, { posId: recarga.item?.id })));
+    ok("y ese borrador vacío no se puede enviar", !enviarVacio.ok, JSON.stringify(enviarVacio));
+    igual("ninguna transferencia más", delta(antes, await huella()).transferencias, 0);
   }
 } catch (e) {
   codigo = 1;
