@@ -242,7 +242,7 @@ async function main() {
   assertOk("Turno del DUEÑO: vendedorId === DuenoA", !!turnoRow && turnoRow.vendedorId === S.duenoA.id);
 
   // DUEÑO crea venta sin operario → 200, con operadorId null y vendedorId = DUEÑO.
-  const rVenta = await check("DUEÑO crea venta sin operario → 200", req("POST", `/api/pos-ventas/crear`, { cookie: DUE, body: { turnoId: turnoDuenoId, formaPago: "efectivo", items: [{ productoBaseId: S.baseId, cantidad: 1, precio: 200, nombre: "ProdA" }] } }), 200);
+  const rVenta = await check("DUEÑO crea venta sin operario → 200", req("POST", `/api/pos-ventas/crear`, { cookie: DUE, body: { clientTxnId: `roles-nuevos-${Date.now()}`, turnoId: turnoDuenoId, formaPago: "efectivo", items: [{ productoBaseId: S.baseId, cantidad: 1, precio: 200, nombre: "ProdA" }] } }), 200);
   const ventaId = rVenta.json?.ventaId ?? null;
   const ventaRow = ventaId ? await prisma.venta.findUnique({ where: { id: ventaId } }) : null;
   assertOk("Venta del DUEÑO: operadorId === null", !!ventaRow && ventaRow.operadorId === null);

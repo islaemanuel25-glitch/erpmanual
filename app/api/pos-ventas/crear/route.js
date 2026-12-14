@@ -28,6 +28,7 @@ import {
   anotarRechazoDeVenta,
 } from "@/lib/pos-ventas/cobroOfflineServidor";
 import { CODIGO_RECHAZO_VENTA, codigoDeTurnoRechazado } from "@/lib/pos-ventas/rechazoVenta";
+import { frenarVentaDuplicadaReciente } from "@/lib/pos-ventas/ventaDuplicadaReciente";
 import { consolidarTenders, aplicarComisionesResueltas, derivarCamposVenta, normalizarMedio, MEDIOS_CON_COMISION } from "@/lib/pos-ventas/pagos";
 import { mediosDelLocal } from "@/lib/pos-ventas/mediosCobroServidor";
 import { comisionesDeMedios } from "@/lib/pos-ventas/mediosCobro";
@@ -250,6 +251,16 @@ async function procesarCrear(req, intento) {
     // Desde acá un rechazo se anota en el cobro offline de este id, si lo hay.
     intento.txnId = typeof txnId === "string" ? txnId : null;
     intento.localId = localId;
+
+    // EL ID DEL COBRO ES OBLIGATORIO. Sin él la idempotencia de abajo no corre y
+    // un reintento —respuesta perdida, doble envío— crea otra venta. La pantalla
+    // y la cola offline lo mandan siempre; un pedido sin él no se escribe.
+    if (typeof txnId !== "string" || txnId.trim().length < 8 || txnId.length > 100) {
+      return NextResponse.json(
+        { ok: false, error: "Falta el identificador del cobro. Recargá la pantalla y volvé a cobrar.", code: CODIGO_RECHAZO_VENTA.ID_REQUERIDO },
+        { status: 400 }
+      );
+    }
 
     // QUIÉN COBRA: la identidad de caja de esta venta.
     //
@@ -1582,29 +1593,31 @@ async function procesarCrear(req, intento) {
       }
 
       // Si es fiado, crear MovimientoCuenta DEBITO por el total (v1: fiado global).
+      //
+      // SIN try/catch, a propósito (2026-12-14). Decía "loguear pero no romper la
+      // venta", y adentro de una transacción de PostgreSQL eso no existe: una
+      // consulta que falla deja la transacción abortada y todo lo que sigue
+      // falla igual, con un error que ya no nombra la causa. Si el débito de la
+      // cuenta corriente no se puede escribir, la venta tampoco: o entran las
+      // dos, o ninguna.
       if (esFiadoVenta && clienteId) {
-        try {
-          const existente = await tx.movimientoCuenta.findFirst({
-            where: { ventaId: nuevaVenta.id },
+        const existente = await tx.movimientoCuenta.findFirst({
+          where: { ventaId: nuevaVenta.id },
+        });
+        if (!existente) {
+          await tx.movimientoCuenta.create({
+            data: {
+              grupoId,
+              localId,
+              clienteId,
+              tipo: "VENTA",
+              direccion: "DEBITO",
+              monto: total,
+              ventaId: nuevaVenta.id,
+              nota: `Venta #${numero}`,
+              userId: session?.id || null,
+            },
           });
-          if (!existente) {
-            await tx.movimientoCuenta.create({
-              data: {
-                grupoId,
-                localId,
-                clienteId,
-                tipo: "VENTA",
-                direccion: "DEBITO",
-                monto: total,
-                ventaId: nuevaVenta.id,
-                nota: `Venta #${numero}`,
-                userId: session?.id || null,
-              },
-            });
-          }
-        } catch (ccErr) {
-          // Si falla por unique constraint u otro error, loguear pero no romper la venta
-          console.error("Error creando movimiento CC (venta continúa):", ccErr.message);
         }
       }
 
@@ -1650,6 +1663,13 @@ async function procesarCrear(req, intento) {
       // ellas. Son exactamente las filas que se acaban de escribir en
       // VentaDetalle: mismo precio, misma cantidad, mismo subtotal. Es la única
       // forma de que el papel no pueda decir otra cosa que la base.
+      //
+      // ÚLTIMO, con todo escrito y el candado del local tomado: si la misma caja
+      // ya le cobró esta misma venta a este cliente hace instantes, se revierte
+      // entera —venta, stock, transferencia, cuenta corriente, puntos—. Ver
+      // lib/pos-ventas/ventaDuplicadaReciente.js (tickets #1880 y #1881).
+      await frenarVentaDuplicadaReciente(tx, nuevaVenta);
+
       return { venta: nuevaVenta, allowNegativeStockUsed, transferenciaVenta, lineasComerciales };
     }, LIMITES_TRANSACCION_DEL_LOCAL);
 
@@ -1870,6 +1890,20 @@ async function procesarCrear(req, intento) {
       );
     }
     
+    // La misma venta, al mismo cliente, en la misma caja, hace instantes: no se
+    // escribió nada (la transacción se revirtió) y se nombra la que ya estaba.
+    if (err.esVentaDuplicadaReciente) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: err.message,
+          code: CODIGO_RECHAZO_VENTA.VENTA_DUPLICADA_RECIENTE,
+          ventaExistente: { id: err.ventaId, numero: err.numero },
+        },
+        { status: 409 }
+      );
+    }
+
     if (err.message && err.message.includes("Saldo de puntos")) {
       return NextResponse.json(
         { ok: false, error: err.message },
