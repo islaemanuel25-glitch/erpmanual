@@ -537,7 +537,9 @@ test("diferencias sin costos.ver: las cantidades, sin un solo peso", () => {
   assert.doesNotMatch(t, /Faltante|Sobrante|FALTANTE|SOBRANTE|\$/);
   assert.match(t, /3 productos con diferencia La plata la ve quien puede ver costos\./);
   assert.match(t, /Coca 2L Sistema 4 · Contado 2 Faltan 2 un/);
-  assert.match(fuente("app/api/stock_locales/control/diferencias/route.js"), /checkPerm\(a\.session, PERMISO_PLATA_DE_LAS_DIFERENCIAS\)\.ok/);
+  // La ruta lee el permiso de la plata del control, que es `costos.ver`.
+  assert.match(fuente("app/api/stock_locales/control/diferencias/route.js"), /checkPerm\(a\.session, PERMISO_PLATA_DEL_CONTROL\)\.ok/);
+  assert.match(fuente("lib/stock/control/controlStock.js"), /export const PERMISO_PLATA_DEL_CONTROL = "costos\.ver";/);
 });
 
 test("'Ver diferencias' en el abierto lleva al informe del abierto, con el chip 'Abierto'", () => {

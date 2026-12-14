@@ -1,8 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-14 17:13
+**Fecha:** 2026-12-14 20:24
 
 ## Módulos modificados recientemente
+
+### stock
+- feat: control de stock — vista de escritorio desde 1024 px, feat: control de stock — `control/productos` contesta también el costo por unidad
+- Archivos: 2 nuevos, 5 modificados (7 total)
 
 ### pos-transferencias
 - fix: dos pestañas abriendo "Transferencia nueva" a la vez no crean dos borradores, fix: el botón de enviar transferencia no sale dos veces ni queda trabado
@@ -14,6 +18,8 @@
 
 
 ## Archivos nuevos desde última sincronización
+- components/stock_locales/control/ControlStockEscritorio.jsx
+- components/stock_locales/control/controlStockEscritorio.test.mjs
 - lib/pos-ventas/ventaDuplicadaReciente.js
 - lib/pos-ventas/ventaDuplicadaReciente.test.mjs
 

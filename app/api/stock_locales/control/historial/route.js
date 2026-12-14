@@ -12,7 +12,7 @@
 
 import { NextResponse } from "next/server";
 import { checkPerm } from "@/lib/authorize";
-import { PERMISO_CONTAR_CONTROL, PERMISO_GESTIONAR_CONTROL } from "@/lib/stock/control/controlStock";
+import { PERMISO_CONTAR_CONTROL, PERMISO_GESTIONAR_CONTROL, PERMISO_PLATA_DEL_CONTROL } from "@/lib/stock/control/controlStock";
 import { autorizarControl, leerHistorialControles, respuestaDeError, respuestaDeRechazo } from "@/lib/stock/control/controlStockServer";
 import { finDiaArgentina, inicioDiaArgentina } from "@/lib/fechas/rangoArgentina";
 
@@ -35,7 +35,7 @@ export async function GET(req) {
       hasta,
       pagina: Number(sp.get("pagina") || 1),
       tamanioPagina: Number(sp.get("tamanioPagina") || 0) || undefined,
-      conPlata: checkPerm(a.session, "costos.ver").ok,
+      conPlata: checkPerm(a.session, PERMISO_PLATA_DEL_CONTROL).ok,
     });
     return NextResponse.json({ ok: true, ...r });
   } catch (e) {

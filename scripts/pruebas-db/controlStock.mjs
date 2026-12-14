@@ -1235,6 +1235,35 @@ try {
       borrado.status === 200 && deCategoria(borrado, fiambres.id)?.maximo === null && (await c.maximoStockCategoria.count({ where: { localId: depo.id } })) === 1,
       json(deCategoria(borrado, fiambres.id))
     );
+
+    seccion("15. El panel de escritorio: el costo por unidad y la plata de la diferencia");
+    const { importeDeLaDiferencia, faltanteDelInforme } = await import("../../lib/stock/control/controlStockEscritorio.js");
+    const sinContar = await escanear(S.dueno, `productoLocalId=${masita.pl}`);
+    guardar("productoConCosto", sinContar);
+    ok(
+      "con costos.ver, `productos` trae el costo de una unidad al lado del ítem: $600",
+      sinContar.status === 200 && sinContar.item?.id === masita.pl && sinContar.costoUnitario === 600,
+      json({ status: sinContar.status, costo: sinContar.costoUnitario })
+    );
+    const sinPlataProducto = await escanear(S.ana, `productoLocalId=${masita.pl}`);
+    ok(
+      "sin costos.ver, el costo va en null y el ítem es el mismo",
+      sinPlataProducto.status === 200 && sinPlataProducto.costoUnitario === null && json(sinPlataProducto.item) === json(sinContar.item),
+      json({ status: sinPlataProducto.status, costo: sinPlataProducto.costoUnitario })
+    );
+    await pedir(R.conteos, "PUT", `${B}/conteos`, S.dueno, { productoLocalId: masita.pl, total: 498 });
+    const informe = await diferencias(S.dueno);
+    const fila = informe.filas?.find((f) => f.productoLocalId === masita.pl);
+    ok(
+      "la cuenta del panel da lo mismo que el informe: −2 a $600 son −$1.200",
+      fila?.costoUnitario === sinContar.costoUnitario && importeDeLaDiferencia(fila?.diferencia, sinContar.costoUnitario) === fila?.importe && fila?.importe === -1200,
+      json(fila)
+    );
+    ok(
+      "el faltante hasta ahora es el del informe, y sin costos.ver no hay",
+      faltanteDelInforme(informe) === informe.totales?.faltante && informe.totales?.faltante >= 1200 && faltanteDelInforme(await diferencias(S.ana)) === null,
+      json(informe.totales)
+    );
   }
 
   if (process.env.ESCRIBIR_FIXTURE_CONTROL) {

@@ -712,6 +712,9 @@ test("LOS FORMULARIOS NO SE CIERRAN AL TOCAR EL VELO, Y LOS DEMÁS SÍ", () => {
     // una transferencia, con un solo botón —"Ver diferencias"—. Un menú: nada
     // que perder al cerrar.
     "components/stock_locales/control/PantallaControlStock.jsx": false,
+    // La COPIA de ese "⋯" para la computadora (`ControlStockEscritorio`):
+    // "Ver diferencias" y "Stock alto · máximos". Un menú: nada que perder.
+    "components/stock_locales/control/ControlStockEscritorio.jsx": false,
     // El ESCÁNER contesta que NO, y por el mismo criterio: cerrarlo no pierde
     // nada. No hay nada escrito adentro —es un visor de cámara— y volver a
     // abrirlo cuesta un toque. Lo que sí tiene que pasar al cerrar es que la

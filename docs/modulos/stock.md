@@ -1,6 +1,6 @@
 # Modulo: Stock Locales
 
-**Última actualización:** 2026-12-09 18:05
+**Última actualización:** 2026-12-14 20:24
 
 ## Ubicacion
 - UI: `app/modulos/stock_locales/page.jsx`
@@ -594,6 +594,8 @@ MS-16. Sale de los controles #6, #7 y #8 del ERP de pruebas, reproducidos en
   miraba solo las primeras 25.
 
 ## Cambios recientes
+- 2026-12-14: feat: control de stock — vista de escritorio desde 1024 px
+- 2026-12-14: feat: control de stock — `control/productos` contesta también el costo por unidad
 - 2026-12-09: feat(mcp): límites de stock en lote y control de stock completo
 - 2026-12-02: feat: campo de fecha suelto y navegador de período pasan al kit
 - 2026-12-02: feat: el kit suma insignia, botón ancho, cifra grande y encabezado de detalle

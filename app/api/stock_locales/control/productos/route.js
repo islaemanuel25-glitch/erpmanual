@@ -8,9 +8,13 @@
 // Aparece aunque el chip activo la ocultara. La LISTA no sale de acá: es la de
 // Stock Locales (`/api/stock_locales/listar?control=`). Sin producto del local
 // con ese código, `item` va en null y la pantalla filtra por el texto.
+//
+// Y `costoUnitario`: lo que vale una unidad de su stock, para el panel de
+// escritorio. Null sin `costos.ver` o sin costo conocido.
 
 import { NextResponse } from "next/server";
-import { PERMISO_CONTAR_CONTROL, PERMISO_GESTIONAR_CONTROL } from "@/lib/stock/control/controlStock";
+import { checkPerm } from "@/lib/authorize";
+import { PERMISO_CONTAR_CONTROL, PERMISO_GESTIONAR_CONTROL, PERMISO_PLATA_DEL_CONTROL } from "@/lib/stock/control/controlStock";
 import {
   autorizarControl,
   buscarProducto,
@@ -28,7 +32,9 @@ export async function GET(req) {
     if (!codigo && !productoLocalId) {
       return NextResponse.json({ ok: false, error: "Falta el código o el producto." }, { status: 400 });
     }
-    const r = await buscarProducto({ localId: a.localId, codigo, productoLocalId });
+    // `costoUnitario` va al lado de `item`, solo para quien ve costos.
+    const conPlata = checkPerm(a.session, PERMISO_PLATA_DEL_CONTROL).ok;
+    const r = await buscarProducto({ localId: a.localId, codigo, productoLocalId, conPlata });
     return NextResponse.json({ ok: true, ...r });
   } catch (e) {
     return respuestaDeError(e, "leer el producto");

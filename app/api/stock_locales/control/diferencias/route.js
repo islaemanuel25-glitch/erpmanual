@@ -11,7 +11,7 @@
 
 import { NextResponse } from "next/server";
 import { checkPerm } from "@/lib/authorize";
-import { PERMISO_CONTAR_CONTROL, PERMISO_GESTIONAR_CONTROL } from "@/lib/stock/control/controlStock";
+import { PERMISO_CONTAR_CONTROL, PERMISO_GESTIONAR_CONTROL, PERMISO_PLATA_DEL_CONTROL } from "@/lib/stock/control/controlStock";
 import {
   autorizarControl,
   leerDiferencias,
@@ -19,14 +19,12 @@ import {
   respuestaDeRechazo,
 } from "@/lib/stock/control/controlStockServer";
 
-const PERMISO_PLATA_DE_LAS_DIFERENCIAS = "costos.ver";
-
 export async function GET(req) {
   try {
     const a = await autorizarControl(req, [PERMISO_CONTAR_CONTROL, PERMISO_GESTIONAR_CONTROL], { lectura: true, persona: "opcional" });
     if (!a.ok) return respuestaDeRechazo(a);
     const controlId = Number(req.nextUrl.searchParams.get("controlId") || 0) || null;
-    const conPlata = checkPerm(a.session, PERMISO_PLATA_DE_LAS_DIFERENCIAS).ok;
+    const conPlata = checkPerm(a.session, PERMISO_PLATA_DEL_CONTROL).ok;
     const r = await leerDiferencias({ localId: a.localId, controlId, conPlata });
     return NextResponse.json({ ok: true, ...r });
   } catch (e) {
