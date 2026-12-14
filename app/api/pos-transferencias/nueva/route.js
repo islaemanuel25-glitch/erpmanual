@@ -6,6 +6,9 @@ import { checkPerm } from "@/lib/authorize";
 import { getGrupoIdDeLocal } from "@/lib/grupos";
 import { sinCancelados } from "@/lib/pedidos/estados";
 
+/** Primera llave del candado de "buscar o crear el borrador" (ver abajo). */
+const LLAVE_BORRADOR_TRANSFERENCIA = 7300001;
+
 export async function GET(req) {
   try {
     const session = getUsuarioSession(req);
@@ -188,23 +191,28 @@ export async function GET(req) {
     }
 
     // =====================================================
-    // OBTENER POS BORRADOR
+    // OBTENER POS BORRADOR, O CREAR UNO
     // =====================================================
-    let pos = await prisma.posTransferencia.findFirst({
-      where: sinCancelados({
-        origenId,
-        destinoId,
-        usuarioId: session.id,
-        estado: { in: ["Borrador", "Preparando"] },
-      }),
-      orderBy: { createdAt: "desc" },
-    });
-
-    // =====================================================
-    // SI NO EXISTE → CREAR UNO
-    // =====================================================
-    if (!pos) {
-      pos = await prisma.posTransferencia.create({
+    //
+    // Bajo candado (2026-12-14, INC-0015): buscar y crear por separado dejaba
+    // que dos pestañas abiertas a la vez —o una recarga encima de la carga
+    // anterior— no encontraran nada las dos y crearan DOS borradores para el
+    // mismo origen, destino y usuario. Medido con 10 a la vez: dos borradores.
+    // El candado es de dos llaves, con la primera fija: no se cruza con los de
+    // una sola llave (el de ventas del local, el de una venta).
+    const pos = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LLAVE_BORRADOR_TRANSFERENCIA}::int, hashtext(${`${origenId}:${destinoId}:${session.id}`}))`;
+      const existente = await tx.posTransferencia.findFirst({
+        where: sinCancelados({
+          origenId,
+          destinoId,
+          usuarioId: session.id,
+          estado: { in: ["Borrador", "Preparando"] },
+        }),
+        orderBy: { createdAt: "desc" },
+      });
+      if (existente) return existente;
+      return tx.posTransferencia.create({
         data: {
           origenId,
           destinoId,
@@ -212,7 +220,7 @@ export async function GET(req) {
           estado: "Borrador",
         },
       });
-    }
+    });
 
     // =====================================================
     // RESPUESTA
