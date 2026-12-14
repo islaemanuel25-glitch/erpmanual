@@ -1,15 +1,15 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-14 16:03
+**Fecha:** 2026-12-14 17:13
 
 ## Módulos modificados recientemente
 
 ### pos-transferencias
-- fix: el botón de enviar transferencia no sale dos veces ni queda trabado
-- Archivos: 1 modificados (1 total)
+- fix: dos pestañas abriendo "Transferencia nueva" a la vez no crean dos borradores, fix: el botón de enviar transferencia no sale dos veces ni queda trabado
+- Archivos: 2 modificados (2 total)
 
 ### pos-ventas
-- fix: el id del cobro sobrevive a una recarga y a otra pestaña de la caja, fix: el servidor no escribe dos veces la misma venta (tickets #1880/#1881)
+- fix: la pestaña vieja de una caja no vuelve a cobrar el carrito ya cobrado, fix: el id del cobro sobrevive a una recarga y a otra pestaña de la caja, fix: el servidor no escribe dos veces la misma venta (tickets #1880/#1881)
 - Archivos: 2 nuevos, 5 modificados (7 total)
 
 

@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-14 16:03
+**Última actualización:** 2026-12-14 17:13
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-14: fix: la pestaña vieja de una caja no vuelve a cobrar el carrito ya cobrado
 - 2026-12-14: fix: el id del cobro sobrevive a una recarga y a otra pestaña de la caja
 - 2026-12-14: fix: el servidor no escribe dos veces la misma venta (tickets #1880/#1881)
 - 2026-12-10: refactor: borrar el probador viejo del MCP contra la base
