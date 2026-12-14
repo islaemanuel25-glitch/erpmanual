@@ -33,9 +33,10 @@ import {
   huellaDeCobro,
   huellaDeCarrito,
   idParaGuardarOffline,
-  leerIntentoGuardado,
   guardarIntento,
-  borrarIntento,
+  intentoDeEstaPestana,
+  anotarConfirmado,
+  idDePestana,
   ERROR_CONEXION_AL_COBRAR,
 } from "@/lib/pos-ventas/intentoCobro";
 
@@ -156,11 +157,25 @@ export default function PosVentasPage() {
   // escribe sin esperar a nadie.
   const cobroEnCursoRef = useRef(false);
 
-  // El intento de cobro de ESTA caja: el de memoria o el guardado al lado de su
-  // borrador, que es el que ve una recarga u otra pestaña de la misma caja.
-  const intentoDeLaCaja = () => {
+  // El intento de cobro de este carrito en ESTA caja: el guardado al lado de su
+  // borrador (recarga, otra pestaña con el cobro en curso), el de un cobro que
+  // otra pestaña ya confirmó, o el de memoria (lib/pos-ventas/intentoCobro.js).
+  const intentoDeLaCaja = (huellaCarrito) => {
     if (typeof window === "undefined" || !cajaCarrito?.clave) return intentoCobroRef.current;
-    return leerIntentoGuardado(localStorage, cajaCarrito.clave) ?? intentoCobroRef.current;
+    return intentoDeEstaPestana({
+      storage: localStorage,
+      claveCaja: cajaCarrito.clave,
+      pestana: idDePestana(sessionStorage),
+      memoria: intentoCobroRef.current,
+      huellaCarrito,
+    });
+  };
+  // El cobro terminó (confirmado o en la cola): queda anotado para que otra
+  // pestaña con el mismo carrito no lo vuelva a cobrar con otro id.
+  const cobroConfirmado = (clientTxnId, huellaCarrito) => {
+    intentoCobroRef.current = null;
+    if (typeof window === "undefined" || !cajaCarrito?.clave) return;
+    anotarConfirmado(localStorage, cajaCarrito.clave, { clientTxnId, huellaCarrito }, idDePestana(sessionStorage));
   };
 
   // Estados que NO van al reducer (UI, loading, datos externos)
@@ -1300,18 +1315,16 @@ export default function PosVentasPage() {
     // sin resolver —salió el pedido y no llegó la respuesta—, guardarlo offline
     // es reintentar ese cobro y hereda su id: si el servidor ya lo había creado,
     // la cola recibe esa venta al sincronizar en vez de crear otra.
-    const clientVentaId = idParaGuardarOffline(
-      intentoDeLaCaja(),
-      huellaDeCarrito(
-        {
-          localId: localActual,
-          turnoId: turnoActual?.id || null,
-          clienteId: state.clienteSeleccionado?.id || null,
-          items: itemsCrearPayload(state.carrito),
-        },
-        operadorActivoId
-      )
+    const huellaCarritoOffline = huellaDeCarrito(
+      {
+        localId: localActual,
+        turnoId: turnoActual?.id || null,
+        clienteId: state.clienteSeleccionado?.id || null,
+        items: itemsCrearPayload(state.carrito),
+      },
+      operadorActivoId
     );
+    const clientVentaId = idParaGuardarOffline(intentoDeLaCaja(huellaCarritoOffline), huellaCarritoOffline);
 
     const ventaPendiente = {
       clientVentaId,
@@ -1365,8 +1378,7 @@ export default function PosVentasPage() {
     const nuevaLongitud = encolada.length;
     refrescarCola();
     // El cobro quedó en la cola con su id: deja de ser un cobro online en curso.
-    intentoCobroRef.current = null;
-    if (cajaCarrito?.clave) borrarIntento(localStorage, cajaCarrito.clave);
+    cobroConfirmado(clientVentaId, huellaCarritoOffline);
 
     // Preparar datos del ticket offline
     const ticketOffline = {
@@ -1865,9 +1877,10 @@ export default function PosVentasPage() {
     // pedido: si la pantalla se recarga mientras tanto, o la misma caja está
     // abierta en otra pestaña, el próximo "Cobrar" de este carrito manda el
     // mismo id (tickets #1880 y #1881, 2026-12-14).
-    const intento = intentoParaCobro(intentoDeLaCaja(), {
+    const huellaCarrito = huellaDeCarrito(cuerpoCobro, operadorActivoId);
+    const intento = intentoParaCobro(intentoDeLaCaja(huellaCarrito), {
       huella: huellaDeCobro(cuerpoCobro, operadorActivoId),
-      huellaCarrito: huellaDeCarrito(cuerpoCobro, operadorActivoId),
+      huellaCarrito,
     });
     intentoCobroRef.current = intento;
     guardarIntento(localStorage, cajaCarrito.clave, intento);
@@ -2015,9 +2028,9 @@ export default function PosVentasPage() {
         dispatch({ type: ActionTypes.SET_SALDO_PUNTOS, payload: 0 });
 
         // El servidor confirmó la venta (creada o ya existente): este cobro
-        // terminó y su id no se usa más. El próximo carrito nace con otro.
-        intentoCobroRef.current = null;
-        borrarIntento(localStorage, cajaCarrito.clave);
+        // terminó y su id no se usa más en esta pestaña. El próximo carrito
+        // nace con otro; otra pestaña con este mismo carrito recibe esta venta.
+        cobroConfirmado(clientTxnId, huellaCarrito);
       } else if (data.code === "TOTAL_DESACTUALIZADO") {
         // ── LA PANTALLA ESTABA VIEJA ────────────────────────────────────────
         //
