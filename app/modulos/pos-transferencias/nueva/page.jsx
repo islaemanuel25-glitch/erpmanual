@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 
 import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelectAdv";
@@ -100,6 +100,11 @@ function NuevaTransferenciaPage() {
 
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
+  // Freno inmediato del doble toque: `enviando` es estado y recién deshabilita
+  // el botón cuando React repinta, así que dos toques seguidos salían los dos.
+  // El servidor igual rechaza el segundo envío de la misma transferencia, pero
+  // ese rechazo se pintaba como error encima del envío bueno.
+  const envioEnCursoRef = useRef(false);
   const [modoAgregarManual, setModoAgregarManual] = useState("manual"); // "manual" | "rotura"
 
   const [categoriaFiltro, setCategoriaFiltro] = useState(SENTINEL_ALL);
@@ -692,10 +697,26 @@ function NuevaTransferenciaPage() {
   // 13. Enviar POS / Solicitar pedido
   // ===============================
   const enviarPOS = async () => {
+    if (envioEnCursoRef.current) return;
     if (!posId) return setError("POS no generado");
     if (items.length === 0)
       return setError("Debés preparar al menos un producto");
 
+    envioEnCursoRef.current = true;
+    try {
+      await enviarPOSUnaVez();
+    } catch {
+      // Sin respuesta: el envío puede haber entrado o no. Volver a tocar es
+      // seguro —el servidor no envía dos veces la misma transferencia— y antes
+      // de esto el botón quedaba trabado en "Enviando...".
+      setError("No hubo respuesta del servidor. Revisá el estado de la transferencia antes de reintentar.");
+    } finally {
+      envioEnCursoRef.current = false;
+      setEnviando(false);
+    }
+  };
+
+  const enviarPOSUnaVez = async () => {
     setEnviando(true);
     setError("");
 
