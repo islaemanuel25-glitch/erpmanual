@@ -1,6 +1,6 @@
 # Modulo: POS Transferencias
 
-**Última actualización:** 2026-12-10 10:20
+**Última actualización:** 2026-12-14 16:03
 
 ## Ubicacion
 - UI: `app/modulos/pos-transferencias/page.jsx`, `app/modulos/pos-transferencias/nueva/page.jsx`
@@ -104,6 +104,7 @@ model PosTransferenciaDetalle {
 ```
 
 ## Cambios recientes
+- 2026-12-14: fix: el botón de enviar transferencia no sale dos veces ni queda trabado
 - 2026-12-10: fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
 - 2026-12-05: feat: las operaciones que no dejaban rastro escriben su fila en la Bitácora
 - 2026-12-05: fix: lo que el chat dejó por aceptar se descarta cuando el pedido ya no lo admite

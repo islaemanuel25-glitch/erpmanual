@@ -1,23 +1,21 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-13 22:48
+**Fecha:** 2026-12-14 16:03
 
 ## Módulos modificados recientemente
 
-### transferencias
-- fix: el chat no puede dejar al POS sin conexiones a la base
-- Archivos: 2 modificados (2 total)
+### pos-transferencias
+- fix: el botón de enviar transferencia no sale dos veces ni queda trabado
+- Archivos: 1 modificados (1 total)
 
-### reportes-ventas
-- fix: medio de pago con su modalidad, períodos cortados al rango y "todos" como en Reportes, feat: herramienta MCP analizar_ventas_por_medio_pago, de solo lectura, refactor: sacar el alcance de local del reporte general a una pieza
-- Archivos: 4 nuevos, 1 modificados (5 total)
+### pos-ventas
+- fix: el id del cobro sobrevive a una recarga y a otra pestaña de la caja, fix: el servidor no escribe dos veces la misma venta (tickets #1880/#1881)
+- Archivos: 2 nuevos, 5 modificados (7 total)
 
 
 ## Archivos nuevos desde última sincronización
-- app/api/reportes-ventas/medio-pago/route.js
-- lib/reportes-ventas/alcanceDelReporte.js
-- lib/reportes-ventas/ventasPorMedioPago.js
-- lib/reportes-ventas/ventasPorMedioPago.test.mjs
+- lib/pos-ventas/ventaDuplicadaReciente.js
+- lib/pos-ventas/ventaDuplicadaReciente.test.mjs
 
 ## Acción recomendada
 ✅ Subir archivos nuevos al Proyecto Claude en claude.ai

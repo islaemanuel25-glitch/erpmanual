@@ -1,5 +1,13 @@
 # Changelog
 
+## [2026-12-14] - Actualización: pos-transferencias, pos-ventas
+
+### Modificado
+- **pos-transferencias**: fix: el botón de enviar transferencia no sale dos veces ni queda trabado
+- **pos-ventas**: fix: el id del cobro sobrevive a una recarga y a otra pestaña de la caja
+- **pos-ventas**: fix: el servidor no escribe dos veces la misma venta (tickets #1880/#1881)
+
+
 ## [2026-12-13] - Actualización: transferencias, reportes-ventas
 
 ### Modificado
