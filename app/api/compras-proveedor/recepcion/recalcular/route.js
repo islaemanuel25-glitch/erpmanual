@@ -10,8 +10,10 @@
 //
 //   1. juntar las hojas de un mismo papel, incluidas las que solo cierran
 //      sumadas (`agruparLasHojasDelPapel`);
-//   2. vincular contra el pedido lo que el pedido explica por nombre y por
-//      precio, y guardarlo como alias (`vincularContraElPedido`);
+//   2. volver a correr el macheo sobre los renglones sin producto
+//      (`reprocesarMacheo.js`): contra el pedido lo que el pedido explica por
+//      nombre y por precio (`vincularContraElPedido`), o, en una recepción
+//      nacida de la factura, la siembra;
 //   3. acomodar un papel leído corrido una fila, si el pedido dice cómo
 //      (`acomodarFilasCorridas`, Mauro #298), y volver a vincular.
 //
@@ -28,6 +30,7 @@ import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta
 import { agruparLasHojasDelPapel } from "@/lib/compras-proveedor/comprobante/fusionarHojas";
 import { vincularContraElPedido } from "@/lib/compras-proveedor/comprobante/vincularContraElPedido";
 import { acomodarFilasCorridas } from "@/lib/compras-proveedor/comprobante/conciliacionDelPedido";
+import { completarElMacheo, QUEDA } from "@/lib/compras-proveedor/recepcion/reprocesarMacheo";
 
 export async function POST(req) {
   try {
@@ -58,7 +61,14 @@ export async function POST(req) {
       pedidoId,
       proveedorId: pedido.proveedorId,
     });
-    const { vinculadas } = await vincularContraElPedido(prisma, { grupoId, localId, pedidoId });
+    // El reproceso del macheo, el mismo del MCP (`reprocesarMacheo.js`): en un
+    // pedido hecho a mano es `vincularContraElPedido`; en uno nacido de la
+    // factura, la siembra para los renglones que quedaron sin producto (Arcor
+    // #1085, 2026-12-16). Solo completa: lo resuelto a mano no se toca.
+    const reproceso = await completarElMacheo(prisma, { grupoId, localId, pedidoId });
+    const vinculadas = reproceso.aplicado
+      ? (reproceso.renglones ?? []).filter((r) => r.queda === QUEDA.SE_ASIGNA).map((r) => ({ lineaId: r.lineaId, productoBaseId: r.producto?.productoId ?? null }))
+      : [];
     // Y si un papel se leyó corrido una fila y el pedido dice cómo acomodarlo,
     // se acomoda (`filasCorridas.js`, Mauro #298). Después se vuelve a vincular:
     // con los números en su lugar, el precio de cada fila es el suyo.
