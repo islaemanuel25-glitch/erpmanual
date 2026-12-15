@@ -71,6 +71,8 @@ enum DiaPedido {
 ```
 
 ## Cambios recientes
+- 2026-12-15: feat: reprocesar el macheo de una recepción preparada (pantalla de Recibir mercadería y MCP `previsualizar_reprocesar_macheo_recepcion` / `reprocesar_macheo_recepcion`): completa solo los renglones sin producto, con Bitácora
+- 2026-12-15: fix: la lectura corrida se decide por renglón y con evidencia, no por papel (Arcor #1085: los 65 renglones quedaban sin producto por seis vínculos aprendidos como «TABL. TOP LINE»)
 - 2026-12-10: fix(mcp): un solo criterio de sobrantes y faltantes, sin recortes callados y negativos sin ambigüedad
 - 2026-12-09: fix: corregir_codigo_proveedor ya no vence con muchas operaciones: el plan armaba el índice de códigos una vez por vínculo
 - 2026-12-07: feat: herramientas MCP para consultar, corregir y deshacer códigos del proveedor
