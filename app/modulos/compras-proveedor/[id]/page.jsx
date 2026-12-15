@@ -47,6 +47,7 @@ import {
   LLEGADA,
   cantidadSinPapel,
   costosQueNoSeTocan,
+  kilosAlAbrirElPedido,
   kilosDelCierre,
   llegaronSinPapel,
   sueltasDelCierre,
@@ -307,6 +308,9 @@ export default function DetallePedidoProveedorPage({ params }) {
   // pedido, que es cuando recién se puede restaurar. Leyendo el
   // `sessionStorage` ahí, lo guardado ya no está.
   const recepcionAlAbrir = useRef(null);
+  // Los kilos que se pusieron solos al abrir (estimación por pieza): no pisan
+  // los kilos del papel al cerrar. Ver `kilosDelCierre` (#1079).
+  const kilosPorDefecto = useRef({});
   if (recepcionAlAbrir.current === null) {
     try {
       recepcionAlAbrir.current =
@@ -369,20 +373,13 @@ export default function DetallePedidoProveedorPage({ params }) {
         if (porDetras) return;
         // Inicializar recibidos con la cantidad pedida
         const rec = {};
-        const kgRec = {};
         for (const d of data.item.detalles || []) {
           rec[d.id] = Number(d.cantidadRecibida ?? d.cantidad);
-          // Para fiambres: inicializar kg
-          const base = d.producto?.base;
-          if (base?.modoCompraProveedor === "UNIDAD") {
-            if (d.kgRecibidos != null) {
-              kgRec[d.id] = Number(d.kgRecibidos);
-            } else {
-              const pesoRef = Number(base.pesoReferenciaKg || base.pesoPromedioKg || 1);
-              kgRec[d.id] = Number(d.cantidad) * pesoRef;
-            }
-          }
         }
+        // Para fiambres: los kg, con la misma función que el MCP.
+        const alAbrir = kilosAlAbrirElPedido(data.item.detalles || []);
+        const kgRec = alAbrir.kgRecibidos;
+        kilosPorDefecto.current = alAbrir.porDefecto;
         // ── LO GUARDADO PISA A LOS VALORES POR DEFECTO ──────────────────
         //
         // Los defaults de arriba son "lo pedido", que es de dónde se arranca a
@@ -538,6 +535,31 @@ export default function DetallePedidoProveedorPage({ params }) {
       vigente = false;
     };
   }, [pedido?.id, pedido?.estado, hayComprobantes, firmaDeLosPapeles, pidioSinFactura, recargarConciliacion]);
+
+  // ── LOS KILOS DEL PAPEL REEMPLAZAN A LA ESTIMACIÓN, TAMBIÉN A LA VISTA ──
+  //
+  // Al abrir, una línea por pieza arranca con `cantidad × peso por pieza`. Si
+  // el papel la factura en kilos, esa cantidad YA eran kilos (#1079: 35,63 kg
+  // mostraban 156,772). `kilosDelCierre` decide con la misma regla al cerrar;
+  // esto la aplica a lo que se ve, para que nadie acepte la hoja con la
+  // estimación a la vista. Lo tecleado no se toca.
+  useEffect(() => {
+    const filas = (conciliacion?.grupos || []).flatMap((g) => g?.filas || []);
+    const porDefecto = kilosPorDefecto.current || {};
+    if (!filas.length || !Object.keys(porDefecto).length) return;
+    setKgRecibidos((prev) => {
+      const delPapel = kilosDelCierre({ filas, kgRecibidos: prev, porDefecto });
+      let cambio = false;
+      const siguiente = { ...prev };
+      for (const id of Object.keys(porDefecto)) {
+        if (Number(prev[id]) !== Number(porDefecto[id]) || delPapel[id] == null) continue;
+        if (Number(delPapel[id]) === Number(prev[id])) continue;
+        siguiente[id] = delPapel[id];
+        cambio = true;
+      }
+      return cambio ? siguiente : prev;
+    });
+  }, [conciliacion]);
 
   // ── LO QUE LA HOJA GUARDA ───────────────────────────────────────────────
   //
@@ -2026,7 +2048,7 @@ export default function DetallePedidoProveedorPage({ params }) {
                   recibidos: recibidosDelCierre,
                   // Lo que el papel dice del fiambre que viene en kilos son
                   // kilos, y viajan en su mapa: ver `kilosDelCierre`.
-                  kgRecibidos: kilosDelCierre({ filas: filasDelCierre, kgRecibidos }),
+                  kgRecibidos: kilosDelCierre({ filas: filasDelCierre, kgRecibidos, porDefecto: kilosPorDefecto.current }),
                   // Lo que no completa un bulto viaja como sueltas, nunca
                   // como bultos con decimales: ver `sueltasDelCierre`.
                   sueltas: sueltasDelCierre({

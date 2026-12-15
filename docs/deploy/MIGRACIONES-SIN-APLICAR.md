@@ -17,7 +17,16 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **132 migraciones**, la última
-`20261208130000_diagnostico_por_empresa`. No falta ninguna.
+`20261208130000_diagnostico_por_empresa`. Falta una:
+
+- `20261215120000_mozzarella_paladini_por_peso` — de DATOS, no de esquema: un
+  UPDATE de una sola ficha (la 3749, Mozzarella Paladini) a compra por pieza
+  con peso de referencia 4,3, y su fila en `AuditoriaBitacora`. Solo toca la
+  fila si sigue exactamente como la dejó el alta; en otra base no hace nada.
+  Sale en el MISMO despliegue que el arreglo de los kilos de la recepción
+  (`kilosAlAbrirElPedido`): sin él, la mozzarella ingresaría 14,13 × 4,3 kg.
+  Después de aplicarla: `previsualizar_confirmar_recepcion` de la #1079 tiene
+  que dar 35,63 / 70 / 3 bultos / 14,13.
 
 ---
 

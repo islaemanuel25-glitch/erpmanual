@@ -773,7 +773,10 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // (la tabla `ErrorDelSistema` y la columna nula `estado` en `McpLlamada`) y
   // `20261208130000_diagnostico_por_empresa` (`grupoId` nula en las dos), del
   // diagnóstico por MCP. No tocan transferencias.
-  assert.equal(migraciones.length, 132,"aparecio una migracion que nadie declaro aca");
+  // Sube a 133 el 2026-12-15: `20261215120000_mozzarella_paladini_por_peso`,
+  // un dato de una ficha (la 3749) y su fila de la Bitácora. No toca
+  // transferencias.
+  assert.equal(migraciones.length, 133,"aparecio una migracion que nadie declaro aca");
   assert.ok(migraciones.includes("20261206233000_reversion_prueba_erp"));
   assert.ok(migraciones.includes("20261207120000_anular_recepcion"));
   assert.ok(migraciones.includes("20261206230000_prueba_erp"));
