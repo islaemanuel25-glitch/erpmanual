@@ -132,12 +132,12 @@ async function respuestaDelCierre(pedidoId, { repetido = false, decisionesDeCost
   const operacion = getStore()?.operacionPendiente ? getStore()?.bitacoraOperacionId ?? null : null;
   return NextResponse.json({
     ok: true,
-    ...(operacion ? { operacion } : {}),
     repetido,
     item,
     cuentaPorPagar: cuenta,
     pagoParcial: esPagoParcial({ compraConSaldo, cuenta }),
     decisionesDeCosto,
+    ...(operacion ? { operacion } : {}),
   });
 }
 
