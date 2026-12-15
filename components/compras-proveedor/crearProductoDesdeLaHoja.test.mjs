@@ -167,7 +167,11 @@ test("el alta precargada se titula y se comporta como alta, no como edición", (
   assert.match(modal, /title=\{initialData\?\.id \? "Editar producto" : "Nuevo producto"\}/);
   assert.match(modal, /submitLabel=\{initialData\?\.id \? "Guardar cambios" : "Crear producto"\}/);
   const form = codigoDe("components/productos/FormProducto.jsx");
-  assert.match(form, /if \(!initialData\?\.id \|\| !p\.modo_envio\) \{/);
+  // El onChange del tipo de venta se mudó a `fichaConUnidad` (2026-12-15,
+  // compartida con crear_producto): el formulario le pasa si es alta, y la
+  // función pone el envío por defecto en un alta aunque venga precargado.
+  assert.match(form, /fichaConUnidad\(p, v, \{ esAlta: !initialData\?\.id \}\)/);
+  assert.match(codigoDe("lib/productos/formularioDeProducto.js"), /if \(esAlta \|\| !p\.modo_envio\) \{/);
 });
 
 test("al crear, se vincula por el camino de siempre; cancelar no crea ni vincula", () => {

@@ -728,25 +728,34 @@ try {
     S.transferencia = await c.transferencia.create({ data: { origenId: dep.id, destinoId: localB.id, estado: "Enviada", creadaPor: uDep.id } });
     // bitacora_comprobante_nan
     S.nan = await c.auditoriaBitacora.create({ data: { accion: "comprobante.cargar", entidad: "Comprobante", entidadId: "NaN", grupoId: grupo.id, localId: dep.id, usuarioId: uDep.id } });
-    // productos_por_kilo_incompatibles (2026-12-15): uno mal armado —kg con
-    // compra por bulto y sin peso de referencia, como nació la Mozzarella
-    // Paladini— que el chequeo tiene que listar, y uno armado con el molde de
-    // la 2888 —por pieza, con peso, venta por peso— que no tiene que aparecer.
-    S.kiloMal = await producto("MOZZARELLA POR BULTO", {
-      extra: { unidad_medida: "kg", factor_pack: null, modoCompraProveedor: "BULTO", pesoReferenciaKg: null },
-    });
-    S.kiloBien = await producto("MOZZARELLA POR PESO", {
-      extra: {
-        unidad_medida: "kg",
-        factor_pack: null,
-        modoCompraProveedor: "UNIDAD",
-        pesoReferenciaKg: 4.3,
-        modoVentaDeposito: "PESO",
-        modo_stock: "BULTO",
-        modo_pedido: "UNIDAD",
-        modo_envio: "SOLO_UNIDAD",
-      },
-    });
+    // renglones_con_kilos_sin_papel (2026-12-15): el caso real son RENGLONES,
+    // no fichas. Un pedido abierto con tres renglones de productos por kilo:
+    //   · la barra (por pieza, con peso) pedida en 12,5 y sin papel: aparece;
+    //   · la mozzarella como la 3749 (kg comprado por bulto) en 14,13, con un
+    //     papel que no imprime kilos: aparece;
+    //   · la misma barra en 14,13 con un papel que imprime los kilos: no;
+    //   · los chisitos (kg, comprados y enviados por bulto) en 3 bultos: no —la
+    //     ficha no se mira, y 3 es entero—.
+    const porKilo = (nombre, extra) =>
+      producto(nombre, { stock: { [dep.id]: 0 }, extra: { unidad_medida: "kg", factor_pack: null, modoVentaDeposito: "PESO", modo_pedido: "UNIDAD", ...extra } });
+    S.kiloBarra = await porKilo("BARRA POR PIEZA", { modoCompraProveedor: "UNIDAD", pesoReferenciaKg: 4.4 });
+    S.kiloBulto = await porKilo("MOZZARELLA POR BULTO", { modoCompraProveedor: "BULTO", pesoReferenciaKg: null });
+    S.kiloConPapel = await porKilo("CREMOSO CON PAPEL", { modoCompraProveedor: "UNIDAD", pesoReferenciaKg: 4.5 });
+    S.chisitos = await porKilo("CHISITOS 400 G", { modoCompraProveedor: "BULTO", modo_envio: "SOLO_BULTO", pesoReferenciaKg: 0.4 });
+    S.pedidoKilos = await c.pedidoProveedor.create({ data: { grupoId: grupo.id, depositoId: dep.id, creadoEnLocalId: dep.id, proveedorId: proveedor.id, estado: "ENVIADO", creadoPorId: uDep.id } });
+    const renglon = (p, cantidad) =>
+      c.pedidoProveedorDetalle.create({ data: { pedidoId: S.pedidoKilos.id, productoLocalId: p.pl[dep.id], cantidad, unidad: "UNIDAD" } });
+    S.renglonBarra = await renglon(S.kiloBarra, 12.5);
+    S.renglonBulto = await renglon(S.kiloBulto, 14.13);
+    S.renglonConPapel = await renglon(S.kiloConPapel, 14.13);
+    S.renglonChisitos = await renglon(S.chisitos, 3);
+    const papel = await c.comprobanteProveedor.create({ data: { grupoId: grupo.id, proveedorId: proveedor.id, pedidoId: S.pedidoKilos.id, localOperativoId: dep.id, estado: "CARGADO", totalLeido: null } });
+    const linea = (orden, r, pesoKg) =>
+      c.comprobanteLinea.create({
+        data: { comprobanteId: papel.id, orden, textoCrudo: `renglón ${orden}`, cantidad: r.cantidad, netoUnitario: 8600, subtotalImpreso: 121518, pesoKg, productoLocalId: r.productoLocalId, pedidoDetalleId: r.id },
+      });
+    await linea(1, S.renglonBulto, null);
+    await linea(2, S.renglonConPapel, 14.13);
   }
   const esperado = {
     stock_vs_libro: (ej) => ej.some((e) => e.stockLocalId === S.stockLibro.id),
@@ -762,11 +771,14 @@ try {
     pedidos_deposito_viejos: (ej) => ej.some((e) => e.pedido === S.pedidoDeposito.id && e.local === localB.nombre && e.deposito === dep.nombre),
     transferencias_sin_recibir: (ej) => ej.some((e) => e.transferencia === S.transferencia.id),
     bitacora_comprobante_nan: (ej) => ej.some((e) => e.bitacoraId === S.nan.id),
-    // Encuentra el mal armado, con la compra por bulto en conflicto, y no el
-    // armado con el molde.
-    productos_por_kilo_incompatibles: (ej) =>
-      ej.some((e) => e.tipo === "ficha" && e.productoId === S.kiloMal.id && "modoCompraProveedor" in (e.enConflicto ?? {})) &&
-      !ej.some((e) => e.productoId === S.kiloBien.id),
+    // Los dos renglones con coma sin kilos en el papel, cada uno con lo suyo,
+    // y ni el que tiene papel con kilos ni los chisitos. Ningún registro es
+    // de una ficha.
+    renglones_con_kilos_sin_papel: (ej) =>
+      ej.some((e) => e.detalleId === S.renglonBarra.id && e.productoId === S.kiloBarra.id && e.cantidad === 12.5 && e.conPapel === false && /12\.5 × 4\.4/.test(e.loArregla)) &&
+      ej.some((e) => e.detalleId === S.renglonBulto.id && e.conPapel === true && /bultos enteros/.test(e.loArregla)) &&
+      !ej.some((e) => e.detalleId === S.renglonConPapel.id || e.productoId === S.chisitos.id) &&
+      ej.every((e) => e.detalleId != null && e.tipo === undefined),
   };
   {
     igual("hay un caso sembrado por cada chequeo", Object.keys(esperado).sort(), [...D.chequeos.NOMBRES_DE_CHEQUEOS].sort());

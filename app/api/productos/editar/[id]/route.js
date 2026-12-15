@@ -11,11 +11,8 @@ import {
   localesQueQuedanRevisados,
 } from "@/lib/productos/revisionDePrecio";
 import { esComboBase } from "@/lib/combos/guards";
-import { piezaFijaFueraDeKilo, TEXTO_PIEZA_FIJA_FUERA_DE_KILO } from "@/lib/conversiones/stock";
 import {
-  camposQueCambian,
-  COLUMNA_DE_CAMPO,
-  configuracionDeLaFicha,
+  campoDelError,
   modoPedidoValido,
   textoDeLosErrores,
   validarConfiguracionOperativa,
@@ -237,12 +234,7 @@ export async function PUT(req, context) {
     // Existencia + pertenencia al grupo del alcance.
     const baseScope = await prisma.productoBase.findUnique({
       where: { id: baseId },
-      select: {
-        id: true, grupoId: true, es_combo: true, creadoEnLocalId: true, precio_costo: true, sueltos_por_unidad: true,
-        modalidad: true,
-        // La configuración operativa de hoy: la edición solo la valida si cambia.
-        ...Object.fromEntries(Object.values(COLUMNA_DE_CAMPO).map((col) => [col, true])),
-      },
+      select: { id: true, grupoId: true, es_combo: true, creadoEnLocalId: true, precio_costo: true, sueltos_por_unidad: true },
     });
     if (!baseScope) {
       return NextResponse.json({ ok: false, error: "Producto no encontrado" }, { status: 404 });
@@ -426,24 +418,17 @@ export async function PUT(req, context) {
     if (sueltosFinales !== null && baseData.unidad_medida === "kg") {
       return NextResponse.json({ ok: false, error: TEXTO_CAMBIO_DE_ESCALA.KG, campo: "sueltos_por_unidad" }, { status: 400 });
     }
-    // La venta por pieza del depósito solo vale en un producto por kilo (Mogul
-    // Gusanitos Extreme, 2026-11-16). Ver `piezaFijaFueraDeKilo`.
-    if (piezaFijaFueraDeKilo(baseData)) {
-      return NextResponse.json({ ok: false, error: TEXTO_PIEZA_FIJA_FUERA_DE_KILO, campo: "modoVentaDeposito" }, { status: 400 });
-    }
-    // ── LA CONFIGURACIÓN OPERATIVA, CON LA ÚNICA FUNCIÓN DE REGLAS ────────
-    //
-    // (2026-12-15) Solo si la edición la CAMBIA: una ficha vieja que hoy no
-    // cumple —la lista el chequeo de salud— se sigue pudiendo editar en el
-    // precio o el nombre; lo que no se puede es guardarle una configuración
-    // nueva incompatible. Se comparan normalizadas, así un pedido por BULTO
-    // que siempre se guardó como UNIDAD no cuenta como cambio.
-    if (baseScope.modalidad !== "IMPORTE_VARIABLE") {
-      const reglasAntes = validarConfiguracionOperativa(configuracionDeLaFicha(baseScope));
-      const reglas = validarConfiguracionOperativa(configuracionDeLaFicha(baseData));
-      if (!reglas.ok && camposQueCambian(reglasAntes.normalizada, reglas.normalizada).length > 0) {
+    // La configuración operativa, con la misma función que el formulario,
+    // `crear_producto` y `cambiar_configuracion_operativa`: las reglas que ya
+    // tenía el formulario —factor en pack y cajón, compra por pieza solo en
+    // kg— y la de esta ruta, la venta por pieza del depósito solo en kg
+    // (Mogul Gusanitos Extreme, 2026-11-16). Un servicio no se configura: el
+    // formulario tampoco lo valida.
+    if (baseData.modalidad !== "IMPORTE_VARIABLE") {
+      const configuracion = validarConfiguracionOperativa(baseData);
+      if (!configuracion.ok) {
         return NextResponse.json(
-          { ok: false, error: textoDeLosErrores(reglas.errores), campo: reglas.errores[0].campos.at(-1), reglas: reglas.errores },
+          { ok: false, error: textoDeLosErrores(configuracion.errores), campo: campoDelError(configuracion.errores) },
           { status: 400 }
         );
       }

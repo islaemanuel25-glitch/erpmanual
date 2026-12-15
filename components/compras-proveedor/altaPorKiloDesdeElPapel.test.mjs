@@ -43,6 +43,7 @@ const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: FormProducto } = await import("@/components/productos/FormProducto.jsx");
 const { fichaDelFormulario, pedidoDeGuardado } = await import("@/lib/productos/formularioDeProducto");
+const { REGLA, validarConfiguracionOperativa } = await import("@/lib/productos/configuracionOperativa");
 const { UserProvider } = await import("@/app/context/UserContext");
 const { filasDeConciliacion } = await import("@/lib/compras-proveedor/comprobante/filasDeConciliacion");
 const {
@@ -148,10 +149,17 @@ test("GUSANITOS: la venta por pieza del depósito en un producto por unidad est�
   assert.equal(piezaFijaFueraDeKilo(fichaDeBolsaDePesoFijo(0.5)), false, "por kilo es lo que corresponde");
   assert.equal(piezaFijaFueraDeKilo({ unidad_medida: "kg", modoVentaDeposito: "PIEZA", pesoEsFijo: true }), false);
 
-  // Las dos rutas lo rechazan ANTES de escribir.
+  // Las dos rutas lo rechazan ANTES de escribir. Desde el 2026-12-15 la regla
+  // vive en `validarConfiguracionOperativa`, la validación del formulario
+  // juntada en un lugar: se afirma que la función la tiene y que las rutas la
+  // corren sobre `baseData` antes de escribir.
+  assert.deepEqual(
+    validarConfiguracionOperativa(gusanitos).errores.map((e) => e.regla),
+    [REGLA.PIEZA_FIJA_FUERA_DE_KILO]
+  );
   for (const ruta of ["app/api/productos/crear/route.js", "app/api/productos/editar/[id]/route.js"]) {
     const c = codigoDe(ruta);
-    const i = c.indexOf("piezaFijaFueraDeKilo(baseData)");
+    const i = c.indexOf("validarConfiguracionOperativa(baseData)");
     assert.ok(i > 0, `${ruta} no controla la pieza fuera de kilo`);
     assert.match(c.slice(i, i + 250), /status: 400/, `${ruta} no rechaza`);
     const escribe = ruta.includes("crear") ? c.indexOf("productoBase.create") : c.indexOf("editarBase(baseId");

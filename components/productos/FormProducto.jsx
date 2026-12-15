@@ -18,7 +18,9 @@ import { redondear100 } from "@/lib/precios/redondeo";
 import {
   bultoDelUnitario,
   fichaConCosto,
+  fichaConFactor,
   fichaConMargen,
+  fichaConUnidad,
   fichaConVenta,
   fichaConVentaPorRecargo,
   fichaDelFormulario,
@@ -27,6 +29,7 @@ import {
   unitarioDelBulto,
 } from "@/lib/productos/formularioDeProducto";
 import { motivoDeAltaSinGanancia, textoDeLaPropuesta } from "@/lib/precios/reglaPropuesta";
+import { validarConfiguracionOperativa } from "@/lib/productos/configuracionOperativa";
 import { etiquetaEscalaPrecio } from "@/lib/precios/escalaPrecio";
 import {
   MAX_CODIGO_BARRA,
@@ -245,21 +248,9 @@ export default function FormProducto({
     if (Number.isFinite(n) && n >= 0) setField(key, n);
   };
 
+  // La cuenta es `fichaConFactor`, compartida con `crear_producto` del MCP.
   const applyFactorPackValue = (raw) => {
-    const val = String(raw ?? "");
-    if (val === "") {
-      setForm((p) => ({ ...p, factor_pack: "", modo_pedido: "UNIDAD" }));
-      return;
-    }
-    const n = Number(val);
-    if (!Number.isFinite(n) || n < 0) return;
-    let modoPedido = form.modo_pedido;
-    if (!n || n <= 1) {
-      modoPedido = "UNIDAD";
-    } else if (!form.modo_pedido || form.modo_pedido === "") {
-      modoPedido = "BULTO";
-    }
-    setForm((p) => ({ ...p, factor_pack: n, modo_pedido: modoPedido }));
+    setForm((p) => fichaConFactor(p, raw));
   };
 
   const onChangeCosto = (val) => {
@@ -513,19 +504,16 @@ export default function FormProducto({
 
     if (!form.unidad_medida) return "Seleccioná unidad.";
 
-    if (["pack", "cajon"].includes(form.unidad_medida)) {
-      if (!form.factor_pack || Number(form.factor_pack) <= 0)
-        return "Definí un factor de pack válido (>0).";
-    }
+    // La configuración operativa, con la misma función que la ruta de alta y
+    // edición, `crear_producto` y `cambiar_configuracion_operativa`.
+    const configuracion = validarConfiguracionOperativa(form);
+    if (!configuracion.ok) return configuracion.errores[0].texto;
 
     if (form.precio_costo === "" || !Number.isFinite(Number(form.precio_costo)))
       return "Precio costo inválido.";
 
     if (form.precio_venta === "" || !Number.isFinite(Number(form.precio_venta)))
       return "Precio venta inválido.";
-
-    if (form.modoCompraProveedor === "UNIDAD" && form.unidad_medida !== "kg")
-      return "Modo compra 'Por pieza / barra' solo aplica a productos con tipo de venta Kg.";
 
     if (bolsaDePeso && form.unidad_medida === "kg" && !(Number(form.pesoReferenciaKg) > 0))
       return "Poné cuánto pesa la bolsa, en kilos.";
@@ -1125,26 +1113,10 @@ export default function FormProducto({
               <SunmiSelectAdv
                 value={form.unidad_medida}
                 onChange={(v) => {
-                  setForm((p) => {
-                    let modoPedido = p.modo_pedido;
-                    if (v === "unidad" || !p.factor_pack || p.factor_pack <= 1) {
-                      modoPedido = "UNIDAD";
-                    } else if (!p.modo_pedido || p.modo_pedido === "") {
-                      modoPedido = "BULTO";
-                    }
-                    let modoEnvio = p.modo_envio;
-                    // Alta es no tener `id`: un alta precargada desde la
-                    // recepción sigue el default igual que una vacía.
-                    if (!initialData?.id || !p.modo_envio) {
-                      modoEnvio = defaultModoEnvio(v);
-                    }
-                    // Si cambia de kg a otro, resetear modoCompraProveedor
-                    let modoCompra = p.modoCompraProveedor;
-                    if (v !== "kg" && modoCompra === "UNIDAD") {
-                      modoCompra = "BULTO";
-                    }
-                    return { ...p, unidad_medida: v, modo_pedido: modoPedido, modo_envio: modoEnvio, modoCompraProveedor: modoCompra };
-                  });
+                  // Alta es no tener `id`: un alta precargada desde la
+                  // recepción sigue el default igual que una vacía. La cuenta
+                  // es `fichaConUnidad`, compartida con `crear_producto`.
+                  setForm((p) => fichaConUnidad(p, v, { esAlta: !initialData?.id }));
                   if (bolsaDePeso) {
                     if (v === "kg") aplicarBolsaDePeso(form.pesoReferenciaKg || bolsaDePeso.pesoSugeridoKg || "");
                     else if (form.unidad_medida === "kg") deshacerBolsaDePeso();

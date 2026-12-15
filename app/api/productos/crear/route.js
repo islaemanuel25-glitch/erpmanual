@@ -14,10 +14,9 @@ import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 import { TEXTO_CAMBIO_DE_ESCALA, interpretarSueltosPorUnidad } from "@/lib/productos/cambioDeEscala";
 import { splitUiToDb } from "@/lib/mappers/producto";
-import { piezaFijaFueraDeKilo, TEXTO_PIEZA_FIJA_FUERA_DE_KILO } from "@/lib/conversiones/stock";
 import { motivoDeAltaSinGanancia } from "@/lib/precios/reglaPropuesta";
 import {
-  configuracionDeLaFicha,
+  campoDelError,
   modoPedidoValido,
   textoDeLosErrores,
   validarConfiguracionOperativa,
@@ -184,11 +183,20 @@ export async function POST(req) {
       pesoPromedioKg: num(body.pesoPromedioKg),
       actualizaPromedioPorRecepcion: body.actualizaPromedioPorRecepcion !== false,
     };
-    // La venta por pieza del depósito solo vale en un producto por kilo: puesta
-    // en uno por unidad, el depósito lo vende de a pedacito (Mogul Gusanitos
-    // Extreme, 2026-11-16). Ver `piezaFijaFueraDeKilo`.
-    if (piezaFijaFueraDeKilo(baseData)) {
-      return NextResponse.json({ ok: false, error: TEXTO_PIEZA_FIJA_FUERA_DE_KILO, campo: "modoVentaDeposito" }, { status: 400 });
+    // La configuración operativa, con la misma función que el formulario,
+    // `crear_producto` y `cambiar_configuracion_operativa`: las reglas que ya
+    // tenía el formulario —factor en pack y cajón, compra por pieza solo en
+    // kg— y la de esta ruta, la venta por pieza del depósito solo en kg
+    // (Mogul Gusanitos Extreme, 2026-11-16). Un servicio no se configura: el
+    // formulario tampoco lo valida.
+    if (baseData.modalidad !== "IMPORTE_VARIABLE") {
+      const configuracion = validarConfiguracionOperativa(baseData);
+      if (!configuracion.ok) {
+        return NextResponse.json(
+          { ok: false, error: textoDeLosErrores(configuracion.errores), campo: campoDelError(configuracion.errores) },
+          { status: 400 }
+        );
+      }
     }
     // ── NINGÚN ALTA SE GUARDA SIN GANANCIA (Emanuel, 2026-11-18) ──────────
     //
@@ -225,22 +233,6 @@ export async function POST(req) {
       baseData.modo_stock = body.modo_stock;
     } else {
       baseData.modo_stock = "BULTO";
-    }
-
-    // ── LA CONFIGURACIÓN OPERATIVA, CON LA ÚNICA FUNCIÓN DE REGLAS ────────
-    //
-    // (2026-12-15) La Mozzarella Paladini se creó por kilo con compra por
-    // bulto y la recepción no le aceptó los 14,13 kg del papel. Toda alta pasa
-    // por `validarConfiguracionOperativa`, la misma que usan la edición, el
-    // MCP y el chequeo de salud. Un servicio no tiene circuito de stock.
-    if (baseData.modalidad !== "IMPORTE_VARIABLE") {
-      const reglas = validarConfiguracionOperativa(configuracionDeLaFicha(baseData));
-      if (!reglas.ok) {
-        return NextResponse.json(
-          { ok: false, error: textoDeLosErrores(reglas.errores), campo: reglas.errores[0].campos.at(-1), reglas: reglas.errores },
-          { status: 400 }
-        );
-      }
     }
 
     // 4) Transacción: crear base + (productoLocal/stock) según caso
