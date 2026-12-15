@@ -728,6 +728,25 @@ try {
     S.transferencia = await c.transferencia.create({ data: { origenId: dep.id, destinoId: localB.id, estado: "Enviada", creadaPor: uDep.id } });
     // bitacora_comprobante_nan
     S.nan = await c.auditoriaBitacora.create({ data: { accion: "comprobante.cargar", entidad: "Comprobante", entidadId: "NaN", grupoId: grupo.id, localId: dep.id, usuarioId: uDep.id } });
+    // productos_por_kilo_incompatibles (2026-12-15): uno mal armado —kg con
+    // compra por bulto y sin peso de referencia, como nació la Mozzarella
+    // Paladini— que el chequeo tiene que listar, y uno armado con el molde de
+    // la 2888 —por pieza, con peso, venta por peso— que no tiene que aparecer.
+    S.kiloMal = await producto("MOZZARELLA POR BULTO", {
+      extra: { unidad_medida: "kg", factor_pack: null, modoCompraProveedor: "BULTO", pesoReferenciaKg: null },
+    });
+    S.kiloBien = await producto("MOZZARELLA POR PESO", {
+      extra: {
+        unidad_medida: "kg",
+        factor_pack: null,
+        modoCompraProveedor: "UNIDAD",
+        pesoReferenciaKg: 4.3,
+        modoVentaDeposito: "PESO",
+        modo_stock: "BULTO",
+        modo_pedido: "UNIDAD",
+        modo_envio: "SOLO_UNIDAD",
+      },
+    });
   }
   const esperado = {
     stock_vs_libro: (ej) => ej.some((e) => e.stockLocalId === S.stockLibro.id),
@@ -743,6 +762,11 @@ try {
     pedidos_deposito_viejos: (ej) => ej.some((e) => e.pedido === S.pedidoDeposito.id && e.local === localB.nombre && e.deposito === dep.nombre),
     transferencias_sin_recibir: (ej) => ej.some((e) => e.transferencia === S.transferencia.id),
     bitacora_comprobante_nan: (ej) => ej.some((e) => e.bitacoraId === S.nan.id),
+    // Encuentra el mal armado, con la compra por bulto en conflicto, y no el
+    // armado con el molde.
+    productos_por_kilo_incompatibles: (ej) =>
+      ej.some((e) => e.tipo === "ficha" && e.productoId === S.kiloMal.id && "modoCompraProveedor" in (e.enConflicto ?? {})) &&
+      !ej.some((e) => e.productoId === S.kiloBien.id),
   };
   {
     igual("hay un caso sembrado por cada chequeo", Object.keys(esperado).sort(), [...D.chequeos.NOMBRES_DE_CHEQUEOS].sort());

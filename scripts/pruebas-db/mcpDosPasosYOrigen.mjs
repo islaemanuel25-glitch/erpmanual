@@ -253,13 +253,16 @@ try {
     // finalizar_control_stock (2026-12-09).
     // 31: editar_pedido_proveedor, cambiar_estado_pedido_proveedor y
     // confirmar_recepcion (2026-12-10).
-    "son 31, las de la orden, las de los códigos del proveedor, las de la presentación, las de unificar, las de stock y las de compras",
+    // 33: cambiar_configuracion_operativa y
+    // deshacer_cambio_configuracion_operativa (2026-12-15), cada una con su
+    // previsualizar_ (lo comprueba el recorrido de `previas` de abajo).
+    "son 33, las de la orden, las de los códigos del proveedor, las de la presentación, las de unificar, las de stock, las de compras y las de la configuración operativa",
     [...EJECUCIONES].sort(),
     [
       "actualizar_costos_masivo", "actualizar_precios_masivo", "anular_gasto", "anular_pago_proveedor", "anular_pedido_proveedor",
-      "anular_recepcion", "anular_venta", "borrar_recepcion_preparada", "cambiar_estado_pedido_proveedor", "cambiar_presentacion", "cancelar_pedido_deposito", "cancelar_transferencia",
+      "anular_recepcion", "anular_venta", "borrar_recepcion_preparada", "cambiar_configuracion_operativa", "cambiar_estado_pedido_proveedor", "cambiar_presentacion", "cancelar_pedido_deposito", "cancelar_transferencia",
       "configurar_limites_stock", "confirmar_recepcion",
-      "contar_stock", "corregir_codigo_proveedor", "descartar_venta_en_espera", "deshacer_cambio_precio", "deshacer_cambio_presentacion", "deshacer_conteo",
+      "contar_stock", "corregir_codigo_proveedor", "descartar_venta_en_espera", "deshacer_cambio_configuracion_operativa", "deshacer_cambio_precio", "deshacer_cambio_presentacion", "deshacer_conteo",
       "deshacer_correccion_codigo", "deshacer_limites_stock", "deshacer_lista_proveedor", "deshacer_unificacion",
       "editar_pedido_proveedor", "finalizar_control_stock", "procesar_lista_precios", "registrar_gasto", "registrar_pago_proveedor", "revertir_prueba_erp", "unificar_productos",
     ]
