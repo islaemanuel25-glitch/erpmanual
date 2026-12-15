@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-15 16:57
+**Última actualización:** 2026-12-15 19:34
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-15: fix: confirmar una recepción es todo o nada, la previsualización ensaya el cierre y lo por kilo sin peso se recibe en kilos (#1074)
 - 2026-12-15: fix: la configuración operativa la decide quien crea el producto — las reglas son las del formulario y nada más
 - 2026-12-15: feat: configuración operativa — una sola regla, la herramienta para cambiarla y el chequeo de los por kilo
 - 2026-12-08: feat: unificar productos duplicados desde el MCP, y deshacerlo
