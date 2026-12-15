@@ -298,9 +298,14 @@ test("EL CARTEL DE PESAR SOLO SALE SI EL PAPEL NO TRAE LOS KILOS", () => {
   // Contraprueba corrida contra Postgres de producción el 2026-09-22: con el
   // campo, `faltanKilos` es false en los tres; sacándolo del objeto, true.
   // El select y los controles de la ruta viven en `aceptarPrecioServer.js`
-  // desde el 2026-12-10; la ruta lee con `SELECT_RENGLON_CON_PAPEL`.
-  assert.match(codigoDe("app/api/compras-proveedor/comprobantes/aceptar-precio/route.js"), /select: SELECT_RENGLON_CON_PAPEL,/);
+  // desde el 2026-12-10; desde el 2026-12-15 el cuerpo de la ruta es
+  // `aceptarPrecioDelRenglon`, que lee con `SELECT_RENGLON_CON_PAPEL`.
+  assert.match(codigoDe("app/api/compras-proveedor/comprobantes/aceptar-precio/route.js"), /await aceptarPrecioDelRenglon\(prisma, \{/);
   const ruta = codigoDe("lib/compras-proveedor/comprobante/aceptarPrecioServer.js");
+  assert.match(
+    ruta.slice(ruta.indexOf("export async function aceptarPrecioDelRenglon")),
+    /^[\s\S]*?select: SELECT_RENGLON_CON_PAPEL,/
+  );
   assert.match(ruta, /pesoKg: true/, "el select volvió a quedarse sin los kilos del papel");
   // Y el cartel sigue existiendo para el caso que sí lo merece.
   const cruda = fs.readFileSync(

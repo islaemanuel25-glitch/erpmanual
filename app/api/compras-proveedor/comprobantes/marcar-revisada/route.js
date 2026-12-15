@@ -37,12 +37,15 @@ import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta
 import { resolverLineaDelPapel } from "@/lib/compras-proveedor/comprobante/resolverLineaDelPapel";
 import { hermanosDelRenglon } from "@/lib/compras-proveedor/comprobante/hermanosDelRenglon";
 import { aliasAEscribir } from "@/lib/compras-proveedor/comprobante/vinculo";
+import { aceptarPrecioDelRenglon } from "@/lib/compras-proveedor/comprobante/aceptarPrecioServer";
+import { cargarConciliacion, filasParaLaPantalla } from "@/lib/compras-proveedor/comprobante/conciliacionDelPedido";
 
 export async function POST(req) {
   try {
     const ctx = await resolveLocalAndGrupo(req);
     if (ctx.error) return NextResponse.json({ ok: false, error: ctx.error }, { status: ctx.status });
-    const { grupoId, session } = ctx;
+    const { grupoId, localId, session } = ctx;
+    let precio = null;
 
     const perm = checkPerm(session, "compras.recibir");
     if (!perm.ok) return NextResponse.json({ ok: false, error: perm.error }, { status: perm.status });
@@ -55,6 +58,26 @@ export async function POST(req) {
     // Sin `revisada` es marcar, que es el gesto de todos los días. Desmarcar
     // llega explícito.
     const revisada = body?.revisada !== false;
+
+    // ── "✓ COINCIDE" CON EL PRECIO POR DECIDIR: UN SOLO PEDIDO ──────────
+    //
+    // Cuando la tarjeta ofrece el tilde sobre un precio ya decidido, o sobre
+    // una baja dentro de la variación, el toque también decide el precio. Eran
+    // tres pedidos seguidos desde el teléfono —aceptar el precio, marcar y
+    // traer la conciliación ENTERA (65 renglones, 160 KB en la Arcor #1085)— y
+    // la tarjeta no respondía hasta el primero. Ahora va acá, con la MISMA
+    // función que `aceptar-precio`; si se rechaza, no se marca nada.
+    const decision = revisada && body?.decision ? body.decision : null;
+    if (decision) {
+      const decidido = await aceptarPrecioDelRenglon(prisma, {
+        grupoId,
+        localId,
+        usuarioId: session?.id ?? null,
+        body: { lineaId, pedidoId: body?.pedidoId, textoCrudo: body?.textoCrudo, unidad: body?.unidad, decision },
+      });
+      if (!decidido.cuerpo?.ok) return NextResponse.json(decidido.cuerpo, { status: decidido.status });
+      precio = decidido.cuerpo;
+    }
 
     // El alcance va adentro de la resolución: una línea de otro grupo no
     // existe. Y el renglón se encuentra aunque el papel se haya vuelto a leer
@@ -173,8 +196,30 @@ export async function POST(req) {
       }
     }
 
+    // ── Y VUELVE EL RENGLÓN, NO LA RECEPCIÓN ────────────────────────────
+    //
+    // Decidir el precio cambia lo que la tarjeta dice de ese producto, así que
+    // la pantalla necesita la fila nueva. Vuelven SOLO las filas de este
+    // renglón —el mismo producto en los otros papeles va en la misma fila— y
+    // la pantalla reemplaza esas, en vez de volver a pedir y dibujar las 65.
+    let filas;
+    if (precio && linea.comprobante.pedidoId) {
+      const conciliacion = await cargarConciliacion(prisma, { grupoId, localId, pedidoId: linea.comprobante.pedidoId });
+      const deEsteRenglon = new Set(hermanos);
+      const todas = (conciliacion?.grupos ?? []).flatMap((g) => g.filas ?? []);
+      filas = filasParaLaPantalla(
+        conciliacion,
+        todas.filter(
+          (f) =>
+            deEsteRenglon.has(f.lineaId) ||
+            (linea.pedidoDetalleId != null && f.pedidoDetalleId === linea.pedidoDetalleId)
+        )
+      );
+    }
+
     return NextResponse.json({
       ok: true,
+      ...(precio ? { decision: precio.decision ?? null, precioNuevo: precio.precioNuevo ?? null, filas } : {}),
       codigoGuardado,
       lineaId: actualizada.id,
       revisada: actualizada.revisadoEnRecepcion,

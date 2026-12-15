@@ -174,8 +174,18 @@ test("Y LA ELECCIÓN DE UNIDAD SE GUARDA Y SE VUELVE A LEER", () => {
   assert.match(piezas, /data: \{ unidadElegida: String\(unidad\) \}/);
   // Y la lectura que usa es la de la conciliación, cargada DESPUÉS de guardar
   // la elección: así la ve igual que la hoja (2026-11-07, una sola lectura).
+  // Desde el 2026-12-15 el cuerpo de la ruta es `aceptarPrecioDelRenglon`, que
+  // también usa "✓ Coincide" desde `marcar-revisada`: el orden se mira ahí, y
+  // que las dos rutas lo llamen.
+  for (const ruta of ["aceptar-precio", "marcar-revisada"]) {
+    assert.match(codigoDe(`app/api/compras-proveedor/comprobantes/${ruta}/route.js`), /await aceptarPrecioDelRenglon\(prisma, \{/);
+  }
+  const delRenglon = piezas.slice(
+    piezas.indexOf("export async function aceptarPrecioDelRenglon"),
+    piezas.indexOf("export function costoComoLoMandaLaPantalla")
+  );
   for (const [quien, fuente] of [
-    ["la ruta", codigoDe("app/api/compras-proveedor/comprobantes/aceptar-precio/route.js")],
+    ["la ruta", delRenglon],
     ["el lote", piezas.slice(piezas.indexOf("export async function aceptarPreciosEnLote"))],
   ]) {
     const guarda = fuente.indexOf("await guardarLaUnidadElegida(");

@@ -12,6 +12,7 @@ import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiPanel from "@/components/sunmi/SunmiPanel";
 import SunmiTable from "@/components/sunmi/SunmiTable";
 import SunmiTableRow from "@/components/sunmi/SunmiTableRow";
+import { showError } from "@/components/sunmi/SunmiToast";
 import PanelComprobantes from "@/components/comprobantes/PanelComprobantes";
 import ListaDeLaFactura from "@/components/compras-proveedor/ListaDeLaFactura";
 import CorregirComprobante from "@/components/compras-proveedor/CorregirComprobante";
@@ -27,16 +28,8 @@ import {
   textoDeSurtidoSinDividir,
 } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 import PedidoRecibido from "@/components/compras-proveedor/PedidoRecibido";
-import {
-  bajaQueDejaElTuyo,
-  cantidadEnEscalaDelPedido,
-  hayDiferenciaDePrecio,
-  unidadesFisicasDeLaFactura,
-} from "@/lib/compras-proveedor/estadoDeLineaFacturada";
-import {
-  DECISION_DE_PRECIO,
-  decisionVigente,
-} from "@/lib/compras-proveedor/decisionDePrecio";
+import { DECISION_DE_PRECIO } from "@/lib/compras-proveedor/decisionDePrecio";
+import { reemplazarFilas, tocarCoincide } from "@/lib/compras-proveedor/recepcion/tocarCoincide";
 import { hayQuePedirLaConciliacion } from "@/lib/compras-proveedor/papelDelPedido";
 import {
   totalImpresoDeLasFacturas,
@@ -618,7 +611,7 @@ export default function DetallePedidoProveedorPage({ params }) {
   // teléfono con la pantalla abierta desde antes manda un id que ya no existe
   // y el servidor contestaba "No existe esa línea.". Con el texto impreso y el
   // pedido, el servidor lo vuelve a encontrar solo.
-  const marcarRevisada = useCallback(async (renglon, revisada = true) => {
+  const marcarRevisada = useCallback(async (renglon, revisada = true, { decision = null, unidad } = {}) => {
     // ── SIN PAPEL, LA MARCA VIVE SOLO EN LA PANTALLA ──────────────────────
     //
     // La marca guardada es de un RENGLÓN DEL PAPEL —`ComprobanteLinea`— y un
@@ -639,7 +632,7 @@ export default function DetallePedidoProveedorPage({ params }) {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lineaId, revisada, pedidoId: Number(id), textoCrudo }),
+        body: JSON.stringify({ lineaId, revisada, pedidoId: Number(id), textoCrudo, ...(decision ? { decision, unidad } : {}) }),
       });
       const d = await r.json().catch(() => null);
       if (!d?.ok) {
@@ -651,7 +644,7 @@ export default function DetallePedidoProveedorPage({ params }) {
         });
         return { ok: false, error: d?.queHacer || d?.error || "No se pudo guardar la marca." };
       }
-      return { ok: true };
+      return { ok: true, precioNuevo: d.precioNuevo ?? null, filas: d.filas ?? null };
     } catch (e) {
       setRevisadas((prev) => {
         const n = { ...prev };
@@ -664,10 +657,11 @@ export default function DetallePedidoProveedorPage({ params }) {
 
   // ── LAS DOS DECISIONES DE PRECIO VAN ACÁ ARRIBA ────────────────────────
   //
-  // Antes de quien las usa, y no al lado de la hoja: "✓ Coincide" aplica la
-  // decisión ya tomada, así que la nombra. Un `const` declarado después no
-  // existe cuando el arreglo de dependencias se evalúa, y eso es exactamente lo
-  // que tiró la pantalla en producción con `recargarConciliacion`.
+  // Las usa la hoja de Corregir. "✓ Coincide" ya no las llama: decide el
+  // precio con la marca, en un solo pedido (ver `aceptarLoQueDiceLaFactura`).
+  // Un `const` declarado después de quien lo nombra no existe cuando el arreglo
+  // de dependencias se evalúa, y eso es exactamente lo que tiró la pantalla en
+  // producción con `recargarConciliacion`.
   const aceptarPrecioDeLinea = useCallback(async (fila) => {
     try {
       const r = await fetch("/api/compras-proveedor/comprobantes/aceptar-precio", {
@@ -737,57 +731,69 @@ export default function DetallePedidoProveedorPage({ params }) {
 
   // El caso feliz en un toque: lo que la factura dice es lo que llegó. Mismo
   // gesto que "✓ Coincide" en la recepción de una transferencia.
+  //
+  // ── UN TOQUE, UN PEDIDO, Y SOLO ESE RENGLÓN (2026-12-15) ───────────────
+  //
+  // Con el precio por decidir eran tres pedidos seguidos —aceptar, marcar y la
+  // conciliación entera— y la tarjeta no respondía hasta el primero. Ahora la
+  // decisión viaja con la marca en `marcar-revisada`, y lo que vuelve son las
+  // filas de ESTE renglón, que reemplazan solo a esas. El recálculo completo
+  // queda para abrir, recalcular y confirmar.
+  //
+  // Mientras el pedido está en curso, el botón de ese renglón queda ocupado y
+  // un segundo toque no sale (`coincidiendo`). Si falla, lo que el toque puso
+  // en la pantalla vuelve a como estaba y se dice por qué. La coordinación, y
+  // qué decide y qué pone cada toque, están en `tocarCoincide.js`.
+  const coincidiendo = useRef(new Set());
+  const [ocupadas, setOcupadas] = useState({});
+  // Lo que hay en pantalla AHORA, para saber a qué volver si el pedido falla.
+  const enPantalla = useRef({});
+  enPantalla.current = { recibidos, kgRecibidos, fisicas };
   const aceptarLoQueDiceLaFactura = useCallback(async (fila) => {
-    if (!fila?.pedidoDetalleId) return;
-    // ── SI EL PRECIO YA ESTABA DECIDIDO, ESTE TOQUE LO APLICA ──────────
+    const SETTERS = { recibidos: setRecibidos, kgRecibidos: setKgRecibidos, fisicas: setFisicas };
+    const r = await tocarCoincide(fila, {
+      enCurso: coincidiendo.current,
+      ocupar: (clave, ocupado) =>
+        setOcupadas((prev) => {
+          const n = { ...prev };
+          if (ocupado) n[clave] = true;
+          else delete n[clave];
+          return n;
+        }),
+      poner: (det, puesto) => {
+        const habia = {};
+        for (const [mapa, valor] of Object.entries(puesto)) {
+          const actual = enPantalla.current[mapa] ?? {};
+          habia[mapa] = { tenia: det in actual, valor: actual[det] };
+          SETTERS[mapa]((prev) => ({ ...prev, [det]: valor }));
+        }
+        return habia;
+      },
+      devolver: (det, habia) => {
+        for (const [mapa, { tenia, valor }] of Object.entries(habia)) {
+          SETTERS[mapa]((prev) => {
+            const n = { ...prev };
+            if (tenia) n[det] = valor;
+            else delete n[det];
+            return n;
+          });
+        }
+      },
+      marcar: (f, decision) => marcarRevisada(f, true, { decision, unidad: f?.unidad?.elegida }),
+      avisar: showError,
+    });
+    if (!r.ok) return;
+    // ── EL COSTO QUE VIAJA AL CIERRE ES EL QUE SE ACEPTÓ ─────────────────
     //
-    // La tarjeta dice "Ya decidido · $X" y ofrece el tilde, así que el precio
-    // no entra solo: entra porque alguien decidió ese número una vez y lo está
-    // confirmando ahora. Sin esto, una línea con decisión de aceptar quedaría
-    // en verde y la mercadería entraría al costo viejo en silencio, que es peor
-    // que preguntar de más.
-    const decidida = decisionVigente(fila);
-    if (hayDiferenciaDePrecio(fila) && decidida?.decision === DECISION_DE_PRECIO.ACEPTA_FACTURA) {
-      const r = await aceptarPrecioDeLinea(fila);
-      if (r && r.ok === false) return;
+    // El mismo formato que al cargar (Arcor #362, ver `aceptarPrecioDeLinea`).
+    const det = fila.pedidoDetalleId;
+    const nuevo = Number(r.respuesta.precioNuevo);
+    if (r.decision === DECISION_DE_PRECIO.ACEPTA_FACTURA && Number.isFinite(nuevo) && nuevo > 0) {
+      setCostos((prev) => ({ ...prev, [det]: nuevo.toFixed(2) }));
     }
-    // ── UNA BAJA DENTRO DE LA VARIACIÓN: EL TILDE ES "DEJAR EL MÍO" ────
-    //
-    // La tarjeta ofrece "✓ Coincide" sin decisión tomada (`bajaQueDejaElTuyo`),
-    // así que el toque la toma: queda el precio más alto, y queda guardado,
-    // igual que si se hubiera elegido en Corregir.
-    if (bajaQueDejaElTuyo(fila)) {
-      const r = await dejarMiPrecioDeLinea(fila);
-      if (r && r.ok === false) return;
-    }
-    // ── EL FIAMBRE DE PESO VARIABLE QUE VIENE EN KILOS ─────────────────
-    //
-    // Das #255: "10,94 × 9.375,87" son kilos. Lo que el tilde confirma es ese
-    // peso, que es lo que entra al stock; las piezas no las dice el papel y no
-    // se inventan —poner 10,94 como recibidas era leer kilos como unidades—.
-    if (fila.cantidadEnKilos === true) {
-      const kilos = Number(fila.peso);
-      if (Number.isFinite(kilos) && kilos > 0) {
-        setKgRecibidos((prev) => ({ ...prev, [fila.pedidoDetalleId]: kilos }));
-      }
-      await marcarRevisada(fila, true);
-      return;
-    }
-    // EN LA ESCALA DEL PEDIDO. `fila.cantidad` es lo crudo del papel —80
-    // unidades— y guardarlo como cantidad recibida metería diez veces lo que
-    // llegó. Es el mismo número convertido que muestra la tarjeta.
-    const enEscala = cantidadEnEscalaDelPedido(fila);
-    setRecibidos((prev) => ({ ...prev, [fila.pedidoDetalleId]: Number(enEscala) || 0 }));
-    // ── Y LAS UNIDADES QUE ENTRAN, DICHAS, IGUAL QUE AL GUARDAR LA HOJA ──
-    //
-    // Sin esto el cierre deducía la escala de la línea del pedido: en la #253
-    // el Gancia se sembró en UNIDAD, así que 2 bultos coincidentes iban a entrar
-    // como 2 latas. Es el mismo número que la franja "Entra al stock" de la
-    // hoja, de la misma función.
-    const entran = unidadesFisicasDeLaFactura(fila);
-    if (entran !== null) setFisicas((prev) => ({ ...prev, [fila.pedidoDetalleId]: entran }));
-    await marcarRevisada(fila, true);
-  }, [aceptarPrecioDeLinea, dejarMiPrecioDeLinea, marcarRevisada]);
+    // Las filas de este renglón, como las manda la conciliación, en su lugar.
+    if (r.respuesta.filas?.length) setConciliacion((prev) => reemplazarFilas(prev, r.respuesta.filas));
+  }, [marcarRevisada]);
 
   // ── CORREGIR ES ESCRIBIR, Y SE ESCRIBE APENAS OCURRE ───────────────────
   //
@@ -1902,6 +1908,7 @@ export default function DetallePedidoProveedorPage({ params }) {
               filas={filasDeLaRecepcion}
               onCorregir={setLineaACorregir}
               onCoincide={aceptarLoQueDiceLaFactura}
+              ocupadas={ocupadas}
               revisadas={revisadas}
               // Lo que vino sin pedirse, sin papel: el "Agregar producto" de la
               // recepción, que ya existía y se muda acá con su búsqueda y su

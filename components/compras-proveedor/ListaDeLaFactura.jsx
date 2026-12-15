@@ -94,6 +94,9 @@ export default function ListaDeLaFactura({
   avisoDeImpuestos = null,
   onCorregir,
   onCoincide,
+  /** Los renglones con un "✓ Coincide" en curso, por `claveDeFila`: su botón
+   *  queda ocupado hasta que vuelve la respuesta. */
+  ocupadas = {},
   /** Qué líneas marcó la persona como controladas. `{ pedidoDetalleId: true }` */
   revisadas = {},
   /** La acción del final —«Recibir mercadería»—, después de la última tarjeta
@@ -413,6 +416,7 @@ export default function ListaDeLaFactura({
                   revisada={yaRevisada(f)}
                   onCorregir={onCorregir}
                   onCoincide={onCoincide}
+                  guardando={ocupadas[claveDeFila(f)] === true}
                   onDividir={onDividir && sePuedeDividir(f, { sinPedidoPrevio }) ? onDividir : null}
                   dividirDestacado={f.surtido === true}
                 />

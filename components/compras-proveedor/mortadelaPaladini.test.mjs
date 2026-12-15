@@ -128,7 +128,12 @@ test("LA RUTA DE ACEPTAR PRECIO USA ESE SELECT Y PREGUNTA SOBRE LA FILA DE LA HO
       .replace(/\/\/[^\n]*/g, "");
   const fuente = sin("../../lib/compras-proveedor/comprobante/aceptarPrecioServer.js");
   assert.match(fuente, /pedidoProveedorDetalle\.findMany\(\{ where: \{ pedidoId \}, select: DETALLE_SELECT \}\)/);
-  assert.match(sin("../../app/api/compras-proveedor/comprobantes/aceptar-precio/route.js"), /cargarElPedidoYElProveedor\(prisma, \{[\s\S]{0,80}?pedidoId: linea\.comprobante\.pedidoId,/);
+  // El cuerpo de la ruta es `aceptarPrecioDelRenglon` desde el 2026-12-15.
+  assert.match(sin("../../app/api/compras-proveedor/comprobantes/aceptar-precio/route.js"), /await aceptarPrecioDelRenglon\(prisma, \{/);
+  assert.match(
+    fuente.slice(fuente.indexOf("export async function aceptarPrecioDelRenglon")),
+    /^[\s\S]*?cargarElPedidoYElProveedor\(prisma, \{[\s\S]{0,80}?pedidoId: linea\.comprobante\.pedidoId,/
+  );
   assert.match(fuente, /const motivoQueFrena = filaComoLaVeLaHoja != null \? motivoSinComparacion\(filaComoLaVeLaHoja\) : sinComparacion;/);
   assert.match(fuente, /if \(motivoQueFrena && !dejaElMioBajoFreno && !aceptaUnSalto\) \{/);
 });

@@ -26,11 +26,10 @@ import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import {
   cargarConciliacion,
-  lineasSospechadasDeCorrimiento,
+  filasParaLaPantalla,
 } from "@/lib/compras-proveedor/comprobante/conciliacionDelPedido";
 import { coberturaDelPedido, textoDeCobertura } from "@/lib/compras-proveedor/comprobante/cobertura";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
-import { elCatalogoSeMovio } from "@/lib/compras-proveedor/estadoDeLineaFacturada";
 import { LLEGADA, llegada } from "@/lib/compras-proveedor/cierreDeRecepcion";
 import { totalAPagarDelComprobante } from "@/lib/compras-proveedor/pagoDelCierre";
 import { avisoDeImpuestos } from "@/lib/compras-proveedor/comprobante/pantalla";
@@ -62,9 +61,6 @@ export async function GET(req, { params }) {
     }
     const { pedido, detallesPlanos, comprobantes, analizados, grupos, sinComprobante, hayFaltantes, totales, variacionNormalPct } =
       conciliacion;
-    // Los productos de un bloque que puede haberse leído corrido y no se pudo
-    // acomodar: la tarjeta lo avisa y no propone su costo (`filasCorridas.js`).
-    const sospechadas = lineasSospechadasDeCorrimiento(conciliacion);
 
 
     // La cobertura, con la MISMA regla de siempre: mientras falten comprobantes
@@ -147,15 +143,9 @@ export async function GET(req, { params }) {
             avisoDeImpuestos: avisoDeImpuestos({ papel: porId.get(g.comprobante.id), anteriores }),
           }
         : g.comprobante,
-      filas: (g.filas ?? []).map((f) => ({
-        ...f,
-        corridaSospechada: sospechadas.has(f.lineaId),
-        catalogoMovido: elCatalogoSeMovio(f, { variacionPct: variacionNormalPct }),
-        // Con la fila, para que la tarjeta y la hoja midan con la misma regla
-        // cuánto puede alejarse una estimación de piezas —la del fiambre que
-        // viene en kilos— sin pedir motivo.
-        variacionNormalPct,
-      })),
+      // La sospecha de corrimiento, el catálogo movido y la variación del
+      // proveedor, con la misma función que "✓ Coincide" (`filasParaLaPantalla`).
+      filas: filasParaLaPantalla(conciliacion, g.filas),
     }));
 
     // ── LO QUE SE CORRIGIÓ A MANO EN EL PAPEL, PARA LA SEGUNDA REVISIÓN ──
