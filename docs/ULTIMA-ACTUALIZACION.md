@@ -1,12 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-15 14:13
+**Fecha:** 2026-12-15 16:57
 
 ## Módulos modificados recientemente
 
 ### productos
-- feat: configuración operativa — una sola regla, la herramienta para cambiarla y el chequeo de los por kilo
-- Archivos: 2 nuevos, 2 modificados (4 total)
+- fix: la configuración operativa la decide quien crea el producto — las reglas son las del formulario y nada más, feat: configuración operativa — una sola regla, la herramienta para cambiarla y el chequeo de los por kilo
+- Archivos: 2 nuevos, 3 modificados (5 total)
 
 ### transferencias
 - fix: kilos de la recepción — la estimación por pieza no pisa a los kilos del papel (#1079), y la mozzarella 3749 por peso

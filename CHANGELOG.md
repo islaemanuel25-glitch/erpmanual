@@ -4,6 +4,7 @@
 
 ### Modificado
 - **productos**: feat: configuración operativa — una sola regla, la herramienta para cambiarla y el chequeo de los por kilo
+- **productos**: fix: la configuración operativa la decide quien crea el producto — las reglas son las del formulario y nada más; crear_producto arma la ficha como el formulario; el chequeo pasa a renglones_con_kilos_sin_papel
 - **transferencias**: fix: kilos de la recepción — la estimación por pieza no pisa a los kilos del papel (#1079), y la mozzarella 3749 por peso
 
 
