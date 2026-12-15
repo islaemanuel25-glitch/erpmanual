@@ -5,12 +5,13 @@
 //     node --import ./scripts/alias-loader.mjs scripts/pruebas-db/porKiloTransferenciaYPos.mjs
 //
 // Nació de la Mozzarella Paladini (3749): creada por kilo con compra por bulto,
-// la recepción no le aceptaba 14,13 kg. `crear_producto` con "kg" ahora deja la
-// configuración del molde que funciona (compra por pieza con peso de
-// referencia, guarda y vende por peso, pide y envía por unidad, sin factor).
+// la recepción no le aceptaba 14,13 kg. `crear_producto` arma la ficha como el
+// formulario, con la configuración que pide quien la crea: acá, la que
+// funciona para una barra (compra por pieza con peso de referencia, guarda y
+// vende por peso, pide y envía por unidad, sin factor).
 // Esta prueba recorre el tramo que sigue a la recepción con decimales:
 //
-//   · crear_producto kg → la ficha del molde;
+//   · crear_producto kg por pieza con peso → esa ficha;
 //   · stock de 14,13 kg en el depósito;
 //   · el local pide (armar_pedido_deposito + solicitar con PIN), el depósito
 //     prepara 2,35 kg (preparar_pedido_deposito, corregir con peso) y envía;
@@ -139,6 +140,9 @@ try {
   const alta = await herramienta("crear_producto", uDep, {
     nombre: `Mozzarella prueba ${marca}`,
     unidadMedida: "kg",
+    // "Por pieza / barra", como lo elige quien la crea en el formulario: el
+    // chat ya no lo decide por su cuenta (2026-12-15).
+    modoCompraProveedor: "UNIDAD",
     pesoReferenciaKg: 4.3,
     precioCosto: 8600,
     margen: 40,
@@ -150,7 +154,7 @@ try {
   requerir("con su id", Number.isInteger(baseId) && baseId > 0, json(alta.datos.producto));
   const ficha = await c.productoBase.findUnique({ where: { id: baseId } });
   igual(
-    "la ficha del molde por kilo",
+    "la ficha por pieza con peso, como la pidió quien la crea",
     {
       unidad_medida: ficha.unidad_medida, factor_pack: ficha.factor_pack, modoCompraProveedor: ficha.modoCompraProveedor,
       pesoReferenciaKg: n(ficha.pesoReferenciaKg), pesoEsFijo: ficha.pesoEsFijo, modoVentaDeposito: ficha.modoVentaDeposito,
