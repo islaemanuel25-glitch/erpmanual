@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-08 21:38
+**Última actualización:** 2026-12-15 14:13
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-15: feat: configuración operativa — una sola regla, la herramienta para cambiarla y el chequeo de los por kilo
 - 2026-12-08: feat: unificar productos duplicados desde el MCP, y deshacerlo
 - 2026-12-08: feat: consultar_historial_producto, el historial completo de un producto por el MCP (solo lectura)
 - 2026-12-08: fix: deshacer_cambio_precio no acepta la operación de un cambio de presentación

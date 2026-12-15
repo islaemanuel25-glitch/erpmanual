@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026-12-15] - Actualización: productos, transferencias
+
+### Modificado
+- **productos**: feat: configuración operativa — una sola regla, la herramienta para cambiarla y el chequeo de los por kilo
+- **transferencias**: fix: kilos de la recepción — la estimación por pieza no pisa a los kilos del papel (#1079), y la mozzarella 3749 por peso
+
+
 ## [2026-12-14] - Actualización: pos-transferencias, pos-ventas
 
 ### Modificado
