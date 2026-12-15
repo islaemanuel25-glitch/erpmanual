@@ -13,6 +13,14 @@ import {
 import { esComboBase } from "@/lib/combos/guards";
 import { piezaFijaFueraDeKilo, TEXTO_PIEZA_FIJA_FUERA_DE_KILO } from "@/lib/conversiones/stock";
 import {
+  camposQueCambian,
+  COLUMNA_DE_CAMPO,
+  configuracionDeLaFicha,
+  modoPedidoValido,
+  textoDeLosErrores,
+  validarConfiguracionOperativa,
+} from "@/lib/productos/configuracionOperativa";
+import {
   puedeEditarCosto,
   mensajeCostoNoEditable,
   mismoCosto,
@@ -229,7 +237,12 @@ export async function PUT(req, context) {
     // Existencia + pertenencia al grupo del alcance.
     const baseScope = await prisma.productoBase.findUnique({
       where: { id: baseId },
-      select: { id: true, grupoId: true, es_combo: true, creadoEnLocalId: true, precio_costo: true, sueltos_por_unidad: true },
+      select: {
+        id: true, grupoId: true, es_combo: true, creadoEnLocalId: true, precio_costo: true, sueltos_por_unidad: true,
+        modalidad: true,
+        // La configuración operativa de hoy: la edición solo la valida si cambia.
+        ...Object.fromEntries(Object.values(COLUMNA_DE_CAMPO).map((col) => [col, true])),
+      },
     });
     if (!baseScope) {
       return NextResponse.json({ ok: false, error: "Producto no encontrado" }, { status: 404 });
@@ -418,6 +431,23 @@ export async function PUT(req, context) {
     if (piezaFijaFueraDeKilo(baseData)) {
       return NextResponse.json({ ok: false, error: TEXTO_PIEZA_FIJA_FUERA_DE_KILO, campo: "modoVentaDeposito" }, { status: 400 });
     }
+    // ── LA CONFIGURACIÓN OPERATIVA, CON LA ÚNICA FUNCIÓN DE REGLAS ────────
+    //
+    // (2026-12-15) Solo si la edición la CAMBIA: una ficha vieja que hoy no
+    // cumple —la lista el chequeo de salud— se sigue pudiendo editar en el
+    // precio o el nombre; lo que no se puede es guardarle una configuración
+    // nueva incompatible. Se comparan normalizadas, así un pedido por BULTO
+    // que siempre se guardó como UNIDAD no cuenta como cambio.
+    if (baseScope.modalidad !== "IMPORTE_VARIABLE") {
+      const reglasAntes = validarConfiguracionOperativa(configuracionDeLaFicha(baseScope));
+      const reglas = validarConfiguracionOperativa(configuracionDeLaFicha(baseData));
+      if (!reglas.ok && camposQueCambian(reglasAntes.normalizada, reglas.normalizada).length > 0) {
+        return NextResponse.json(
+          { ok: false, error: textoDeLosErrores(reglas.errores), campo: reglas.errores[0].campos.at(-1), reglas: reglas.errores },
+          { status: 400 }
+        );
+      }
+    }
     const precioSuelto = localData.precio_venta_suelto;
     if (precioSuelto !== undefined && precioSuelto !== null && !(Number.isFinite(precioSuelto) && precioSuelto > 0)) {
       return NextResponse.json({ ok: false, error: TEXTO_PRECIO_SUELTO_INVALIDO, campo: "precio_venta_suelto" }, { status: 400 });
@@ -510,19 +540,6 @@ export async function PUT(req, context) {
 /* ============================================================
    EDITAR PRODUCTO BASE — FIX FINAL
    ============================================================ */
-// Validar modo_pedido según unidad_medida y factor_pack
-function validarModoPedido(modoPedido, unidadMedida, factorPack) {
-  // Si unidad_medida es unidad o factor_pack es null/1, forzar UNIDAD
-  if (unidadMedida === "unidad" || !factorPack || factorPack <= 1) {
-    return "UNIDAD";
-  }
-  // Si es pack/cajon y factor > 1, puede ser BULTO o UNIDAD
-  if (modoPedido === "BULTO" || modoPedido === "UNIDAD") {
-    return modoPedido;
-  }
-  // Default: BULTO si tiene factor > 1
-  return "BULTO";
-}
 
 async function editarBase(baseId, baseData, operandoEnLocalId = null, localData = null, escribir) {
   // ── EL "ANTES" SE LEE ANTES, QUE ES LO ÚNICO QUE LO HACE POSIBLE ─────────
@@ -560,7 +577,7 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
 
     unidad_medida: baseData.unidad_medida,
     factor_pack: baseData.factor_pack,
-    modo_pedido: validarModoPedido(baseData.modo_pedido, baseData.unidad_medida, baseData.factor_pack),
+    modo_pedido: modoPedidoValido(baseData.modo_pedido, baseData.unidad_medida, baseData.factor_pack),
 
     peso_kg: baseData.peso_kg,
     volumen_ml: baseData.volumen_ml,

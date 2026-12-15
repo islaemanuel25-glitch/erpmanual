@@ -16,17 +16,12 @@ import { TEXTO_CAMBIO_DE_ESCALA, interpretarSueltosPorUnidad } from "@/lib/produ
 import { splitUiToDb } from "@/lib/mappers/producto";
 import { piezaFijaFueraDeKilo, TEXTO_PIEZA_FIJA_FUERA_DE_KILO } from "@/lib/conversiones/stock";
 import { motivoDeAltaSinGanancia } from "@/lib/precios/reglaPropuesta";
-
-// Validar modo_pedido según unidad_medida y factor_pack
-function validarModoPedido(modoPedido, unidadMedida, factorPack) {
-  if (unidadMedida === "unidad" || !factorPack || factorPack <= 1) {
-    return "UNIDAD";
-  }
-  if (modoPedido === "BULTO" || modoPedido === "UNIDAD") {
-    return modoPedido;
-  }
-  return "BULTO";
-}
+import {
+  configuracionDeLaFicha,
+  modoPedidoValido,
+  textoDeLosErrores,
+  validarConfiguracionOperativa,
+} from "@/lib/productos/configuracionOperativa";
 
 export async function POST(req) {
   try {
@@ -147,7 +142,7 @@ export async function POST(req) {
 
       unidad_medida: body.unidad_medida,
       factor_pack: num(body.factor_pack),
-      modo_pedido: validarModoPedido(
+      modo_pedido: modoPedidoValido(
         body.modo_pedido,
         body.unidad_medida,
         num(body.factor_pack)
@@ -230,6 +225,22 @@ export async function POST(req) {
       baseData.modo_stock = body.modo_stock;
     } else {
       baseData.modo_stock = "BULTO";
+    }
+
+    // ── LA CONFIGURACIÓN OPERATIVA, CON LA ÚNICA FUNCIÓN DE REGLAS ────────
+    //
+    // (2026-12-15) La Mozzarella Paladini se creó por kilo con compra por
+    // bulto y la recepción no le aceptó los 14,13 kg del papel. Toda alta pasa
+    // por `validarConfiguracionOperativa`, la misma que usan la edición, el
+    // MCP y el chequeo de salud. Un servicio no tiene circuito de stock.
+    if (baseData.modalidad !== "IMPORTE_VARIABLE") {
+      const reglas = validarConfiguracionOperativa(configuracionDeLaFicha(baseData));
+      if (!reglas.ok) {
+        return NextResponse.json(
+          { ok: false, error: textoDeLosErrores(reglas.errores), campo: reglas.errores[0].campos.at(-1), reglas: reglas.errores },
+          { status: 400 }
+        );
+      }
     }
 
     // 4) Transacción: crear base + (productoLocal/stock) según caso
