@@ -83,7 +83,15 @@ async function llamar(nombre, usuario, args) {
 async function alMaximo(nombre, usuario, args, cuantos) {
   let args2 = args;
   if (HERRAMIENTA[`previsualizar_${nombre}`]) {
-    const vista = await llamar(`previsualizar_${nombre}`, usuario, args);
+    // La previsualización también puede abrir transacciones: la de
+    // confirmar_recepcion ensaya el cierre entero y lo deshace (la #1074), así
+    // que su tope se juzga igual, y antes del requisito por la misma razón
+    // que abajo.
+    const { resultado: vista, transacciones: deLaVista, peor: peorVista } = await medidor.durante(() => llamar(`previsualizar_${nombre}`, usuario, args));
+    if (deLaVista.length) {
+      console.log(`    previsualizar_${nombre} × ${cuantos}: peor transacción ${Math.round(peorVista.ms)} ms de ${peorVista.tope} ms (${deLaVista.length} transacciones)`);
+      ok(`${nombre} (previsualización): ninguna transacción pasa de la mitad de su tope`, deLaVista.every((x) => x.ms <= x.tope / 2), `peor ${Math.round(peorVista.ms)} de ${peorVista.tope} ms`);
+    }
     requerir(`${nombre}: previsualiza ${cuantos}`, !vista.error && !!vista.datos?.confirmacionId, vista.texto.slice(0, 400));
     args2 = { ...args, confirmacionId: vista.datos.confirmacionId };
   }
@@ -246,12 +254,13 @@ try {
     // Con el costo elegido en cada renglón, las 300 elecciones se guardan
     // adentro del cierre: una transacción, con el tope explícito de
     // `OPCIONES_TX_CIERRE_CON_PRECIOS`. Si vuelven a ir una por una, acá
-    // aparecen 150 transacciones más y el aplicar vuelve a tardar minutos. La
-    // otra que se abre es la de la fila de la operación en la bitácora del
-    // MCP (`filaDeLaOperacion`), que estaba antes.
+    // aparecen 150 transacciones más y el aplicar vuelve a tardar minutos.
+    // Desde la #1074 (2026-12-15) la fila de la operación en la bitácora del
+    // MCP también va adentro del cierre —antes abría una transacción propia
+    // y quedaba escrita aunque el cierre fallara—, así que es UNA sola.
     ok(
-      "confirmar_recepcion: las 300 elecciones y el cierre van en una sola transacción, con su tope",
-      hecho.transacciones.length === 2 && hecho.transacciones.filter((x) => x.tope === OPCIONES_TX_CIERRE_CON_PRECIOS.timeout).length === 1,
+      "confirmar_recepcion: las 300 elecciones, el cierre y la fila de la operación van en una sola transacción, con su tope",
+      hecho.transacciones.length === 1 && hecho.transacciones[0].tope === OPCIONES_TX_CIERRE_CON_PRECIOS.timeout,
       hecho.transacciones.map((x) => `${Math.round(x.ms)} de ${x.tope} ms`).join(", ")
     );
   }

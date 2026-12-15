@@ -6,7 +6,7 @@ import { checkPerm } from "@/lib/authorize";
 import { subtotalLinea } from "@/lib/compras-proveedor/calculoPedido";
 import { costoLineaAMaestro, actualizarCostoRealProducto, precargarCostoReal } from "@/lib/compras-proveedor/costoMaestro";
 import { bultosEnFraccion, comoViene, escalaDelCosto } from "@/lib/unidades/reglaDeUnidades";
-import { esFiambreFijoEnUbicacion, elDepositoCuentaPorKilo, sueltosParaCongelar, toUnidades } from "@/lib/conversiones/stock";
+import { esFiambreFijoEnUbicacion, elDepositoCuentaPorKilo, seRecibeEnKilos, sueltosParaCongelar, toUnidades } from "@/lib/conversiones/stock";
 import { kilosQueFacturaElRenglon } from "@/lib/compras-proveedor/comprobante/precioDeLinea";
 import { esRenglonDeCambio } from "@/lib/compras-proveedor/comprobante/lector/lecturaInterpretada";
 import { QUE_TRAER_DE_CADA_HOJA } from "@/lib/compras-proveedor/comprobante/fusionarHojas";
@@ -61,6 +61,8 @@ import { errorPagadoDeMas, loYaPagadoAlRecibir } from "@/lib/compras-proveedor/c
 import { PERMISO_REGISTRAR_PAGOS, PERMISO_VER_FINANZAS, leerFechaOpcional } from "@/lib/finanzas/pagosProveedores";
 import { urlDeCuentaPorPagar } from "@/lib/finanzas/contextoFinanzas";
 import { crearNotificacion } from "@/lib/notificaciones/crearNotificacion";
+import { getStore } from "@/lib/auditoria/contexto";
+import { escribirOperacionPendiente } from "@/lib/auditoria/interceptor";
 import {
   EleccionRechazada,
   aceptarPreciosEnLote,
@@ -68,6 +70,7 @@ import {
   leerDecisionesDePrecio,
 } from "@/lib/compras-proveedor/comprobante/aceptarPrecioServer";
 import { OPCIONES_TX_CIERRE_CON_PRECIOS } from "@/lib/compras-proveedor/recepcion/cierreConPrecios";
+import { ensayarElCierre } from "@/lib/compras-proveedor/recepcion/ensayoDelCierre";
 import {
   CODIGO_SALDO_SIN_CONFIRMAR,
   TIPO_NOTIFICACION_SALDO,
@@ -124,8 +127,12 @@ async function respuestaDelCierre(pedidoId, { repetido = false, decisionesDeCost
   }
   const { cuentaPorPagar, compraConSaldo, ...item } = updated;
   const cuenta = cuentaPorPagar ? serializarCuenta(cuentaPorPagar) : null;
+  // La fila de la operación del chat que este cierre escribió, para que la
+  // herramienta la devuelva (`escribirOperacionPendiente`).
+  const operacion = getStore()?.operacionPendiente ? getStore()?.bitacoraOperacionId ?? null : null;
   return NextResponse.json({
     ok: true,
+    ...(operacion ? { operacion } : {}),
     repetido,
     item,
     cuentaPorPagar: cuenta,
@@ -175,10 +182,12 @@ async function resolverProductoLocalDestino(tx, ownerLocalId, depositoId, det, b
 // no entra nada. Sin el campo —la pantalla— el cierre es el de siempre.
 export async function POST(req, contexto) {
   const crudo = await req.clone().json().catch(() => ({}));
-  if (crudo?.decisionesDePrecio === undefined || crudo?.decisionesDePrecio === null) {
-    return cerrarLaRecepcion(prisma, req, contexto);
-  }
-  return cerrarConLasElecciones(req, contexto, crudo);
+  const conElecciones = crudo?.decisionesDePrecio !== undefined && crudo?.decisionesDePrecio !== null;
+  const cerrar = (db) => (conElecciones ? cerrarConLasElecciones(req, contexto, crudo, db) : cerrarLaRecepcion(db, req, contexto));
+  // `ensayo: true` (2026-12-15): el mismo cierre, que vuelve atrás. Es lo que
+  // corre la previsualización del chat. Ver `ensayoDelCierre.js`.
+  if (crudo?.ensayo === true) return ensayarElCierre(prisma, cerrar, conLaTransaccion);
+  return cerrar(prisma);
 }
 
 /**
@@ -488,11 +497,22 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
       if (!Number.isFinite(c) || c < 0) {
         return frenar(`${nombreDeLinea(detId)}: la cantidad recibida no es un número válido.`);
       }
-      if (!Number.isInteger(c)) {
+      // Lo que solo se puede recibir en kilos —por kilo, sin peso por pieza ni
+      // factor— trae kilos: con decimales (`seRecibeEnKilos`, la #1074).
+      const baseDeLinea = pedido.detalles.find((d) => String(d.id) === String(detId))?.producto?.base;
+      if (!Number.isInteger(c) && !seRecibeEnKilos(baseDeLinea)) {
         return frenar(
           `${nombreDeLinea(detId)}: la cantidad recibida es ${textoNumero(c)}, con decimales, y se ` +
             `recibe en bultos o unidades enteras. Abrí Corregir y cargá los bultos enteros y, aparte, ` +
             `las unidades sueltas.`
+        );
+      }
+      // La línea del pedido guarda lo recibido con dos decimales: un tercero
+      // entraría al stock y no a la línea. Se dice en vez de redondear.
+      if (!Number.isInteger(Math.round(c * 1000) / 10)) {
+        return frenar(
+          `${nombreDeLinea(detId)}: la cantidad recibida es ${textoNumero(c)} kg, y los kilos se reciben ` +
+            `con hasta dos decimales (de a 10 gramos).`
         );
       }
     }
@@ -888,6 +908,9 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
     // Transacción: incrementar stock + marcar recibido
     let compraConSaldo = null;
     await prisma.$transaction(async (tx) => {
+      // La fila de la operación del chat, si la hay, nace adentro: si el
+      // cierre vuelve atrás, no queda una operación "hecha" que no hizo nada.
+      await escribirOperacionPendiente(tx);
       // Metadata para el Libro de Costos: no cambia qué costo se escribe.
       await declararOrigenDeCosto(tx, { origen: ORIGEN_COSTO.COMPRA_PROVEEDOR, referencia: pedidoId });
       // Y para el Libro de Stock: lo que entra al stock es de este pedido.
@@ -1559,8 +1582,9 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
     // Después de confirmar, y solo en el cierre que escribió: un reintento
     // vuelve por `respuestaDelCierre` y no llega acá. Para Finanzas de la
     // ubicación dueña de la compra. `crearNotificacion` no tira: si falla, la
-    // recepción ya está hecha y la deuda sigue a la vista en Finanzas.
-    if (compraConSaldo) {
+    // recepción ya está hecha y la deuda sigue a la vista en Finanzas. Un
+    // ensayo no avisa nada: su transacción vuelve atrás.
+    if (compraConSaldo && body.ensayo !== true) {
       await crearNotificacion({
         grupoId,
         alcance: ownerLocalId === pedido.depositoId ? "DEPOSITO" : "LOCAL",
@@ -1648,7 +1672,7 @@ function conLaTransaccion(tx) {
  * la transacción vence, no queda nada: ni una elección, ni stock, ni costo,
  * ni deuda, y la recepción sigue preparada.
  */
-async function cerrarConLasElecciones(req, contexto, crudo) {
+async function cerrarConLasElecciones(req, contexto, crudo, prisma) {
   const noEntro = "No entró nada: ni las elecciones de precio, ni la mercadería, ni la deuda.";
   let pedidoId = null;
   try {
@@ -1678,6 +1702,8 @@ async function cerrarConLasElecciones(req, contexto, crudo) {
     }
 
     return await prisma.$transaction(async (tx) => {
+      // Antes de las elecciones, para que sus filas cuelguen de la operación.
+      await escribirOperacionPendiente(tx);
       await aceptarPreciosEnLote(tx, {
         grupoId,
         localId,

@@ -18,7 +18,9 @@
 //       formulario rechaza, se rechaza igual por las tres.
 //   B · la recepción (el arreglo de #1079, que no se toca): los 14,13 kg del
 //       papel entran como 14,13 kg, y la barra recibe 35,63 kg, no 35,63 × 4,4.
-//       El 3749 tal cual estaba se ve en bultos, y la herramienta lo deja en kilos.
+//       El 3749 tal cual estaba (kg por bulto, sin peso ni factor) se recibe en
+//       kilos desde el 2026-12-15 (`seRecibeEnKilos`), y la herramienta lo
+//       deja por pieza con su peso.
 //   C · cambiar_configuracion_operativa y su deshacer: dos pasos, solo la
 //       ficha, la Bitácora, y lo que no hace (kilo↔unidad con stock, factor,
 //       entre unidades, otra empresa, estado cambiado).
@@ -301,7 +303,11 @@ try {
     paladiniPedido = await preparar([{ descripcion: "MOZZARELLA PALADINI", codigo: cod, cantidad: 14.13, precio: 8600, subtotal: 121518 }], `${marca}-2`);
     const antes = await herramienta("confirmar_recepcion", uDep, { localId: dep.id, recepcion: paladiniPedido });
     const r0 = renglonesDe(antes).find((x) => x.productoId === paladini.baseId);
-    ok("con la ficha por bulto la recepción no lo lee en kilos (el defecto de #1079)", r0 && r0.cantidad.escala !== "kilos", json(r0 ?? antes.texto.slice(0, 400)));
+    // Hasta el 2026-12-15 esta ficha (kg, compra por bulto, sin peso ni
+    // factor) se veía en bultos enteros y los 14,13 se rechazaban al cerrar.
+    // Decidido por Emanuel tras la #1074: se recibe EN KILOS, con decimales
+    // (`seRecibeEnKilos`). Lo que entra al stock es el mismo número.
+    igual("con la ficha por bulto sin peso ni factor, la recepción la lee en kilos (la #1074)", [r0?.cantidad?.escala, r0?.cantidad?.aIngresar], ["kilos", 14.13]);
   }
 
   // ═════════════════════════════════════════════════════════════════════════

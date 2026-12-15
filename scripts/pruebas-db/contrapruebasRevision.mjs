@@ -2101,7 +2101,9 @@ const CASOS = [
     // los masivos y el pedido de 300.
     minimo: 20,
     inyecciones: [{ de: "export const OPCIONES_TX_CIERRE_CON_PRECIOS = Object.freeze({ maxWait: 5_000, timeout: 30_000 });", a: "export const OPCIONES_TX_CIERRE_CON_PRECIOS = Object.freeze({ maxWait: 5_000, timeout: 2_000 });" }],
-    esperadas: ["confirmar_recepcion: ninguna transacción pasa de la mitad de su tope"],
+    // Desde la #1074 la previsualización ensaya el cierre con el mismo tope,
+    // así que es ahí donde vence primero.
+    esperadas: ["confirmar_recepcion (previsualización): ninguna transacción pasa de la mitad de su tope"],
   },
   {
     n: "TT-3",

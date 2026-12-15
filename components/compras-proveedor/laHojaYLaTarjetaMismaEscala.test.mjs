@@ -229,14 +229,22 @@ test("LA HOJA PIDE KILOS, PRECARGADOS CON LOS DEL PAPEL", () => {
   const hoja = codigoDe(HOJA);
   // El campo existe y solo para los que el depósito cuenta por peso.
   assert.match(hoja, /const entraEnKilos = fila\?\.porKilo === true;/);
-  assert.match(hoja, /\{entraEnKilos && \(/);
+  // Salvo lo que solo se recibe en kilos (2026-12-15, la #1074): ahí el
+  // casillero de la cantidad YA son los kilos y un segundo campo los pediría
+  // dos veces.
+  assert.match(hoja, /const cantidadEnKilos = fila\?\.recibeEnKilos === true;/);
+  assert.match(hoja, /\{entraEnKilos && !cantidadEnKilos && \(/);
   // Precargado con lo pesado antes, y si no con lo que dice el papel. NUNCA
   // con el peso de referencia del producto, que es una estimación.
   assert.match(hoja, /fila\.kgRecibidos != null/);
   assert.match(hoja, /: fila\.peso != null/);
   assert.ok(!/pesoRefKg|pesoReferenciaKg/.test(hoja), "la hoja se llenó con una estimación");
   // Lo que entra al stock son esos kilos, y la franja lo dice en kg.
-  assert.match(hoja, /entraEnKilos \? Number\(kilos\) \|\| 0 : unidadesContadas/);
+  // (lo que solo se recibe en kilos entra con el casillero, que son kilos).
+  assert.match(hoja, /entraEnKilos && !cantidadEnKilos \? Number\(kilos\) \|\| 0 : unidadesContadas/);
+  // Y ese casillero se rotula "Kilos" y acepta dos decimales.
+  assert.match(hoja, /const rotuloDeCompletos = cantidadEnKilos\s*\?\s*"Kilos"/);
+  assert.match(hoja, /decimales=\{cantidadEnKilos \? 2 : 0\}/);
   assert.match(hoja, /formatearKgExacto\(entraAlStock\)/);
   // Y con el formateador del sistema, no con uno escrito al lado: "2,1 kg", con
   // coma, como el resto de los números de la pantalla.

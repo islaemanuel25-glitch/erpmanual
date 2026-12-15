@@ -841,6 +841,13 @@ export default function HojaCorregirLinea({
   // El salamín picado y el danbo van por peso; las papas, por pieza, aunque el
   // papel imprima su peso.
   const entraEnKilos = fila?.porKilo === true;
+  // ── LO QUE SOLO SE RECIBE EN KILOS (2026-12-15) ───────────────────────
+  //
+  // Por kilo, sin peso por pieza ni factor (`seRecibeEnKilos`): no hay piezas
+  // que contar, así que el casillero de la cantidad SON los kilos, con
+  // decimales, y no hay un segundo campo de kilos. Lo que entra es lo mismo
+  // que entraba —un "bulto" era 1 kg—; deja de exigirse entero (la #1074).
+  const cantidadEnKilos = fila?.recibeEnKilos === true;
 
   // Las PIEZAS contadas, siempre. Es lo que se coteja contra el pedido, y no
   // cambia porque el stock de este producto se lleve en kilos.
@@ -855,8 +862,8 @@ export default function HojaCorregirLinea({
   // Y lo que entra al stock: kilos si el depósito lo cuenta por peso, y las
   // piezas si no. Son dos preguntas distintas sobre el mismo renglón.
   const entraAlStock = useMemo(
-    () => (entraEnKilos ? Number(kilos) || 0 : unidadesContadas),
-    [entraEnKilos, kilos, unidadesContadas]
+    () => (entraEnKilos && !cantidadEnKilos ? Number(kilos) || 0 : unidadesContadas),
+    [entraEnKilos, cantidadEnKilos, kilos, unidadesContadas]
   );
 
   // ── EL PRECIO DELATA LA ESCALA ────────────────────────────────────────
@@ -971,7 +978,9 @@ export default function HojaCorregirLinea({
   const eligiendoProducto = sinProducto || cambiandoProducto;
 
   /** El rótulo del campo dice en qué escala está el número: no es opcional. */
-  const rotuloDeCompletos = vaPorPack
+  const rotuloDeCompletos = cantidadEnKilos
+    ? "Kilos"
+    : vaPorPack
     ? `Bultos de ${limpio(fila.factorPack)}`
     : bultoDelPapel
       ? `Bultos de ${limpio(bultoDelPapel)}`
@@ -1442,6 +1451,9 @@ export default function HojaCorregirLinea({
                   // en una recepción. Sin `normalizaAlSalir`, porque el vacío
                   // se guarda como `null` —no contado— y un 0 como 0.
                   minimo={0}
+                  // Los kilos, con dos decimales: la línea del pedido guarda dos.
+                  paso={cantidadEnKilos ? 0.1 : 1}
+                  decimales={cantidadEnKilos ? 2 : 0}
                   tipo="number"
                   claseMarco="flex-1"
                   claseInput="text-lg"
@@ -1476,7 +1488,7 @@ export default function HojaCorregirLinea({
                 una estimación, y el papel es un dato. Sin este campo el cierre
                 calculaba 3 piezas × 0,55 kg = 1,65 kg sobre un renglón que el
                 proveedor facturó por 2,100. */}
-            {entraEnKilos && (
+            {entraEnKilos && !cantidadEnKilos && (
               <div className="w-full">
                 <div className="text-sm2 sunmi-text-muted truncate">
                   Kilos{fila?.peso != null ? ` · el papel dice ${formatearKgExacto(fila.peso)}` : ""}
