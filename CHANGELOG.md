@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026-12-16] - Actualización: proveedores
+
+### Modificado
+- **proveedores**: feat: editar y deshacer en qué factura el proveedor los renglones de una recepción preparada (MCP `editar_renglon_recepcion` y `deshacer_edicion_renglon_recepcion`, en dos pasos)
+- **proveedores**: fix: el motor prueba la caja de varios bultos al leer en qué factura el proveedor (DAB #1104, café en cajas madre de 10 cajitas)
+
+
 ## [2026-12-15] - Actualización: productos, transferencias
 
 ### Modificado

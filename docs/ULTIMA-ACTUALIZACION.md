@@ -1,25 +1,15 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-15 22:53
+**Fecha:** 2026-12-16 16:31
 
 ## Módulos modificados recientemente
 
-### auditoria
-- fix: confirmar una recepción es todo o nada, la previsualización ensaya el cierre y lo por kilo sin peso se recibe en kilos (#1074)
-- Archivos: 3 modificados (3 total)
-
-### productos
-- fix: confirmar una recepción es todo o nada, la previsualización ensaya el cierre y lo por kilo sin peso se recibe en kilos (#1074), fix: la configuración operativa la decide quien crea el producto — las reglas son las del formulario y nada más, feat: configuración operativa — una sola regla, la herramienta para cambiarla y el chequeo de los por kilo
-- Archivos: 2 nuevos, 4 modificados (6 total)
-
-### transferencias
-- fix: kilos de la recepción — la estimación por pieza no pisa a los kilos del papel (#1079), y la mozzarella 3749 por peso
-- Archivos: 1 modificados (1 total)
+### proveedores (compras a proveedor)
+- feat: editar y deshacer en qué factura el proveedor los renglones de una recepción preparada (MCP)
+- fix: el motor prueba la caja de varios bultos al leer en qué factura el proveedor (DAB #1104)
+- Archivos: 5 nuevos (con la migración `20261216180000_edicion_de_lectura_del_renglon`), 7 modificados
 
 
-## Archivos nuevos desde última sincronización
-- app/api/productos/configuracion-operativa/deshacer/route.js
-- app/api/productos/configuracion-operativa/route.js
 
 ## Acción recomendada
 ✅ Subir archivos nuevos al Proyecto Claude en claude.ai
