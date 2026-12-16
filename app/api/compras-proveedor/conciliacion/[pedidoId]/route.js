@@ -33,6 +33,7 @@ import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta
 import { LLEGADA, llegada } from "@/lib/compras-proveedor/cierreDeRecepcion";
 import { totalAPagarDelComprobante } from "@/lib/compras-proveedor/pagoDelCierre";
 import { avisoDeImpuestos } from "@/lib/compras-proveedor/comprobante/pantalla";
+import { lecturaDeLosRenglones } from "@/lib/compras-proveedor/recepcion/edicionDeRenglon";
 
 export async function GET(req, { params }) {
   try {
@@ -172,6 +173,14 @@ export async function GET(req, { params }) {
       : [];
     const nombreDe = new Map(autores.map((u) => [u.id, u.nombre]));
 
+    // ── CÓMO LEE EL MOTOR CADA RENGLÓN, SI SE PIDE (`renglones=1`) ───────
+    //
+    // Para consultar_recepcion_preparada del chat (2026-12-16): la lectura de
+    // cada renglón con las cuentas de la edición de renglones, sobre ESTA
+    // conciliación. La pantalla no lo pide y no le cambia nada.
+    const renglones =
+      new URL(req.url).searchParams.get("renglones") === "1" ? await lecturaDeLosRenglones(prisma, { grupoId, conciliacion }) : undefined;
+
     return NextResponse.json({
       ok: true,
       pedido: { id: pedido.id, estado: pedido.estado },
@@ -185,6 +194,7 @@ export async function GET(req, { params }) {
       sinComprobante,
       hayFaltantes,
       totales,
+      ...(renglones ? { renglones } : {}),
       cobertura: {
         ...cobertura,
         ...textoDeCobertura(cobertura, {
