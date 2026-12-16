@@ -110,9 +110,17 @@ try {
     });
     return { baseId: base.id, plId: pl.id, nombre: base.nombre };
   }
-  // La cajita es el bulto de la ficha: 20 sobres. Costo de la cajita cercano a $6.700 y $4.250.
-  const cafe7 = await producto("CAFE LA VIRGINIA 7G", { costo: 6700, factor: 20, codigo: "CV7", descripcion: "CAFE LA VIRGINIA 7G" });
-  const cafe5 = await producto("CAFE LA VIRGINIA 5G", { costo: 4250, factor: 20, codigo: "CV5", descripcion: "CAFE LA VIRGINIA 5G" });
+  // La cajita es el bulto de la ficha: 20 sobres. Dos juegos del mismo café:
+  //
+  //   · con el costo de la cajita AL DÍA ($6.700 y $4.250): el motor lee la
+  //     caja de 10 cajitas solo, desde el arreglo de `deducirUnidad` (A0);
+  //   · con el costo VIEJO ($6.000 y $3.800): el precio es 11,2 veces la
+  //     cajita, la caja de 11 no cierra contra el subtotal impreso, y el motor
+  //     sigue leyendo por cajita. Ahí se edita a mano (A).
+  const cafe7AlDia = await producto("CAFE LA VIRGINIA 7G AL DIA", { costo: 6700, factor: 20, codigo: "CV7N", descripcion: "CAFE LA VIRGINIA 7G" });
+  const cafe5AlDia = await producto("CAFE LA VIRGINIA 5G AL DIA", { costo: 4250, factor: 20, codigo: "CV5N", descripcion: "CAFE LA VIRGINIA 5G" });
+  const cafe7 = await producto("CAFE LA VIRGINIA 7G", { costo: 6000, factor: 20, codigo: "CV7", descripcion: "CAFE LA VIRGINIA 7G" });
+  const cafe5 = await producto("CAFE LA VIRGINIA 5G", { costo: 3800, factor: 20, codigo: "CV5", descripcion: "CAFE LA VIRGINIA 5G" });
   const galle = await producto("GALLETITAS X12", { costo: 12000, factor: 12, codigo: "GX12", descripcion: "GALLETITAS" });
   // Un fiambre que el depósito cuenta por kilo: la cantidad del papel son kilos.
   await producto("QUESO CREMOSO", { costo: 5000, unidad: "kg", codigo: "QC", descripcion: "QUESO CREMOSO", modoCompraProveedor: "UNIDAD", pesoReferenciaKg: 3, pesoEsFijo: false });
@@ -148,6 +156,31 @@ try {
     c.comprobanteLinea.findMany({ where: { comprobante: { pedidoId } }, orderBy: { orden: "asc" }, select: { unidadElegida: true, edicionDeLectura: true } });
 
   // ═════════════════════════════════════════════════════════════════════════
+  seccion("A0 · El motor lee solo la caja de 10 cajitas, con el costo al día");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    const prep = await herramienta("preparar_recepcion_factura", uDep, factura([
+      { codigoProveedor: "CV7N", descripcion: "CAFE LA VIRGINIA 7G", cantidad: 5, precioUnitario: 67355.7, subtotal: 336778.5 },
+      { codigoProveedor: "CV5N", descripcion: "CAFE LA VIRGINIA 5G", cantidad: 7, precioUnitario: 42630.2, subtotal: 298411.4 },
+    ]));
+    requerir("se prepara la recepción", !prep.error && !!prep.datos?.recepcion?.pedidoId, prep.texto.slice(0, 600));
+    const pid = Number(prep.datos.recepcion.pedidoId);
+    const ls = await c.comprobanteLinea.findMany({ where: { comprobante: { pedidoId: pid } }, orderBy: { orden: "asc" }, select: { id: true, productoLocalId: true, unidadElegida: true } });
+    igual("con su producto y sin lectura elegida a mano", ls.map((l) => [l.productoLocalId, l.unidadElegida]), [[cafe7AlDia.plId, null], [cafe5AlDia.plId, null]]);
+    igual("al preparar ya son 50 y 70 cajitas, de a 200 sobres por caja",
+      prep.datos.renglones?.map((r) => [r.cantidadEnBultos, r.factor?.unidadesPorCadaCosaDelPapel]), [[50, 200], [70, 200]]);
+    const vista = await herramienta("editar_renglon_recepcion", uDep, {
+      recepcion: pid, localId: dep.id, renglones: [{ lineaId: ls[0].id, factura: "bulto" }, { lineaId: ls[1].id, factura: "bulto" }],
+    });
+    requerir("la vista de edición da el antes", !vista.error && !!vista.datos?.renglones, vista.texto.slice(0, 600));
+    igual("el antes: 50 y 70 bultos a $6.735,57 y $4.263,02, con los subtotales del papel",
+      vista.datos.renglones.map((r) => [r.antes.cantidadEnBultos, r.antes.cantidadEnUnidades, r.antes.costoDelPapelPorBulto, r.antes.subtotal]),
+      [[50, 1000, 6735.57, 336778.5], [70, 1400, 4263.02, 298411.4]]);
+    const desdeLaPantalla = await c.comprobanteLinea.count({ where: { comprobante: { pedidoId: pid }, NOT: { unidadElegida: null } } });
+    igual("la vista no escribió nada", desdeLaPantalla, 0);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
   seccion("A · DAB #1104: café en cajas madre de 10 cajitas, dos renglones juntos");
   // ═════════════════════════════════════════════════════════════════════════
   let pedido1104;
@@ -161,7 +194,8 @@ try {
     pedido1104 = Number(prep.datos.recepcion.pedidoId);
     lineas1104 = await c.comprobanteLinea.findMany({ where: { comprobante: { pedidoId: pedido1104 } }, orderBy: { orden: "asc" }, select: { id: true, productoLocalId: true } });
     igual("los dos renglones quedan con su producto", lineas1104.map((l) => l.productoLocalId), [cafe7.plId, cafe5.plId]);
-    console.log("    cómo lo leyó el motor al preparar:", json(prep.datos.renglones?.map((r) => [r.renglon, r.cantidadEnBultos, r.factor?.unidadesPorCadaCosaDelPapel])));
+    igual("con el costo viejo, el motor lo lee por cajita: 5 y 7 bultos",
+      prep.datos.renglones?.map((r) => [r.cantidadEnBultos, r.factor?.unidadesPorCadaCosaDelPapel]), [[5, 20], [7, 20]]);
 
     const antes = await foto(pedido1104);
     const papelAntes = await papel(pedido1104);
