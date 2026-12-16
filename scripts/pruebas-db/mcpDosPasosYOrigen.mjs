@@ -257,15 +257,17 @@ try {
     // deshacer_cambio_configuracion_operativa (2026-12-15), cada una con su
     // previsualizar_ (lo comprueba el recorrido de `previas` de abajo).
     // 34: reprocesar_macheo_recepcion (2026-12-16).
-    "son 34, las de la orden, las de los códigos del proveedor, las de la presentación, las de unificar, las de stock, las de compras, las de la configuración operativa y la del reproceso del macheo",
+    // 36: editar_renglon_recepcion y deshacer_edicion_renglon_recepcion
+    // (2026-12-16, DAB #1104).
+    "son 36, las de la orden, las de los códigos del proveedor, las de la presentación, las de unificar, las de stock, las de compras, las de la configuración operativa, la del reproceso del macheo y las de editar renglones",
     [...EJECUCIONES].sort(),
     [
       "actualizar_costos_masivo", "actualizar_precios_masivo", "anular_gasto", "anular_pago_proveedor", "anular_pedido_proveedor",
       "anular_recepcion", "anular_venta", "borrar_recepcion_preparada", "cambiar_configuracion_operativa", "cambiar_estado_pedido_proveedor", "cambiar_presentacion", "cancelar_pedido_deposito", "cancelar_transferencia",
       "configurar_limites_stock", "confirmar_recepcion",
       "contar_stock", "corregir_codigo_proveedor", "descartar_venta_en_espera", "deshacer_cambio_configuracion_operativa", "deshacer_cambio_precio", "deshacer_cambio_presentacion", "deshacer_conteo",
-      "deshacer_correccion_codigo", "deshacer_limites_stock", "deshacer_lista_proveedor", "deshacer_unificacion",
-      "editar_pedido_proveedor", "finalizar_control_stock", "procesar_lista_precios", "registrar_gasto", "registrar_pago_proveedor", "reprocesar_macheo_recepcion", "revertir_prueba_erp", "unificar_productos",
+      "deshacer_correccion_codigo", "deshacer_edicion_renglon_recepcion", "deshacer_limites_stock", "deshacer_lista_proveedor", "deshacer_unificacion",
+      "editar_pedido_proveedor", "editar_renglon_recepcion", "finalizar_control_stock", "procesar_lista_precios", "registrar_gasto", "registrar_pago_proveedor", "reprocesar_macheo_recepcion", "revertir_prueba_erp", "unificar_productos",
     ]
   );
   for (const p of previas) {
