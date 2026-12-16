@@ -27,10 +27,17 @@ import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
 const c = await crearClientePrisma({ nivel: ESCRITURA });
 if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-editar-renglon-0123456789abcdef";
+// La ruta del MCP los lee al cargarse: la sección E va por `/api/mcp`.
+process.env.MCP_HABILITADO = "1";
+process.env.MCP_ESCRITURA = "1";
 
 const { ejecutarHerramienta, herramientasDeLaConexion, argumentosDe } = await import("../../lib/mcp/servidorMcp.js");
 const { leerUsuario } = await import("../../lib/mcp/oauthServidor.js");
 const { MOTIVO_CONFIRMACION } = await import("../../lib/mcp/confirmaciones.js");
+const { clienteDelMcp } = await import("./lib/porLaRutaDelMcp.mjs");
+const { NextRequest } = await import("next/server");
+const rutaMcp = await import("../../app/api/mcp/route.js");
+const { recursoMcp } = await import("../../lib/mcp/config.js");
 
 let pasadas = 0;
 const fallas = [];
@@ -348,6 +355,47 @@ try {
     ok("una recepción que no existe, lo dice", noExiste.error && /No existe/.test(noExiste.texto), noExiste.texto.slice(0, 300));
     const ajeno = await herramienta("editar_renglon_recepcion", uDep, { recepcion: pedido1104, localId: dep.id, renglones: [{ lineaId: l.id, factura: "unidad" }] });
     ok("un renglón de otra recepción, lo dice", ajeno.error && /no es de la recepción/.test(ajeno.texto), ajeno.texto.slice(0, 300));
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("E · Por /api/mcp, como el chat: tools/list y tools/call");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    // El camino de Claude y de ChatGPT: token del OAuth del ERP, `tools/list`,
+    // la validación del cliente contra el esquema publicado, y `tools/call`.
+    const mcp = clienteDelMcp(c, { prefijo: "ci-editar-renglon", dosPasos: new Set() });
+    const res = await rutaMcp.POST(new NextRequest(recursoMcp(), {
+      method: "POST",
+      headers: { authorization: `Bearer ${await mcp.tokenDe(uDep)}`, accept: "application/json, text/event-stream", "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    }));
+    const lista = (await res.json())?.result?.tools ?? [];
+    const porNombre = Object.fromEntries(lista.map((t) => [t.name, t]));
+    const cuatro = ["previsualizar_editar_renglon_recepcion", "editar_renglon_recepcion", "previsualizar_deshacer_edicion_renglon_recepcion", "deshacer_edicion_renglon_recepcion"];
+    igual("tools/list publica las cuatro", cuatro.filter((n) => porNombre[n]), cuatro);
+    igual("las de previsualizar son de solo lectura (ChatGPT no pide permiso para verlas)",
+      cuatro.map((n) => porNombre[n]?.annotations?.readOnlyHint === true), [true, false, true, false]);
+    igual("las que aplican piden el confirmacionId", cuatro.map((n) => (porNombre[n]?.inputSchema?.required ?? []).includes("confirmacionId")), [false, true, false, true]);
+
+    const prep = await mcp.porElMcp("preparar_recepcion_factura", uDep, factura([{ codigoProveedor: "GX12", descripcion: "GALLETITAS", cantidad: 24, precioUnitario: 1000, subtotal: 24000 }]));
+    requerir("se prepara por la ruta", !prep.error && !!prep.datos?.recepcion?.pedidoId, prep.texto.slice(0, 400));
+    const pedidoId = Number(prep.datos.recepcion.pedidoId);
+    const [l] = await c.comprobanteLinea.findMany({ where: { comprobante: { pedidoId } }, select: { id: true } });
+    const antes = await foto(pedidoId);
+    const args = { recepcion: pedidoId, localId: dep.id, motivo: "Por la ruta", renglones: [{ lineaId: l.id, factura: "unidad", costo: 1000, costoEs: "unidad" }] };
+    const vista = await mcp.porElMcp("previsualizar_editar_renglon_recepcion", uDep, args);
+    requerir("tools/call previsualizar_editar_renglon_recepcion da confirmacionId", !vista.error && !!vista.datos?.confirmacionId, vista.texto.slice(0, 400));
+    const hecho = await mcp.porElMcp("editar_renglon_recepcion", uDep, { ...args, confirmacionId: vista.datos.confirmacionId });
+    ok("tools/call editar_renglon_recepcion aplica", !hecho.error && hecho.datos?.aplicado === true, hecho.texto.slice(0, 400));
+    igual("queda POR_UNIDAD", (await lecturas(pedidoId)).map((x) => x.unidadElegida), ["POR_UNIDAD"]);
+    const sinId = await mcp.porElMcp("editar_renglon_recepcion", uDep, args);
+    ok("sin confirmacionId, la que aplica no corre", sinId.error, sinId.texto.slice(0, 200));
+    const dv = await mcp.porElMcp("previsualizar_deshacer_edicion_renglon_recepcion", uDep, { recepcion: pedidoId, localId: dep.id });
+    requerir("tools/call previsualizar_deshacer_edicion_renglon_recepcion da confirmacionId", !dv.error && !!dv.datos?.confirmacionId, dv.texto.slice(0, 400));
+    const dh = await mcp.porElMcp("deshacer_edicion_renglon_recepcion", uDep, { recepcion: pedidoId, localId: dep.id, confirmacionId: dv.datos.confirmacionId });
+    ok("tools/call deshacer_edicion_renglon_recepcion deshace", !dh.error && dh.datos?.aplicado === true, dh.texto.slice(0, 400));
+    igual("vuelve a como se preparó", (await lecturas(pedidoId)).map((x) => [x.unidadElegida, x.edicionDeLectura]), [[null, null]]);
+    igual("y nada más cambió", await foto(pedidoId), antes);
   }
 } catch (e) {
   fallas.push(`[${seccionActual}] excepción: ${e?.stack ?? e}`);
