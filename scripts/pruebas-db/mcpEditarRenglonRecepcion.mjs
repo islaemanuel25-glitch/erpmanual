@@ -358,6 +358,67 @@ try {
   }
 
   // ═════════════════════════════════════════════════════════════════════════
+  seccion("F · El motivo no entra en la huella; un renglón cambiado sí");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    // En pruebas, el chat mandó el motivo solo al confirmar y las dos
+    // herramientas contestaban "Los datos cambiaron desde la previsualización".
+    const prep = await herramienta("preparar_recepcion_factura", uDep, factura([
+      { codigoProveedor: "GX12", descripcion: "GALLETITAS", cantidad: 24, precioUnitario: 1000, subtotal: 24000 },
+      { codigoProveedor: "CV7", descripcion: "CAFE LA VIRGINIA 7G", cantidad: 5, precioUnitario: 67355.7, subtotal: 336778.5 },
+    ]));
+    requerir("se prepara", !prep.error && !!prep.datos?.recepcion?.pedidoId, prep.texto.slice(0, 400));
+    const pedidoId = Number(prep.datos.recepcion.pedidoId);
+    const [lg, lc] = await c.comprobanteLinea.findMany({ where: { comprobante: { pedidoId } }, orderBy: { orden: "asc" }, select: { id: true } });
+    const motivoDe = async (accion) =>
+      (await c.auditoriaBitacora.findMany({ where: { accion, entidadId: String(pedidoId) }, orderBy: { id: "asc" }, select: { cambios: true } })).map((b) => json(b.cambios));
+    const base = { recepcion: pedidoId, localId: dep.id, renglones: [{ lineaId: lg.id, factura: "unidad" }] };
+
+    // Editar: sin motivo al previsualizar, con motivo al confirmar.
+    const v1 = await herramienta("editar_renglon_recepcion", uDep, base);
+    requerir("previsualiza sin motivo", !v1.error && !!v1.datos?.confirmacionId, v1.texto.slice(0, 300));
+    const h1 = await herramienta("editar_renglon_recepcion", uDep, { ...base, motivo: "Lo dijo el chofer", confirmacionId: v1.datos.confirmacionId });
+    ok("editar: con el motivo solo al confirmar, aplica", !h1.error && h1.datos?.aplicado === true, h1.texto.slice(0, 300));
+    ok("y el motivo del segundo paso queda en la Bitácora", (await motivoDe("pedido.editar_renglon")).some((x) => x.includes("Lo dijo el chofer")));
+
+    // Deshacer: igual.
+    const d1 = await herramienta("deshacer_edicion_renglon_recepcion", uDep, { recepcion: pedidoId, localId: dep.id });
+    const dh1 = await herramienta("deshacer_edicion_renglon_recepcion", uDep, { recepcion: pedidoId, localId: dep.id, motivo: "Me equivoqué", confirmacionId: d1.datos?.confirmacionId });
+    ok("deshacer: con el motivo solo al confirmar, aplica", !dh1.error && dh1.datos?.aplicado === true, dh1.texto.slice(0, 300));
+    ok("y queda en la Bitácora", (await motivoDe("pedido.deshacer_edicion_renglon")).some((x) => x.includes("Me equivoqué")));
+
+    // Con motivo al previsualizar y sin él al confirmar: vale el de la vista.
+    const v2 = await herramienta("editar_renglon_recepcion", uDep, { ...base, motivo: "Dicho al ver" });
+    const h2 = await herramienta("editar_renglon_recepcion", uDep, { ...base, confirmacionId: v2.datos?.confirmacionId });
+    ok("sin motivo al confirmar, aplica", !h2.error && h2.datos?.aplicado === true, h2.texto.slice(0, 300));
+    ok("con el motivo de la previsualización", (await motivoDe("pedido.editar_renglon")).some((x) => x.includes("Dicho al ver")));
+    const d2 = await enDosPasos("deshacer_edicion_renglon_recepcion", uDep, { recepcion: pedidoId, localId: dep.id });
+    requerir("se deshace para seguir", d2.hecho?.datos?.aplicado === true, (d2.hecho ?? d2.vista).texto.slice(0, 300));
+
+    // Un renglón cambiado entre previsualizar y confirmar: sigue rechazando.
+    const v3 = await herramienta("editar_renglon_recepcion", uDep, base);
+    const otroRenglon = { ...base, renglones: [{ lineaId: lc.id, factura: "caja", bultosPorCaja: 10 }] };
+    const h3 = await herramienta("editar_renglon_recepcion", uDep, { ...otroRenglon, motivo: "x", confirmacionId: v3.datos?.confirmacionId });
+    ok("con otro renglón al confirmar, rechaza", h3.error && /cambiaron desde la previsualización/.test(h3.texto), h3.texto.slice(0, 300));
+    const v4 = await herramienta("editar_renglon_recepcion", uDep, base);
+    const otraLectura = { ...base, renglones: [{ lineaId: lg.id, factura: "bulto" }] };
+    const h4 = await herramienta("editar_renglon_recepcion", uDep, { ...otraLectura, confirmacionId: v4.datos?.confirmacionId });
+    ok("con el mismo renglón leído de otra forma, rechaza", h4.error && /cambiaron desde la previsualización/.test(h4.texto), h4.texto.slice(0, 300));
+    // Y el renglón cambiado en la base entre los dos pasos (otra edición
+    // aplicada en el medio): la huella lo ve.
+    const v5 = await herramienta("editar_renglon_recepcion", uDep, base);
+    const enElMedio = await enDosPasos("editar_renglon_recepcion", uDep, { ...base, renglones: [{ lineaId: lg.id, factura: "unidad" }, { lineaId: lc.id, factura: "caja", bultosPorCaja: 10 }] });
+    requerir("otra edición en el medio", enElMedio.hecho?.datos?.aplicado === true, (enElMedio.hecho ?? enElMedio.vista).texto.slice(0, 300));
+    const h5 = await herramienta("editar_renglon_recepcion", uDep, { ...base, motivo: "tarde", confirmacionId: v5.datos?.confirmacionId });
+    ok("con el renglón cambiado en la base, rechaza aunque el motivo sea nuevo", h5.error && /cambiaron desde la previsualización|ya se leen así/.test(h5.texto), h5.texto.slice(0, 300));
+    const dv = await herramienta("deshacer_edicion_renglon_recepcion", uDep, { recepcion: pedidoId, localId: dep.id });
+    await herramienta("editar_renglon_recepcion", uDep, { ...base, renglones: [{ lineaId: lc.id, factura: "bulto" }] }).then((v) =>
+      herramienta("editar_renglon_recepcion", uDep, { ...base, renglones: [{ lineaId: lc.id, factura: "bulto" }], confirmacionId: v.datos?.confirmacionId }));
+    const dh = await herramienta("deshacer_edicion_renglon_recepcion", uDep, { recepcion: pedidoId, localId: dep.id, motivo: "y", confirmacionId: dv.datos?.confirmacionId });
+    ok("deshacer: con un renglón cambiado en el medio, rechaza", dh.error && /cambiaron desde la previsualización/.test(dh.texto), dh.texto.slice(0, 300));
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
   seccion("E · Por /api/mcp, como el chat: tools/list y tools/call");
   // ═════════════════════════════════════════════════════════════════════════
   {
