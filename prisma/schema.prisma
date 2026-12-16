@@ -6447,6 +6447,16 @@ model ComprobanteLinea {
 
   unidadElegida String?
 
+  /// LA EDICIÓN DE LA LECTURA DESDE EL CHAT (DAB #1104, 2026-12-16).
+  ///
+  /// `editar_renglon_recepcion` cambia en qué factura el proveedor este
+  /// renglón —unidad, bulto o una caja de varios bultos— escribiendo
+  /// `unidadElegida`, la misma columna que escribe la hoja de Corregir. Acá
+  /// queda lo que había antes y lo que se puso, para poder deshacerlo
+  /// (`lib/compras-proveedor/recepcion/edicionDeRenglon.js`). Los números del
+  /// papel no se tocan nunca. Null en los renglones que nadie editó así.
+  edicionDeLectura Json?
+
   revisadoEnRecepcion      Boolean   @default(false)
   revisadoEnRecepcionPorId Int?
   revisadoEnRecepcionAt    DateTime?

@@ -17,7 +17,7 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **132 migraciones**, la última
-`20261208130000_diagnostico_por_empresa`. Falta una:
+`20261208130000_diagnostico_por_empresa`. Faltan dos:
 
 - `20261215120000_mozzarella_paladini_por_peso` — de DATOS, no de esquema: un
   UPDATE de una sola ficha (la 3749, Mozzarella Paladini) a compra por pieza
@@ -27,6 +27,11 @@ Producción está en **132 migraciones**, la última
   (`kilosAlAbrirElPedido`): sin él, la mozzarella ingresaría 14,13 × 4,3 kg.
   Después de aplicarla: `previsualizar_confirmar_recepcion` de la #1079 tiene
   que dar 35,63 / 70 / 3 bultos / 14,13.
+- `20261216180000_edicion_de_lectura_del_renglon` — de ESQUEMA, aditiva: una
+  columna `edicionDeLectura` JSONB nula en `ComprobanteLinea`, donde
+  `editar_renglon_recepcion` guarda qué se cambió y lo que había antes para
+  poder deshacerlo (DAB #1104). No rellena nada. Sale con las herramientas de
+  editar renglones: sin ella, editar y deshacer fallan con P2022.
 
 ---
 

@@ -776,7 +776,10 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // Sube a 133 el 2026-12-15: `20261215120000_mozzarella_paladini_por_peso`,
   // un dato de una ficha (la 3749) y su fila de la Bitácora. No toca
   // transferencias.
-  assert.equal(migraciones.length, 133,"aparecio una migracion que nadie declaro aca");
+  // Sube a 134 el 2026-12-16: `20261216180000_edicion_de_lectura_del_renglon`,
+  // una columna JSON nula en `ComprobanteLinea` (DAB #1104). No toca
+  // transferencias.
+  assert.equal(migraciones.length, 134,"aparecio una migracion que nadie declaro aca");
   assert.ok(migraciones.includes("20261206233000_reversion_prueba_erp"));
   assert.ok(migraciones.includes("20261207120000_anular_recepcion"));
   assert.ok(migraciones.includes("20261206230000_prueba_erp"));
