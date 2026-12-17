@@ -18,7 +18,9 @@
 //   · Aborta, sin escribir nada, si algún renglón listado es de una venta sin
 //     transferencia (comercial), o no trae su fuente de costo: el del libro y
 //     su día para "libro del día"; para "precio de la venta al costo", el
-//     precio por unidad y que el renglón sea de verdad COSTO_PURO.
+//     precio por unidad y que el renglón sea de verdad COSTO_PURO. Mira solo
+//     los renglones que existen en la base: en una sin esas ventas (la CI,
+//     que aplica las migraciones desde cero) no hay nada que frenar.
 //   · Un renglón se toca solo si sigue con el costo Y la ganancia de antes y
 //     no tiene ya una fila en "ReparacionCostoVenta". Por eso correrla dos
 //     veces no cambia nada la segunda: es idempotente.
@@ -105,8 +107,9 @@ export function armarMigracionDeLaReparacion(reparar, { generadaEn, periodo, sin
 -- renglón; y la ganancia contra ese costo. Se toca solo si sigue con el costo y
 -- la ganancia de antes y no está ya en "ReparacionCostoVenta": correrla dos
 -- veces no cambia nada la segunda. La cabecera se mueve por la diferencia
--- exacta de lo que se tocó. Aborta sin escribir nada si algún renglón es de una
--- venta comercial o no trae su fuente de costo.
+-- exacta de lo que se tocó. Aborta sin escribir nada si algún renglón que
+-- existe en esta base es de una venta comercial o no trae su fuente de costo;
+-- en una base sin esas ventas no hace nada.
 --
 -- Sin fuente de costo, NO reparados (días sin libro, no ${VENTA_AL_COSTO} o el costo no
 -- es el precio ÷ factor):
@@ -141,21 +144,28 @@ BEGIN
   INSERT INTO "_reparacion_costo" VALUES
 ${filas.join(",\n")};
 
+  -- Los dos controles miran solo los renglones que EXISTEN en esta base. En una
+  -- base sin esas ventas —la de la CI, que aplica todas las migraciones desde
+  -- cero, o una de desarrollo— no hay nada que reparar ni que frenar: el ciclo
+  -- de abajo ya las saltea. Sin esto, una venta que no existe se leía como
+  -- comercial (no tiene transferencia) y la migración abortaba en cualquier
+  -- base que no fuera la que la generó.
   -- Ninguna venta comercial: la causa es de la recepción de una transferencia.
-  IF EXISTS (SELECT 1 FROM "_reparacion_costo" r WHERE NOT EXISTS (SELECT 1 FROM "Transferencia" t WHERE t."ventaId" = r."ventaId")) THEN
+  IF EXISTS (SELECT 1 FROM "_reparacion_costo" r JOIN "Venta" ve ON ve."id" = r."ventaId"
+              WHERE NOT EXISTS (SELECT 1 FROM "Transferencia" t WHERE t."ventaId" = r."ventaId")) THEN
     RAISE EXCEPTION 'INC-0016: la reparación lista renglones de ventas sin transferencia (comerciales): %',
-      (SELECT string_agg(DISTINCT r."ventaId"::text, ', ') FROM "_reparacion_costo" r
+      (SELECT string_agg(DISTINCT r."ventaId"::text, ', ') FROM "_reparacion_costo" r JOIN "Venta" ve ON ve."id" = r."ventaId"
         WHERE NOT EXISTS (SELECT 1 FROM "Transferencia" t WHERE t."ventaId" = r."ventaId"));
   END IF;
   -- Ninguno sin su fuente de costo: el libro de su día, o el precio de una
   -- venta que de verdad fue al costo.
-  IF EXISTS (SELECT 1 FROM "_reparacion_costo" r LEFT JOIN "VentaDetalle" d ON d."id" = r."ventaDetalleId"
+  IF EXISTS (SELECT 1 FROM "_reparacion_costo" r JOIN "VentaDetalle" d ON d."id" = r."ventaDetalleId"
               WHERE NOT (
                 (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.LIBRO}' AND r."costoPorUnidadDelLibro" > 0 AND r."diaDelLibro" IS NOT NULL)
                 OR (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.VENTA_AL_COSTO}' AND r."costoPorUnidadDeLaVenta" > 0
                     AND d."tipoPrecioAplicado" = '${VENTA_AL_COSTO}' AND r."gananciaDespues" = 0))) THEN
     RAISE EXCEPTION 'INC-0016: la reparación lista renglones sin fuente de costo: %',
-      (SELECT string_agg(r."ventaDetalleId"::text, ', ') FROM "_reparacion_costo" r LEFT JOIN "VentaDetalle" d ON d."id" = r."ventaDetalleId"
+      (SELECT string_agg(r."ventaDetalleId"::text, ', ') FROM "_reparacion_costo" r JOIN "VentaDetalle" d ON d."id" = r."ventaDetalleId"
         WHERE NOT (
           (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.LIBRO}' AND r."costoPorUnidadDelLibro" > 0 AND r."diaDelLibro" IS NOT NULL)
           OR (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.VENTA_AL_COSTO}' AND r."costoPorUnidadDeLaVenta" > 0

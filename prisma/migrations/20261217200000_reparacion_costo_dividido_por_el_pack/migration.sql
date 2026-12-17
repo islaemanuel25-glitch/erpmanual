@@ -1,6 +1,6 @@
 -- REPARACIÓN DEL COSTO DIVIDIDO DOS VECES POR EL PACK EN LAS VENTAS INTERNAS (INC-0016).
 --
--- Generada el 2026-12-17 19:42 UTC por scripts/correcciones/generarReparacionCostoDividido.mjs
+-- Generada el 2026-12-17 19:54 UTC por scripts/correcciones/generarReparacionCostoDividido.mjs
 -- con la selección de lib/anomalias/costoDivididoPorElPack.js —la del chequeo
 -- costo_multiplicado_por_pack—, período 2026-05-12 a 2026-12-17:
 -- 41 renglones de 25 ventas internas, 692650.12 de ganancia que no existía.
@@ -13,8 +13,9 @@
 -- renglón; y la ganancia contra ese costo. Se toca solo si sigue con el costo y
 -- la ganancia de antes y no está ya en "ReparacionCostoVenta": correrla dos
 -- veces no cambia nada la segunda. La cabecera se mueve por la diferencia
--- exacta de lo que se tocó. Aborta sin escribir nada si algún renglón es de una
--- venta comercial o no trae su fuente de costo.
+-- exacta de lo que se tocó. Aborta sin escribir nada si algún renglón que
+-- existe en esta base es de una venta comercial o no trae su fuente de costo;
+-- en una base sin esas ventas no hace nada.
 --
 -- Sin fuente de costo, NO reparados (días sin libro, no COSTO_PURO o el costo no
 -- es el precio ÷ factor):
@@ -130,21 +131,28 @@ BEGIN
     -- venta 105262 (#1883) · depo → Mini unidas · ACEITE COCINERO 900ML x15 · 9 (stock 9) · costo 251.11 → 3766.67 · ganancia 31640.03 → 0 · libro del día
     (267073, 105262, 251.11, 31640.03, 3766.67, 0.00, 'libro del día', 3766.6700, '2026-12-14'::date, NULL);
 
+  -- Los dos controles miran solo los renglones que EXISTEN en esta base. En una
+  -- base sin esas ventas —la de la CI, que aplica todas las migraciones desde
+  -- cero, o una de desarrollo— no hay nada que reparar ni que frenar: el ciclo
+  -- de abajo ya las saltea. Sin esto, una venta que no existe se leía como
+  -- comercial (no tiene transferencia) y la migración abortaba en cualquier
+  -- base que no fuera la que la generó.
   -- Ninguna venta comercial: la causa es de la recepción de una transferencia.
-  IF EXISTS (SELECT 1 FROM "_reparacion_costo" r WHERE NOT EXISTS (SELECT 1 FROM "Transferencia" t WHERE t."ventaId" = r."ventaId")) THEN
+  IF EXISTS (SELECT 1 FROM "_reparacion_costo" r JOIN "Venta" ve ON ve."id" = r."ventaId"
+              WHERE NOT EXISTS (SELECT 1 FROM "Transferencia" t WHERE t."ventaId" = r."ventaId")) THEN
     RAISE EXCEPTION 'INC-0016: la reparación lista renglones de ventas sin transferencia (comerciales): %',
-      (SELECT string_agg(DISTINCT r."ventaId"::text, ', ') FROM "_reparacion_costo" r
+      (SELECT string_agg(DISTINCT r."ventaId"::text, ', ') FROM "_reparacion_costo" r JOIN "Venta" ve ON ve."id" = r."ventaId"
         WHERE NOT EXISTS (SELECT 1 FROM "Transferencia" t WHERE t."ventaId" = r."ventaId"));
   END IF;
   -- Ninguno sin su fuente de costo: el libro de su día, o el precio de una
   -- venta que de verdad fue al costo.
-  IF EXISTS (SELECT 1 FROM "_reparacion_costo" r LEFT JOIN "VentaDetalle" d ON d."id" = r."ventaDetalleId"
+  IF EXISTS (SELECT 1 FROM "_reparacion_costo" r JOIN "VentaDetalle" d ON d."id" = r."ventaDetalleId"
               WHERE NOT (
                 (r."fuenteDelCosto" = 'libro del día' AND r."costoPorUnidadDelLibro" > 0 AND r."diaDelLibro" IS NOT NULL)
                 OR (r."fuenteDelCosto" = 'precio de la venta al costo' AND r."costoPorUnidadDeLaVenta" > 0
                     AND d."tipoPrecioAplicado" = 'COSTO_PURO' AND r."gananciaDespues" = 0))) THEN
     RAISE EXCEPTION 'INC-0016: la reparación lista renglones sin fuente de costo: %',
-      (SELECT string_agg(r."ventaDetalleId"::text, ', ') FROM "_reparacion_costo" r LEFT JOIN "VentaDetalle" d ON d."id" = r."ventaDetalleId"
+      (SELECT string_agg(r."ventaDetalleId"::text, ', ') FROM "_reparacion_costo" r JOIN "VentaDetalle" d ON d."id" = r."ventaDetalleId"
         WHERE NOT (
           (r."fuenteDelCosto" = 'libro del día' AND r."costoPorUnidadDelLibro" > 0 AND r."diaDelLibro" IS NOT NULL)
           OR (r."fuenteDelCosto" = 'precio de la venta al costo' AND r."costoPorUnidadDeLaVenta" > 0
