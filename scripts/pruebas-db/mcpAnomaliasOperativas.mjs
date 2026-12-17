@@ -281,6 +281,23 @@ try {
     await vender(P.aceite, D(-2), { precio: 90000, precioCosto: 3766.67, cantidad: 1, cantidadStock: 15 });
     await vender(P.aceiteBien, D(-2), { precio: 90000, precioCosto: 56500, cantidad: 1, cantidadStock: 15 });
   });
+  // TARTA PROMO vendida, como la vende el POS: una línea del combo, sus
+  // componentes congelados en VentaDetalleComponente y el descuento de cada
+  // componente con el id de la venta. Con la receta en gramos, cada tarta
+  // descuenta 150 kg de Barra Tremblay (en pruebas: 150, 150 y 300 kg).
+  // Antes, la barra con sus ventas de siempre, de medio kilo.
+  for (const [n, q] of [[-26, 0.3], [-24, 0.5], [-22, 0.4], [-20, 0.6], [-18, 0.2], [-16, 0.5]]) await paso(`${D(n)} 17:00:00`, () => mover(P.barra, -q, ORIGEN_STOCK.VENTA, `V-BARRA${n}`));
+  async function venderCombo(dia, tartas) {
+    numero += 1;
+    const v = await c.venta.create({ data: { localId: ayala.id, vendedorId: uAdmin.id, numero, fecha: new Date(`${dia}T18:00:00.000-03:00`), subtotal: 4500 * tartas, total: 4500 * tartas, formaPago: "EFECTIVO" } });
+    const d = await c.ventaDetalle.create({
+      data: { ventaId: v.id, productoBaseId: combo.baseId, nombre: combo.nombre, precio: 4500, precioCosto: combo.costoTotal, cantidad: tartas, subtotal: 4500 * tartas, ganancia: (4500 - combo.costoTotal) * tartas },
+    });
+    const componentes = [[P.pascualina, 150, 1500], [P.paleta, 1, 10736], [P.barra, 150, 10900]];
+    await c.ventaDetalleComponente.createMany({ data: componentes.map(([p, q, costo]) => ({ ventaDetalleId: d.id, productoBaseId: p.baseId, productoLocalId: p.plId, cantidad: q * tartas, precioCosto: costo })) });
+    for (const [p, q] of componentes) await mover(p, -q * tartas, ORIGEN_STOCK.VENTA, String(v.id));
+  }
+  for (const [n, tartas] of [[-6, 1], [-5, 1], [-4, 2]]) await paso(`${D(n)} 18:00:00`, () => venderCombo(D(n), tartas));
   // PEHUAMAR: el precio corregido.
   await paso(`${D(-1)} 10:00:00`, () => c.productoBase.update({ where: { id: P.pehuamar.baseId }, data: { precio_venta: 25500 } }));
   await reubicar(inicio);
@@ -375,6 +392,13 @@ try {
   requerir("aparece la receta", tarta !== undefined, json(de(rA, TIPO_COSTOS.COMBO)));
   igual("$1.870.736 contra $4.500: error comprobado, alta", [tarta.valorRegistrado.costo, tarta.valorRegistrado.precio, tarta.comprobada, tarta.gravedad], [1870736, 4500, true, "alta"]);
   igual("la Barra Tremblay ×150 kg parece en gramos (la Paleta ×1 kg no)", (tarta.evidencia.cantidadesQueParecenGramos ?? []).map((x) => x.cantidad), [150]);
+  // Una causa, un incidente: lo que descontaron sus ventas va adentro.
+  igual(
+    "sus ventas (150, 150 y 300 kg de Barra Tremblay) van adentro, con su impacto sumado: −$6.540.000 de las ventas y −$1.866.236 de la receta",
+    [(tarta.evidencia.ventasQueDescontaronDeMas ?? []).map((x) => [x.componente === P.barra.nombre, x.cantidad, x.dia]), tarta.evidencia.impactoDeLasVentas, tarta.evidencia.impactoDeLaReceta, tarta.impactoEconomico, tarta.estado],
+    [[[true, -150, D(-6)], [true, -150, D(-5)], [true, -300, D(-4)]], -6540000, -1866236, -8406236, "pendiente"]
+  );
+  igual("y la barra de Ayala no sale aparte: ni como gramos en la venta ni por el negativo que dejaron", rA.datos.anomalias.filter((a) => a.producto?.productoLocalId === P.barra.plId).map((a) => a.tipo), []);
   ok("el combo bien cargado no aparece", !rA.datos.anomalias.some((a) => a.producto?.productoLocalId === comboSano.productoLocalId), json(de(rA, TIPO_COSTOS.COMBO).map((a) => a.producto)));
 
   seccion("Caso real · PEHUAMAR vendida bajo costo, precio ya corregido");

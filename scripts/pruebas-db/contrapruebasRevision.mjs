@@ -2557,6 +2557,33 @@ const CASOS = [
     inyecciones: [{ de: "    const enBultos = ambiguo && q <= max * ficha.factorPack * (1 + U.sobreMaximoMargen);", a: "    const enBultos = ambiguo;" }],
     esperadas: ["5.000 contra máximo 50 sobra aun en bultos (1.000): sobre el máximo, como siempre"],
   },
+  {
+    n: "AN-14",
+    defecto: "lo que descontó la venta de un combo mal cargado sale aparte como movimiento desproporcionado",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "desproporcionados.filter(({ m }) => !delCombo.has(m.id))) {", a: "desproporcionados) {" }],
+    esperadas: ["y la barra de Ayala no sale aparte: ni como gramos en la venta ni por el negativo que dejaron"],
+  },
+  {
+    n: "AN-15",
+    defecto: "el negativo que abrió la venta de un combo mal cargado sale aparte",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "      if (e.cruce && delCombo.has(e.cruce.id)) continue;", a: "" }],
+    esperadas: ["y la barra de Ayala no sale aparte: ni como gramos en la venta ni por el negativo que dejaron"],
+  },
+  {
+    n: "AN-16",
+    defecto: "la anomalía del combo no suma lo que descontaron sus ventas",
+    archivo: "lib/anomalias/detectoresCostos.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "    const ventas = desproporcionados.filter(", a: "    const ventas = [].filter(" }],
+    esperadas: ["sus ventas (150, 150 y 300 kg de Barra Tremblay) van adentro, con su impacto sumado: −$6.540.000 de las ventas y −$1.866.236 de la receta"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El
