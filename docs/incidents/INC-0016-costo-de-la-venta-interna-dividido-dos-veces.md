@@ -174,10 +174,10 @@ Autorizada por Emanuel el 2026-12-17. Las piezas:
   por la función**: el costo del libro de un día solo existe en JavaScript
   (`costoCongeladoPorDia`), y calcularlo en SQL sería un segundo motor. El
   generador no escribe nada y sale con 1 si encuentra un renglón comercial con
-  la firma, uno expuesto a la causa sin costo en el libro para su día, uno con
-  la firma que el detector no marcó, o una ubicación donde detector y renglones
-  no cuadran. La migración, al aplicarse, vuelve a abortar entera si un
-  renglón es de una venta sin transferencia o no trae costo del libro; toca un
+  la firma, uno con la firma que el detector no marcó, o una ubicación donde
+  detector y renglones no cuadran (los días sin libro: ver abajo). La
+  migración, al aplicarse, vuelve a abortar entera si un renglón es de una
+  venta sin transferencia o no trae su fuente de costo; toca un
   renglón solo si sigue con el costo y la ganancia de antes y no tiene fila en
   la tabla (idempotente); mueve `costoTotal`, `gananciaBruta` y `gananciaNeta`
   de la venta por la diferencia exacta; y deja una entrada
@@ -213,7 +213,44 @@ marcarlas. Finanzas, Reportes → Ventas, Turnos y cierres y el Resumen
 financiero **no cambian**: nunca contaron esas ventas. Los totales cobrados no
 cambian en ninguna.
 
-**Sin verificar:** si hay renglones de sueltos de tercer nivel afectados; y si
-existen ventas internas recibidas con diferencias **antes** del libro de costos
-con renglones vendidos en unidades: si existen, el generador aborta
-nombrándolos (`sinLibro`) en vez de dejarlos afuera en silencio.
+### Los días sin Libro de Costos (decisión de Emanuel, 2026-12-17)
+
+El generador, corrido en el VPS contra la base de pruebas, abortó como estaba
+escrito: 187 renglones de 15 ventas internas del 02/09 al 25/09/2026 (13317,
+14029, 15234, 15973, 15976, 16784, 17211, 17637, 20681, 22968, 22970, 22988,
+23005, 24393 y 25996) con la forma del caso, de días sin libro (empieza el
+30/09). Decisión: cubrirlos con una segunda fuente, sin tocar la regla de los
+días con libro.
+
+- **Fuente "precio de la venta al costo"**: solo renglones `COSTO_PURO`. Es el
+  error si el costo congelado por unidad de stock × el factor es el precio
+  cobrado por unidad de stock (`subtotal ÷ cantidadStock`), con un centavo de
+  tolerancia; el costo correcto es ese precio en la escala del renglón y la
+  ganancia, cero. **Se mide por unidad de stock y no campo contra campo** —
+  `precioCosto × factor` contra `precio`— porque el renglón de bultos que
+  dejaba la división vieja llevaba el precio y el costo de la UNIDAD con la
+  cantidad en bultos ("2 packs a $ 3.750", subtotal $ 45.000): campo contra
+  campo no coincidía nunca ahí, estando roto.
+- **"Sin fuente de costo, no reparado"**: los expuestos de esos días que no son
+  `COSTO_PURO` o cuyo costo no es ni el precio ni el precio ÷ factor. No frenan
+  la reparación: el generador los imprime con venta, renglón, producto y fecha,
+  y la migración los lista en su encabezado. Uno `COSTO_PURO` cuyo costo ya es
+  el precio está bien y no se lista.
+- **Cada fila** de `ReparacionCostoVenta` dice su fuente (`fuenteDelCosto`, y
+  `costoPorUnidadDeLaVenta` o el costo y el día del libro; migración
+  `20261217190000_reparacion_costo_venta_fuente`), y la bitácora lo repite en
+  cada renglón. La migración que repara exige al aplicarse que un renglón de
+  esa fuente sea `COSTO_PURO` en la base y quede con ganancia cero.
+- **La auditoría** cuenta los dos tipos de día con la misma selección, separa
+  las dos fuentes (`porFuente`) y lista `sinFuente`; el candado comprueba que
+  da los números del generador.
+- Sigue abortando ante cualquier renglón de venta comercial con la firma.
+
+**Lo que no se arregla:** el PRECIO del renglón de bultos queda con el de la
+unidad ("2 × $ 3.750" con subtotal $ 45.000). Es un dato de presentación que la
+reparación no toca —corrige costo y ganancia, nada más—; los importes están
+bien.
+
+**Sin verificar:** si hay renglones de sueltos de tercer nivel afectados; y
+cuántos de los 187 renglones de septiembre son `COSTO_PURO` con la firma: eso
+lo dice el generador corrido de nuevo en el VPS.
