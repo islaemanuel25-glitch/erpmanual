@@ -100,7 +100,9 @@ try {
     kilo: await producto("KILO", loc.id, 2.5, { costo: 1000, unidad: "kg", categoria: cat.id }),
     negativo: await producto("NEGATIVO", loc.id, -3, { costo: 10 }),
     sinCosto: await producto("SINCOSTO", loc.id, 5, { costo: 0 }),
-    cero: await producto("CERO", loc.id, 0, { costo: 10 }),
+    // Abre el día en −2 y hoy se le suman 2: termina en cero —sin stock, no se
+    // lista— pero ESTUVO negativo en el día, que es lo que cuenta la pantalla.
+    cero: await producto("CERO", loc.id, -2, { costo: 10 }),
     pack: await producto("PACK12", dep.id, 120, { costo: 1200, unidad: "pack", factor: 12, proveedor: prov.id }),
     cajon: await producto("CAJON24", dep.id, 48, { costo: 4800, unidad: "cajon", factor: 24, proveedor: prov.id }),
   };
@@ -119,6 +121,8 @@ try {
     await c.$executeRawUnsafe(`UPDATE "${t}" SET "instante" = "instante" - interval '2 days', "dia" = "libro_stock_dia"("instante" - interval '2 days')`);
     await c.$executeRawUnsafe(`ALTER TABLE "${t}" ENABLE TRIGGER "${t}_inmutable"`);
   }
+  // Hoy, después de reubicar: CERO pasa de −2 a 0.
+  await c.stockLocal.updateMany({ where: { localId: loc.id, productoId: P.cero.plId }, data: { cantidad: { increment: 2 } } });
 
   const consultar =(args, u = uAdmin) => mcp.porElMcp("consultar_stock_valorizado", u, args);
   const deProducto = (r, p) => r.datos.productos.find((x) => x.productoLocalId === p.plId);
@@ -167,7 +171,13 @@ try {
     const deLaPantalla = Object.fromEntries(lista.datos.items.filter((i) => i.valor?.completo && i.valor.cantidadFinal !== 0).map((i) => [i.productoLocalId, i.valor.final]));
     const deLaHerramienta = Object.fromEntries(r.datos.productos.filter((x) => x.grupo !== "sinCosto").map((x) => [x.productoLocalId, x.aCosto]));
     igual(`cada producto vale lo mismo que en la lista de la pantalla (${l.nombre})`, deLaHerramienta, deLaPantalla);
+    igual(`"estuvieron negativos en el período" es el número de la pantalla (${l.nombre})`,
+      [r.datos.totales.estuvieronNegativosEnElPeriodo, r.datos.ubicaciones[0].estuvieronNegativosEnElPeriodo], [pant.datos.valor.productosConStockNegativo, pant.datos.valor.productosConStockNegativo]);
   }
+  // Los dos números del local, a mano: NEGATIVO lo está ahora; CERO abrió el
+  // día en −2 y terminó en 0. Ahora: 1. Estuvieron en el día: 2.
+  igual("local: negativos ahora 1, estuvieron negativos en el período 2", [rl.datos.totales.negativosAhora, rl.datos.totales.estuvieronNegativosEnElPeriodo], [1, 2]);
+  igual("depósito: ninguno de los dos", [rd.datos.totales.negativosAhora, rd.datos.totales.estuvieronNegativosEnElPeriodo], [0, 0]);
 
   seccion("D · Paginación con los totales sobre todos");
   const p2 = await consultar({ localId: loc.id, pagina: 2, tamanioPagina: 2 });
