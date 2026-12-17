@@ -238,6 +238,21 @@ try {
     c.pagoGasto.create({ data: { gastoId: gasto.id, monto, fecha: cuando, medio: "TRANSFERENCIA", localOrigenId: gasto.localId, usuarioId: uNorte.id, idempotencyKey: `${marca}-pg-${(k += 1)}`, createdAt: cuando } });
   await pagarGasto(alquiler, 100000, en(D(-1), "10:00"));
   await pagarGasto(alquiler, 100000, en(D(-1), "10:30"));
+  // Pagos que se repiten, en Casiano, con la forma de producción: el sueldo
+  // diario de Adriana (concepto de conceptoDeSueldo, con su empleado) y "Otros"
+  // de $16.000 uno por día. Ninguno es duplicado. Sí lo son: dos sueldos de
+  // Adriana el mismo día, y dos "Otros" de $20.000 con 20 minutos.
+  const catSueldos = await c.categoriaGasto.create({ data: { nombre: `${marca}-Sueldos`, orden: 98 } });
+  const catOtros = await c.categoriaGasto.create({ data: { nombre: `${marca}-Otros`, orden: 99 } });
+  const adriana = await c.empleado.create({ data: { nombre: "Adriana", localId: casiano.id } });
+  const sueldoAdriana = (dia, hora) =>
+    gastar(casiano.id, "Sueldo · Adriana", 35000, en(dia, hora), { categoriaId: catSueldos.id, empleadoId: adriana.id, modalidadSueldo: "SUELDO" });
+  const serieAdriana = [];
+  for (const n of [-6, -5, -4, -3, -2, -1]) serieAdriana.push(await sueldoAdriana(D(n), "09:00"));
+  const adrianaOtraVez = await sueldoAdriana(D(-3), "18:00");
+  for (const n of [-5, -4, -3]) await gastar(casiano.id, "Otros", 16000, en(D(n), "12:00"), { categoriaId: catOtros.id });
+  const otrosA = await gastar(casiano.id, "Otros", 20000, en(D(-2), "11:00"), { categoriaId: catOtros.id });
+  const otrosB = await gastar(casiano.id, "Otros", 20000, en(D(-2), "11:20"), { categoriaId: catOtros.id });
 
   // ── Cajas ─────────────────────────────────────────────────────────────────
   /** Una caja cerrada como la deja el cierre: lo contado, la diferencia y el retiro que se llevó la plata. */
@@ -368,6 +383,16 @@ try {
   const gdup = de(rN, TIPO_FINANZAS.GASTO_DUPLICADO);
   igual("el mismo comprobante 0001-123 cargado dos veces: comprobado", gdup.map((a) => [a.origen.clave, a.certeza, a.impactoEconomico]), [[`gasto:${gastoA.id}+${gastoB.id}`, "error comprobado", 30000]]);
   // (los otros dos de $30.000 —Limpieza y Fletes— no aparecen: eso es la igualdad de arriba)
+  const gdupC = de(rC, TIPO_FINANZAS.GASTO_DUPLICADO);
+  igual(
+    "Casiano: solo dos sueldos de Adriana el mismo día (media, a revisar, dentro de la serie) y los dos \"Otros\" de $20.000 con 20 minutos (a revisar)",
+    gdupC.map((a) => [a.origen.clave, a.gravedad, a.certeza, a.impactoEconomico, Boolean(a.evidencia.serieRecurrente)]),
+    [
+      [`gasto:${serieAdriana[3].id}+${adrianaOtraVez.id}`, "media", CERTEZA.REVISAR, 35000, true],
+      [`gasto:${otrosA.id}+${otrosB.id}`, "baja", CERTEZA.REVISAR, 20000, false],
+    ]
+  );
+  ok("NEGATIVO: la serie diaria de Adriana y los \"Otros\" de $16.000 de cada día no dan alerta", !gdupC.some((a) => [a.origen.gastoOriginalId, a.origen.gastoId].some((id) => serieAdriana.slice(0, 3).concat(serieAdriana.slice(4)).some((g) => g.id === id))), json(gdupC.map((a) => a.origen.clave)));
 
   seccion("Dinero sin origen");
   const sinOrigen = de(rN, TIPO_FINANZAS.DINERO_SIN_ORIGEN);
