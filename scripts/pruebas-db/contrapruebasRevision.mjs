@@ -2521,6 +2521,24 @@ const CASOS = [
     ],
     esperadas: ["DERNA PETACA (−1.116 → 300) y Fernet Branca (−60 → 24): el conteo sale, sin posible carga sin coma"],
   },
+  {
+    n: "AN-11",
+    defecto: "una venta que difiere del libro justo por el factor del pack sale también como costo histórico",
+    archivo: "lib/anomalias/detectoresCostos.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "(await ventasContraElLibro(ctx, u)).filter((x) => !x.pack)) {", a: "(await ventasContraElLibro(ctx, u))) {" }],
+    esperadas: ["COCA COLA 1.5L ($625 contra $3.750) y ACEITE COCINERO x15 ($251,11 contra $3.766,67): una vez como costo por pack y ninguna como costo histórico"],
+  },
+  {
+    n: "AN-12",
+    defecto: "el detector de costo por pack solo mira los cambios del libro y no ve el costo por pack de las ventas",
+    archivo: "lib/anomalias/detectoresCostos.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "...(await packEnVentas(ctx))]", a: "]" }],
+    esperadas: ["COCA COLA 1.5L ($625 contra $3.750) y ACEITE COCINERO x15 ($251,11 contra $3.766,67): una vez como costo por pack y ninguna como costo histórico"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El

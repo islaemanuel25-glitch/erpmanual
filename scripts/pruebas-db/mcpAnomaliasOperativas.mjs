@@ -140,6 +140,14 @@ try {
     // son cargas sin coma aunque muevan mucho (corrida en pruebas, 2026-12-17).
     await producto("derna", "DERNA PETACA", casiano.id, 204, { costo: 1000 });
     await producto("fernet", "Fernet Branca", casiano.id, 0, { costo: 5000 });
+    // Costo y pack (corrida en pruebas): la venta congeló el costo dividido por
+    // el factor una vez de más. COCA COLA "unidad" con factor 6: el libro no
+    // divide y el POS sí ($3.750 contra $625). ACEITE COCINERO x15: la venta
+    // congeló $3.766,67 por unidad sobre un bulto de 15 ($251,11 contra
+    // $3.766,67). Y uno igual, bien vendido.
+    await producto("coca", "COCA COLA 1.5L", casiano.id, 30, { costo: 3750, precio: 6000, factor: 6 });
+    await producto("aceite", "ACEITE COCINERO x15", casiano.id, 150, { costo: 56500, precio: 90000, unidad: "pack", factor: 15 });
+    await producto("aceiteBien", "ACEITE BIEN VENDIDO x15", casiano.id, 150, { costo: 56500, precio: 90000, unidad: "pack", factor: 15 });
     // Minimarket ayala.
     await producto("pehuamar", "PEHUAMAR PAPAS ACANALADAS 450G", ayala.id, 20, { costo: 18030, precio: 2400, unidad: "kg", proveedorId: proveedor.id });
     await producto("aceituna1", "ACEITUNA VERDE", ayala.id, 400, { costo: 9800, precio: 15000, unidad: "kg" });
@@ -197,15 +205,15 @@ try {
     });
   let numero = 0;
   /** Una venta del POS: la venta, su renglón con el costo que congeló, y el stock. */
-  async function vender(p, dia, { cantidad = 1, precio, precioCosto, horaAR = "12:00" }) {
+  async function vender(p, dia, { cantidad = 1, cantidadStock = cantidad, precio, precioCosto, horaAR = "12:00" }) {
     numero += 1;
     const v = await c.venta.create({
       data: { localId: p.localId, vendedorId: uAdmin.id, numero, fecha: new Date(`${dia}T${horaAR}:00.000-03:00`), subtotal: precio * cantidad, total: precio * cantidad, formaPago: "EFECTIVO" },
     });
     await c.ventaDetalle.create({
-      data: { ventaId: v.id, productoBaseId: p.baseId, productoLocalId: p.plId, nombre: p.nombre, precio, precioCosto, cantidad, cantidadStock: cantidad, subtotal: precio * cantidad, ganancia: (precio - precioCosto) * cantidad },
+      data: { ventaId: v.id, productoBaseId: p.baseId, productoLocalId: p.plId, nombre: p.nombre, precio, precioCosto, cantidad, cantidadStock, subtotal: precio * cantidad, ganancia: (precio - precioCosto) * cantidad },
     });
-    await mover(p, -cantidad, ORIGEN_STOCK.VENTA, `V-${v.numero}`);
+    await mover(p, -cantidadStock, ORIGEN_STOCK.VENTA, `V-${v.numero}`);
     return v;
   }
 
@@ -264,6 +272,9 @@ try {
     await vender(P.legit, D(-2), { precio: 1000, precioCosto: 500 });
     await vender(P.legit, D(-2), { precio: 1000, precioCosto: 500 });
     await vender(P.historico, D(-2), { precio: 6000, precioCosto: 5000 });
+    await vender(P.coca, D(-2), { precio: 1000, precioCosto: 625 });
+    await vender(P.aceite, D(-2), { precio: 90000, precioCosto: 3766.67, cantidad: 1, cantidadStock: 15 });
+    await vender(P.aceiteBien, D(-2), { precio: 90000, precioCosto: 56500, cantidad: 1, cantidadStock: 15 });
   });
   // PEHUAMAR: el precio corregido.
   await paso(`${D(-1)} 10:00:00`, () => c.productoBase.update({ where: { id: P.pehuamar.baseId }, data: { precio_venta: 25500 } }));
@@ -318,6 +329,26 @@ try {
     [P.derna, P.fernet].map((p) => [conteoDe(p)?.valorRegistrado?.antes, conteoDe(p)?.valorRegistrado?.despues, conteoDe(p)?.evidencia?.posibleCargaSinComa, /sin coma/.test(conteoDe(p)?.explicacion ?? "")]),
     [[-1116, 300, undefined, false], [-60, 24, undefined, false]]
   );
+  seccion("Caso real · el costo de la venta contra el libro, por el factor del pack");
+  // En la unidad del stock los dos costos difieren justo por el factor: es un
+  // costo por pack, y lo dice UN detector, no el de costo histórico.
+  const tiposDe = (r, p) => r.datos.anomalias.filter((a) => a.producto?.productoLocalId === p.plId).map((a) => a.tipo).sort();
+  // La COCA "unidad" con factor sale además como error de conversión: es la
+  // ficha (una unidad no lleva factor), otro hecho, y no habla de costos.
+  igual(
+    "COCA COLA 1.5L ($625 contra $3.750) y ACEITE COCINERO x15 ($251,11 contra $3.766,67): una vez como costo por pack y ninguna como costo histórico",
+    [P.coca, P.aceite].map((p) => tiposDe(rC, p).filter((t) => t.startsWith("costo") || t === TIPO_COSTOS.COSTO_HISTORICO)),
+    [[TIPO_COSTOS.POR_PACK], [TIPO_COSTOS.POR_PACK]]
+  );
+  igual("el histórico de verdad ($5.000 contra $1.000, sin factor) sigue saliendo como histórico", de(rA, TIPO_COSTOS.COSTO_HISTORICO).length, 1);
+  const pkCoca = uno(rC, TIPO_COSTOS.POR_PACK, P.coca);
+  const pkAceite = uno(rC, TIPO_COSTOS.POR_PACK, P.aceite);
+  igual(
+    "con el factor y los dos costos en la unidad del stock",
+    [pkCoca?.evidencia?.factorDelPack, pkCoca?.valorEsperado?.costoPorUnidadDelLibro, pkCoca?.valorRegistrado?.costoPorUnidadDeLaVenta, pkAceite?.evidencia?.factorDelPack, pkAceite?.valorEsperado?.costoPorUnidadDelLibro, pkAceite?.valorRegistrado?.costoPorUnidadDeLaVenta],
+    [6, 3750, 625, 15, 3766.67, 251.11]
+  );
+  igual("el aceite vendido con el costo del libro: nada", tiposDe(rC, P.aceiteBien), []);
   igual("el negativo chico de Supremas (−10 kg, $64.000, un día) NO aparece", de(rC, TIPO_STOCK.NEGATIVO, P.supremas), []);
   igual("y ningún movimiento desproporcionado en Casiano", de(rC, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO).length, 0);
 
