@@ -86,6 +86,9 @@ export async function GET(req, { params }) {
         detalles: {
           select: {
             id: true,
+            // La ficha del renglón: el chat filtra el detalle por producto
+            // (`consultar_ventas` con productoId). Aditivo, sin costos.
+            productoBaseId: true,
             nombre: true,
             cantidad: true,
             precio: true,
@@ -171,6 +174,7 @@ export async function GET(req, { params }) {
       const subtotalLinea = num(d.subtotal);
       const base = {
         id: d.id,
+        productoBaseId: d.productoBaseId ?? null,
         nombre: d.nombre,
         cantidad: num(d.cantidad),
         precio: num(d.precio).toFixed(2),

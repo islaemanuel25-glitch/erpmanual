@@ -331,6 +331,27 @@ try {
   igual("Aceite en bulto: costo 3766,67 por unidad, ganancia 11.300", [deProducto(com, aceite).map(costoPorUnidadDeStock), suma(deProducto(com, aceite), "ganancia")], [[3766.67], 11300]);
 
   // ═════════════════════════════════════════════════════════════════════════
+  seccion("consultar_ventas pagina y filtra el detalle de la venta");
+  // ═════════════════════════════════════════════════════════════════════════
+  // La consulta de la ruta de detalle cambió (pide productoBaseId): se ejerce
+  // acá contra Postgres, por la herramienta del chat como la llama un cliente.
+  const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../lib/mcp/servidorMcp.js");
+  const consultarVentas = herramientasDeLaConexion({ puedeEscribir: false }).find((h) => h.nombre === "consultar_ventas");
+  const comoChat = async (args) => {
+    const r = await ejecutarHerramienta(consultarVentas, args, { usuario: await leerUsuario(c, uDep.id), clienteId: 1, origen: ORIGEN, db: c });
+    return { error: r.isError === true, datos: JSON.parse(r.content?.[0]?.text ?? "null") };
+  };
+  const sinPaginar = await comoChat({ ventaId: ventaInterna.id, localId: dep.id });
+  requerir("el detalle de siempre llega", !sinPaginar.error && Array.isArray(sinPaginar.datos?.venta?.detalles), json(sinPaginar).slice(0, 300));
+  igual("sin paginar: todos los renglones, sin paginaDelDetalle", [sinPaginar.datos.venta.detalles.length, sinPaginar.datos.venta.paginaDelDetalle], [despues.length, undefined]);
+  const delAceite = await comoChat({ ventaId: ventaInterna.id, localId: dep.id, productoId: aceite.baseId });
+  igual("con productoId: solo los renglones del Aceite, con sus totales",
+    [delAceite.datos.venta.detalles.map((d) => d.productoBaseId), delAceite.datos.venta.paginaDelDetalle?.totalRenglones, delAceite.datos.venta.paginaDelDetalle?.totalRenglonesDeLaVenta],
+    [aceiteD.map(() => aceite.baseId), aceiteD.length, despues.length]);
+  const pagina2 = await comoChat({ ventaId: ventaInterna.id, localId: dep.id, pagina: 2, tamanioPagina: 3 });
+  igual("pagina 2 de a 3: los renglones 4 a 6", pagina2.datos.venta.detalles.map((d) => d.nombre), sinPaginar.datos.venta.detalles.slice(3, 6).map((d) => d.nombre));
+
+  // ═════════════════════════════════════════════════════════════════════════
   seccion("La auditoría de solo lectura corre sobre esta base");
   // ═════════════════════════════════════════════════════════════════════════
   // Sus consultas se ejercen contra Postgres acá (regla 2: una consulta no se
