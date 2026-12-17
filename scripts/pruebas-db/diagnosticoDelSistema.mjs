@@ -91,6 +91,15 @@ const D = {
   chequeos: await import("../../lib/diagnostico/chequeosDeSalud.js"),
   sensible: await import("../../lib/diagnostico/sensible.js"),
 };
+// LOS CHEQUEOS DE DATOS, sin los de anomalías (2026-12-17). Los de
+// `lib/anomalias` miran la historia del libro de stock y de costos reubicada en
+// el tiempo, que esta siembra no arma: su caso sembrado, sus filtros y que
+// corren en solo lectura se afirman en `mcpAnomaliasOperativas.mjs`. Acá
+// corren igual en cada llamada (los conteos de "corren todos" siguen siendo de
+// la lista entera); lo que se restringe es lo que exige un caso sembrado.
+const { TIPOS_DE_ANOMALIA } = await import("../../lib/anomalias/detectores.js");
+const CHEQUEOS_DE_DATOS = D.chequeos.CHEQUEOS.filter((x) => !TIPOS_DE_ANOMALIA.includes(x.nombre));
+const NOMBRES_DE_DATOS = CHEQUEOS_DE_DATOS.map((x) => x.nombre);
 const { ERROR_SOLO_ADMIN, ERROR_ELEGIR_EMPRESA, ERROR_EMPRESA_AJENA, ARGUMENTO_EMPRESA, HERRAMIENTAS_DIAGNOSTICO, accesoAlDiagnostico } = await import("../../lib/mcp/herramientasDiagnostico.js");
 // Las tres de diagnóstico van por la RUTA del MCP, con un token del OAuth del
 // ERP: la validación del esquema (`additionalProperties` incluido) es la que
@@ -781,11 +790,11 @@ try {
       ej.every((e) => e.detalleId != null && e.tipo === undefined),
   };
   {
-    igual("hay un caso sembrado por cada chequeo", Object.keys(esperado).sort(), [...D.chequeos.NOMBRES_DE_CHEQUEOS].sort());
+    igual("hay un caso sembrado por cada chequeo de datos", Object.keys(esperado).sort(), [...NOMBRES_DE_DATOS].sort());
     const antes = await filasDeTodo({ salvo: ["McpLlamada"] });
     const r = await herramienta("ejecutar_chequeos_salud", uDep, {});
     requerir("los chequeos corren", !r.error && r.datos?.ok, r.texto);
-    for (const ch of r.datos.chequeos) {
+    for (const ch of r.datos.chequeos.filter((x) => NOMBRES_DE_DATOS.includes(x.nombre))) {
       const informativo = ch.nombre === "transferencias_sin_recibir";
       ok(`${ch.nombre}: encuentra su caso (${ch.totalRegistros})`, ch.totalRegistros > 0, json({ estado: ch.estado, error: ch.error }));
       ok(`${ch.nombre}: estado ${informativo ? "INFORMATIVO" : "PROBLEMAS"}`, ch.estado === (informativo ? "INFORMATIVO" : "PROBLEMAS"), ch.estado);
@@ -798,7 +807,7 @@ try {
     ok("uno solo, por nombre", !uno.error && uno.datos.modo === "detalle" && uno.datos.nombre === "stock_negativo", uno.texto);
     // Uno por uno, por la ruta del MCP, y elegido por el administrador sin
     // ubicación con un localId de la empresa: cada uno encuentra lo suyo.
-    for (const nombre of D.chequeos.NOMBRES_DE_CHEQUEOS) {
+    for (const nombre of NOMBRES_DE_DATOS) {
       const solo = await herramienta("ejecutar_chequeos_salud", uPrincipal, { chequeo: nombre, [ARGUMENTO_EMPRESA]: localB.id });
       const d = solo.datos;
       ok(`${nombre}, solo: encuentra su caso`, !solo.error && d.nombre === nombre && d.totalRegistros > 0 && esperado[nombre](d.registros ?? []), solo.texto.slice(0, 300));
@@ -889,7 +898,8 @@ try {
     const productosDe = (x) => (Array.isArray(x.productoIds) ? x.productoIds : x.productoId != null ? [x.productoId] : []);
     const manana = fechaArgentinaISO(new Date(Date.now() + DIA_MS));
     const ubicacionesDeLaEmpresa = [dep.id, localA.id, localB.id];
-    for (const ch of D.chequeos.CHEQUEOS) {
+    // Los filtros de los chequeos de anomalías, con sus casos, en mcpAnomaliasOperativas.mjs.
+    for (const ch of CHEQUEOS_DE_DATOS) {
       const todo = await chequeo(uDep, { chequeo: ch.nombre, tamanioPagina: 200 });
       requerir(`${ch.nombre}: el detalle corre`, !todo.error && todo.datos?.modo === "detalle", todo.texto);
       const regs = todo.datos.registros;
@@ -1068,7 +1078,9 @@ try {
     const localIds = await D.chequeos.localesDeLaEmpresa(c, grupo.id);
     for (const ch of D.chequeos.CHEQUEOS) {
       const r = await enSoloLectura((tx) => ch.correr(tx, { ahora: new Date(), grupoId: grupo.id, localIds })).then((x) => ({ x }), (e) => ({ e }));
-      ok(`${ch.nombre}: corre entero en solo lectura y encuentra su caso`, !r.e && r.x?.registros?.length > 0, r.e?.message ?? json(r.x?.registros?.length));
+      // Los de anomalías corren en solo lectura igual; su caso está en mcpAnomaliasOperativas.mjs.
+      const conCaso = NOMBRES_DE_DATOS.includes(ch.nombre);
+      ok(`${ch.nombre}: corre entero en solo lectura${conCaso ? " y encuentra su caso" : ""}`, !r.e && Array.isArray(r.x?.registros) && (!conCaso || r.x.registros.length > 0), r.e?.message ?? json(r.x?.registros?.length));
     }
     const u = await leerUsuario(c, uDep.id);
     const principal = await leerUsuario(c, uPrincipal.id);
