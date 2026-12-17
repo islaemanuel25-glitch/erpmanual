@@ -1,8 +1,14 @@
 # INC-0016 — El costo de la venta interna quedó dividido dos veces por el pack al recibir con diferencias
 
 **Estado:** arreglado en la rama `claude/eager-johnson-o0wxut`, **sin desplegar**.
-Los renglones ya grabados siguen mal: la reparación es un **plan**, abajo, y no
-se ejecutó.
+La reparación de lo ya grabado está armada (autorizada por Emanuel el
+2026-12-17) y probada contra Postgres en una base de prueba; **la migración con
+los renglones reales todavía no existe**: se genera contra la base de pruebas
+del VPS (ver "La reparación", abajo).
+**Auditoría en pruebas** (copia de producción al 2026-12-17 00:21): 39 renglones
+en 24 ventas internas del depósito —Mini unidas 17 / 11 / $ 383.286,05, Casiano
+casas 22 / 13 / $ 286.030,63—, $ 669.316,68 de ganancia que no existe; ninguna
+venta comercial.
 **Cuándo:** se ve en la venta 102166 (2026-12-11) y en la 105262 (2026-12-14).
 Desde cuándo pasa: **sin verificar** — el código que divide es de la corrección
 económica de la recepción (2026-09-11); cuántos renglones hay lo dice la
@@ -146,61 +152,58 @@ historial del producto, clientes.
 cliente vinculado) contaría como comercial en todas las de la primera lista. No
 se relevó si existe alguna.
 
-## Plan de reparación — NO EJECUTADO
+## La reparación
 
-Nada de esto corre sin autorización de Emanuel. Es un plan para revisar.
+Autorizada por Emanuel el 2026-12-17. Las piezas:
 
-**Qué columnas.** Solo de los renglones que la auditoría marca con la firma de
-la causa (interna, corregida por recepción, `firmaExacta`), y nada más:
+- **La selección**, una sola: `renglonesDelCostoDividido` y
+  `seleccionDeLaReparacion` en `lib/anomalias/costoDivididoPorElPack.js`. Corre
+  `ventasContraElLibro`, la del chequeo `costo_multiplicado_por_pack`, y la usan
+  la auditoría, el generador y los candados. Reparable = venta interna,
+  corregida por la recepción, y costo congelado por unidad = costo del libro
+  del día ÷ factor, al centavo de la escala guardada (251,11 × 15 da 3.766,65 y
+  no 3.766,67: el centavo del redondeo se multiplica con él).
+- **La tabla**, `ReparacionCostoVenta` (migración
+  `20261217120000_reparacion_costo_venta`): una fila por renglón reparado con el
+  costo y la ganancia de antes y de después, la cabecera de la venta antes y
+  después, el costo del libro usado, el día del libro, `reparadaEn` y
+  `revertidaEn`.
+- **La migración que repara** la escribe
+  `scripts/correcciones/generarReparacionCostoDividido.mjs`, en LECTURA, contra
+  la base a reparar. Lleva cada renglón con su antes y su después **escritos
+  por la función**: el costo del libro de un día solo existe en JavaScript
+  (`costoCongeladoPorDia`), y calcularlo en SQL sería un segundo motor. El
+  generador no escribe nada y sale con 1 si encuentra un renglón comercial con
+  la firma, uno expuesto a la causa sin costo en el libro para su día, uno con
+  la firma que el detector no marcó, o una ubicación donde detector y renglones
+  no cuadran. La migración, al aplicarse, vuelve a abortar entera si un
+  renglón es de una venta sin transferencia o no trae costo del libro; toca un
+  renglón solo si sigue con el costo y la ganancia de antes y no tiene fila en
+  la tabla (idempotente); mueve `costoTotal`, `gananciaBruta` y `gananciaNeta`
+  de la venta por la diferencia exacta; y deja una entrada
+  `venta.reparar_costo` en la bitácora por venta, con origen MIGRACION. No toca
+  stock, cantidades, importes, pagos, transferencias, deudas, caja, fichas, ni
+  `Venta.version`; no usa `VentaCorreccion`.
+- **La reversión**: `node scripts/correcciones/reversionReparacionCostoDividido.mjs`
+  escribe una migración (siempre la misma, sin datos) que lee la tabla y
+  devuelve cada renglón y cada venta a su valor de antes, solo donde siguen en
+  el "después", marca `revertidaEn` y deja `venta.revertir_reparacion_costo` en
+  la bitácora. Se commitea y se despliega como cualquier migración.
+- **Los candados**: `scripts/pruebas-db/reparacionCostoDividido.mjs`, contra
+  Postgres, con la venta y la recepción hechas por las rutas y el defecto
+  reproducido con la cuenta de la división vieja (afirmando antes que da los
+  números de producción).
 
-- `VentaDetalle.precioCosto` y `VentaDetalle.ganancia` del renglón;
-- `Venta.costoTotal`, `Venta.gananciaBruta` y `Venta.gananciaNeta` de su venta,
-  recalculados con la misma fórmula que usa la corrección
-  (`costoTotal = Σ (subtotal − ganancia)`, `gananciaBruta = total − costoTotal`,
-  y `gananciaNeta = gananciaBruta`, como la deja la corrección de una venta
-  interna).
+**Lo que falta, y es del servidor:** generar la migración contra la base de
+pruebas, revisarla, commitearla en esta rama y desplegar la imagen en pruebas.
+Los renglones que se rompan en producción entre la copia de pruebas y el
+despliegue del arreglo no van a estar en esa lista: la auditoría después del
+despliegue los muestra, y se genera otra con el mismo comando.
 
-No se tocan cantidades, `cantidadStock`, precio, subtotal, total, pagos,
-transferencias, stock, deuda ni caja. Ni la ficha del producto.
-
-**Qué valor.** El costo del **libro de costos del día de la venta** en esa
-ubicación —el mismo que la auditoría informa como `costoPorUnidadDelLibro`—,
-nunca el costo vigente hoy:
-
-- `precioCosto` nuevo = costo del libro por unidad de stock × `cantidadStock` ÷
-  `cantidad` (la escala del renglón; la auditoría lo da como
-  `costoCorrectoDelRenglon`);
-- `ganancia` nueva = `subtotal` − costo del libro × `cantidadStock`, en
-  centavos, como la calcula la corrección.
-
-En los dos casos conocidos da $ 3.750 y $ 3.766,67 con ganancia 0 (eran a
-COSTO_PURO).
-
-**Cómo, con antes y después.** No como script: un paso de datos en producción
-es una migración (CLAUDE.md, "Scripts que tocan la base"). El camino:
-
-1. Correr la auditoría con `--json` contra producción (solo lectura) y guardar
-   la salida.
-2. Emanuel revisa la lista: renglón por renglón, antes y después.
-3. Con esa lista, una migración que:
-   - crea una tabla de bitácora propia, `ReparacionCostoVenta` (id, ventaId,
-     ventaDetalleId, precioCostoAntes, gananciaAntes, precioCostoDespues,
-     gananciaDespues, costoDelLibroPorUnidad, diaDelLibro, la cabecera antes y
-     después, motivo `INC-0016`, aplicadaEn);
-   - inserta en ella una fila por renglón con los valores **literales** de la
-     lista revisada;
-   - actualiza cada renglón **solo si sigue con el valor de antes**
-     (`WHERE id = … AND precioCosto = antes AND ganancia = antes`): si algo lo
-     cambió desde la auditoría, no lo pisa y queda en la bitácora sin aplicar;
-   - recalcula la cabecera de cada venta tocada.
-4. No se usa `VentaCorreccion`: esa tabla manda en anulaciones y reversiones de
-   la venta, y una reparación de costo no es una corrección comercial. Tampoco
-   cambia `Venta.version`.
-
-**Cómo deshacer.** Desde la misma tabla: devolver `precioCosto`, `ganancia` y la
-cabecera a los valores de antes, de nuevo solo donde sigan con los de después.
-Va escrito en la misma migración como SQL comentado, o como segunda migración si
-hace falta usarlo.
+**El renglón de bultos vacío** que la corrección deja cuando todo fue suelto
+(como el 267072 de la venta 105262) no se repara: tiene cantidad 0, no suma
+costo ni ganancia, y el detector no lo mira. Queda con el costo de la unidad
+que le puso la división vieja.
 
 **Qué reportes cambian.** Solo los de la segunda lista de la sección anterior:
 Auditoría POS (Balances y Productos) del depósito en los días de esas ventas
@@ -210,7 +213,7 @@ marcarlas. Finanzas, Reportes → Ventas, Turnos y cierres y el Resumen
 financiero **no cambian**: nunca contaron esas ventas. Los totales cobrados no
 cambian en ninguna.
 
-**Sin verificar:** cuántos renglones hay en producción —la auditoría no corrió
-ahí—; si hay renglones de sueltos de tercer nivel afectados; y si existen ventas
-internas recibidas con diferencias **antes** del libro de costos, que la
-auditoría no puede valorizar y quedarían fuera del plan.
+**Sin verificar:** si hay renglones de sueltos de tercer nivel afectados; y si
+existen ventas internas recibidas con diferencias **antes** del libro de costos
+con renglones vendidos en unidades: si existen, el generador aborta
+nombrándolos (`sinLibro`) en vez de dejarlos afuera en silencio.

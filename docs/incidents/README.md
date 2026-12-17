@@ -41,7 +41,7 @@ un incidente y una anécdota.
 | [INC-0013](INC-0013-la-guardia-del-erp-freno-una-migracion-de-azul-chat.md) | La guardia de migraciones del ERP frenó una migración de Azul Chat calculando el rango del ERP | Arreglado, sin desplegar (falla cerrado; no hubo daño) |
 | [INC-0014](INC-0014-la-guardia-corria-otra-copia-y-consultaba-otro-clon.md) | La guardia de migraciones corría la copia del directorio actual y el clasificador consultaba el clon de trabajo, no el checkout de producción | Arreglado, sin activar (detectado antes de usarlo) |
 | [INC-0015](INC-0015-la-misma-venta-interna-se-cobro-dos-veces.md) | La misma venta interna se cobró dos veces (#1880/#1881) y salieron dos transferencias (#832/#833): el id del cobro no sobrevivía a una recarga | Arreglado y desplegado (`c5ccad6`); falta ver un fiado y una venta interna reales con el control nuevo |
-| [INC-0016](INC-0016-costo-de-la-venta-interna-dividido-dos-veces.md) | La recepción con diferencias dividió dos veces por el pack el costo de los renglones vendidos en unidades: Coca $625 (ganancia falsa $50.000) y Aceite $251,11 ($31.640,03) | Arreglado, sin desplegar; reparación de los renglones viejos en plan, sin ejecutar |
+| [INC-0016](INC-0016-costo-de-la-venta-interna-dividido-dos-veces.md) | La recepción con diferencias dividió dos veces por el pack el costo de los renglones vendidos en unidades: Coca $625 (ganancia falsa $50.000) y Aceite $251,11 ($31.640,03) | Arreglado, sin desplegar; reparación armada y probada en base de prueba, falta generar su migración contra pruebas |
 
 ## Incidentes que existen pero no se documentaron acá
 
