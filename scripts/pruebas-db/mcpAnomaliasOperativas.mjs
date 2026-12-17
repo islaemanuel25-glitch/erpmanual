@@ -168,6 +168,11 @@ try {
     await producto("legit", "GALLETITAS LEGITIMAS", ayala.id, 30, { costo: 500, precio: 1000 });
     await producto("sobre", "SOBRE MAXIMO", ayala.id, 100, { costo: 200, maximo: 20 });
     await producto("justo", "JUSTO EN EL MAXIMO", ayala.id, 21, { costo: 200, maximo: 20 });
+    // El máximo en otra unidad (corrida en pruebas): 1.000 sobres contra un
+    // máximo de 50, que son 50 cajitas de 20. En un local la pantalla de
+    // límites guarda el número tal cual. Y uno que sobra aun leído en bultos.
+    await producto("cafe", "LA VIRGINIA CAFE 7G", ayala.id, 1000, { costo: 2000, precio: 4000, unidad: "pack", factor: 20, maximo: 50 });
+    await producto("cafeDeMas", "CAFE QUE SOBRA EN BULTOS", ayala.id, 5000, { costo: 2000, precio: 4000, unidad: "pack", factor: 20, maximo: 50 });
     await producto("ajuste", "AJUSTE GRANDE", ayala.id, 60, { costo: 10000 });
     await producto("ajusteChico", "AJUSTE CHICO", ayala.id, 10, { costo: 10000 });
     await producto("pack", "GASEOSA X12", ayala.id, 24, { costo: 1200, unidad: "pack", factor: 12 });
@@ -410,6 +415,14 @@ try {
   // Stock.
   ok("sobre el máximo: 100 con máximo 20", uno(rA, TIPO_STOCK.SOBRE_MAXIMO, P.sobre)?.valorRegistrado?.deMas === 80, json(de(rA, TIPO_STOCK.SOBRE_MAXIMO)));
   igual("21 con máximo 20 entra en el margen", de(rA, TIPO_STOCK.SOBRE_MAXIMO, P.justo), []);
+  const cafe = uno(rA, TIPO_STOCK.SOBRE_MAXIMO, P.cafe);
+  igual(
+    "LA VIRGINIA CAFE 7G (1.000 contra máximo 50, pack de 20, en un local): no sobra nada, máximo posiblemente cargado en bultos, gravedad baja",
+    [cafe?.gravedad, cafe?.evidencia?.posibleMaximoEnBultos, cafe?.valorEsperado?.siFueraEnBultos, cafe?.valorRegistrado?.deMas, /posiblemente cargado en bultos/.test(cafe?.explicacion ?? "")],
+    ["baja", true, 1000, undefined, true]
+  );
+  const cafeDeMas = uno(rA, TIPO_STOCK.SOBRE_MAXIMO, P.cafeDeMas);
+  igual("5.000 contra máximo 50 sobra aun en bultos (1.000): sobre el máximo, como siempre", [cafeDeMas?.valorRegistrado?.deMas, cafeDeMas?.evidencia?.posibleMaximoEnBultos], [4950, undefined]);
   const grande = uno(rA, TIPO_STOCK.NEGATIVO, P.grande);
   igual("negativo grande: −10 a $50.000, pendiente", [grande?.valorRegistrado?.negativoMasBajo, grande?.impactoEconomico, grande?.estado], [-10, -500000, "pendiente"]);
   const largo = uno(rA, TIPO_STOCK.NEGATIVO, P.largo);

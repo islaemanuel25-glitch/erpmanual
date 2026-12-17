@@ -2539,6 +2539,24 @@ const CASOS = [
     inyecciones: [{ de: "...(await packEnVentas(ctx))]", a: "]" }],
     esperadas: ["COCA COLA 1.5L ($625 contra $3.750) y ACEITE COCINERO x15 ($251,11 contra $3.766,67): una vez como costo por pack y ninguna como costo histórico"],
   },
+  {
+    n: "AN-13",
+    defecto: "un máximo cargado en bultos donde la pantalla lo guarda tal cual se lee en unidades y el stock sale sobre el máximo",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "    const enBultos = ambiguo && q <= max * ficha.factorPack * (1 + U.sobreMaximoMargen);", a: "    const enBultos = false;" }],
+    esperadas: ["LA VIRGINIA CAFE 7G (1.000 contra máximo 50, pack de 20, en un local): no sobra nada, máximo posiblemente cargado en bultos, gravedad baja"],
+  },
+  {
+    n: "AN-13b",
+    defecto: "un máximo con factor se lee siempre en bultos y lo que sobra de verdad deja de salir",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "    const enBultos = ambiguo && q <= max * ficha.factorPack * (1 + U.sobreMaximoMargen);", a: "    const enBultos = ambiguo;" }],
+    esperadas: ["5.000 contra máximo 50 sobra aun en bultos (1.000): sobre el máximo, como siempre"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El
