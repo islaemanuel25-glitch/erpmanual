@@ -9,8 +9,11 @@
 // —los triggers escriben los libros— y después reubicados en el tiempo, como
 // `mcpAuditoriaStock.mjs`, en la copia descartable del runner:
 //
-//   · Casiano casas, Supremas: de −7,202 kg a 9.896,024 kg de un saque, a
-//     $6.400 el kilo: $63.380.646,40. Crítica.
+//   · Casiano casas, Supremas: el ajuste manual 16907 que la llevó de −10 kg
+//     a 9.900 kg a $6.400 y el 17980 que lo revirtió: UN incidente, resuelto,
+//     con el neto ($64.000).
+//   · El depósito, BARRA TREMBLAY: un envío de 4.700 kg (eran gramos) que la
+//     dejó en −4.687 y el conteo que la llevó a 0: un incidente, no tres.
 //   · Minimarket ayala, TARTA PROMO: Pascualina ×150, Paleta Fela ×1 kg, Barra
 //     Tremblay ×150 kg → $1.870.736 contra $4.500. Error comprobado.
 //   · Minimarket ayala, PEHUAMAR PAPAS ACANALADAS 450G: vendida a $2.400 el
@@ -163,6 +166,11 @@ try {
     // El precio del bulto queda por encima del costo antes y después del cambio
     // de presentación: el caso de pruebas es la variación, no el margen.
     await producto("colgate", "COLGATE TRIPLE ACCION 90g", dep.id, 10, { costo: 12000, precio: 30000, unidad: "pack", factor: 12 });
+    // BARRA TREMBLAY en el depósito: un envío en gramos cargado como kilos y el
+    // conteo del 15/12 que la llevó de −4.687 kg a 0.
+    await producto("barraDep", "BARRA TREMBLAY", dep.id, 20, { costo: 10900, unidad: "kg" });
+    // Un costo ×10 y su corrección, tres días después.
+    await producto("revertido", "COSTO REVERTIDO", ayala.id, 10, { costo: 1000, precio: 20000 });
     // TARTA PROMO (producto 3257 en pruebas) con la receta en gramos cargados como kilos.
     combo = await crearCombo({
       prisma: c,
@@ -197,11 +205,21 @@ try {
     return v;
   }
 
-  // Supremas: su escala de siempre, el negativo chico y la carga.
+  // Supremas, como en pruebas: su escala de siempre, el negativo chico (−10 kg),
+  // el ajuste manual 16907 que la llevó a 9.900 kg a $6.400 y el 17980 que lo
+  // revirtió.
   await paso(`${D(-30)} 11:00:00`, () => mover(P.supremas, 10, ORIGEN_STOCK.COMPRA_PROVEEDOR, "PP-SUP-1"));
   for (const [n, q] of [[-28, 2], [-25, 1.5], [-20, 2.5], [-15, 3], [-12, 1.798]]) await paso(`${D(n)} 12:00:00`, () => mover(P.supremas, -q, ORIGEN_STOCK.VENTA, `V-SUP${n}`));
-  await paso(`${D(-9)} 12:00:00`, () => mover(P.supremas, -9.404, ORIGEN_STOCK.VENTA, "V-SUP-9"));
-  await paso(`${D(-8)} 10:00:00`, () => mover(P.supremas, 9903.226, ORIGEN_STOCK.COMPRA_PROVEEDOR, "PP-SUP-2"));
+  await paso(`${D(-9)} 12:00:00`, () => mover(P.supremas, -12.202, ORIGEN_STOCK.VENTA, "V-SUP-9"));
+  await paso(`${D(-8)} 10:00:00`, () => mover(P.supremas, 9910, ORIGEN_STOCK.AJUSTE_MANUAL, "16907"));
+  await paso(`${D(-2)} 10:00:00`, () => mover(P.supremas, -9900, ORIGEN_STOCK.AJUSTE_MANUAL, "17980"));
+  // BARRA TREMBLAY en el depósito: cinco envíos de su escala, el de 4.700 y el conteo.
+  for (const [n, q] of [[-28, 1], [-25, 1.5], [-20, 2], [-15, 1], [-12, 1.5]]) await paso(`${D(n)} 14:00:00`, () => mover(P.barraDep, -q, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, `T-BARRA${n}`));
+  await paso(`${D(-7)} 14:00:00`, () => mover(P.barraDep, -4700, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, "T-BARRA-7"));
+  await paso(`${D(-3)} 14:00:00`, () => mover(P.barraDep, 4687, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-BARRA"));
+  // El costo ×10 y su corrección.
+  await paso(`${D(-6)} 11:00:00`, () => c.productoBase.update({ where: { id: P.revertido.baseId }, data: { precio_costo: 10000 } }));
+  await paso(`${D(-3)} 11:00:00`, () => c.productoBase.update({ where: { id: P.revertido.baseId }, data: { precio_costo: 1000 } }));
 
   // El negativo largo: cruza el D-25 y vuelve el D-5 (veinte días).
   await paso(`${D(-25)} 13:00:00`, () => mover(P.largo, -2, ORIGEN_STOCK.VENTA, "V-LARGO"));
@@ -264,19 +282,32 @@ try {
   igual("el período por defecto: los últimos 30 días hasta hoy", rA.datos.periodo, { desde: D(-29), hasta: HOY, hoy: HOY });
 
   seccion("Caso real · Supremas en Casiano casas");
-  const sup = uno(rC, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO, P.supremas);
-  requerir("aparece como movimiento desproporcionado", sup !== null, json(rC.datos.anomalias.map((a) => [a.tipo, a.producto?.nombre])));
-  igual("de −7,202 kg a 9.896,024 kg", [sup.valorRegistrado.antes, sup.valorRegistrado.despues, sup.valorRegistrado.cantidad, sup.valorRegistrado.unidad], [-7.202, 9896.024, 9903.226, "kg"]);
-  igual("$63.380.646,40, crítica, a revisar, pendiente", [sup.impactoEconomico, sup.gravedad, sup.comprobada, sup.estado], [63380646.4, "crítica", false, "pendiente"]);
-  igual("el movimiento de origen: la compra PP-SUP-2 del D-8", [sup.origen.origen, sup.origen.comprobante, sup.origen.dia], ["COMPRA_PROVEEDOR", "PP-SUP-2", D(-8)]);
-  ok("dice que parece una carga en gramos", typeof sup.evidencia.posibleCargaEnGramos === "string", json(sup.evidencia));
-  // Los 90 días anteriores del libro: el alta (3), la compra (10), las cinco
-  // ventas y la del D-9 → mediana de 1,5 1,798 2 2,5 3 3 9,404 10 = 2,75.
-  igual("y lo compara con la mediana de sus ocho movimientos anteriores", [sup.valorEsperado.movimientosMirados, sup.valorEsperado.medianaDeSusMovimientos, sup.evidencia.vecesLaMediana], [8, 2.75, 3601.17]);
-  igual("la corrección: anular la recepción", sup.correccionSugerida.herramienta, "anular_recepcion");
+  // El ajuste manual 16907 (de −10 a 9.900 kg a $6.400) y el 17980 que lo
+  // revirtió son UN incidente: sale una sola vez, resuelto, con el neto.
+  igual("sale una sola vez", rC.datos.anomalias.filter((a) => a.producto?.productoLocalId === P.supremas.plId).map((a) => a.tipo), [TIPO_STOCK.AJUSTE_EXCESIVO]);
+  const sup = uno(rC, TIPO_STOCK.AJUSTE_EXCESIVO, P.supremas);
+  requerir("como ajuste excesivo", sup !== null, json(rC.datos.anomalias.map((a) => [a.tipo, a.producto?.nombre])));
+  igual("el ajuste 16907 del D-8: de −10 kg a 9.900 kg", [sup.origen.origen, sup.origen.comprobante, sup.origen.dia, sup.valorRegistrado.antes, sup.valorRegistrado.despues, sup.valorRegistrado.unidad], ["AJUSTE_MANUAL", "16907", D(-8), -10, 9900, "kg"]);
+  igual("resuelto por el 17980 del D-2, que lo llevó de 9.900 a 0", [sup.estado, sup.evidencia.corregidoCon?.comprobante, sup.evidencia.corregidoCon?.dia, sup.evidencia.corregidoCon?.antes, sup.evidencia.corregidoCon?.despues], ["resuelta", "17980", D(-2), 9900, 0]);
+  igual("impacto neto: los 10 kg que quedaron a $6.400 = $64.000 (bruto $63.424.000), gravedad del neto", [sup.impactoEconomico, sup.evidencia.impactoBruto, sup.gravedad], [64000, 63424000, "baja"]);
+  ok("y la explicación lo dice", /Lo corrigió AJUSTE_MANUAL 17980/.test(sup.explicacion) && /resuelto/.test(sup.explicacion), sup.explicacion);
+  igual("la corrección: contar el producto (un ajuste manual no tiene deshacer)", sup.correccionSugerida.herramienta, "contar_stock");
   igual("el usuario: sin dato, el libro no lo guarda", sup.usuario.sinDato, true);
-  igual("el negativo chico de Supremas (−7,202 kg, $46.092) NO aparece", de(rC, TIPO_STOCK.NEGATIVO, P.supremas), []);
-  igual("y las ventas de su escala de siempre tampoco", de(rC, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO).length, 1);
+  igual("el negativo chico de Supremas (−10 kg, $64.000, un día) NO aparece", de(rC, TIPO_STOCK.NEGATIVO, P.supremas), []);
+  igual("y ningún movimiento desproporcionado en Casiano", de(rC, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO).length, 0);
+
+  seccion("Caso real · BARRA TREMBLAY en el depósito");
+  // El envío de 4.700 kg (eran gramos) que la dejó en −4.687 y el conteo que la
+  // llevó a 0: un incidente, no tres (movimiento, negativo y conteo).
+  igual("sale una sola vez", rD.datos.anomalias.filter((a) => a.producto?.productoLocalId === P.barraDep.plId).map((a) => a.tipo), [TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO]);
+  const barra = uno(rD, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO, P.barraDep);
+  requerir("como movimiento desproporcionado", barra !== null, json(rD.datos.anomalias.map((a) => [a.tipo, a.producto?.nombre])));
+  igual("el envío T-BARRA-7: de 13 kg a −4.687 kg", [barra.origen.comprobante, barra.valorRegistrado.antes, barra.valorRegistrado.despues], ["T-BARRA-7", 13, -4687]);
+  igual("resuelto por el conteo CTRL-BARRA, de −4.687 a 0", [barra.estado, barra.evidencia.corregidoCon?.origen, barra.evidencia.corregidoCon?.comprobante, barra.evidencia.corregidoCon?.antes, barra.evidencia.corregidoCon?.despues], ["resuelta", "AJUSTE_POR_CONTROL", "CTRL-BARRA", -4687, 0]);
+  igual("neto: los 13 kg que faltan a $10.900 = −$141.700 (bruto −$51.230.000)", [barra.impactoEconomico, barra.evidencia.impactoBruto, barra.gravedad], [-141700, -51230000, "media"]);
+  ok("dice que parece una carga en gramos", typeof barra.evidencia.posibleCargaEnGramos === "string", json(barra.evidencia));
+  // El alta (20) y los cinco envíos: mediana de 1 1 1,5 1,5 2 20 = 1,5.
+  igual("y lo compara con la mediana de sus seis movimientos anteriores", [barra.valorEsperado.movimientosMirados, barra.valorEsperado.medianaDeSusMovimientos, barra.evidencia.vecesLaMediana], [6, 1.5, 3133.33]);
 
   seccion("Caso real · TARTA PROMO en Minimarket ayala");
   const tarta = (rA.datos.anomalias ?? []).find((a) => a.tipo === TIPO_COSTOS.COMBO && a.producto?.productoLocalId === combo.productoLocalId);
@@ -351,7 +382,16 @@ try {
   const pk = uno(rA, TIPO_COSTOS.POR_PACK, P.pack);
   igual("costo por pack: $100 → $1.200 por unidad, factor 12", [pk?.valorEsperado?.costoPorUnidadAntes, pk?.valorRegistrado?.costoPorUnidadDespues, pk?.evidencia?.factorDelPack], [100, 1200, 12]);
   igual("y no cuenta además como salto", de(rA, TIPO_COSTOS.SALTO, P.pack), []);
-  igual("el resto, sin cambios de costo, no aparece en ninguno de los dos", rA.datos.anomalias.filter((a) => [TIPO_COSTOS.POR_PACK, TIPO_COSTOS.SALTO].includes(a.tipo)).map((a) => a.producto?.productoLocalId).sort(), [P.aceituna1.plId, P.aceituna2.plId, P.aceituna3.plId, P.pack.plId].sort());
+  // El COSTO REVERTIDO entra a esta lista: su salto sale una vez (la vuelta no es otro salto).
+  igual("el resto, sin cambios de costo, no aparece en ninguno de los dos", rA.datos.anomalias.filter((a) => [TIPO_COSTOS.POR_PACK, TIPO_COSTOS.SALTO].includes(a.tipo)).map((a) => a.producto?.productoLocalId).sort(), [P.aceituna1.plId, P.aceituna2.plId, P.aceituna3.plId, P.pack.plId, P.revertido.plId].sort());
+  const rev = de(rA, TIPO_COSTOS.SALTO, P.revertido);
+  igual(
+    "costo ×10 y su corrección tres días después: un salto, resuelto, neto $0 (bruto $90.000), con la corrección en la evidencia",
+    rev.map((a) => [a.estado, a.impactoEconomico, a.evidencia.impactoBruto, a.evidencia.corregidoCon?.costoPorUnidad, a.evidencia.corregidoCon?.dia, a.gravedad]),
+    // El día de la corrección es, como el del salto, el primero que se
+    // valoriza con el costo nuevo: el cambio fue el D-3 a media mañana.
+    [["resuelta", 0, 90000, 1000, D(-2), "baja"]]
+  );
   const sc = uno(rA, TIPO_COSTOS.STOCK_SIN_COSTO, P.sinCosto);
   igual("stock sin costo: 9 unidades sin valorizar, comprobado", [sc?.valorRegistrado?.stock, sc?.comprobada, sc?.impactoEconomico?.sinDato], [9, true, true]);
   igual("solo ése", de(rA, TIPO_COSTOS.STOCK_SIN_COSTO).map((a) => a.producto.productoLocalId), [P.sinCosto.plId]);
@@ -397,16 +437,27 @@ try {
   const rA2 = await consultar({ localId: ayala.id });
   igual("dos llamadas, los mismos ids", rA2.datos.anomalias.map((a) => a.id), rA.datos.anomalias.map((a) => a.id));
   igual("sin repetidos", new Set(rA.datos.anomalias.map((a) => a.id)).size, rA.datos.anomalias.length);
+  // Un período que termina antes de la corrección del D-2: el corrector cae
+  // afuera y el neto se valoriza al costo del ajuste.
   const otroPeriodo = await consultar({ localId: casiano.id, fechaDesde: D(-10), fechaHasta: D(-7) });
-  igual("otro período, el mismo id para Supremas", uno(otroPeriodo, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO, P.supremas)?.id, sup.id);
+  const supOtro = uno(otroPeriodo, TIPO_STOCK.AJUSTE_EXCESIVO, P.supremas);
+  igual("otro período, el mismo id para Supremas, y el mismo neto con la corrección fuera del período", [supOtro?.id, supOtro?.estado, supOtro?.impactoEconomico], [sup.id, "resuelta", 64000]);
 
   seccion("Umbrales por parámetro");
   const conUmbral = await consultar({ localId: ayala.id, umbrales: { negativoImpactoMinimo: 50 } });
   igual("con negativoImpactoMinimo 50, el negativo chico aparece", uno(conUmbral, TIPO_STOCK.NEGATIVO, P.chico)?.impactoEconomico, -100);
   igual("y la respuesta dice con qué umbral", conUmbral.datos?.umbralesCambiados, { negativoImpactoMinimo: 50 });
   igual("el mismo id que tendría con cualquier umbral", uno(conUmbral, TIPO_STOCK.NEGATIVO, P.grande)?.id, grande?.id);
-  const sinSupremas = await consultar({ localId: casiano.id, umbrales: { movimientoVecesLaMediana: 10000 } });
-  igual("con movimientoVecesLaMediana 10.000, Supremas no", de(sinSupremas, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO), []);
+  const sinBarra = await consultar({ localId: dep.id, umbrales: { movimientoVecesLaMediana: 10000 } });
+  igual("con movimientoVecesLaMediana 10.000, el envío de la BARRA no", de(sinBarra, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO), []);
+  // Y entonces el incidente es el negativo que dejó, cerrado por el conteo:
+  // tampoco sale el conteo como ajuste aparte.
+  const barraNeg = de(sinBarra, TIPO_STOCK.NEGATIVO, P.barraDep);
+  igual(
+    "y queda el negativo, resuelto por el conteo que lo cerró, con el mismo neto; el conteo no sale aparte",
+    [barraNeg.map((a) => [a.estado, a.impactoEconomico, a.evidencia.corregidoCon?.comprobante, a.evidencia.impactoBruto]), de(sinBarra, TIPO_STOCK.AJUSTE_EXCESIVO, P.barraDep).length],
+    [[["resuelta", -141700, "CTRL-BARRA", -51088300]], 0]
+  );
   const umbralMalo = await consultar({ localId: ayala.id, umbrales: { impactoCritico: 10, impactoAlto: 100 } });
   ok("un orden de gravedades imposible se rechaza", umbralMalo.error, umbralMalo.texto.slice(0, 200));
 
@@ -435,8 +486,10 @@ try {
   const soloViejos = await ejecutarChequeos(c, { grupoId: grupo.id, chequeos: viejos });
   const sinDuracion = (xs) => xs.map(({ duracionMs, ...x }) => x);
   igual("los viejos devuelven lo mismo que sin los nuevos", sinDuracion(ch.datos.chequeos.filter((x) => !nuevos.includes(x.nombre))), sinDuracion(soloViejos.chequeos));
-  const chSup = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id, chequeo: TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO });
-  igual("el detalle del chequeo trae Supremas con el mismo id", (chSup.datos?.registros ?? []).map((x) => x.id), [sup.id]);
+  // Los registros del chequeo son lo pendiente: el CTRL-1, no Supremas
+  // (resuelta) ni el 17980 ni el conteo de la BARRA (son correcciones).
+  const chAj = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id, chequeo: TIPO_STOCK.AJUSTE_EXCESIVO });
+  igual("el detalle del chequeo de ajustes trae el CTRL-1 con el mismo id, y nada más", (chAj.datos?.registros ?? []).map((x) => x.id), [aj.id]);
   const chCombo = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id, chequeo: TIPO_COSTOS.COMBO });
   igual("y la TARTA PROMO con el mismo id", (chCombo.datos?.registros ?? []).map((x) => x.id), [tarta.id]);
   // Los filtros del detalle (los mismos de los chequeos de datos), sobre un chequeo de anomalías.

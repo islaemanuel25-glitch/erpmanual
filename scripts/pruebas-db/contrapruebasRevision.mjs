@@ -2464,6 +2464,24 @@ const CASOS = [
     inyecciones: [{ de: "        const crecio = deMilesimas(e.minimo - e.inicio);", a: "        const crecio = deMilesimas(e.minimo);" }],
     esperadas: ["el heredado que crece 30 a $10.000 sí: por lo que creció, con la venta que lo agrandó"],
   },
+  {
+    n: "AN-5",
+    defecto: "el ajuste que revierte a otro sale como una anomalía más",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "      if (inc.esCorreccion.has(m.id) || inc.cierraNegativo.has(m.id)) continue;", a: "" }],
+    esperadas: ["sale una sola vez"],
+  },
+  {
+    n: "AN-6",
+    defecto: "la corrección de un salto de costo sale como otro salto",
+    archivo: "lib/anomalias/detectoresCostos.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "    marcarCorrecciones(hallados, U);", a: "" }],
+    esperadas: ["costo ×10 y su corrección tres días después: un salto, resuelto, neto $0 (bruto $90.000), con la corrección en la evidencia"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El
