@@ -182,6 +182,8 @@ try {
     await producto("cafeDeMas", "CAFE QUE SOBRA EN BULTOS", ayala.id, 5000, { costo: 2000, precio: 4000, unidad: "pack", factor: 20, maximo: 50 });
     await producto("ajuste", "AJUSTE GRANDE", ayala.id, 60, { costo: 10000 });
     await producto("ajusteChico", "AJUSTE CHICO", ayala.id, 10, { costo: 10000 });
+    // El ajuste manual sigue como siempre: ajuste excesivo, pendiente.
+    await producto("ajusteManual", "AJUSTE MANUAL GRANDE", ayala.id, 60, { costo: 10000 });
     await producto("pack", "GASEOSA X12", ayala.id, 24, { costo: 1200, unidad: "pack", factor: 12 });
     await producto("sinCosto", "SIN COSTO", ayala.id, 10, { costo: 0, precio: 700 });
     await producto("historico", "COSTO HISTORICO", ayala.id, 10, { costo: 1000, precio: 6000 });
@@ -198,6 +200,11 @@ try {
     // 36.490 antes del período; KIMBIES (más arriba), inflado desde antes de
     // la historia valorizable.
     await producto("pehuDep", "PEHUAMAR PAPAS DEPOSITO", dep.id, 20, { costo: 1500 });
+    // Los conteos del Control de stock del depósito (producción, 14 al 16/12):
+    // ALA JABON baja de 1.601 a 288 con su escala de siempre; el DENTRIFICO
+    // (COLGATE 90Gx4u) sube de 8 a 528 cuando nunca pasó de 144.
+    await producto("alaJabon", "ALA JABON EN PAN 200GR", dep.id, 2141, { costo: 1000 });
+    await producto("dentrifico", "COLGATE DENTRIFICO 90Gx4u", dep.id, 144, { costo: 2000 });
     // Un costo ×10 y su corrección, tres días después.
     await producto("revertido", "COSTO REVERTIDO", ayala.id, 10, { costo: 1000, precio: 20000 });
     // TARTA PROMO (producto 3257 en pruebas) con la receta en gramos cargados como kilos.
@@ -261,7 +268,11 @@ try {
   for (const [n, q] of [[-20, 6], [-15, 2], [-10, 2], [-8, 2]]) await paso(`${D(n)} 09:30:00`, () => mover(P.pehuDep, -q, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, `T-PEHU${n}`));
   // KIMBIES: envíos chicos y el conteo a 0.
   for (const [n, q] of [[-30, 3], [-25, 2], [-20, 4], [-15, 3], [-12, 5], [-10, 2]]) await paso(`${D(n)} 09:45:00`, () => mover(P.kimbies, -q, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, `T-KIM${n}`));
+  for (const [n, q] of [[-30, 120], [-25, 80], [-20, 150], [-15, 100], [-10, 90]]) await paso(`${D(n)} 09:50:00`, () => mover(P.alaJabon, -q, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, `T-ALA${n}`));
+  for (const [n, q] of [[-30, 30], [-25, 40], [-20, 36], [-15, 30]]) await paso(`${D(n)} 09:55:00`, () => mover(P.dentrifico, -q, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, `T-DENT${n}`));
   await paso(`${D(-3)} 15:00:00`, async () => {
+    await mover(P.alaJabon, -1313, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-ALA");
+    await mover(P.dentrifico, 520, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-DENT");
     await mover(P.pehuDep, -36486, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-INFLA");
     await mover(P.kimbies, -1170, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-KIM");
   });
@@ -288,6 +299,7 @@ try {
   await paso(`${D(-4)} 16:00:00`, async () => {
     await mover(P.ajuste, -50, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-1");
     await mover(P.ajusteChico, -2, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-2");
+    await mover(P.ajusteManual, -50, ORIGEN_STOCK.AJUSTE_MANUAL, "AJ-1");
   });
   // Las ventas.
   await paso(`${D(-3)} 12:00:00`, async () => {
@@ -372,11 +384,18 @@ try {
   igual("el usuario: sin dato, el libro no lo guarda", sup.usuario.sinDato, true);
   // Lo que se mira es el SALDO que dejó: cancelar un negativo grande y quedar
   // en la escala del producto no es una carga sin coma.
-  const conteoDe = (p) => uno(rC, TIPO_STOCK.AJUSTE_EXCESIVO, p);
+  const conteoDe = (p) => uno(rC, TIPO_STOCK.DIFERENCIA_INVENTARIO, p);
   igual(
     "DERNA PETACA (−1.116 → 300) y Fernet Branca (−60 → 24): el conteo sale, sin posible carga sin coma",
     [P.derna, P.fernet].map((p) => [conteoDe(p)?.valorRegistrado?.antes, conteoDe(p)?.valorRegistrado?.despues, conteoDe(p)?.evidencia?.posibleCargaSinComa, /sin coma/.test(conteoDe(p)?.explicacion ?? "")]),
     [[-1116, 300, undefined, false], [-60, 24, undefined, false]]
+  );
+  // Un conteo físico es la verdad del estante: diferencia de inventario, baja,
+  // resuelta, sin deshacer_conteo. Nunca "ajuste excesivo".
+  igual(
+    "DERNA y Fernet: diferencia de inventario, baja, resuelta, nada que corregir; ninguna como ajuste excesivo (el negativo que dejaron las ventas sale aparte: ése es el error)",
+    [P.derna, P.fernet].map((p) => [rC.datos.anomalias.filter((a) => a.producto?.productoLocalId === p.plId).map((a) => a.tipo).sort(), conteoDe(p)?.gravedad, conteoDe(p)?.estado, conteoDe(p)?.correccionSugerida?.herramienta]),
+    [P.derna, P.fernet].map(() => [[TIPO_STOCK.DIFERENCIA_INVENTARIO, TIPO_STOCK.NEGATIVO].sort(), "baja", "resuelta", null])
   );
   seccion("Caso real · el costo de la venta contra el libro, por el factor del pack");
   // En la unidad del stock los dos costos difieren justo por el factor: es un
@@ -422,12 +441,34 @@ try {
     [infla?.origen?.comprobante, infla?.origen?.dia, infla?.valorRegistrado?.cantidad, infla?.estado, infla?.evidencia?.corregidoCon?.comprobante, infla?.evidencia?.corregidoCon?.antes, infla?.evidencia?.corregidoCon?.despues, infla?.impactoEconomico, infla?.evidencia?.impactoBruto, infla?.gravedad],
     ["PP-INFLA", D(-36), 36490, "resuelta", "CTRL-INFLA", 36486, 0, 6000, 54735000, "baja"]
   );
-  const kim = uno(rD, TIPO_STOCK.AJUSTE_EXCESIVO, P.kimbies);
+  const kim = uno(rD, TIPO_STOCK.DIFERENCIA_INVENTARIO, P.kimbies);
   igual(
     "KIMBIES (1.170 → 0, inflado desde antes de la historia valorizable): corrección de stock inflado de origen desconocido, media, resuelta, sin inventar la causa",
     [tiposDe(rD, P.kimbies), kim?.gravedad, kim?.estado, kim?.evidencia?.correccionDeStockInflado?.origen, kim?.evidencia?.correccionDeStockInflado?.entradaAnteriorALaHistoria?.dia < kim?.evidencia?.correccionDeStockInflado?.historiaValorizableDesde, /origen desconocido/.test(kim?.explicacion ?? "")],
-    [[TIPO_STOCK.AJUSTE_EXCESIVO], "media", "resuelta", "desconocido", true, true]
+    [[TIPO_STOCK.DIFERENCIA_INVENTARIO], "media", "resuelta", "desconocido", true, true]
   );
+
+  seccion("Caso real · los conteos del Control de stock del depósito");
+  const ala = uno(rD, TIPO_STOCK.DIFERENCIA_INVENTARIO, P.alaJabon);
+  igual(
+    "ALA JABON (1.601 → 288): diferencia de inventario, baja, resuelta, con los pesos como información y sin deshacer_conteo",
+    [tiposDe(rD, P.alaJabon), ala?.valorRegistrado?.antes, ala?.valorRegistrado?.despues, ala?.gravedad, ala?.estado, ala?.impactoEconomico, ala?.correccionSugerida?.herramienta, /diferencia de inventario/.test(ala?.explicacion ?? "")],
+    [[TIPO_STOCK.DIFERENCIA_INVENTARIO], 1601, 288, "baja", "resuelta", -1313000, null, true]
+  );
+  const dent = uno(rD, TIPO_STOCK.DIFERENCIA_INVENTARIO, P.dentrifico);
+  igual(
+    "COLGATE DENTRIFICO (8 → 528, nunca pasó de 144): posible carga sin coma, media, a revisar, y recién ahí deshacer_conteo",
+    [tiposDe(rD, P.dentrifico), dent?.valorRegistrado?.antes, dent?.valorRegistrado?.despues, dent?.gravedad, dent?.estado, dent?.correccionSugerida?.herramienta, dent?.evidencia?.posibleCargaSinComa?.seria, dent?.evidencia?.posibleCargaSinComa?.escala],
+    [[TIPO_STOCK.DIFERENCIA_INVENTARIO], 8, 528, "media", "pendiente", "deshacer_conteo", 52.8, 144]
+  );
+  ok("y dice que se revise si el conteo se cargó bien", /revisá si el conteo se cargó bien/i.test(dent?.explicacion ?? "") && /revisá si el conteo/i.test(dent?.correccionSugerida?.texto ?? ""), dent?.explicacion);
+  // En ninguna respuesta se sugiere deshacer un conteo, salvo el del DENTRIFICO.
+  igual(
+    "deshacer_conteo solo para el conteo con forma de carga sin coma",
+    [rA, rC, rD].flatMap((r) => r.datos.anomalias).filter((a) => a.correccionSugerida?.herramienta === "deshacer_conteo").map((a) => a.producto?.productoLocalId),
+    [P.dentrifico.plId]
+  );
+  igual("y ningún conteo sale como ajuste excesivo", [rA, rC, rD].flatMap((r) => r.datos.anomalias).filter((a) => a.tipo === TIPO_STOCK.AJUSTE_EXCESIVO && a.origen?.origen === "AJUSTE_POR_CONTROL").length, 0);
 
   seccion("Caso real · TARTA PROMO en Minimarket ayala");
   const tarta = (rA.datos.anomalias ?? []).find((a) => a.tipo === TIPO_COSTOS.COMBO && a.producto?.productoLocalId === combo.productoLocalId);
@@ -511,9 +552,19 @@ try {
     [-30, -32, -300000, "V-CRECE", "pendiente"]
   );
   ok("y no va además en el resumen", !(resA[0]?.evidencia?.lista ?? []).some((x) => x.productoLocalId === P.heredadoCrece.plId), json(resA[0]?.evidencia?.lista));
-  const aj = uno(rA, TIPO_STOCK.AJUSTE_EXCESIVO, P.ajuste);
-  igual("ajuste: el conteo CTRL-1 de −50 a $10.000", [aj?.impactoEconomico, aj?.origen?.comprobante, aj?.correccionSugerida?.herramienta], [-500000, "CTRL-1", "deshacer_conteo"]);
-  igual("el conteo chico (−$20.000) no", de(rA, TIPO_STOCK.AJUSTE_EXCESIVO, P.ajusteChico), []);
+  const aj = uno(rA, TIPO_STOCK.DIFERENCIA_INVENTARIO, P.ajuste);
+  igual(
+    "el conteo CTRL-1 de −50 a $10.000: diferencia de inventario, baja, resuelta, sin deshacer_conteo; no ajuste excesivo",
+    [aj?.impactoEconomico, aj?.origen?.comprobante, aj?.gravedad, aj?.estado, aj?.correccionSugerida?.herramienta, de(rA, TIPO_STOCK.AJUSTE_EXCESIVO, P.ajuste).length],
+    [-500000, "CTRL-1", "baja", "resuelta", null, 0]
+  );
+  igual("el conteo chico (−$20.000) no", [de(rA, TIPO_STOCK.DIFERENCIA_INVENTARIO, P.ajusteChico), de(rA, TIPO_STOCK.AJUSTE_EXCESIVO, P.ajusteChico)], [[], []]);
+  const manual = uno(rA, TIPO_STOCK.AJUSTE_EXCESIVO, P.ajusteManual);
+  igual(
+    "el ajuste manual AJ-1 de −50 a $10.000 sigue como siempre: ajuste excesivo, pendiente, con la gravedad del impacto y contar_stock",
+    [manual?.impactoEconomico, manual?.origen?.comprobante, manual?.gravedad, manual?.estado, manual?.correccionSugerida?.herramienta],
+    [-500000, "AJ-1", "media", "pendiente", "contar_stock"]
+  );
   igual("el CTRL-1 (de 60 a 10, su escala) no parece una carga sin coma", aj?.evidencia?.posibleCargaSinComa, undefined);
   const libro = uno(rA, TIPO_STOCK.CONTRA_EL_LIBRO, P.libro);
   igual("stock distinto del libro: el que se cambió sin el trigger, comprobado", [libro?.comprobada, libro?.evidencia?.stockLocalId], [true, P.libro.stId]);
@@ -609,7 +660,7 @@ try {
   const barraNeg = de(sinBarra, TIPO_STOCK.NEGATIVO, P.barraDep);
   igual(
     "y queda el negativo, resuelto por el conteo que lo cerró, con el mismo neto; el conteo no sale aparte",
-    [barraNeg.map((a) => [a.estado, a.impactoEconomico, a.evidencia.corregidoCon?.comprobante, a.evidencia.impactoBruto]), de(sinBarra, TIPO_STOCK.AJUSTE_EXCESIVO, P.barraDep).length],
+    [barraNeg.map((a) => [a.estado, a.impactoEconomico, a.evidencia.corregidoCon?.comprobante, a.evidencia.impactoBruto]), de(sinBarra, TIPO_STOCK.DIFERENCIA_INVENTARIO, P.barraDep).length + de(sinBarra, TIPO_STOCK.AJUSTE_EXCESIVO, P.barraDep).length],
     [[["resuelta", -141700, "CTRL-BARRA", -51088300]], 0]
   );
   const umbralMalo = await consultar({ localId: ayala.id, umbrales: { impactoCritico: 10, impactoAlto: 100 } });
@@ -665,12 +716,14 @@ try {
   const soloViejos = await ejecutarChequeos(c, { grupoId: grupo.id, chequeos: viejos });
   const sinDuracion = (xs) => xs.map(({ duracionMs, ...x }) => x);
   igual("los viejos devuelven lo mismo que sin los nuevos", sinDuracion(ch.datos.chequeos.filter((x) => !nuevos.includes(x.nombre))), sinDuracion(soloViejos.chequeos));
-  // Los registros del chequeo son lo pendiente: el CTRL-1, no Supremas
-  // (resuelta) ni el 17980 ni el conteo de la BARRA (son correcciones).
+  // Los registros del chequeo son lo pendiente: el ajuste manual AJ-1, no
+  // Supremas (resuelta) ni ningún conteo (son diferencias de inventario).
   const chAj = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id, chequeo: TIPO_STOCK.AJUSTE_EXCESIVO });
-  // El chequeo mira todas las ubicaciones del grupo: también los conteos de
-  // DERNA y Fernet en Casiano, que son ajustes pendientes (sin coma, pero grandes).
-  igual("el detalle del chequeo de ajustes trae el CTRL-1 y los dos conteos de Casiano con el mismo id, y nada más", (chAj.datos?.registros ?? []).map((x) => x.id).sort(), [aj.id, uno(rC, TIPO_STOCK.AJUSTE_EXCESIVO, P.derna)?.id, uno(rC, TIPO_STOCK.AJUSTE_EXCESIVO, P.fernet)?.id].sort());
+  igual("el detalle del chequeo de ajustes trae solo el ajuste manual AJ-1, con el mismo id", (chAj.datos?.registros ?? []).map((x) => x.id), [manual.id]);
+  // El de diferencias de inventario mira todas las ubicaciones del grupo: lo
+  // pendiente es solo el conteo con forma de carga sin coma.
+  const chDif = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id, chequeo: TIPO_STOCK.DIFERENCIA_INVENTARIO });
+  igual("y el de diferencias de inventario, solo el DENTRIFICO a revisar", (chDif.datos?.registros ?? []).map((x) => x.id), [uno(rD, TIPO_STOCK.DIFERENCIA_INVENTARIO, P.dentrifico)?.id]);
   const chCombo = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id, chequeo: TIPO_COSTOS.COMBO });
   igual("y la TARTA PROMO con el mismo id", (chCombo.datos?.registros ?? []).map((x) => x.id), [tarta.id]);
   // Los filtros del detalle (los mismos de los chequeos de datos), sobre un chequeo de anomalías.

@@ -2470,7 +2470,7 @@ const CASOS = [
     archivo: "lib/anomalias/detectoresStock.js",
     suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
     minimo: 60,
-    inyecciones: [{ de: "    const propios = ajustes.filter((m) => !inc.esCorreccion.has(m.id) && !inc.cierraNegativo.has(m.id) && !inflados.get(m.id)?.entrada);", a: "    const propios = ajustes.filter((m) => !inflados.get(m.id)?.entrada);" }],
+    inyecciones: [{ de: "    const propios = ajustes.filter((m) => esConteo(m) === conteos && !inc.esCorreccion.has(m.id) && !inc.cierraNegativo.has(m.id) && !inflados.get(m.id)?.entrada);", a: "    const propios = ajustes.filter((m) => esConteo(m) === conteos && !inflados.get(m.id)?.entrada);" }],
     esperadas: ["sale una sola vez"],
   },
   {
@@ -2522,6 +2522,33 @@ const CASOS = [
     esperadas: [
       "consultar_anomalias_operativas, con las mismas ubicaciones y el mismo período, reusa la cuenta de los chequeos",
     ],
+  },
+  {
+    n: "AN-20",
+    defecto: "un conteo del Control de stock sale como ajuste excesivo",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "tipo: conteo ? TIPO_STOCK.DIFERENCIA_INVENTARIO : TIPO_STOCK.AJUSTE_EXCESIVO,", a: "tipo: TIPO_STOCK.AJUSTE_EXCESIVO," }],
+    esperadas: ["y ningún conteo sale como ajuste excesivo"],
+  },
+  {
+    n: "AN-21",
+    defecto: "un conteo con forma de carga sin coma sale resuelto, sin pedir que se revise",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "const aRevisar = conteo && coma !== null;", a: "const aRevisar = false;" }],
+    esperadas: ["COLGATE DENTRIFICO (8 → 528, nunca pasó de 144): posible carga sin coma, media, a revisar, y recién ahí deshacer_conteo"],
+  },
+  {
+    n: "AN-22",
+    defecto: "a un conteo que dejó el stock bien se le sugiere deshacer_conteo",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: '            herramienta: null,\n            texto: "Nada que corregir: el conteo es la verdad', a: '            herramienta: "deshacer_conteo",\n            texto: "Nada que corregir: el conteo es la verdad' }],
+    esperadas: ["deshacer_conteo solo para el conteo con forma de carga sin coma"],
   },
   {
     n: "AN-10",
