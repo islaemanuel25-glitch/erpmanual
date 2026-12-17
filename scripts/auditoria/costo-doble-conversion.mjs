@@ -14,19 +14,18 @@
 // existe. Aceite Cocinero x15 de la 105262: $ 3.766,67 → $ 251,11.
 //
 // El arreglo cierra el camino; LO QUE YA SE ESCRIBIÓ, se escribió. Este script
-// lo busca. No lo corrige: la reparación es un plan aparte, escrito en
-// `docs/incidents/` y sin ejecutar.
+// lo busca. No lo corrige: la reparación es una migración que arma
+// `scripts/correcciones/generarReparacionCostoDividido.mjs` con ESTA MISMA
+// selección (INC-0016).
 //
 // ── EL MISMO CRITERIO QUE EL CHEQUEO costo_multiplicado_por_pack ───────────
 //
-// No hay una consulta propia. Se corre `ventasContraElLibro`, la misma función
-// del detector (`lib/anomalias/detectoresCostos.js`), con el mismo contexto
-// (`contextoDeAnomalias`) y los mismos umbrales por defecto: el costo que
-// congeló el renglón, llevado a la unidad del stock (`precioCosto × cantidad ÷
-// cantidadStock`), contra el costo del Libro de Costos ESE DÍA y el siguiente;
-// se marca si difiere justo por el factor del pack. Después, de cada grupo
-// marcado se bajan sus renglones con la misma cuenta, y el script COMPRUEBA que
-// la suma de renglones dé lo que el detector contó. Si no da, lo dice.
+// La selección no vive acá: es `renglonesDelCostoDividido`
+// (`lib/anomalias/costoDivididoPorElPack.js`), que corre `ventasContraElLibro`
+// —la misma función del detector, con el mismo contexto y los mismos umbrales
+// por defecto— y de cada grupo marcado baja sus renglones con la misma cuenta;
+// el informe COMPRUEBA que la suma de renglones dé lo que el detector contó. Si
+// no da, lo dice.
 //
 // Por qué el número puede no coincidir con el del chequeo, y no es un error:
 //   · El chequeo mira los últimos 7 días; esto, el período que se le pida
@@ -45,22 +44,27 @@
 //   · `impacto`: (costo del libro − congelado) × cantidadStock, con signo. Es
 //     cuánto está INFLADA la ganancia (positivo) o achicada (negativo). Es la
 //     misma cuenta que el `impacto` de la anomalía;
-//   · `costoCorrectoDelRenglon`: el del libro llevado a la escala del renglón
-//     (por pack si se vendió por pack), que es lo que el plan de reparación
-//     escribiría;
+//   · `costoCorrectoDelRenglon` y `despues`: el costo del libro llevado a la
+//     escala del renglón y la ganancia contra él, que es lo que escribe la
+//     reparación;
 //   · si es venta INTERNA (tiene transferencia) o comercial, y si la venta pasó
 //     por la corrección de recepción (`VentaCorreccion` RECEPCION_TRANSFERENCIA),
 //     que es la firma de esta causa;
-//   · `firmaExacta`: si el congelado es el costo del libro ÷ factor al centavo.
+//   · `firmaExacta`: si el congelado es el costo del libro ÷ factor al centavo;
+//   · `reparable`: las tres cosas juntas.
+//
+// Y aparte, lo que haría abortar la reparación: los renglones expuestos sin
+// costo en el libro, los que tienen la firma y el detector no marcó, y los
+// comerciales con la firma.
 //
 // ── SOLO LECTURA, Y SE PUEDE COMPROBAR ─────────────────────────────────────
 //
-// Cliente en nivel LECTURA y ninguna llamada que escriba: solo `findMany` y
-// `$queryRaw` de SELECT. `scripts/auditoria/soloLectura.test.mjs` lo afirma
-// leyendo el fuente (y por eso no hay transacción: ese candado prohíbe
-// `$transaction` en las auditorías). Sin instantánea única, una venta que entre
-// mientras corre puede hacer que un grupo del detector no coincida con los
-// renglones bajados; el informe lo dice por ubicación en `coincide`.
+// Cliente en nivel LECTURA y ninguna llamada que escriba: la selección solo
+// hace `findMany` y `$queryRaw` de SELECT. `scripts/auditoria/soloLectura.test.mjs`
+// lo afirma leyendo el fuente (y por eso no hay transacción: ese candado
+// prohíbe `$transaction` en las auditorías). Sin instantánea única, una venta
+// que entre mientras corre puede hacer que un grupo del detector no coincida
+// con los renglones bajados; el informe lo dice por ubicación en `coincide`.
 //
 // Uso:
 //   DATABASE_URL=... node --import ./scripts/alias-loader.mjs \
@@ -109,106 +113,25 @@ const resumenDe = (renglones) => ({
 async function main() {
   const db = await crearClientePrisma({ nivel: LECTURA });
   // La fábrica va primero de todo; lo que arrastra a Prisma, después.
-  const { Prisma } = await import("@prisma/client");
-  const { ventasContraElLibro } = await import("../../lib/anomalias/detectoresCostos.js");
-  const { contextoDeAnomalias, hoyParaAnomalias } = await import("../../lib/anomalias/contexto.js");
-  const { ubicacionesPorId } = await import("../../lib/anomalias/chequeos.js");
-  const { UMBRALES } = await import("../../lib/anomalias/umbrales.js");
-  const { TIPO_CORRECCION_RECEPCION } = await import("../../lib/transferencias/correccionEconomica.js");
+  const { renglonesDelCostoDividido, seleccionDeLaReparacion } = await import("../../lib/anomalias/costoDivididoPorElPack.js");
 
-  const resultado = await (async (tx) => {
-      const hoy = await hoyParaAnomalias(tx);
-      const [{ primera }] = await tx.$queryRaw`
-        SELECT to_char(min("libro_stock_dia"(v."fecha")), 'YYYY-MM-DD') AS "primera" FROM "Venta" v`;
-      const desde = DESDE ?? primera ?? hoy;
-      const hasta = HASTA ?? hoy;
-      const ids = LOCAL ? [LOCAL] : (await tx.local.findMany({ select: { id: true } })).map((l) => l.id);
-      const ubicaciones = await ubicacionesPorId(tx, ids);
-      const ctx = contextoDeAnomalias(tx, { ubicaciones, desde, hasta, hoy, umbrales: UMBRALES });
-
-      const renglones = [];
-      const porUbicacion = [];
-      for (const u of ubicaciones) {
-        const v = await ctx.motor(u);
-        const marcados = (await ventasContraElLibro(ctx, u)).filter((x) => x.pack);
-        const contadosPorElDetector = marcados.reduce((a, x) => a + Number(x.f.renglones), 0);
-        let bajados = 0;
-        for (const { f, pl, c, dia, registrado, pack } of marcados) {
-          // Los renglones de ESE grupo del detector: misma ubicación, producto,
-          // día del libro y costo por unidad de stock, con los mismos filtros.
-          const filas = await tx.$queryRaw`
-            SELECT d."id" AS "ventaDetalleId", v."id" AS "ventaId", v."numero",
-                   to_char(v."fecha", 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "fecha",
-                   d."nombre", d."cantidad"::text AS "cantidad", d."cantidadStock"::text AS "cantidadStock",
-                   d."precio"::text AS "precio", d."precioCosto"::text AS "precioCosto",
-                   d."subtotal"::text AS "subtotal", d."ganancia"::text AS "ganancia", d."tipoPrecioAplicado",
-                   t."id" AS "transferenciaId", ld."nombre" AS "destino",
-                   EXISTS (SELECT 1 FROM "VentaCorreccion" vc WHERE vc."ventaId" = v."id" AND vc."tipo" = ${TIPO_CORRECCION_RECEPCION}) AS "corregidaPorRecepcion"
-            FROM "VentaDetalle" d
-            JOIN "Venta" v ON v."id" = d."ventaId"
-            LEFT JOIN "Transferencia" t ON t."ventaId" = v."id"
-            LEFT JOIN "Local" ld ON ld."id" = t."destinoId"
-            WHERE v."localId" = ${u.id} AND v."anuladaEn" IS NULL AND d."esServicio" = false
-              AND d."productoLocalId" = ${pl} AND d."cantidad" > 0 AND d."precioCosto" > 0 AND d."cantidadStock" > 0
-              AND to_char("libro_stock_dia"(v."fecha"), 'YYYY-MM-DD') = ${f.dia}
-              AND round(d."precioCosto" * d."cantidad" / d."cantidadStock", 2) = ${new Prisma.Decimal(f.costoPorUnidad)}
-            ORDER BY v."id", d."id"`;
-          bajados += filas.length;
-          for (const x of filas) {
-            const cantidad = Number(x.cantidad);
-            const cantidadStock = Number(x.cantidadStock);
-            renglones.push({
-              ubicacion: u.nombre,
-              ubicacionId: u.id,
-              fecha: x.fecha,
-              dia: f.dia,
-              ventaId: Number(x.ventaId),
-              numero: Number(x.numero),
-              ventaDetalleId: Number(x.ventaDetalleId),
-              productoBaseId: c.productoBaseId,
-              producto: c.identidad?.nombre ?? x.nombre,
-              tipo: x.transferenciaId ? "interna" : "comercial",
-              destino: x.destino ?? null,
-              transferenciaId: x.transferenciaId ?? null,
-              corregidaPorRecepcion: x.corregidaPorRecepcion === true,
-              tipoPrecioAplicado: x.tipoPrecioAplicado,
-              factorDelPack: pack,
-              cantidad,
-              cantidadStock,
-              precio: Number(x.precio),
-              precioCosto: Number(x.precioCosto),
-              ganancia: Number(x.ganancia),
-              costoPorUnidadCongelado: registrado,
-              costoPorUnidadDelLibro: r2(dia.costo),
-              costoCorrectoDelRenglon: r2((dia.costo * cantidadStock) / cantidad),
-              firmaExacta: Math.abs(r2(dia.costo / pack) - registrado) <= 0.01,
-              impacto: r2((dia.costo - registrado) * cantidadStock),
-            });
-          }
-        }
-        porUbicacion.push({
-          ubicacion: u.nombre,
-          alcance: { desde: v.alcance?.desdeValorizado ?? null, hasta: v.alcance?.hastaValorizado ?? null },
-          productosMarcados: new Set(marcados.map((x) => x.pl)).size,
-          renglonesDelDetector: contadosPorElDetector,
-          renglonesBajados: bajados,
-          coincide: contadosPorElDetector === bajados,
-        });
-      }
-      return { periodo: { desde, hasta, hoy }, porUbicacion, renglones };
-  })(db);
+  const resultado = await renglonesDelCostoDividido(db, { desde: DESDE, hasta: HASTA, localId: LOCAL });
   await db.$disconnect();
 
   const { renglones } = resultado;
   const internos = renglones.filter((x) => x.tipo === "interna");
   const comerciales = renglones.filter((x) => x.tipo === "comercial");
+  const { motivos } = seleccionDeLaReparacion(resultado);
   const informe = {
     periodo: resultado.periodo,
     porUbicacion: resultado.porUbicacion,
     total: resumenDe(renglones),
     interna: resumenDe(internos),
     comercial: resumenDe(comerciales),
-    conLaFirmaDeLaCausa: resumenDe(renglones.filter((x) => x.tipo === "interna" && x.corregidaPorRecepcion && x.firmaExacta)),
+    conLaFirmaDeLaCausa: resumenDe(renglones.filter((x) => x.reparable)),
+    sinLibro: resultado.sinLibro,
+    fueraDelDetector: resultado.fueraDelDetector,
+    impideLaReparacion: motivos,
     porFecha: { interna: agrupar(internos, (x) => x.dia), comercial: agrupar(comerciales, (x) => x.dia) },
     porProducto: { interna: agrupar(internos, (x) => `${x.productoBaseId} · ${x.producto}`), comercial: agrupar(comerciales, (x) => `${x.productoBaseId} · ${x.producto}`) },
     porLocal: {
@@ -248,6 +171,13 @@ function imprimir(i) {
     `  con la firma de esta causa (interna, corregida por recepción, costo = libro ÷ factor): ` +
       `${i.conLaFirmaDeLaCausa.renglones} renglones en ${i.conLaFirmaDeLaCausa.ventas} ventas · ${plata(i.conLaFirmaDeLaCausa.impacto)}`
   );
+  console.log("");
+  if (i.impideLaReparacion.length) {
+    console.log("La reparación NO se podría generar:");
+    for (const m of i.impideLaReparacion) console.log(`  · ${m}`);
+  } else {
+    console.log("Nada impide generar la reparación.");
+  }
   if (!i.total.renglones) {
     console.log("");
     console.log("Ningún renglón marcado. Nada que reparar en este período.");
@@ -277,8 +207,8 @@ function imprimir(i) {
     );
   }
   console.log("");
-  console.log("Este informe NO corrige nada: solo mira. La reparación es el plan de");
-  console.log("docs/incidents/INC-0016-costo-de-la-venta-interna-dividido-dos-veces.md, y no se ejecuta sin autorización.");
+  console.log("Este informe NO corrige nada: solo mira. La reparación es la migración que arma");
+  console.log("scripts/correcciones/generarReparacionCostoDividido.mjs (INC-0016).");
   console.log("");
 }
 
