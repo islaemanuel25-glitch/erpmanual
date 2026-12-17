@@ -16,6 +16,8 @@
 //   D. Paginación con el resumen sobre todos.
 //   E. Una recepción que se puede confirmar: coincide con la previsualización.
 //   F. Solo lectura: nada cambia en la base, ni la Bitácora. Y otra empresa no la ve.
+//   G. Los dos Granix del #1104, que el depósito cuenta por pieza: el subtotal
+//      impreso está, así que el motivo no puede decir que falta.
 
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
@@ -201,6 +203,33 @@ try {
   igual("la consulta sigue sin dejar la recepción confirmada", (await c.pedidoProveedor.findUnique({ where: { id: pid2 }, select: { estado: true } })).estado, "ENVIADO");
   const listadas = await mcp.porElMcp("consultar_recepcion_preparada", uDep, { recepcion: pid2, localId: dep.id, confirmacionId: "x" });
   ok("no acepta confirmacionId: es de solo lectura", listadas.error && listadas.esquema, listadas.texto.slice(0, 200));
+
+  seccion("G · Los dos Granix del #1104: por pieza, con subtotal impreso");
+  // Los dos subtotales son los del papel real del #1104. El depósito los cuenta
+  // por pieza (fiambre: kilo, se compra por unidad, con peso de referencia y
+  // modo PIEZA en el depósito), así que el renglón no tiene bultos —y no hay
+  // "costo del papel por bulto"—, pero el subtotal SÍ está: el motivo no puede
+  // decir que falta.
+  await producto("GRANIX SALVADO", { costo: 7000, unidad: "kg", codigo: "GR1", descripcion: "GRANIX SALVADO", modoCompraProveedor: "UNIDAD", pesoReferenciaKg: 0.5, modoVentaDeposito: "PIEZA" });
+  await producto("GRANIX AVENA", { costo: 6000, unidad: "kg", codigo: "GR2", descripcion: "GRANIX AVENA", modoCompraProveedor: "UNIDAD", pesoReferenciaKg: 0.5, modoVentaDeposito: "PIEZA" });
+  const prepG = await mcp.porElMcp("preparar_recepcion_factura", uDep, factura([
+    { codigoProveedor: "GR1", descripcion: "GRANIX SALVADO", cantidad: 12, precioUnitario: 7473.43, subtotal: 89681.16 },
+    { codigoProveedor: "GR2", descripcion: "GRANIX AVENA", cantidad: 12, precioUnitario: 6202.597, subtotal: 74431.16 },
+  ]));
+  requerir("se prepara", !prepG.error, prepG.texto.slice(0, 300));
+  const rG = await consultar({ recepcion: Number(prepG.datos.recepcion.pedidoId), localId: dep.id });
+  requerir("la consulta contesta", !rG.error && rG.datos?.ok === true, rG.texto.slice(0, 500));
+  igual("los dos traen su subtotal impreso", rG.datos.renglones.map((x) => x.impreso.subtotal), [89681.16, 74431.16]);
+  for (const g of rG.datos.renglones) {
+    const motivo = g.costo?.delPapel?.motivo ?? "";
+    ok(`${g.descripcion}: el costo del papel no dice que falta el subtotal, dice que no se cuenta por bulto`, !/no trae subtotal/.test(motivo) && /no se cuenta por bulto/.test(motivo), json(g.costo?.delPapel));
+    ok(`${g.descripcion}: y el costo que propone el motor está`, typeof g.costo?.proponeElMotor === "number", json(g.costo));
+  }
+  // El motivo "no trae subtotal" queda para cuando falta de verdad.
+  const { motivoSinCostoDelPapel } = await import("../../lib/mcp/herramientasRecepcionPreparada.js");
+  igual("sin subtotal impreso: el papel no lo trae", motivoSinCostoDelPapel({ subtotalDelPapel: null, producto: { productoId: 1 } }), "El papel no trae subtotal para repartir.");
+  ok("con subtotal y sin producto: no dice que falta el subtotal", !/no trae subtotal/.test(motivoSinCostoDelPapel({ subtotalDelPapel: 3000, producto: null })));
+  igual("el renglón sin vincular del #1104 tampoco lo dice", /no trae subtotal/.test(sinV.costo?.delPapel?.motivo ?? ""), false);
 } catch (e) {
   fallas.push(`[${seccionActual}] excepción: ${e?.stack ?? e}`);
   console.log(`  ✗ excepción: ${e?.message ?? e}`);
