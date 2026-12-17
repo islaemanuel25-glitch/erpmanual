@@ -146,6 +146,10 @@ try {
     await producto("chico", "NEGATIVO CHICO", ayala.id, 2, { costo: 100 });
     await producto("largo", "NEGATIVO LARGO", ayala.id, 1, { costo: 100 });
     await producto("grande", "NEGATIVO GRANDE", ayala.id, 0, { costo: 50000 });
+    // Negativos que ya estaban al empezar el período (el libro arrancó con
+    // ellos, como los 2.776 del 27/09 en pruebas): uno quieto y uno que crece.
+    await producto("heredado", "NEGATIVO HEREDADO", ayala.id, -5, { costo: 1000 });
+    await producto("heredadoCrece", "HEREDADO QUE CRECE", ayala.id, -2, { costo: 10000 });
     await producto("legit", "GALLETITAS LEGITIMAS", ayala.id, 30, { costo: 500, precio: 1000 });
     await producto("sobre", "SOBRE MAXIMO", ayala.id, 100, { costo: 200, maximo: 20 });
     await producto("justo", "JUSTO EN EL MAXIMO", ayala.id, 21, { costo: 200, maximo: 20 });
@@ -213,6 +217,7 @@ try {
   // Los negativos de un local.
   await paso(`${D(-4)} 12:00:00`, () => mover(P.chico, -3, ORIGEN_STOCK.VENTA, "V-CHICO"));
   await paso(`${D(-5)} 12:00:00`, () => mover(P.grande, -10, ORIGEN_STOCK.VENTA, "V-GRANDE"));
+  await paso(`${D(-4)} 13:00:00`, () => mover(P.heredadoCrece, -30, ORIGEN_STOCK.VENTA, "V-CRECE"));
   // Los conteos.
   await paso(`${D(-4)} 16:00:00`, async () => {
     await mover(P.ajuste, -50, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-1");
@@ -317,6 +322,24 @@ try {
   igual("negativo grande: −10 a $50.000, pendiente", [grande?.valorRegistrado?.negativoMasBajo, grande?.impactoEconomico, grande?.estado], [-10, -500000, "pendiente"]);
   const largo = uno(rA, TIPO_STOCK.NEGATIVO, P.largo);
   igual("negativo que duró 20 días: resuelto, cerrado por la compra", [largo?.valorRegistrado?.diasNegativo, largo?.estado, largo?.evidencia?.loCerro?.comprobante], [20, "resuelta", "PP-LARGO"]);
+  // Los heredados: el que ya estaba y no creció no es del período.
+  const resumenNeg = (r, u) => (r.datos?.anomalias ?? []).filter((a) => a.tipo === TIPO_STOCK.NEGATIVO && a.origen?.clave === `negativo-heredado:${u.id}`);
+  igual("el negativo heredado quieto no es anomalía propia", de(rA, TIPO_STOCK.NEGATIVO, P.heredado), []);
+  const resA = resumenNeg(rA, ayala);
+  igual(
+    "va en UNA anomalía de la ubicación, gravedad baja: 1 producto, $5.000, pendiente",
+    [resA.length, resA[0]?.gravedad, resA[0]?.valorRegistrado?.productos, resA[0]?.impactoEconomico, resA[0]?.estado, resA[0]?.evidencia?.lista?.map((x) => [x.productoLocalId, x.alEmpezar])],
+    [1, "baja", 1, -5000, "pendiente", [[P.heredado.plId, -5]]]
+  );
+  ok("y dice cuántos son y cuánto valen", /^1 productos? de .* ya estaban en negativo/.test(resA[0]?.explicacion ?? "") && /\$\s?-?5\.000/.test(resA[0]?.explicacion ?? ""), resA[0]?.explicacion);
+  igual("en Casiano y en el depósito no hay heredados: ningún resumen", [resumenNeg(rC, casiano).length, resumenNeg(rD, dep).length], [0, 0]);
+  const crece = uno(rA, TIPO_STOCK.NEGATIVO, P.heredadoCrece);
+  igual(
+    "el heredado que crece 30 a $10.000 sí: por lo que creció, con la venta que lo agrandó",
+    [crece?.valorRegistrado?.crecioEnElPeriodo, crece?.valorRegistrado?.negativoMasBajo, crece?.impactoEconomico, crece?.origen?.comprobante, crece?.estado],
+    [-30, -32, -300000, "V-CRECE", "pendiente"]
+  );
+  ok("y no va además en el resumen", !(resA[0]?.evidencia?.lista ?? []).some((x) => x.productoLocalId === P.heredadoCrece.plId), json(resA[0]?.evidencia?.lista));
   const aj = uno(rA, TIPO_STOCK.AJUSTE_EXCESIVO, P.ajuste);
   igual("ajuste: el conteo CTRL-1 de −50 a $10.000", [aj?.impactoEconomico, aj?.origen?.comprobante, aj?.correccionSugerida?.herramienta], [-500000, "CTRL-1", "deshacer_conteo"]);
   igual("el conteo chico (−$20.000) no", de(rA, TIPO_STOCK.AJUSTE_EXCESIVO, P.ajusteChico), []);

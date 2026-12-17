@@ -2446,6 +2446,24 @@ const CASOS = [
     inyecciones: [{ de: "      const sigue = m ? m.precio < m.costo : true;", a: "      const sigue = true;" }],
     esperadas: ["las ventas bajo costo de PEHUAMAR cuentan como resueltas, no pendientes"],
   },
+  {
+    n: "AN-3",
+    defecto: "los negativos heredados se pierden en vez de ir resumidos",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "    if (heredados.length) out.push(resumenDeHeredados(ctx, u, heredados));", a: "" }],
+    esperadas: ["va en UNA anomalía de la ubicación, gravedad baja: 1 producto, $5.000, pendiente"],
+  },
+  {
+    n: "AN-4",
+    defecto: "el crecimiento de un negativo heredado se mide desde cero y no desde donde estaba",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "        const crecio = deMilesimas(e.minimo - e.inicio);", a: "        const crecio = deMilesimas(e.minimo);" }],
+    esperadas: ["el heredado que crece 30 a $10.000 sí: por lo que creció, con la venta que lo agrandó"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El
