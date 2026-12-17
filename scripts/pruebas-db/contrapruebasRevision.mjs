@@ -2363,7 +2363,9 @@ const CASOS = [
     archivo: "lib/mcp/herramientasCompras.js",
     suite: "scripts/pruebas-db/mcpComprasYRecepcion.mjs",
     minimo: 30,
-    inyecciones: [{ de: "          if (!crear.ok) {", a: "          if (false) {" }],
+    // Desde 2026-12-16 vive en `validarConfirmacion`, que comparten
+    // previsualizar_confirmar_recepcion y consultar_recepcion_preparada.
+    inyecciones: [{ de: "  if (!crear.ok) {", a: "  if (false) {" }],
     esperadas: ["sin compras.crear, frena antes de escribir nada"],
   },
   {
