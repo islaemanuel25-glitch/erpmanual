@@ -1,12 +1,8 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-17 00:15
+**Fecha:** 2026-12-17 00:55
 
 ## Módulos modificados recientemente
-
-### transferencias
-- feat: editar y deshacer en qué factura el proveedor los renglones de una recepción preparada (MCP)
-- Archivos: 1 modificados (1 total)
 
 
 
