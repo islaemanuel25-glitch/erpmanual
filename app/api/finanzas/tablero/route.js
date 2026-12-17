@@ -65,6 +65,7 @@ import {
 } from "@/lib/finanzas/movimientosDeCaja";
 import { vinculosDeMovimientos } from "@/lib/finanzas/movimientosDeCajaServer";
 import { primerDiaComercialDelLocal } from "@/lib/finanzas/primerDiaComercialServer";
+import { desgloseDelResumen } from "@/lib/finanzas/desgloseDelResumenServer";
 // EL PAGO A DEPÓSITO ES DE TRANSFERENCIAS. Finanzas no consulta `Transferencia`
 // ni valoriza líneas: pide la cuenta del local en el criterio de recepción a la
 // función de ese módulo, la misma que dibuja la pantalla que abre el "Ver".
@@ -262,7 +263,8 @@ export async function GET(req) {
     const movimientos = await prisma.cajaMovimiento.findMany({
       where: { turno: { localId }, createdAt: { gte: fechaInicio, lte: fechaFin } },
       orderBy: { createdAt: "desc" },
-      select: { id: true, tipo: true, monto: true, motivo: true, createdAt: true, turnoId: true },
+      // `tipoEgreso`: solo para el desglose, que informa los retiros por su tipo.
+      select: { id: true, tipo: true, monto: true, motivo: true, createdAt: true, turnoId: true, tipoEgreso: true },
     });
 
     // ── QUÉ MOVIMIENTO ES DE QUÉ CLASE ────────────────────────────────────
@@ -365,6 +367,14 @@ export async function GET(req) {
     // está en `primerDiaComercialDelLocal`, que también usa Tesorería.
     const primerMovimiento = await primerDiaComercialDelLocal(prisma, localId);
 
+    // EL DESGLOSE, solo si se pide (lo usa el MCP; la pantalla no lo pide). Sobre
+    // las MISMAS ventas y los MISMOS movimientos clasificados de arriba: no es
+    // otro universo, y el Resultado no se recalcula.
+    const desglose =
+      searchParams.get("desglose") === "1"
+        ? await desgloseDelResumen(prisma, { grupoId: vista.grupoId, localId, rango, fechaInicio, fechaFin, ventas, clasificados })
+        : null;
+
     return NextResponse.json({
       ok: true,
       vista: "UN_LOCAL",
@@ -395,6 +405,7 @@ export async function GET(req) {
       // y ahí no hay a dónde ir.
       puedeRetroceder: !esOtro && Boolean(primerMovimiento && rango.desde > primerMovimiento),
       primerMovimiento,
+      ...(desglose ? { desglose } : {}),
     });
   } catch (e) {
     console.error("[finanzas/tablero]", e);
