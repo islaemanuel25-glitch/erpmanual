@@ -17,7 +17,7 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **132 migraciones**, la última
-`20261208130000_diagnostico_por_empresa`. Faltan cuatro:
+`20261208130000_diagnostico_por_empresa`. Faltan cinco:
 
 - `20261215120000_mozzarella_paladini_por_peso` — de DATOS, no de esquema: un
   UPDATE de una sola ficha (la 3749, Mozzarella Paladini) a compra por pieza
@@ -44,6 +44,18 @@ Producción está en **132 migraciones**, la última
   al costo"), `costoPorUnidadDeLaVenta` nula, y el costo y el día del libro
   pasan a nulos. Es para los días sin Libro de Costos (antes del 30/09/2026),
   que se reparan con el precio de la venta al costo. Va con la anterior.
+- `20261217200000_reparacion_costo_dividido_por_el_pack` — de DATOS: la
+  reparación del INC-0016, escrita por
+  `scripts/correcciones/generarReparacionCostoDividido.mjs` contra la base de
+  PRUEBAS (copia de producción del 2026-12-17 a las 07:17 UTC). 41 renglones
+  de 25 ventas internas: 39 con el libro del día y 2 con el precio de la venta
+  al costo; un renglón sin fuente queda sin reparar (venta 15234, renglón
+  70688). Toca solo `VentaDetalle.precioCosto` y `ganancia`, los totales de la
+  `Venta`, `ReparacionCostoVenta` y la bitácora; un renglón se toca solo si
+  sigue con el costo y la ganancia de antes. **Generada con los datos de
+  pruebas: antes de producción hay que volver a generarla contra producción**,
+  porque las ventas posteriores a esa copia no están en la lista. El
+  clasificador la va a marcar (bloque DO, UPDATE): necesita autorización.
 
 ---
 
