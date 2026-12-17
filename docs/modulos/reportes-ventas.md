@@ -1,6 +1,6 @@
 # Módulo: Reportes de Ventas
 
-**Última actualización:** 2026-12-12 22:52
+**Última actualización:** 2026-12-17 17:29
 **Archivos principales:** `app/modulos/reportes-ventas/*`, `components/reportes-ventas/*`, `app/api/reportes-ventas/*`, `lib/reportes-ventas/*`
 
 ## Descripción
@@ -168,6 +168,7 @@ Flujo migrado a páginas reales y desplegado en producción. El detalle muestra 
 - El descriptor `deposito` devuelve `modo: null` para líneas legacy sin `cantidadStock`; evaluar si vale reconstruirlo o dejarlo neutro de forma definitiva
 
 ## Cambios recientes
+- 2026-12-17: feat: consultar_ventas pagina y filtra por producto el detalle de una venta
 - 2026-12-12: fix: medio de pago con su modalidad, períodos cortados al rango y "todos" como en Reportes
 - 2026-12-12: feat: herramienta MCP analizar_ventas_por_medio_pago, de solo lectura
 - 2026-12-12: refactor: sacar el alcance de local del reporte general a una pieza
