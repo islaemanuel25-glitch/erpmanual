@@ -2423,6 +2423,29 @@ const CASOS = [
     inyecciones: [{ de: "      await aceptarPreciosEnLote(tx, {", a: "      await aceptarPreciosEnLote(prisma, {" }],
     esperadas: ["y no quedó ninguna elección, ni stock, ni costo, ni deuda: la recepción sigue preparada"],
   },
+  // ── LAS ANOMALÍAS OPERATIVAS (2026-12-17) ───────────────────────────────
+  //
+  // Las dos reglas del negocio que deciden qué NO es anomalía: vender sin
+  // stock en un local está permitido (el negativo chico no se marca), y una
+  // venta bajo costo cuyo precio ya se corrigió queda resuelta, no pendiente.
+  {
+    n: "AN-1",
+    defecto: "el negativo chico de un local se marca como anomalía",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "      if (!grande && !largo) continue;", a: "      if (false) continue;" }],
+    esperadas: ["el negativo chico del local: nada"],
+  },
+  {
+    n: "AN-2",
+    defecto: "las ventas bajo costo siguen pendientes después de corregir el precio",
+    archivo: "lib/anomalias/detectoresCostos.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "      const sigue = m ? m.precio < m.costo : true;", a: "      const sigue = true;" }],
+    esperadas: ["las ventas bajo costo de PEHUAMAR cuentan como resueltas, no pendientes"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El

@@ -1,0 +1,446 @@
+// LAS ANOMALÍAS OPERATIVAS DESDE EL CHAT, CONTRA POSTGRES (2026-12-17).
+//
+//   DATABASE_URL=postgresql://…@localhost:5432/erpazul_al npm run test:db -- mcpAnomaliasOperativas
+//
+// Por `/api/mcp`, como el chat: consultar_anomalias_operativas y
+// ejecutar_chequeos_salud. Los CASOS REALES de pruebas.operix.cloud,
+// reproducidos con las mismas cantidades, costos y precios —no se traen datos
+// de producción—, escritos DE VERDAD sobre StockLocal, la ficha y las ventas
+// —los triggers escriben los libros— y después reubicados en el tiempo, como
+// `mcpAuditoriaStock.mjs`, en la copia descartable del runner:
+//
+//   · Casiano casas, Supremas: de −7,202 kg a 9.896,024 kg de un saque, a
+//     $6.400 el kilo: $63.380.646,40. Crítica.
+//   · Minimarket ayala, TARTA PROMO: Pascualina ×150, Paleta Fela ×1 kg, Barra
+//     Tremblay ×150 kg → $1.870.736 contra $4.500. Error comprobado.
+//   · Minimarket ayala, PEHUAMAR PAPAS ACANALADAS 450G: vendida a $2.400 el
+//     kilo con costo $18.030, el precio corregido a $25.500 al día siguiente.
+//     Las ventas bajo costo aparecen; el precio bajo costo, resuelto.
+//   · Minimarket ayala: tres aceitunas por kilo, costo ×10, ~$98 millones.
+//   · MANI CON CASCARA X2KG (kilo con pack) y adesivo candela (pack sin factor).
+//
+// Y los que NO tienen que salir: COLGATE en el depósito (el bulto pasa de 12 a
+// 24 y el costo del bulto se duplica: por unidad, igual), un negativo chico de
+// un local, dos ventas legítimas iguales.
+//
+// Un positivo y un negativo por detector; ids estables; un umbral por
+// parámetro; un usuario de un local no ve otro; nada escribe; tools/list; y los
+// chequeos viejos de ejecutar_chequeos_salud, iguales con y sin los nuevos.
+
+import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
+
+const c = await crearClientePrisma({ nivel: ESCRITURA });
+if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-anomalias-operativas-0123456789abcdef";
+process.env.MCP_HABILITADO = "1";
+
+const { clienteDelMcp } = await import("./lib/porLaRutaDelMcp.mjs");
+const { AR } = await import("./lib/libroEnElTiempo.mjs");
+const { declararOrigenDeStock, ORIGEN_STOCK } = await import("../../lib/stock/libro/libroStock.js");
+const { hoyArgentinaISO } = await import("../../lib/fechas/rangoArgentina.js");
+const { sumarDias } = await import("../../lib/transferencias/periodoDePago.js");
+const { crearCombo } = await import("../../lib/combos/service.js");
+const { CHEQUEOS, ejecutarChequeos } = await import("../../lib/diagnostico/chequeosDeSalud.js");
+const { TIPOS_DE_ANOMALIA } = await import("../../lib/anomalias/detectores.js");
+const { TIPO_STOCK } = await import("../../lib/anomalias/detectoresStock.js");
+const { TIPO_COSTOS } = await import("../../lib/anomalias/detectoresCostos.js");
+
+let pasadas = 0;
+const fallas = [];
+let seccionActual = "";
+const seccion = (t) => { seccionActual = t; console.log(`\n── ${t} ${"─".repeat(Math.max(0, 62 - t.length))}`); };
+function ok(t, cond, d = "falló") {
+  if (cond) { pasadas += 1; console.log(`  ✓ ${t}`); }
+  else { fallas.push(`[${seccionActual}] ${t} — ${d}`); console.log(`  ✗ ${t} — ${d}`); }
+}
+const json = (x) => JSON.stringify(x);
+const igual = (t, o, e) => ok(t, json(o) === json(e), `esperado ${json(e)}, obtenido ${json(o)}`);
+function requerir(t, cond, d = "") {
+  ok(t, cond, d);
+  if (!cond) throw new Error(`requisito: ${t} — ${d}`);
+}
+
+const marca = `ci-anom-${Date.now()}`;
+const mcp = clienteDelMcp(c, { prefijo: marca });
+const HOY = hoyArgentinaISO();
+const D = (n) => sumarDias(HOY, n);
+
+// ── El tiempo: cada paso anota su ventana de reloj real y al final se mueve ──
+const TABLAS = ["MovimientoStock", "ReinterpretacionDeStock", "CostoBaseVersion", "CostoUbicacionVersion", "LibroCostoActivacion", "PrecioVentaVersion"];
+const reloj = async () => (await c.$queryRaw`SELECT (clock_timestamp() AT TIME ZONE 'UTC')::timestamp(3)::text AS "t"`)[0].t;
+const pasos = [];
+async function paso(momento, fn) {
+  const desde = await reloj();
+  await fn();
+  const hasta = await reloj();
+  pasos.push({ momento, desde, hasta });
+}
+async function reubicar(inicio) {
+  for (const t of TABLAS) {
+    await c.$executeRawUnsafe(`ALTER TABLE "${t}" DISABLE TRIGGER "${t}_inmutable"`);
+    const cero = AR(`${D(-41)} 09:00:00`);
+    await c.$executeRawUnsafe(`UPDATE "${t}" SET "instante" = (${cero})::timestamp(3), "dia" = "libro_stock_dia"((${cero})::timestamp(3)) WHERE "instante" < '${inicio}'`);
+    for (const p of pasos) {
+      const m = AR(p.momento);
+      await c.$executeRawUnsafe(`UPDATE "${t}" SET "instante" = (${m})::timestamp(3), "dia" = "libro_stock_dia"((${m})::timestamp(3)) WHERE "instante" >= '${p.desde}' AND "instante" <= '${p.hasta}'`);
+    }
+    await c.$executeRawUnsafe(`ALTER TABLE "${t}" ENABLE TRIGGER "${t}_inmutable"`);
+  }
+}
+
+/** Las filas de TODAS las tablas por su contenido: una lectura no puede cambiar ninguna. */
+async function huella() {
+  const tablas = await c.$queryRaw`SELECT table_name AS "t" FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT IN ('McpLlamada', '_prisma_migrations') ORDER BY 1`;
+  const r = {};
+  for (const { t } of tablas) {
+    const [{ h }] = await c.$queryRawUnsafe(`SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS "h" FROM "${t}" x`);
+    r[t] = h;
+  }
+  return r;
+}
+
+try {
+  seccion("Siembra y guion");
+  const [{ base: nombreBase }] = await c.$queryRaw`SELECT current_database() AS "base"`;
+  // Apaga triggers del libro: solo en una copia que se tira (la de test:db, o
+  // la de contrapruebasRevision.mjs, casos AN-).
+  requerir("corre sobre una copia descartable del runner", /_t_|_contra_/.test(nombreBase), `la base es ${nombreBase}: correrla con npm run test:db`);
+  const grupo = await c.grupo.create({ data: { nombre: `${marca}-grupo` } });
+  await c.configuracionGrupo.create({ data: { grupoId: grupo.id, allowNegativeStock: true } });
+  const dep = await c.local.create({ data: { nombre: `DEPOSITO ${marca}`, es_deposito: true } });
+  const casiano = await c.local.create({ data: { nombre: `Casiano casas ${marca}`, es_deposito: false } });
+  const ayala = await c.local.create({ data: { nombre: `Minimarket ayala ${marca}`, es_deposito: false } });
+  await c.grupoDeposito.create({ data: { grupoId: grupo.id, localId: dep.id } });
+  for (const l of [casiano, ayala]) await c.grupoLocal.create({ data: { grupoId: grupo.id, localId: l.id } });
+  for (const l of [dep, casiano, ayala]) await c.configuracionLocal.create({ data: { localId: l.id, exigirOperador: false } });
+  const rolTodo = await c.rol.create({ data: { nombre: `${marca}-admin`, permisos: ["*"] } });
+  const rolStock = await c.rol.create({ data: { nombre: `${marca}-stock`, permisos: ["stock.ver"] } });
+  const uAdmin = await c.usuario.create({ data: { nombre: `${marca}-adm`, email: `${marca}-adm@ci.local`, passwordHash: "x", rolId: rolTodo.id, localId: null, activo: true } });
+  const uLocal = await c.usuario.create({ data: { nombre: `${marca}-loc`, email: `${marca}-loc@ci.local`, passwordHash: "x", rolId: rolStock.id, localId: ayala.id, activo: true } });
+
+  const inicio = await reloj();
+  const P = {};
+  const proveedor = await c.proveedor.create({ data: { nombre: `PEHUAMAR SA ${marca}` } });
+  async function producto(clave, nombre, localId, stock, { costo, precio = costo * 2, unidad = "unidad", factor = null, maximo = undefined, proveedorId = null }) {
+    const base = await c.productoBase.create({
+      data: { grupoId: grupo.id, creadoEnLocalId: localId, nombre: `${nombre} ${marca}`, unidad_medida: unidad, factor_pack: factor, precio_costo: costo, precio_venta: precio, margen: null, redondeo_100: false, activo: true, proveedor_id: proveedorId },
+    });
+    const pl = await c.productoLocal.create({ data: { localId, baseId: base.id, activo: true } });
+    const st = await c.stockLocal.create({ data: { localId, productoId: pl.id, cantidad: stock, ...(maximo !== undefined ? { stockMax: maximo } : {}) } });
+    P[clave] = { baseId: base.id, plId: pl.id, stId: st.id, nombre: base.nombre, localId };
+  }
+  let combo = null;
+  let comboSano = null;
+  await paso(`${D(-40)} 10:00:00`, async () => {
+    // Casiano casas.
+    await producto("supremas", "Supremas", casiano.id, 3, { costo: 6400, precio: 9000, unidad: "kg" });
+    // Minimarket ayala.
+    await producto("pehuamar", "PEHUAMAR PAPAS ACANALADAS 450G", ayala.id, 20, { costo: 18030, precio: 2400, unidad: "kg", proveedorId: proveedor.id });
+    await producto("aceituna1", "ACEITUNA VERDE", ayala.id, 400, { costo: 9800, precio: 15000, unidad: "kg" });
+    await producto("aceituna2", "ACEITUNA NEGRA", ayala.id, 350, { costo: 9800, precio: 15000, unidad: "kg" });
+    await producto("aceituna3", "ACEITUNA RELLENA", ayala.id, 250, { costo: 9800, precio: 15000, unidad: "kg" });
+    await producto("mani", "MANI CON CASCARA X2KG", ayala.id, 10, { costo: 3000, unidad: "kg", factor: 2 });
+    await producto("candela", "adesivo candela", ayala.id, 5, { costo: 800, unidad: "pack" });
+    await producto("pascualina", "Pascualina Tapa", ayala.id, 30, { costo: 1500 });
+    await producto("paleta", "Paleta Fela", ayala.id, 8, { costo: 10736, unidad: "kg" });
+    await producto("barra", "Barra Tremblay", ayala.id, 6, { costo: 10900, unidad: "kg" });
+    await producto("chico", "NEGATIVO CHICO", ayala.id, 2, { costo: 100 });
+    await producto("largo", "NEGATIVO LARGO", ayala.id, 1, { costo: 100 });
+    await producto("grande", "NEGATIVO GRANDE", ayala.id, 0, { costo: 50000 });
+    await producto("legit", "GALLETITAS LEGITIMAS", ayala.id, 30, { costo: 500, precio: 1000 });
+    await producto("sobre", "SOBRE MAXIMO", ayala.id, 100, { costo: 200, maximo: 20 });
+    await producto("justo", "JUSTO EN EL MAXIMO", ayala.id, 21, { costo: 200, maximo: 20 });
+    await producto("ajuste", "AJUSTE GRANDE", ayala.id, 60, { costo: 10000 });
+    await producto("ajusteChico", "AJUSTE CHICO", ayala.id, 10, { costo: 10000 });
+    await producto("pack", "GASEOSA X12", ayala.id, 24, { costo: 1200, unidad: "pack", factor: 12 });
+    await producto("sinCosto", "SIN COSTO", ayala.id, 10, { costo: 0, precio: 700 });
+    await producto("historico", "COSTO HISTORICO", ayala.id, 10, { costo: 1000, precio: 6000 });
+    await producto("libro", "LIBRO ROTO", ayala.id, 10, { costo: 100 });
+    // El depósito.
+    // El precio del bulto queda por encima del costo antes y después del cambio
+    // de presentación: el caso de pruebas es la variación, no el margen.
+    await producto("colgate", "COLGATE TRIPLE ACCION 90g", dep.id, 10, { costo: 12000, precio: 30000, unidad: "pack", factor: 12 });
+    // TARTA PROMO (producto 3257 en pruebas) con la receta en gramos cargados como kilos.
+    combo = await crearCombo({
+      prisma: c,
+      grupoId: grupo.id,
+      localId: ayala.id,
+      data: { nombre: `TARTA PROMO ${marca}`, precio_venta: 4500, componentes: [{ componenteProductoLocalId: P.pascualina.plId, cantidad: 150 }, { componenteProductoLocalId: P.paleta.plId, cantidad: 1 }, { componenteProductoLocalId: P.barra.plId, cantidad: 150 }] },
+    });
+    comboSano = await crearCombo({
+      prisma: c,
+      grupoId: grupo.id,
+      localId: ayala.id,
+      data: { nombre: `TARTA BIEN CARGADA ${marca}`, precio_venta: 4500, componentes: [{ componenteProductoLocalId: P.pascualina.plId, cantidad: 1 }, { componenteProductoLocalId: P.paleta.plId, cantidad: 0.15 }] },
+    });
+  });
+
+  const mover = (p, delta, origen, referencia) =>
+    c.$transaction(async (tx) => {
+      await declararOrigenDeStock(tx, { origen, referencia });
+      await tx.stockLocal.update({ where: { id: p.stId }, data: { cantidad: { increment: delta } } });
+    });
+  let numero = 0;
+  /** Una venta del POS: la venta, su renglón con el costo que congeló, y el stock. */
+  async function vender(p, dia, { cantidad = 1, precio, precioCosto }) {
+    numero += 1;
+    const v = await c.venta.create({
+      data: { localId: p.localId, vendedorId: uAdmin.id, numero, fecha: new Date(`${dia}T15:00:00.000Z`), subtotal: precio * cantidad, total: precio * cantidad, formaPago: "EFECTIVO" },
+    });
+    await c.ventaDetalle.create({
+      data: { ventaId: v.id, productoBaseId: p.baseId, productoLocalId: p.plId, nombre: p.nombre, precio, precioCosto, cantidad, cantidadStock: cantidad, subtotal: precio * cantidad, ganancia: (precio - precioCosto) * cantidad },
+    });
+    await mover(p, -cantidad, ORIGEN_STOCK.VENTA, `V-${v.numero}`);
+    return v;
+  }
+
+  // Supremas: su escala de siempre, el negativo chico y la carga.
+  await paso(`${D(-30)} 11:00:00`, () => mover(P.supremas, 10, ORIGEN_STOCK.COMPRA_PROVEEDOR, "PP-SUP-1"));
+  for (const [n, q] of [[-28, 2], [-25, 1.5], [-20, 2.5], [-15, 3], [-12, 1.798]]) await paso(`${D(n)} 12:00:00`, () => mover(P.supremas, -q, ORIGEN_STOCK.VENTA, `V-SUP${n}`));
+  await paso(`${D(-9)} 12:00:00`, () => mover(P.supremas, -9.404, ORIGEN_STOCK.VENTA, "V-SUP-9"));
+  await paso(`${D(-8)} 10:00:00`, () => mover(P.supremas, 9903.226, ORIGEN_STOCK.COMPRA_PROVEEDOR, "PP-SUP-2"));
+
+  // El negativo largo: cruza el D-25 y vuelve el D-5 (veinte días).
+  await paso(`${D(-25)} 13:00:00`, () => mover(P.largo, -2, ORIGEN_STOCK.VENTA, "V-LARGO"));
+  await paso(`${D(-5)} 13:00:00`, () => mover(P.largo, 3, ORIGEN_STOCK.COMPRA_PROVEEDOR, "PP-LARGO"));
+  // Aceitunas: el costo del kilo ×10.
+  await paso(`${D(-5)} 10:00:00`, async () => {
+    for (const k of ["aceituna1", "aceituna2", "aceituna3"]) await c.productoBase.update({ where: { id: P[k].baseId }, data: { precio_costo: 98000 } });
+  });
+  // COLGATE en el depósito: el bulto trae el doble y cuesta el doble.
+  await paso(`${D(-6)} 10:00:00`, () => c.productoBase.update({ where: { id: P.colgate.baseId }, data: { factor_pack: 24, precio_costo: 24000 } }));
+  // GASEOSA X12: el costo del bulto cargado como si fuera el de la unidad (×12).
+  await paso(`${D(-4)} 10:00:00`, () => c.productoBase.update({ where: { id: P.pack.baseId }, data: { precio_costo: 14400 } }));
+  // Los negativos de un local.
+  await paso(`${D(-4)} 12:00:00`, () => mover(P.chico, -3, ORIGEN_STOCK.VENTA, "V-CHICO"));
+  await paso(`${D(-5)} 12:00:00`, () => mover(P.grande, -10, ORIGEN_STOCK.VENTA, "V-GRANDE"));
+  // Los conteos.
+  await paso(`${D(-4)} 16:00:00`, async () => {
+    await mover(P.ajuste, -50, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-1");
+    await mover(P.ajusteChico, -2, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-2");
+  });
+  // Las ventas.
+  await paso(`${D(-3)} 12:00:00`, async () => {
+    await vender(P.pehuamar, D(-3), { precio: 2400, precioCosto: 18030 });
+    await vender(P.sinCosto, D(-3), { precio: 700, precioCosto: 0 });
+  });
+  await paso(`${D(-2)} 12:00:00`, async () => {
+    await vender(P.pehuamar, D(-2), { precio: 2400, precioCosto: 18030 });
+    await vender(P.legit, D(-2), { precio: 1000, precioCosto: 500 });
+    await vender(P.legit, D(-2), { precio: 1000, precioCosto: 500 });
+    await vender(P.historico, D(-2), { precio: 6000, precioCosto: 5000 });
+  });
+  // PEHUAMAR: el precio corregido.
+  await paso(`${D(-1)} 10:00:00`, () => c.productoBase.update({ where: { id: P.pehuamar.baseId }, data: { precio_venta: 25500 } }));
+  await reubicar(inicio);
+  // El stock cambiado con el trigger del libro apagado, como una escritura que se lo saltea.
+  await c.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe("SET LOCAL session_replication_role = replica");
+    await tx.$executeRaw`UPDATE "StockLocal" SET "cantidad" = "cantidad" + 7 WHERE "id" = ${P.libro.stId}`;
+  });
+  ok("guion escrito y reubicado", true);
+
+  const consultar = (args, u = uAdmin) => mcp.porElMcp("consultar_anomalias_operativas", u, { tamanioPagina: 200, ...args });
+  const de = (r, tipo, p) => (r.datos?.anomalias ?? []).filter((a) => a.tipo === tipo && (!p || a.producto?.productoLocalId === p.plId || (a.producto?.productoLocalId === null && a.productoId === p.baseId)));
+  const uno = (r, tipo, p) => de(r, tipo, p)[0] ?? null;
+  // El OAuth del arnés (el cliente y un token por usuario) se emite antes de
+  // tomar la huella: es la sesión de la prueba, no algo que escriba la herramienta.
+  for (const u of [uAdmin, uLocal]) await mcp.tokenDe(u);
+  const antes = await huella();
+
+  seccion("La herramienta, por /api/mcp");
+  const rC = await consultar({ localId: casiano.id });
+  requerir("está en tools/list y contesta en tools/call", !rC.esquema && !rC.error && rC.datos?.ok === true, rC.texto.slice(0, 800));
+  const rA = await consultar({ localId: ayala.id });
+  requerir("contesta para Minimarket ayala", !rA.error && rA.datos?.ok === true, rA.texto.slice(0, 800));
+  const rD = await consultar({ localId: dep.id });
+  requerir("contesta para el depósito", !rD.error && rD.datos?.ok === true, rD.texto.slice(0, 800));
+  for (const r of [rC, rA, rD]) igual(`ningún detector falló en ${r.datos.alcance}`, r.datos.detectores.filter((d) => d.fallo), []);
+  igual("corre los catorce detectores", rA.datos.detectores.map((d) => d.tipo), [...TIPOS_DE_ANOMALIA]);
+  igual("el período por defecto: los últimos 30 días hasta hoy", rA.datos.periodo, { desde: D(-29), hasta: HOY, hoy: HOY });
+
+  seccion("Caso real · Supremas en Casiano casas");
+  const sup = uno(rC, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO, P.supremas);
+  requerir("aparece como movimiento desproporcionado", sup !== null, json(rC.datos.anomalias.map((a) => [a.tipo, a.producto?.nombre])));
+  igual("de −7,202 kg a 9.896,024 kg", [sup.valorRegistrado.antes, sup.valorRegistrado.despues, sup.valorRegistrado.cantidad, sup.valorRegistrado.unidad], [-7.202, 9896.024, 9903.226, "kg"]);
+  igual("$63.380.646,40, crítica, a revisar, pendiente", [sup.impactoEconomico, sup.gravedad, sup.comprobada, sup.estado], [63380646.4, "crítica", false, "pendiente"]);
+  igual("el movimiento de origen: la compra PP-SUP-2 del D-8", [sup.origen.origen, sup.origen.comprobante, sup.origen.dia], ["COMPRA_PROVEEDOR", "PP-SUP-2", D(-8)]);
+  ok("dice que parece una carga en gramos", typeof sup.evidencia.posibleCargaEnGramos === "string", json(sup.evidencia));
+  // Los 90 días anteriores del libro: el alta (3), la compra (10), las cinco
+  // ventas y la del D-9 → mediana de 1,5 1,798 2 2,5 3 3 9,404 10 = 2,75.
+  igual("y lo compara con la mediana de sus ocho movimientos anteriores", [sup.valorEsperado.movimientosMirados, sup.valorEsperado.medianaDeSusMovimientos, sup.evidencia.vecesLaMediana], [8, 2.75, 3601.17]);
+  igual("la corrección: anular la recepción", sup.correccionSugerida.herramienta, "anular_recepcion");
+  igual("el usuario: sin dato, el libro no lo guarda", sup.usuario.sinDato, true);
+  igual("el negativo chico de Supremas (−7,202 kg, $46.092) NO aparece", de(rC, TIPO_STOCK.NEGATIVO, P.supremas), []);
+  igual("y las ventas de su escala de siempre tampoco", de(rC, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO).length, 1);
+
+  seccion("Caso real · TARTA PROMO en Minimarket ayala");
+  const tarta = (rA.datos.anomalias ?? []).find((a) => a.tipo === TIPO_COSTOS.COMBO && a.producto?.productoLocalId === combo.productoLocalId);
+  requerir("aparece la receta", tarta !== undefined, json(de(rA, TIPO_COSTOS.COMBO)));
+  igual("$1.870.736 contra $4.500: error comprobado, alta", [tarta.valorRegistrado.costo, tarta.valorRegistrado.precio, tarta.comprobada, tarta.gravedad], [1870736, 4500, true, "alta"]);
+  igual("la Barra Tremblay ×150 kg parece en gramos (la Paleta ×1 kg no)", (tarta.evidencia.cantidadesQueParecenGramos ?? []).map((x) => x.cantidad), [150]);
+  ok("el combo bien cargado no aparece", !rA.datos.anomalias.some((a) => a.producto?.productoLocalId === comboSano.productoLocalId), json(de(rA, TIPO_COSTOS.COMBO).map((a) => a.producto)));
+
+  seccion("Caso real · PEHUAMAR vendida bajo costo, precio ya corregido");
+  const bajo = de(rA, TIPO_COSTOS.VENTA_BAJO_COSTO, P.pehuamar);
+  igual("dos días de ventas a $2.400 con costo $18.030", bajo.map((a) => [a.origen.dia, a.valorRegistrado.precio, a.valorRegistrado.costo]).sort(), [[D(-3), 2400, 18030], [D(-2), 2400, 18030]].sort());
+  ok("comprobadas (el costo es 7,5 veces el precio) y resueltas (hoy $25.500)", bajo.length === 2 && bajo.every((a) => a.comprobada && a.estado === "resuelta" && a.impactoEconomico === -15630), json(bajo.map((a) => [a.comprobada, a.estado, a.impactoEconomico])));
+  const precioBajo = de(rA, TIPO_COSTOS.MARGEN_NEGATIVO, P.pehuamar);
+  igual("el precio bajo costo: uno, resuelto, corregido a $25.500", precioBajo.map((a) => [a.estado, a.evidencia.corregidoCon?.precioNuevo, a.valorRegistrado.precio, a.valorRegistrado.costo]), [["resuelta", 25500, 2400, 18030]]);
+  igual("lo que se perdió: las dos ventas", precioBajo[0]?.impactoEconomico, -31260);
+
+  seccion("Caso real · las tres aceitunas por kilo");
+  const aceitunas = ["aceituna1", "aceituna2", "aceituna3"].map((k) => uno(rA, TIPO_COSTOS.SALTO, P[k]));
+  ok("las tres aparecen como salto de costo ×10", aceitunas.every((a) => a && a.evidencia.veces === 10 && a.valorEsperado.costoPorUnidadAntes === 9800 && a.valorRegistrado.costoPorUnidadDespues === 98000), json(aceitunas));
+  igual("1.000 kg × $88.200 de salto: $88.200.000, las tres críticas", [aceitunas.reduce((s, a) => s + (a?.impactoEconomico ?? 0), 0), aceitunas.map((a) => a?.gravedad)], [88200000, ["crítica", "crítica", "crítica"]]);
+  const valorHoy = aceitunas.reduce((s, a) => s + (a?.valorRegistrado?.costoDeHoy ?? 0), 0);
+  igual("valen hoy 1.000 kg × $98.000 = $98 millones", 1000 * (aceitunas[0]?.valorRegistrado?.costoDeHoy ?? 0), 98000000);
+  ok("y quedan con el precio por debajo del costo, pendiente", ["aceituna1", "aceituna2", "aceituna3"].every((k) => uno(rA, TIPO_COSTOS.MARGEN_NEGATIVO, P[k])?.estado === "pendiente"), String(valorHoy));
+
+  seccion("Caso real · MANI y adesivo candela, los de la auditoría");
+  const mani = uno(rA, TIPO_STOCK.CONVERSION, P.mani);
+  igual("MANI: kilo con pack, error comprobado", [mani?.valorRegistrado?.anomalia, mani?.comprobada], ["KG_CON_FACTOR", true]);
+  const candela = uno(rA, TIPO_STOCK.CONVERSION, P.candela);
+  igual("candela: pack sin factor, error comprobado", [candela?.valorRegistrado?.anomalia, candela?.comprobada], ["BULTO_SIN_FACTOR", true]);
+  igual("la corrección: cambiar_presentacion", [mani?.correccionSugerida?.herramienta, candela?.correccionSugerida?.herramienta], ["cambiar_presentacion", "cambiar_presentacion"]);
+  igual("un producto bien cargado no aparece", de(rA, TIPO_STOCK.CONVERSION, P.legit), []);
+
+  seccion("Casos reales negativos");
+  igual("COLGATE en el depósito: nada", rD.datos.anomalias.filter((a) => a.producto?.productoLocalId === P.colgate.plId).map((a) => a.tipo), []);
+  igual("el negativo chico del local: nada", de(rA, TIPO_STOCK.NEGATIVO, P.chico), []);
+  igual("dos ventas legítimas iguales: nada", rA.datos.anomalias.filter((a) => a.producto?.productoLocalId === P.legit.plId).map((a) => a.tipo), []);
+
+  seccion("Un positivo y un negativo por detector");
+  // Stock.
+  ok("sobre el máximo: 100 con máximo 20", uno(rA, TIPO_STOCK.SOBRE_MAXIMO, P.sobre)?.valorRegistrado?.deMas === 80, json(de(rA, TIPO_STOCK.SOBRE_MAXIMO)));
+  igual("21 con máximo 20 entra en el margen", de(rA, TIPO_STOCK.SOBRE_MAXIMO, P.justo), []);
+  const grande = uno(rA, TIPO_STOCK.NEGATIVO, P.grande);
+  igual("negativo grande: −10 a $50.000, pendiente", [grande?.valorRegistrado?.negativoMasBajo, grande?.impactoEconomico, grande?.estado], [-10, -500000, "pendiente"]);
+  const largo = uno(rA, TIPO_STOCK.NEGATIVO, P.largo);
+  igual("negativo que duró 20 días: resuelto, cerrado por la compra", [largo?.valorRegistrado?.diasNegativo, largo?.estado, largo?.evidencia?.loCerro?.comprobante], [20, "resuelta", "PP-LARGO"]);
+  const aj = uno(rA, TIPO_STOCK.AJUSTE_EXCESIVO, P.ajuste);
+  igual("ajuste: el conteo CTRL-1 de −50 a $10.000", [aj?.impactoEconomico, aj?.origen?.comprobante, aj?.correccionSugerida?.herramienta], [-500000, "CTRL-1", "deshacer_conteo"]);
+  igual("el conteo chico (−$20.000) no", de(rA, TIPO_STOCK.AJUSTE_EXCESIVO, P.ajusteChico), []);
+  const libro = uno(rA, TIPO_STOCK.CONTRA_EL_LIBRO, P.libro);
+  igual("stock distinto del libro: el que se cambió sin el trigger, comprobado", [libro?.comprobada, libro?.evidencia?.stockLocalId], [true, P.libro.stId]);
+  igual("solo ése", de(rA, TIPO_STOCK.CONTRA_EL_LIBRO).length, 1);
+  ok("movimiento desproporcionado: ninguno en ayala (las ventas son de su escala)", de(rA, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO).length === 0, json(de(rA, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO).map((a) => a.explicacion)));
+  // Costos.
+  const pk = uno(rA, TIPO_COSTOS.POR_PACK, P.pack);
+  igual("costo por pack: $100 → $1.200 por unidad, factor 12", [pk?.valorEsperado?.costoPorUnidadAntes, pk?.valorRegistrado?.costoPorUnidadDespues, pk?.evidencia?.factorDelPack], [100, 1200, 12]);
+  igual("y no cuenta además como salto", de(rA, TIPO_COSTOS.SALTO, P.pack), []);
+  igual("el resto, sin cambios de costo, no aparece en ninguno de los dos", rA.datos.anomalias.filter((a) => [TIPO_COSTOS.POR_PACK, TIPO_COSTOS.SALTO].includes(a.tipo)).map((a) => a.producto?.productoLocalId).sort(), [P.aceituna1.plId, P.aceituna2.plId, P.aceituna3.plId, P.pack.plId].sort());
+  const sc = uno(rA, TIPO_COSTOS.STOCK_SIN_COSTO, P.sinCosto);
+  igual("stock sin costo: 9 unidades sin valorizar, comprobado", [sc?.valorRegistrado?.stock, sc?.comprobada, sc?.impactoEconomico?.sinDato], [9, true, true]);
+  igual("solo ése", de(rA, TIPO_COSTOS.STOCK_SIN_COSTO).map((a) => a.producto.productoLocalId), [P.sinCosto.plId]);
+  const vs = uno(rA, TIPO_COSTOS.VENTA_SIN_COSTO, P.sinCosto);
+  igual("venta sin costo: la del D-3, pendiente (sigue sin costo), con su vendedor", [vs?.origen?.dia, vs?.estado, vs?.usuario?.vendedores?.[0]?.id], [D(-3), "pendiente", uAdmin.id]);
+  igual("solo ésa", de(rA, TIPO_COSTOS.VENTA_SIN_COSTO).length, 1);
+  igual("ventas bajo costo: solo las de PEHUAMAR", [...new Set(de(rA, TIPO_COSTOS.VENTA_BAJO_COSTO).map((a) => a.producto.productoLocalId))], [P.pehuamar.plId]);
+  const hist = uno(rA, TIPO_COSTOS.COSTO_HISTORICO, P.historico);
+  igual("costo histórico: la venta congeló $5.000 y el libro dice $1.000", [hist?.valorRegistrado?.costoPorUnidadDeLaVenta, hist?.valorEsperado?.costoPorUnidadDelLibro, hist?.evidencia?.veces], [5000, 1000, 5]);
+  igual("solo ése (PEHUAMAR y las legítimas congelaron el costo del libro)", de(rA, TIPO_COSTOS.COSTO_HISTORICO).map((a) => a.producto.productoLocalId), [P.historico.plId]);
+  // La GASEOSA X12 también: con el costo ×12 el bulto cuesta $14.400 y se vende a $2.400.
+  igual("precio bajo costo: PEHUAMAR (resuelto), las tres aceitunas y la gaseosa (pendientes)", de(rA, TIPO_COSTOS.MARGEN_NEGATIVO).map((a) => [a.producto.productoLocalId, a.estado]).sort(), [[P.pehuamar.plId, "resuelta"], [P.aceituna1.plId, "pendiente"], [P.aceituna2.plId, "pendiente"], [P.aceituna3.plId, "pendiente"], [P.pack.plId, "pendiente"]].sort());
+  igual("la gaseosa, por el cambio de costo del D-4", [uno(rA, TIPO_COSTOS.MARGEN_NEGATIVO, P.pack)?.origen?.tipo, uno(rA, TIPO_COSTOS.MARGEN_NEGATIVO, P.pack)?.fecha?.slice(0, 10) <= D(-4)], ["cambio de costo", true]);
+  igual("sin cambios de costo ni de precio, ningún otro", de(rA, TIPO_COSTOS.MARGEN_NEGATIVO, P.legit), []);
+
+  seccion("Totales, filtros y paginación");
+  const T = rA.datos.totales;
+  igual("los totales cuentan todo", T.anomalias, rA.datos.anomalias.length);
+  igual("por tipo suman el total", Object.values(T.porTipo).reduce((s, n) => s + n, 0), T.anomalias);
+  igual("comprobadas + a revisar = total", T.comprobadas + T.aRevisar, T.anomalias);
+  const p1 = await consultar({ localId: ayala.id, tamanioPagina: 3 });
+  igual("paginada: 3 por página, los mismos totales", [p1.datos?.anomalias?.length, json(p1.datos?.totales), p1.datos?.paginas], [3, json(T), Math.ceil(T.anomalias / 3)]);
+  igual("de la más grave a la menos", p1.datos.anomalias.map((a) => a.gravedad).every((g, i, xs) => i === 0 || ["crítica", "alta", "media", "baja"].indexOf(xs[i - 1]) <= ["crítica", "alta", "media", "baja"].indexOf(g)), true);
+  const crit = await consultar({ localId: ayala.id, gravedad: "crítica" });
+  igual("por gravedad: las críticas son las tres aceitunas, por el salto y por el precio", crit.datos?.anomalias?.map((a) => [a.producto.productoLocalId, a.tipo]).sort(), ["aceituna1", "aceituna2", "aceituna3"].flatMap((k) => [[P[k].plId, TIPO_COSTOS.SALTO], [P[k].plId, TIPO_COSTOS.MARGEN_NEGATIVO]]).sort());
+  const res = await consultar({ localId: ayala.id, estado: "resuelta" });
+  ok("por estado: solo resueltas", res.datos?.anomalias?.length > 0 && res.datos.anomalias.every((a) => a.estado === "resuelta"), json(res.datos?.totales));
+  const porTipo = await consultar({ localId: ayala.id, tipo: TIPO_COSTOS.COMBO });
+  igual("por tipo: solo corre ese detector", [porTipo.datos?.detectores?.map((d) => d.tipo), porTipo.datos?.anomalias?.length], [[TIPO_COSTOS.COMBO], 1]);
+  const porProd = await consultar({ localId: ayala.id, productoId: P.pehuamar.baseId });
+  igual("por producto", [...new Set(porProd.datos?.anomalias?.map((a) => a.productoId))], [P.pehuamar.baseId]);
+  const porProv = await consultar({ localId: ayala.id, proveedorId: proveedor.id });
+  igual("por proveedor: las de PEHUAMAR, las mismas que por producto", porProv.datos?.anomalias?.map((a) => a.id), porProd.datos?.anomalias?.map((a) => a.id));
+  igual("un proveedor sin productos: ninguna", (await consultar({ localId: ayala.id, proveedorId: proveedor.id + 100000 })).datos?.totales?.anomalias, 0);
+  const comp = await consultar({ localId: ayala.id, soloComprobadas: true });
+  ok("solo comprobadas", comp.datos?.anomalias?.length === T.comprobadas && comp.datos.anomalias.every((a) => a.certeza === "error comprobado"), json(comp.datos?.totales));
+  const viejo = await consultar({ localId: ayala.id, fechaDesde: D(-60), fechaHasta: D(-45) });
+  ok("antes de la historia: lo dice", viejo.datos?.historia?.[0]?.sinHistorialSuficiente === true, json(viejo.datos?.historia));
+  const malo = await consultar({ localId: ayala.id, fechaDesde: D(-1), fechaHasta: D(-4) });
+  ok("hasta antes de desde: error claro", malo.error && /anterior a fechaDesde/.test(malo.texto), malo.texto.slice(0, 200));
+
+  seccion("Ids estables");
+  const rA2 = await consultar({ localId: ayala.id });
+  igual("dos llamadas, los mismos ids", rA2.datos.anomalias.map((a) => a.id), rA.datos.anomalias.map((a) => a.id));
+  igual("sin repetidos", new Set(rA.datos.anomalias.map((a) => a.id)).size, rA.datos.anomalias.length);
+  const otroPeriodo = await consultar({ localId: casiano.id, fechaDesde: D(-10), fechaHasta: D(-7) });
+  igual("otro período, el mismo id para Supremas", uno(otroPeriodo, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO, P.supremas)?.id, sup.id);
+
+  seccion("Umbrales por parámetro");
+  const conUmbral = await consultar({ localId: ayala.id, umbrales: { negativoImpactoMinimo: 50 } });
+  igual("con negativoImpactoMinimo 50, el negativo chico aparece", uno(conUmbral, TIPO_STOCK.NEGATIVO, P.chico)?.impactoEconomico, -100);
+  igual("y la respuesta dice con qué umbral", conUmbral.datos?.umbralesCambiados, { negativoImpactoMinimo: 50 });
+  igual("el mismo id que tendría con cualquier umbral", uno(conUmbral, TIPO_STOCK.NEGATIVO, P.grande)?.id, grande?.id);
+  const sinSupremas = await consultar({ localId: casiano.id, umbrales: { movimientoVecesLaMediana: 10000 } });
+  igual("con movimientoVecesLaMediana 10.000, Supremas no", de(sinSupremas, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO), []);
+  const umbralMalo = await consultar({ localId: ayala.id, umbrales: { impactoCritico: 10, impactoAlto: 100 } });
+  ok("un orden de gravedades imposible se rechaza", umbralMalo.error, umbralMalo.texto.slice(0, 200));
+
+  seccion("Alcance: un usuario de un local no ve otro");
+  const ajeno = await consultar({ localId: casiano.id }, uLocal);
+  ok("uLocal (Minimarket) no ve Casiano", ajeno.error && !ajeno.texto.includes("Supremas"), ajeno.texto.slice(0, 300));
+  const propio = await consultar({}, uLocal);
+  igual("y ve lo suyo, igual que el administrador", propio.datos?.anomalias?.map((a) => a.id), rA.datos.anomalias.map((a) => a.id));
+  const empresaLocal = await consultar({ todasLasUbicaciones: true }, uLocal);
+  ok("la empresa completa: solo administrador", empresaLocal.error && /administrador/i.test(empresaLocal.texto), empresaLocal.texto.slice(0, 300));
+  const empresa = await consultar({ todasLasUbicaciones: true, localId: ayala.id });
+  requerir("el administrador ve la empresa completa", !empresa.error && empresa.datos?.ok, empresa.texto.slice(0, 500));
+  // Las ubicaciones del selector de local, como la pantalla: un administrador
+  // sin local ve también las de la plantilla de la base.
+  ok("con las tres ubicaciones del guion entre las del selector", [dep.id, casiano.id, ayala.id].every((id) => empresa.datos.ubicaciones.some((u) => u.id === id)), json(empresa.datos.ubicaciones));
+  const idsEmpresa = new Set(empresa.datos.anomalias.map((a) => a.id));
+  igual("y las anomalías de las tres, con los mismos ids", [rA, rC, rD].flatMap((r) => r.datos.anomalias.map((a) => a.id)).filter((id) => !idsEmpresa.has(id)), []);
+
+  seccion("ejecutar_chequeos_salud: los nuevos, y los viejos iguales");
+  const ch = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id });
+  requerir("corre", !ch.error && ch.datos?.ok, ch.texto.slice(0, 500));
+  const nuevos = TIPOS_DE_ANOMALIA.filter((t) => t !== TIPO_STOCK.CONTRA_EL_LIBRO);
+  igual("muestra un chequeo por detector nuevo (el del libro ya era stock_vs_libro)", ch.datos.chequeos.map((x) => x.nombre).filter((n) => TIPOS_DE_ANOMALIA.includes(n)), nuevos);
+  igual("ninguno falló", ch.datos.chequeos.filter((x) => x.error).map((x) => [x.nombre, x.error]), []);
+  const viejos = CHEQUEOS.filter((x) => !TIPOS_DE_ANOMALIA.includes(x.nombre));
+  const soloViejos = await ejecutarChequeos(c, { grupoId: grupo.id, chequeos: viejos });
+  const sinDuracion = (xs) => xs.map(({ duracionMs, ...x }) => x);
+  igual("los viejos devuelven lo mismo que sin los nuevos", sinDuracion(ch.datos.chequeos.filter((x) => !nuevos.includes(x.nombre))), sinDuracion(soloViejos.chequeos));
+  const chSup = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id, chequeo: TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO });
+  igual("el detalle del chequeo trae Supremas con el mismo id", (chSup.datos?.registros ?? []).map((x) => x.id), [sup.id]);
+  const chCombo = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id, chequeo: TIPO_COSTOS.COMBO });
+  igual("y la TARTA PROMO con el mismo id", (chCombo.datos?.registros ?? []).map((x) => x.id), [tarta.id]);
+  // Los filtros del detalle (los mismos de los chequeos de datos), sobre un chequeo de anomalías.
+  const neg = (args) => mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id, chequeo: TIPO_STOCK.NEGATIVO, tamanioPagina: 200, ...args });
+  const negTodo = await neg({});
+  ok("el chequeo del negativo trae el grande (pendiente) y no el largo (resuelto) ni el chico", (negTodo.datos?.registros ?? []).some((x) => x.id === grande.id) && !(negTodo.datos?.registros ?? []).some((x) => x.id === largo.id || x.productoId === P.chico.baseId), negTodo.texto.slice(0, 300));
+  igual("productoId lo deja solo", (await neg({ productoId: P.grande.baseId })).datos?.registros?.map((x) => x.id), [grande.id]);
+  igual("ubicacionId de Minimarket lo trae", (await neg({ ubicacionId: ayala.id })).datos?.registros?.some((x) => x.id === grande.id), true);
+  igual("ubicacionId de Casiano, no", (await neg({ ubicacionId: casiano.id })).datos?.registros?.some((x) => x.id === grande.id), false);
+  igual("desde el día que cruzó, sí; desde mañana, no", [(await neg({ desde: D(-5) })).datos?.registros?.some((x) => x.id === grande.id), (await neg({ desde: D(1) })).datos?.totalRegistros], [true, 0]);
+  igual("hasta el día anterior, no", (await neg({ hasta: D(-6) })).datos?.registros?.some((x) => x.id === grande.id), false);
+  const chBajo = ch.datos.chequeos.find((x) => x.nombre === TIPO_COSTOS.VENTA_BAJO_COSTO);
+  igual("las ventas bajo costo de PEHUAMAR cuentan como resueltas, no pendientes", [chBajo?.totalRegistros, chBajo?.resueltas], [0, 2]);
+
+  seccion("Solo lectura");
+  igual("ninguna tabla cambió (salvo el registro de llamadas del MCP)", Object.entries(await huella()).filter(([t, h]) => antes[t] !== h).map(([t]) => t), []);
+} catch (err) {
+  fallas.push(`[${seccionActual}] excepción: ${err.stack ?? err}`);
+  console.log(`  ✗ excepción: ${err.stack ?? err}`);
+} finally {
+  await c.$disconnect();
+}
+
+console.log(`\nAfirmaciones que pasaron: ${pasadas}`);
+console.log(`${pasadas} pasadas, ${fallas.length} fallas`);
+if (fallas.length) {
+  // Con `✗ [sección]`, como las demás: es lo que busca contrapruebasRevision.mjs.
+  for (const x of fallas) console.log(`  ✗ ${x}`);
+  process.exit(1);
+}
