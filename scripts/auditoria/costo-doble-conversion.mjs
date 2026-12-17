@@ -53,9 +53,14 @@
 //   · `firmaExacta`: si el congelado es el costo del libro ÷ factor al centavo;
 //   · `reparable`: las tres cosas juntas.
 //
-// Y aparte, lo que haría abortar la reparación: los renglones expuestos sin
-// costo en el libro, los que tienen la firma y el detector no marcó, y los
-// comerciales con la firma.
+// Los días SIN Libro de Costos (antes del 30/09/2026) entran también, con la
+// segunda fuente: el precio de una venta al costo (`COSTO_PURO`). El informe
+// separa las dos fuentes —`porFuente`—, y lista aparte los expuestos de esos
+// días que no tienen fuente (`sinFuente`): no se reparan y no frenan nada.
+// Los números son los del generador porque la selección es la misma.
+//
+// Y aparte, lo que haría abortar la reparación: los que tienen la firma y el
+// detector no marcó, y los comerciales con la firma.
 //
 // ── SOLO LECTURA, Y SE PUEDE COMPROBAR ─────────────────────────────────────
 //
@@ -113,7 +118,7 @@ const resumenDe = (renglones) => ({
 async function main() {
   const db = await crearClientePrisma({ nivel: LECTURA });
   // La fábrica va primero de todo; lo que arrastra a Prisma, después.
-  const { renglonesDelCostoDividido, seleccionDeLaReparacion } = await import("../../lib/anomalias/costoDivididoPorElPack.js");
+  const { renglonesDelCostoDividido, seleccionDeLaReparacion, FUENTE_DEL_COSTO } = await import("../../lib/anomalias/costoDivididoPorElPack.js");
 
   const resultado = await renglonesDelCostoDividido(db, { desde: DESDE, hasta: HASTA, localId: LOCAL });
   await db.$disconnect();
@@ -129,7 +134,11 @@ async function main() {
     interna: resumenDe(internos),
     comercial: resumenDe(comerciales),
     conLaFirmaDeLaCausa: resumenDe(renglones.filter((x) => x.reparable)),
-    sinLibro: resultado.sinLibro,
+    porFuente: {
+      libro: resumenDe(renglones.filter((x) => x.reparable && x.fuenteDelCosto === FUENTE_DEL_COSTO.LIBRO)),
+      ventaAlCosto: resumenDe(renglones.filter((x) => x.reparable && x.fuenteDelCosto === FUENTE_DEL_COSTO.VENTA_AL_COSTO)),
+    },
+    sinFuente: resultado.sinFuente,
     fueraDelDetector: resultado.fueraDelDetector,
     impideLaReparacion: motivos,
     porFecha: { interna: agrupar(internos, (x) => x.dia), comercial: agrupar(comerciales, (x) => x.dia) },
@@ -171,6 +180,16 @@ function imprimir(i) {
     `  con la firma de esta causa (interna, corregida por recepción, costo = libro ÷ factor): ` +
       `${i.conLaFirmaDeLaCausa.renglones} renglones en ${i.conLaFirmaDeLaCausa.ventas} ventas · ${plata(i.conLaFirmaDeLaCausa.impacto)}`
   );
+  console.log(`    fuente "libro del día": ${i.porFuente.libro.renglones} renglones en ${i.porFuente.libro.ventas} ventas · ${plata(i.porFuente.libro.impacto)}`);
+  console.log(
+    `    fuente "precio de la venta al costo" (días sin libro): ${i.porFuente.ventaAlCosto.renglones} renglones en ` +
+      `${i.porFuente.ventaAlCosto.ventas} ventas · ${plata(i.porFuente.ventaAlCosto.impacto)}`
+  );
+  console.log("");
+  console.log(`Sin fuente de costo, no reparado (días sin libro): ${i.sinFuente.length} renglones`);
+  for (const x of i.sinFuente) {
+    console.log(`  venta ${x.ventaId} (#${x.numero}) renglón ${x.ventaDetalleId} · ${x.producto} · ${x.fecha} · ${x.motivo}`);
+  }
   console.log("");
   if (i.impideLaReparacion.length) {
     console.log("La reparación NO se podría generar:");
@@ -202,7 +221,7 @@ function imprimir(i) {
     console.log(
       `  [${x.tipo}] venta ${x.ventaId} renglón ${x.ventaDetalleId} · ${x.dia} · ${x.producto} · ${x.cantidad} (stock ${x.cantidadStock}) · ` +
         `costo congelado ${plata(x.precioCosto)} → correcto ${plata(x.costoCorrectoDelRenglon)} · ` +
-        `por unidad ${plata(x.costoPorUnidadCongelado)} vs libro ${plata(x.costoPorUnidadDelLibro)} (factor ${x.factorDelPack}) · ` +
+        `por unidad ${plata(x.costoPorUnidadCongelado)} vs ${x.fuenteDelCosto} ${plata(x.costoPorUnidadDelLibro ?? x.costoPorUnidadDeLaVenta)} (factor ${x.factorDelPack}) · ` +
         `ganancia inflada ${plata(x.impacto)}${x.corregidaPorRecepcion ? " · corregida por recepción" : ""}${x.firmaExacta ? " · firma exacta" : ""}`
     );
   }

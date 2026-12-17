@@ -781,7 +781,9 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // transferencias.
   // Sube a 135 el 2026-12-17: `20261217120000_reparacion_costo_venta`, la
   // tabla `ReparacionCostoVenta` del INC-0016, vacía. No toca transferencias.
-  assert.equal(migraciones.length, 135,"aparecio una migracion que nadie declaro aca");
+  // Sube a 136 el mismo día: `20261217190000_reparacion_costo_venta_fuente`,
+  // la fuente del costo en esa tabla. No toca transferencias.
+  assert.equal(migraciones.length, 136,"aparecio una migracion que nadie declaro aca");
   assert.ok(migraciones.includes("20261206233000_reversion_prueba_erp"));
   assert.ok(migraciones.includes("20261207120000_anular_recepcion"));
   assert.ok(migraciones.includes("20261206230000_prueba_erp"));

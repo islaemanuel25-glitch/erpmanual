@@ -11,10 +11,15 @@
 // La selección es `renglonesDelCostoDividido` + `seleccionDeLaReparacion`
 // (`lib/anomalias/costoDivididoPorElPack.js`), la misma de la auditoría y del
 // chequeo `costo_multiplicado_por_pack`. Si encuentra un renglón comercial con
-// la firma, uno expuesto sin costo en el libro para su día, uno que el detector
-// no marcó o una ubicación donde el detector y los renglones no cuadran, NO
-// ESCRIBE NADA y sale con código 1 diciendo cuáles. Sin renglones que reparar,
-// tampoco escribe: una migración vacía no se despliega.
+// la firma, uno que el detector no marcó o una ubicación donde el detector y
+// los renglones no cuadran, NO ESCRIBE NADA y sale con código 1 diciendo
+// cuáles. Sin renglones que reparar, tampoco escribe: una migración vacía no se
+// despliega.
+//
+// Los días sin Libro de Costos se reparan con el precio de la venta al costo
+// (COSTO_PURO); los expuestos de esos días sin esa fuente NO frenan: se
+// imprimen como "sin fuente de costo, no reparado" y van listados en el
+// encabezado de la migración.
 //
 // Por qué la migración lleva los renglones escritos, y qué vuelve a comprobar
 // al aplicarse: `scripts/correcciones/reparacionCostoDividido.mjs`.
@@ -42,8 +47,12 @@ async function main() {
 
   const resultado = await renglonesDelCostoDividido(db, { desde: pide("desde"), hasta: pide("hasta") });
   await db.$disconnect();
-  const { reparar, motivos } = seleccionDeLaReparacion(resultado);
+  const { reparar, motivos, sinFuente } = seleccionDeLaReparacion(resultado);
 
+  console.log(`Sin fuente de costo, no reparado: ${sinFuente.length} renglones.`);
+  for (const x of sinFuente) {
+    console.log(`  venta ${x.ventaId} (#${x.numero}) renglón ${x.ventaDetalleId} · ${x.producto} · ${x.fecha} · ${x.motivo}`);
+  }
   if (motivos.length) {
     console.error("NO se arma la reparación. Motivos:");
     for (const m of motivos) console.error(`  · ${m}`);
@@ -56,7 +65,7 @@ async function main() {
 
   const ahora = new Date();
   const carpeta = pide("migracion") ?? path.join(RAIZ, "prisma/migrations", `${sello(ahora)}_${SUFIJO_MIGRACION}`);
-  const sql = armarMigracionDeLaReparacion(reparar, { generadaEn: ahora.toISOString().slice(0, 16).replace("T", " ") + " UTC", periodo: resultado.periodo });
+  const sql = armarMigracionDeLaReparacion(reparar, { generadaEn: ahora.toISOString().slice(0, 16).replace("T", " ") + " UTC", periodo: resultado.periodo, sinFuente });
   fs.mkdirSync(carpeta, { recursive: true });
   fs.writeFileSync(path.join(carpeta, "migration.sql"), sql);
   const ventas = new Set(reparar.map((r) => r.ventaId)).size;

@@ -17,7 +17,7 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **132 migraciones**, la última
-`20261208130000_diagnostico_por_empresa`. Faltan tres:
+`20261208130000_diagnostico_por_empresa`. Faltan cuatro:
 
 - `20261215120000_mozzarella_paladini_por_peso` — de DATOS, no de esquema: un
   UPDATE de una sola ficha (la 3749, Mozzarella Paladini) a compra por pieza
@@ -39,6 +39,11 @@ Producción está en **132 migraciones**, la última
   escribe `scripts/correcciones/generarReparacionCostoDividido.mjs` contra la
   base a reparar (docs/incidents/INC-0016). Cuando se agregue, va acá y sube
   los tres censos de migraciones.
+- `20261217190000_reparacion_costo_venta_fuente` — de ESQUEMA, aditiva, sobre
+  la anterior: `fuenteDelCosto` (texto, "libro del día" o "precio de la venta
+  al costo"), `costoPorUnidadDeLaVenta` nula, y el costo y el día del libro
+  pasan a nulos. Es para los días sin Libro de Costos (antes del 30/09/2026),
+  que se reparan con el precio de la venta al costo. Va con la anterior.
 
 ---
 

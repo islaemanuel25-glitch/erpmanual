@@ -16,7 +16,9 @@
 // ── LO QUE LA MIGRACIÓN VUELVE A COMPROBAR AL APLICARSE ────────────────────
 //
 //   · Aborta, sin escribir nada, si algún renglón listado es de una venta sin
-//     transferencia (comercial) o no trae costo del libro.
+//     transferencia (comercial), o no trae su fuente de costo: el del libro y
+//     su día para "libro del día"; para "precio de la venta al costo", el
+//     precio por unidad y que el renglón sea de verdad COSTO_PURO.
 //   · Un renglón se toca solo si sigue con el costo Y la ganancia de antes y
 //     no tiene ya una fila en "ReparacionCostoVenta". Por eso correrla dos
 //     veces no cambia nada la segunda: es idempotente.
@@ -26,13 +28,18 @@
 //     transferencias, deudas, caja ni fichas, ni la versión de la venta.
 //   · Deja una entrada en la bitácora por venta corregida, con origen MIGRACION.
 
+import { FUENTE_DEL_COSTO, VENTA_AL_COSTO } from "../../lib/anomalias/fuenteDelCosto.js";
+
 /** Lo que la bitácora escribe en `accion`. */
 export const ACCION_REPARAR = "venta.reparar_costo";
 export const ACCION_REVERTIR = "venta.revertir_reparacion_costo";
 
 const MOTIVO =
   "INC-0016: la recepción con diferencias había dividido dos veces por el pack el costo de un renglón vendido en unidades. " +
-  "Costo del Libro de Costos del día de la venta.";
+  "Costo del Libro de Costos del día de la venta o, en los días sin libro, el precio de la venta al costo.";
+
+const texto = (v) => `'${String(v).replace(/'/g, "''")}'`;
+const nulo = (v, f) => (v === null || v === undefined ? "NULL" : f(v));
 
 const numero = (v, decimales = 2) => {
   const n = Number(v);
@@ -55,21 +62,33 @@ const comentario = (t) => String(t ?? "").replace(/\s+/g, " ").replace(/\*\//g, 
  * La migración de la reparación.
  *
  * @param {Array<object>} reparar  los renglones `reparable` de la selección.
- * @param {{ generadaEn: string, periodo: { desde: string, hasta: string } }} meta
+ * @param {{ generadaEn: string, periodo: { desde: string, hasta: string }, sinFuente?: Array<object> }} meta
  */
-export function armarMigracionDeLaReparacion(reparar, { generadaEn, periodo }) {
+export function armarMigracionDeLaReparacion(reparar, { generadaEn, periodo, sinFuente = [] }) {
   if (!reparar.length) throw new Error("no hay renglones que reparar: no se arma una migración vacía");
   const ventas = new Set(reparar.map((r) => r.ventaId));
   const ganancia = reparar.reduce((a, r) => a + Math.round(r.ganancia * 100) - Math.round(r.despues.ganancia * 100), 0) / 100;
   const ordenados = [...reparar].sort((a, b) => a.ventaId - b.ventaId || a.ventaDetalleId - b.ventaDetalleId);
+  const fuentes = new Set(Object.values(FUENTE_DEL_COSTO));
+  const deLaFuente = (f) => reparar.filter((r) => r.fuenteDelCosto === f).length;
 
-  const filas = ordenados.map(
-    (r) =>
+  const filas = ordenados.map((r) => {
+    if (!fuentes.has(r.fuenteDelCosto)) throw new Error(`fuente de costo desconocida en el renglón ${r.ventaDetalleId}: ${r.fuenteDelCosto}`);
+    const delLibro = r.fuenteDelCosto === FUENTE_DEL_COSTO.LIBRO;
+    return (
       `    -- venta ${r.ventaId} (#${r.numero}) · ${comentario(r.ubicacion)} → ${comentario(r.destino)} · ${comentario(r.producto)} · ` +
-      `${r.cantidad} (stock ${r.cantidadStock}) · costo ${r.precioCosto} → ${r.despues.precioCosto} · ganancia ${r.ganancia} → ${r.despues.ganancia}\n` +
+      `${r.cantidad} (stock ${r.cantidadStock}) · costo ${r.precioCosto} → ${r.despues.precioCosto} · ganancia ${r.ganancia} → ${r.despues.ganancia} · ${r.fuenteDelCosto}\n` +
       `    (${entero(r.ventaDetalleId)}, ${entero(r.ventaId)}, ${numero(r.precioCosto)}, ${numero(r.ganancia)}, ` +
-      `${numero(r.despues.precioCosto)}, ${numero(r.despues.ganancia)}, ${numero(r.costoPorUnidadDelLibro, 4)}, ${fecha(r.dia)})`
-  );
+      `${numero(r.despues.precioCosto)}, ${numero(r.despues.ganancia)}, ${texto(r.fuenteDelCosto)}, ` +
+      `${delLibro ? numero(r.costoPorUnidadDelLibro, 4) : "NULL"}, ${delLibro ? fecha(r.dia) : "NULL"}, ` +
+      `${delLibro ? "NULL" : nulo(r.costoPorUnidadDeLaVenta, (v) => numero(v, 4))})`
+    );
+  });
+  const listaSinFuente = sinFuente.length
+    ? sinFuente
+        .map((x) => `--   venta ${x.ventaId} (#${x.numero}) renglón ${x.ventaDetalleId} · ${comentario(x.producto)} · ${x.fecha} · ${comentario(x.motivo)}`)
+        .join("\n")
+    : "--   ninguno";
 
   return `-- REPARACIÓN DEL COSTO DIVIDIDO DOS VECES POR EL PACK EN LAS VENTAS INTERNAS (INC-0016).
 --
@@ -77,14 +96,21 @@ export function armarMigracionDeLaReparacion(reparar, { generadaEn, periodo }) {
 -- con la selección de lib/anomalias/costoDivididoPorElPack.js —la del chequeo
 -- costo_multiplicado_por_pack—, período ${periodo.desde} a ${periodo.hasta}:
 -- ${reparar.length} renglones de ${ventas.size} ventas internas, ${numero(ganancia)} de ganancia que no existía.
+--   fuente "${FUENTE_DEL_COSTO.LIBRO}": ${deLaFuente(FUENTE_DEL_COSTO.LIBRO)} renglones
+--   fuente "${FUENTE_DEL_COSTO.VENTA_AL_COSTO}": ${deLaFuente(FUENTE_DEL_COSTO.VENTA_AL_COSTO)} renglones
 --
 -- Cada renglón lleva lo que tenía al generarse y lo que tiene que quedar: el
--- costo del Libro de Costos del DÍA DE LA VENTA, en la escala del renglón, y la
--- ganancia contra ese costo. Se toca solo si sigue con el costo y la ganancia
--- de antes y no está ya en "ReparacionCostoVenta": correrla dos veces no cambia
--- nada la segunda. La cabecera se mueve por la diferencia exacta de lo que se
--- tocó. Aborta sin escribir nada si algún renglón es de una venta comercial o
--- no trae costo del libro.
+-- costo del Libro de Costos del DÍA DE LA VENTA o, en los días sin libro y solo
+-- en ventas al costo (${VENTA_AL_COSTO}), el precio cobrado, en la escala del
+-- renglón; y la ganancia contra ese costo. Se toca solo si sigue con el costo y
+-- la ganancia de antes y no está ya en "ReparacionCostoVenta": correrla dos
+-- veces no cambia nada la segunda. La cabecera se mueve por la diferencia
+-- exacta de lo que se tocó. Aborta sin escribir nada si algún renglón es de una
+-- venta comercial o no trae su fuente de costo.
+--
+-- Sin fuente de costo, NO reparados (días sin libro, no ${VENTA_AL_COSTO} o el costo no
+-- es el precio ÷ factor):
+${listaSinFuente}
 --
 -- Volver atrás: node scripts/correcciones/reversionReparacionCostoDividido.mjs
 -- arma la migración que devuelve cada renglón y cada venta a su valor de antes,
@@ -107,8 +133,10 @@ BEGIN
     "gananciaAntes" numeric(12,2) NOT NULL,
     "precioCostoDespues" numeric(12,2) NOT NULL,
     "gananciaDespues" numeric(12,2) NOT NULL,
+    "fuenteDelCosto" text NOT NULL,
     "costoPorUnidadDelLibro" numeric(14,4),
-    "diaDelLibro" date
+    "diaDelLibro" date,
+    "costoPorUnidadDeLaVenta" numeric(14,4)
   );
   INSERT INTO "_reparacion_costo" VALUES
 ${filas.join(",\n")};
@@ -119,11 +147,19 @@ ${filas.join(",\n")};
       (SELECT string_agg(DISTINCT r."ventaId"::text, ', ') FROM "_reparacion_costo" r
         WHERE NOT EXISTS (SELECT 1 FROM "Transferencia" t WHERE t."ventaId" = r."ventaId"));
   END IF;
-  -- Ninguno sin el costo del libro de su día.
-  IF EXISTS (SELECT 1 FROM "_reparacion_costo" r WHERE r."costoPorUnidadDelLibro" IS NULL OR r."costoPorUnidadDelLibro" <= 0 OR r."diaDelLibro" IS NULL) THEN
-    RAISE EXCEPTION 'INC-0016: la reparación lista renglones sin costo del libro para su día: %',
-      (SELECT string_agg(r."ventaDetalleId"::text, ', ') FROM "_reparacion_costo" r
-        WHERE r."costoPorUnidadDelLibro" IS NULL OR r."costoPorUnidadDelLibro" <= 0 OR r."diaDelLibro" IS NULL);
+  -- Ninguno sin su fuente de costo: el libro de su día, o el precio de una
+  -- venta que de verdad fue al costo.
+  IF EXISTS (SELECT 1 FROM "_reparacion_costo" r LEFT JOIN "VentaDetalle" d ON d."id" = r."ventaDetalleId"
+              WHERE NOT (
+                (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.LIBRO}' AND r."costoPorUnidadDelLibro" > 0 AND r."diaDelLibro" IS NOT NULL)
+                OR (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.VENTA_AL_COSTO}' AND r."costoPorUnidadDeLaVenta" > 0
+                    AND d."tipoPrecioAplicado" = '${VENTA_AL_COSTO}' AND r."gananciaDespues" = 0))) THEN
+    RAISE EXCEPTION 'INC-0016: la reparación lista renglones sin fuente de costo: %',
+      (SELECT string_agg(r."ventaDetalleId"::text, ', ') FROM "_reparacion_costo" r LEFT JOIN "VentaDetalle" d ON d."id" = r."ventaDetalleId"
+        WHERE NOT (
+          (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.LIBRO}' AND r."costoPorUnidadDelLibro" > 0 AND r."diaDelLibro" IS NOT NULL)
+          OR (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.VENTA_AL_COSTO}' AND r."costoPorUnidadDeLaVenta" > 0
+              AND d."tipoPrecioAplicado" = '${VENTA_AL_COSTO}' AND r."gananciaDespues" = 0)));
   END IF;
 
   FOR v IN SELECT DISTINCT r."ventaId" FROM "_reparacion_costo" r ORDER BY 1 LOOP
@@ -145,10 +181,12 @@ ${filas.join(",\n")};
     INSERT INTO "ReparacionCostoVenta" (
       "ventaId", "ventaDetalleId", "precioCostoAntes", "precioCostoDespues", "gananciaAntes", "gananciaDespues",
       "ventaCostoTotalAntes", "ventaCostoTotalDespues", "ventaGananciaBrutaAntes", "ventaGananciaBrutaDespues",
-      "ventaGananciaNetaAntes", "ventaGananciaNetaDespues", "costoPorUnidadDelLibro", "diaDelLibro")
+      "ventaGananciaNetaAntes", "ventaGananciaNetaDespues", "fuenteDelCosto", "costoPorUnidadDelLibro", "diaDelLibro",
+      "costoPorUnidadDeLaVenta")
     SELECT r."ventaId", r."ventaDetalleId", r."precioCostoAntes", r."precioCostoDespues", r."gananciaAntes", r."gananciaDespues",
            cab."costoTotal", cab."costoTotal" + delta, cab."gananciaBruta", cab."gananciaBruta" - delta,
-           cab."gananciaNeta", cab."gananciaNeta" - delta, r."costoPorUnidadDelLibro", r."diaDelLibro"
+           cab."gananciaNeta", cab."gananciaNeta" - delta, r."fuenteDelCosto", r."costoPorUnidadDelLibro", r."diaDelLibro",
+           r."costoPorUnidadDeLaVenta"
       FROM "_reparacion_costo" r WHERE r."ventaDetalleId" = ANY (ids);
 
     UPDATE "VentaDetalle" d SET "precioCosto" = r."precioCostoDespues", "ganancia" = r."gananciaDespues"
@@ -174,7 +212,7 @@ ${filas.join(",\n")};
                || (SELECT jsonb_agg(c ORDER BY o, k)
                      FROM "_reparacion_costo" r JOIN "VentaDetalle" d ON d."id" = r."ventaDetalleId",
                           LATERAL (VALUES
-                            (r."ventaDetalleId", 1, jsonb_build_object('campo', 'precioCosto', 'label', 'Costo · ' || d."nombre" || ' (renglón ' || r."ventaDetalleId" || ')',
+                            (r."ventaDetalleId", 1, jsonb_build_object('campo', 'precioCosto', 'label', 'Costo · ' || d."nombre" || ' (renglón ' || r."ventaDetalleId" || ', ' || r."fuenteDelCosto" || ')',
                                                     'antes', r."precioCostoAntes", 'despues', r."precioCostoDespues")),
                             (r."ventaDetalleId", 2, jsonb_build_object('campo', 'ganancia', 'label', 'Ganancia · ' || d."nombre" || ' (renglón ' || r."ventaDetalleId" || ')',
                                                     'antes', r."gananciaAntes", 'despues', r."gananciaDespues"))) AS x(o, k, c)
