@@ -1,0 +1,216 @@
+# INC-0016 — El costo de la venta interna quedó dividido dos veces por el pack al recibir con diferencias
+
+**Estado:** arreglado en la rama `claude/eager-johnson-o0wxut`, **sin desplegar**.
+Los renglones ya grabados siguen mal: la reparación es un **plan**, abajo, y no
+se ejecutó.
+**Cuándo:** se ve en la venta 102166 (2026-12-11) y en la 105262 (2026-12-14).
+Desde cuándo pasa: **sin verificar** — el código que divide es de la corrección
+económica de la recepción (2026-09-11); cuántos renglones hay lo dice la
+auditoría, que todavía no se corrió contra una base con datos reales.
+**Alcance:** ventas internas del depósito a un local vinculado, recibidas por el
+local con alguna diferencia, con renglones vendidos en "Unidad suelta".
+
+## Lo que pasó
+
+**Verificado en la base de producción**, por las herramientas de lectura del
+ERP (`ver_producto` 133 y 38, `consultar_ventas` 102166 y 105262):
+
+- COCA COLA 1,5 L (ficha 133, pack de 6 a $ 22.500): venta interna 102166 a
+  Casiano casas, transferencia #810. 16 unidades a $ 3.750. Quedó con costo
+  $ 625 en las sueltas y $ 50.000 de ganancia que no existe.
+- ACEITE COCINERO 900 ML X15 (ficha 38, pack de 15 a $ 56.500): venta interna
+  105262 a Mini unidas, transferencia #835, renglón 267073. 9 unidades a
+  $ 3.766,67, subtotal $ 33.900,03, COSTO_PURO. Quedó con `precioCosto`
+  $ 251,11 y ganancia $ 31.640,03. El renglón 267072 del mismo producto tiene
+  cantidad 0 con precio y costo de la unidad.
+
+Las dos ventas figuran como corregidas (`correccion.corregida`).
+
+## La causa
+
+**Verificado en código** y reproducido contra Postgres:
+`lib/transferencias/correccionEconomica.js`, función
+`lineasCorregidasDeProducto`, el renglón
+
+    costoUnitarioFisico = (Number(vd.precioCosto) || 0) / f;
+
+La venta se grababa bien: `pos-ventas/crear` congela el costo en la escala de
+cada renglón (por pack en NORMAL, por unidad en UNIDAD_REMANENTE). Cuando el
+local confirma la recepción con **cualquier** diferencia, `confirmar-recepcion`
+llama a `aplicarCorreccionEconomica`, que **reescribe todos los renglones de los
+productos del remito** —también los que llegaron justos— repartiendo lo recibido
+en bultos y sueltas. Para el costo de la unidad dividía el `precioCosto` del
+renglón original por el factor del pack, dando por hecho que el renglón era de
+packs. Uno vendido en unidades ya traía el costo de la unidad, y quedaba
+dividido otra vez: 3.750 ÷ 6 = 625; 3.766,67 ÷ 15 = 251,11. El precio no tuvo el
+problema porque ya salía de `subtotal ÷ cantidadStock`.
+
+Además, el renglón de bultos llevaba el precio y el costo del renglón original
+con la cantidad en bultos: "2 packs a $ 3.750" de costo.
+
+## Qué afecta y qué no
+
+- **Afecta:** renglones vendidos en una escala menor que la presentación —modo
+  Unidad suelta con factor mayor que 1, y por la misma cuenta los sueltos de
+  tercer nivel— de ventas internas cuya recepción tuvo alguna diferencia. En un
+  renglón mixto (el mismo producto en bultos y en unidades) se rompe el de
+  unidades.
+- **No afecta:** renglones vendidos por pack (el factor es el correcto), por
+  kilo o por pieza (factor 1), ventas internas recibidas sin diferencias (la
+  corrección no corre), y ventas comerciales: no pasan por la recepción y la
+  corrección de una venta desde Reportes usa la escala de cada renglón
+  (`escalasDeLineaExistente`). El detector `costo_multiplicado_por_pack` puede
+  marcar comerciales por otras causas; la auditoría las informa aparte.
+- **Stock, cantidades, deuda, caja, transferencias e importes cobrados:** no
+  cambian. Lo único mal es el costo congelado y la ganancia que se deriva.
+
+## El arreglo
+
+El costo de la unidad sale ahora de la escala del propio renglón
+(`cantidadStock ÷ cantidad`) con `unidadDelBulto`, la conversión que ya existía:
+se sacó la segunda división, no se agregó una tercera. El renglón de bultos lleva
+precio y costo del bulto.
+
+**Probado contra Postgres** con `scripts/pruebas-db/costoCorreccionRecepcion.mjs`:
+vende por `pos-ventas/crear` a un cliente vinculado con lista a costo (bulto,
+unidades, mixto, kilo, pieza), el local recibe con un faltante por las rutas, y
+se miran las filas de `VentaDetalle`. Después: Coca a $ 3.750 y Aceite a
+$ 3.766,67 por unidad, ganancia cero; la venta comercial con margen, igual que
+antes. **Con la división vieja reproduce producción al centavo** (625 y
+$ 50.000; 251,11 y $ 31.640,03).
+
+## La auditoría (solo lectura)
+
+`scripts/auditoria/costo-doble-conversion.mjs`. Reusa `ventasContraElLibro`, el
+mismo cálculo del chequeo `costo_multiplicado_por_pack`, sobre todo el historial
+valorizado (no los 7 días del chequeo), y baja cada grupo a sus renglones. Por
+renglón: interna o comercial, si la venta pasó por la corrección de la
+recepción, el costo congelado y el del libro de ese día, el costo correcto del
+renglón y la ganancia inflada. Totales por fecha, producto, local y venta,
+separados interno y comercial, y el grupo con la firma exacta de esta causa
+(interna, corregida por recepción, congelado = libro ÷ factor).
+
+Contra Postgres, en la misma prueba de base: con el defecto encuentra 4
+renglones de 1 venta y $ 84.140 de impacto; con el arreglo, ninguno.
+
+Por qué el conteo puede diferir del chequeo de salud: el chequeo mira los
+últimos 7 días y cuenta anomalías **pendientes** por producto; la auditoría mira
+todo y cuenta renglones. Y una venta que entre mientras corre puede hacer que un
+grupo no cuadre: el informe lo dice por ubicación (`coincide`).
+
+Se corre así, contra la base que se quiera auditar (nivel LECTURA, no escribe):
+
+    DATABASE_URL=<la base> node --import ./scripts/alias-loader.mjs scripts/auditoria/costo-doble-conversion.mjs [--desde AAAA-MM-DD] [--hasta AAAA-MM-DD] [--local N] [--json]
+
+## Qué pantallas y reportes leen ese costo
+
+Enumerado con `git grep --untracked` sobre `app/`, `lib/` y `components/` de
+`precioCosto`, `ganancia`, `costoTotal`, `gananciaBruta` y `gananciaNeta` (y sus
+nombres entre comillas en SQL), quedándose con lo que lee ventas, y siguiendo a
+quién llama cada ruta. **Verificado en código** el filtro de la primera lista.
+
+**No lo muestran** porque dejan afuera las ventas internas con
+`whereVentaComercial` (`lib/ventas/filtroVentaComercial.js`: venta sin
+transferencia y sin anular):
+
+- Finanzas: el tablero y el Resumen financiero (`api/finanzas/tablero`,
+  `lib/finanzas/resumenFinanciero.js`), incluido el costo de lo vendido (CMV) y
+  el desglose de ventas sin costo; en el chat, `consultar_resumen_financiero`.
+- Reportes → Ventas: totales, por operario, por medio de pago y rentabilidad por
+  producto (`api/reportes-ventas/general`, `resumenVentas.js`,
+  `rentabilidadProductos.js`, `porQuePerdio.js`); en el chat, `consultar_ventas`
+  sin ventaId y `analizar_ventas_por_medio_pago`.
+- Turnos y cierres ("Costo de la mercadería", "Ganancia de las ventas"); en el
+  chat, `consultar_caja`.
+- Dashboard (`gananciaNetaHoy`, que además ninguna pantalla dibuja hoy).
+
+**Sí lo muestran**, porque no excluyen las internas:
+
+- Auditoría POS → Balances y → Productos (`api/auditoria-pos-ventas/resumen`,
+  `medios`, `balances`, `productos`, `tickets`): costo, ganancia y margen por
+  período, por medio, por producto, y los "tickets conflictivos". Es la vista
+  técnica y a propósito no filtra. `operadores` también lee la cabecera, pero
+  ninguna pantalla la usa hoy.
+- El detalle de una venta (`reportes-ventas/[ventaId]`, escritorio y celular, y
+  el editor de corrección), con costo y ganancia por renglón; en el chat,
+  `consultar_ventas` con ventaId.
+- Los detectores de costo (`costo_multiplicado_por_pack` y los demás de
+  `detectoresCostos.js`): en el chat, `consultar_anomalias_operativas` y
+  `ejecutar_chequeos_salud`.
+
+No leen el costo de la venta: Tesorería, Pago a depósito y el resto de
+transferencias (usan `TransferenciaDetalle.precioCosto`, que está bien), el
+historial del producto, clientes.
+
+**Sin verificar:** una venta interna que no tenga fila de transferencia (solo el
+cliente vinculado) contaría como comercial en todas las de la primera lista. No
+se relevó si existe alguna.
+
+## Plan de reparación — NO EJECUTADO
+
+Nada de esto corre sin autorización de Emanuel. Es un plan para revisar.
+
+**Qué columnas.** Solo de los renglones que la auditoría marca con la firma de
+la causa (interna, corregida por recepción, `firmaExacta`), y nada más:
+
+- `VentaDetalle.precioCosto` y `VentaDetalle.ganancia` del renglón;
+- `Venta.costoTotal`, `Venta.gananciaBruta` y `Venta.gananciaNeta` de su venta,
+  recalculados con la misma fórmula que usa la corrección
+  (`costoTotal = Σ (subtotal − ganancia)`, `gananciaBruta = total − costoTotal`,
+  y `gananciaNeta = gananciaBruta`, como la deja la corrección de una venta
+  interna).
+
+No se tocan cantidades, `cantidadStock`, precio, subtotal, total, pagos,
+transferencias, stock, deuda ni caja. Ni la ficha del producto.
+
+**Qué valor.** El costo del **libro de costos del día de la venta** en esa
+ubicación —el mismo que la auditoría informa como `costoPorUnidadDelLibro`—,
+nunca el costo vigente hoy:
+
+- `precioCosto` nuevo = costo del libro por unidad de stock × `cantidadStock` ÷
+  `cantidad` (la escala del renglón; la auditoría lo da como
+  `costoCorrectoDelRenglon`);
+- `ganancia` nueva = `subtotal` − costo del libro × `cantidadStock`, en
+  centavos, como la calcula la corrección.
+
+En los dos casos conocidos da $ 3.750 y $ 3.766,67 con ganancia 0 (eran a
+COSTO_PURO).
+
+**Cómo, con antes y después.** No como script: un paso de datos en producción
+es una migración (CLAUDE.md, "Scripts que tocan la base"). El camino:
+
+1. Correr la auditoría con `--json` contra producción (solo lectura) y guardar
+   la salida.
+2. Emanuel revisa la lista: renglón por renglón, antes y después.
+3. Con esa lista, una migración que:
+   - crea una tabla de bitácora propia, `ReparacionCostoVenta` (id, ventaId,
+     ventaDetalleId, precioCostoAntes, gananciaAntes, precioCostoDespues,
+     gananciaDespues, costoDelLibroPorUnidad, diaDelLibro, la cabecera antes y
+     después, motivo `INC-0016`, aplicadaEn);
+   - inserta en ella una fila por renglón con los valores **literales** de la
+     lista revisada;
+   - actualiza cada renglón **solo si sigue con el valor de antes**
+     (`WHERE id = … AND precioCosto = antes AND ganancia = antes`): si algo lo
+     cambió desde la auditoría, no lo pisa y queda en la bitácora sin aplicar;
+   - recalcula la cabecera de cada venta tocada.
+4. No se usa `VentaCorreccion`: esa tabla manda en anulaciones y reversiones de
+   la venta, y una reparación de costo no es una corrección comercial. Tampoco
+   cambia `Venta.version`.
+
+**Cómo deshacer.** Desde la misma tabla: devolver `precioCosto`, `ganancia` y la
+cabecera a los valores de antes, de nuevo solo donde sigan con los de después.
+Va escrito en la misma migración como SQL comentado, o como segunda migración si
+hace falta usarlo.
+
+**Qué reportes cambian.** Solo los de la segunda lista de la sección anterior:
+Auditoría POS (Balances y Productos) del depósito en los días de esas ventas
+—baja la ganancia, sube el costo, y pueden salir de "tickets conflictivos"—, el
+detalle de cada venta reparada, y los detectores de costo, que dejan de
+marcarlas. Finanzas, Reportes → Ventas, Turnos y cierres y el Resumen
+financiero **no cambian**: nunca contaron esas ventas. Los totales cobrados no
+cambian en ninguna.
+
+**Sin verificar:** cuántos renglones hay en producción —la auditoría no corrió
+ahí—; si hay renglones de sueltos de tercer nivel afectados; y si existen ventas
+internas recibidas con diferencias **antes** del libro de costos, que la
+auditoría no puede valorizar y quedarían fuera del plan.
