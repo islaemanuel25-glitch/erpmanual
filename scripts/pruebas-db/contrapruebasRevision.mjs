@@ -2509,6 +2509,18 @@ const CASOS = [
     inyecciones: [{ de: "      const guardado = calculoGuardado(clave);", a: "      const guardado = null;" }],
     esperadas: ["la primera página calcula, la segunda reusa ese cálculo"],
   },
+  {
+    n: "AN-10",
+    defecto: "un conteo que cancela un negativo y deja un saldo normal se marca como carga sin coma por lo que movió",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [
+      { de: "export function cargaSinComa({ posterior }, h) {", a: "export function cargaSinComa({ posterior, delta }, h) {" },
+      { de: "  const valor = Math.abs(posterior);", a: "  const valor = Math.max(Math.abs(posterior), Math.abs(delta ?? 0));" },
+    ],
+    esperadas: ["DERNA PETACA (−1.116 → 300) y Fernet Branca (−60 → 24): el conteo sale, sin posible carga sin coma"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El

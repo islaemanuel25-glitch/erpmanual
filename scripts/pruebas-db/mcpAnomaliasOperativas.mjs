@@ -136,6 +136,10 @@ try {
   await paso(`${D(-40)} 10:00:00`, async () => {
     // Casiano casas.
     await producto("supremas", "Supremas", casiano.id, 3, { costo: 6400, precio: 9000, unidad: "kg" });
+    // Dos conteos que cancelan un negativo y dejan un saldo de su escala: no
+    // son cargas sin coma aunque muevan mucho (corrida en pruebas, 2026-12-17).
+    await producto("derna", "DERNA PETACA", casiano.id, 204, { costo: 1000 });
+    await producto("fernet", "Fernet Branca", casiano.id, 0, { costo: 5000 });
     // Minimarket ayala.
     await producto("pehuamar", "PEHUAMAR PAPAS ACANALADAS 450G", ayala.id, 20, { costo: 18030, precio: 2400, unidad: "kg", proveedorId: proveedor.id });
     await producto("aceituna1", "ACEITUNA VERDE", ayala.id, 400, { costo: 9800, precio: 15000, unidad: "kg" });
@@ -213,6 +217,14 @@ try {
   await paso(`${D(-9)} 12:00:00`, () => mover(P.supremas, -12.202, ORIGEN_STOCK.VENTA, "V-SUP-9"));
   await paso(`${D(-8)} 10:00:00`, () => mover(P.supremas, 9910, ORIGEN_STOCK.AJUSTE_MANUAL, "16907"));
   await paso(`${D(-2)} 10:00:00`, () => mover(P.supremas, -9900, ORIGEN_STOCK.AJUSTE_MANUAL, "17980"));
+  // DERNA PETACA: de 204 a −1.116 en seis ventas de 220, y el conteo a 300.
+  // Fernet Branca: de 0 a −60 en cinco de 12, y el conteo a 24.
+  for (const n of [-20, -18, -16, -14, -12, -10]) await paso(`${D(n)} 15:00:00`, () => mover(P.derna, -220, ORIGEN_STOCK.VENTA, `V-DERNA${n}`));
+  for (const n of [-20, -18, -16, -14, -12]) await paso(`${D(n)} 15:30:00`, () => mover(P.fernet, -12, ORIGEN_STOCK.VENTA, `V-FERNET${n}`));
+  await paso(`${D(-4)} 15:00:00`, async () => {
+    await mover(P.derna, 1416, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-DERNA");
+    await mover(P.fernet, 84, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-FERNET");
+  });
   // BARRA TREMBLAY en el depósito: cinco envíos de su escala, el de 4.700 y el conteo.
   for (const [n, q] of [[-28, 1], [-25, 1.5], [-20, 2], [-15, 1], [-12, 1.5]]) await paso(`${D(n)} 14:00:00`, () => mover(P.barraDep, -q, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, `T-BARRA${n}`));
   await paso(`${D(-7)} 14:00:00`, () => mover(P.barraDep, -4700, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, "T-BARRA-7"));
@@ -298,6 +310,14 @@ try {
   ok("y la explicación lo dice con esas palabras", /posible carga sin coma o con unidad equivocada/i.test(sup.explicacion) && /serían 9,9 kg/.test(sup.explicacion), sup.explicacion);
   igual("la corrección: contar el producto (un ajuste manual no tiene deshacer)", sup.correccionSugerida.herramienta, "contar_stock");
   igual("el usuario: sin dato, el libro no lo guarda", sup.usuario.sinDato, true);
+  // Lo que se mira es el SALDO que dejó: cancelar un negativo grande y quedar
+  // en la escala del producto no es una carga sin coma.
+  const conteoDe = (p) => uno(rC, TIPO_STOCK.AJUSTE_EXCESIVO, p);
+  igual(
+    "DERNA PETACA (−1.116 → 300) y Fernet Branca (−60 → 24): el conteo sale, sin posible carga sin coma",
+    [P.derna, P.fernet].map((p) => [conteoDe(p)?.valorRegistrado?.antes, conteoDe(p)?.valorRegistrado?.despues, conteoDe(p)?.evidencia?.posibleCargaSinComa, /sin coma/.test(conteoDe(p)?.explicacion ?? "")]),
+    [[-1116, 300, undefined, false], [-60, 24, undefined, false]]
+  );
   igual("el negativo chico de Supremas (−10 kg, $64.000, un día) NO aparece", de(rC, TIPO_STOCK.NEGATIVO, P.supremas), []);
   igual("y ningún movimiento desproporcionado en Casiano", de(rC, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO).length, 0);
 
@@ -513,7 +533,9 @@ try {
   // Los registros del chequeo son lo pendiente: el CTRL-1, no Supremas
   // (resuelta) ni el 17980 ni el conteo de la BARRA (son correcciones).
   const chAj = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id, chequeo: TIPO_STOCK.AJUSTE_EXCESIVO });
-  igual("el detalle del chequeo de ajustes trae el CTRL-1 con el mismo id, y nada más", (chAj.datos?.registros ?? []).map((x) => x.id), [aj.id]);
+  // El chequeo mira todas las ubicaciones del grupo: también los conteos de
+  // DERNA y Fernet en Casiano, que son ajustes pendientes (sin coma, pero grandes).
+  igual("el detalle del chequeo de ajustes trae el CTRL-1 y los dos conteos de Casiano con el mismo id, y nada más", (chAj.datos?.registros ?? []).map((x) => x.id).sort(), [aj.id, uno(rC, TIPO_STOCK.AJUSTE_EXCESIVO, P.derna)?.id, uno(rC, TIPO_STOCK.AJUSTE_EXCESIVO, P.fernet)?.id].sort());
   const chCombo = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id, chequeo: TIPO_COSTOS.COMBO });
   igual("y la TARTA PROMO con el mismo id", (chCombo.datos?.registros ?? []).map((x) => x.id), [tarta.id]);
   // Los filtros del detalle (los mismos de los chequeos de datos), sobre un chequeo de anomalías.
