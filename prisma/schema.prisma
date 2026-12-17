@@ -2426,6 +2426,46 @@ model VentaCorreccion {
   @@index([tipo])
 }
 
+// LA REPARACIÓN DEL COSTO DIVIDIDO POR EL PACK (INC-0016, 2026-12-17).
+//
+// Una fila por renglón de venta que la reparación corrigió, con lo que tenía y
+// lo que quedó: el renglón y la cabecera de su venta. Es lo que lee la
+// reversión (`scripts/correcciones/reversionReparacionCostoDividido.mjs`) para
+// devolver cada uno a su valor de antes, y lo que hace idempotente a la
+// reparación: un renglón que ya tiene fila no se vuelve a tocar.
+//
+// La cabecera se repite en cada renglón de la misma venta a propósito: la
+// reversión exige que la venta siga en el "después" para devolverla al "antes",
+// y así lo encuentra sin juntar filas.
+//
+// Sin claves foráneas, como la bitácora y el libro: es la historia de lo que se
+// hizo, y no se va con lo que describe.
+model ReparacionCostoVenta {
+  id                        Int       @id @default(autoincrement())
+  ventaId                   Int
+  ventaDetalleId            Int       @unique
+  precioCostoAntes          Decimal   @db.Decimal(12, 2)
+  precioCostoDespues        Decimal   @db.Decimal(12, 2)
+  gananciaAntes             Decimal   @db.Decimal(12, 2)
+  gananciaDespues           Decimal   @db.Decimal(12, 2)
+  ventaCostoTotalAntes      Decimal   @db.Decimal(12, 2)
+  ventaCostoTotalDespues    Decimal   @db.Decimal(12, 2)
+  ventaGananciaBrutaAntes   Decimal   @db.Decimal(12, 2)
+  ventaGananciaBrutaDespues Decimal   @db.Decimal(12, 2)
+  ventaGananciaNetaAntes    Decimal   @db.Decimal(12, 2)
+  ventaGananciaNetaDespues  Decimal   @db.Decimal(12, 2)
+  // El costo por unidad de stock del Libro de Costos que se usó, sin redondear
+  // más que a cuatro decimales, y el día del libro: el de la venta.
+  costoPorUnidadDelLibro    Decimal   @db.Decimal(14, 4)
+  diaDelLibro               DateTime  @db.Date
+  reparadaEn                DateTime  @default(now())
+  // La pone la reversión. Una fila revertida sigue acá: la reparación no la
+  // vuelve a aplicar sola.
+  revertidaEn               DateTime?
+
+  @@index([ventaId])
+}
+
 model VentaDetalle {
   id                 Int                @id @default(autoincrement())
   ventaId            Int

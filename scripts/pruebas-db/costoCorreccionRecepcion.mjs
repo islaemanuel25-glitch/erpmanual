@@ -47,19 +47,8 @@
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
 const c = await crearClientePrisma({ nivel: ESCRITURA });
-if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-costo-correccion-0123456789abcdef";
-const { NextRequest } = await import("next/server");
-const { leerUsuario } = await import("../../lib/mcp/oauthServidor.js");
-const { cookiesDelUsuario } = await import("../../lib/mcp/rutaDelErp.js");
-const { firmarTokenOperador, OperadorCookie } = await import("../../lib/operador.js");
-const { abrirTurnoDePrueba, crearOperadorDeCaja, crearProductoVendible } = await import("./fixturePos.mjs");
+const { sembrarDepositoYMini } = await import("./lib/ventaInternaConRecepcion.mjs");
 const { TIPO_CORRECCION_RECEPCION } = await import("../../lib/transferencias/correccionEconomica.js");
-const R = {
-  venta: await import("../../app/api/pos-ventas/crear/route.js"),
-  guardar: await import("../../app/api/transferencias/guardar-recepcion/route.js"),
-  revisar: await import("../../app/api/transferencias/revisar-producto/route.js"),
-  confirmar: await import("../../app/api/transferencias/confirmar-recepcion/route.js"),
-};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ARNÉS
@@ -82,19 +71,6 @@ function requerir(t, cond, d = "") {
 const n = (x) => (x === null || x === undefined ? null : Number(x));
 const r2 = (x) => Math.round(Number(x ?? 0) * 100) / 100;
 
-const ORIGEN = "http://ci";
-/** Una ruta como la llama la pantalla. */
-async function comoPantalla(usuario, handler, metodo, ruta, { cuerpo, contexto, extraCookie } = {}) {
-  const u = await leerUsuario(c, usuario.id);
-  let cookie = cookiesDelUsuario(u, contexto);
-  if (extraCookie) cookie = `${cookie}; ${extraCookie}`;
-  const headers = { cookie };
-  if (cuerpo !== undefined) headers["content-type"] = "application/json";
-  const req = new NextRequest(new URL(ruta, ORIGEN), { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
-  const res = await handler[metodo](req);
-  return { status: res.status, ...(await res.json().catch(() => ({}))) };
-}
-
 /**
  * El costo de un renglón por UNIDAD DE STOCK, con la misma cuenta que el
  * detector `costo_multiplicado_por_pack` y la auditoría: así lo que se afirma
@@ -115,89 +91,12 @@ try {
   // ═════════════════════════════════════════════════════════════════════════
   seccion("Siembra");
   // ═════════════════════════════════════════════════════════════════════════
-  const grupo = await c.grupo.create({ data: { nombre: `${marca}-grupo` } });
-  const dep = await c.local.create({ data: { nombre: `${marca}-deposito`, es_deposito: true } });
-  const local = await c.local.create({ data: { nombre: `${marca}-mini` } });
-  await c.grupoDeposito.create({ data: { grupoId: grupo.id, localId: dep.id } });
-  await c.grupoLocal.create({ data: { grupoId: grupo.id, localId: local.id } });
-  for (const l of [dep, local]) await c.configuracionLocal.create({ data: { localId: l.id, exigirOperador: false, allowNegativeStock: true } });
-  const rol = await c.rol.create({ data: { nombre: `${marca}-admin`, permisos: ["*"] } });
-  const usuario = (nombre, localId) =>
-    c.usuario.create({ data: { nombre: `${marca}-${nombre}`, email: `${marca}-${nombre}@ci.local`, passwordHash: "x", rolId: rol.id, localId, activo: true } });
-  const uDep = await usuario("deposito", dep.id);
-  const uLocal = await usuario("local", local.id);
-  const opDep = await crearOperadorDeCaja(c, { localId: dep.id, nombre: `${marca}-cajero-dep` });
-  const opLocal = await crearOperadorDeCaja(c, { localId: local.id, nombre: `${marca}-cajera-mini` });
-  const pinDe = (op, localId) => `${OperadorCookie.nombre}=${firmarTokenOperador({ operadorId: op.id, nombre: op.nombre, localId })}`;
-  const pinDep = pinDe(opDep, dep.id);
-  const pinLocal = pinDe(opLocal, local.id);
-  const enDep = { localId: dep.id, esDeposito: true };
-  const enLocal = { localId: local.id, esDeposito: false };
-  const turno = await abrirTurnoDePrueba(c, { localId: dep.id, vendedorId: uDep.id, operadorId: opDep.id });
-
-  // La lista "a costo" del cliente interno: tipoBase COSTO con margen 0 es lo
-  // que `pos-ventas/crear` graba como COSTO_PURO.
-  const lista = await c.listaPrecio.create({ data: { grupoId: grupo.id, nombre: `${marca}-costo`, tipoBase: "COSTO", margenPorcentaje: 0 } });
-  const cliente = await c.cliente.create({
-    data: { grupoId: grupo.id, localId: dep.id, nombre: `${marca}-mini (interno)`, localVinculadoId: local.id, listaPrecioId: lista.id },
-  });
-
-  // Las fichas como están en la base: el costo de la ficha es el del PACK.
-  const producto = async (nombre, precioVenta, precioCosto, ficha) => {
-    const p = await crearProductoVendible(c, { grupoId: grupo.id, localId: dep.id, nombre, precioVenta, precioCosto, stock: 1000 });
-    if (ficha) await c.productoBase.update({ where: { id: p.baseId }, data: ficha });
-    return p;
-  };
-  const coca = await producto("COCA COLA 1,5 L", 27000, 22500, { unidad_medida: "pack", factor_pack: 6 });
-  const aceite = await producto("ACEITE COCINERO 900 ML X15", 67800, 56500, { unidad_medida: "pack", factor_pack: 15 });
-  const agua = await producto("AGUA 2 L X6", 7200, 6000, { unidad_medida: "pack", factor_pack: 6 });
-  const queso = await producto("QUESO CREMOSO", 9800, 6500, { unidad_medida: "kg" });
-  const salame = await producto("SALAME MILAN PIEZA", 12000, 8000, {
-    unidad_medida: "kg", modoVentaDeposito: "PIEZA", pesoReferenciaKg: 1.5, modoCompraProveedor: "UNIDAD",
-  });
-  const cif = await producto("CIF LIMA 300ml", 2500, 1832.67);
+  // El armado y el corrimiento del libro, con su porqué, en el fixture.
+  const S = await sembrarDepositoYMini(c, { marca, requerir });
+  const { dep, uDep, cliente, linea, vender, leerUsuario, ORIGEN } = S;
+  const { coca, aceite, agua, queso, salame, cif } = S.productos;
   ok("grupo, depósito, mini, cliente interno con lista a costo, seis fichas y turno", true);
 
-  // ── El libro arranca dos días antes ──────────────────────────────────────
-  //
-  // El detector (y la auditoría, que lo reusa) solo compara contra días
-  // VALORIZADOS, y el primero es el día siguiente al punto cero del libro y a
-  // la activación del de costos. En una base recién armada los dos son hoy, y
-  // la auditoría no tendría contra qué comparar: daría cero con o sin el
-  // defecto —medido: con la división vieja daba cero—. Por eso lo escrito
-  // hasta acá (la activación de la plantilla, las fichas, sus costos y su
-  // stock inicial) se corre dos días atrás, como hace `reubicar` en
-  // `mcpAnomaliasOperativas.mjs`. Las ventas y la recepción quedan hoy.
-  // Se apagan los triggers de inmutabilidad: solo en la copia que se tira.
-  const [{ base: nombreBase }] = await c.$queryRaw`SELECT current_database() AS "base"`;
-  requerir("corre sobre una copia descartable del runner", /_t_|_contra_/.test(nombreBase), `la base es ${nombreBase}: correrla con npm run test:db`);
-  const [{ corte }] = await c.$queryRaw`SELECT (clock_timestamp() AT TIME ZONE 'UTC')::timestamp(3)::text AS "corte"`;
-  for (const t of ["MovimientoStock", "ReinterpretacionDeStock", "CostoBaseVersion", "CostoUbicacionVersion", "LibroCostoActivacion", "PrecioVentaVersion"]) {
-    await c.$executeRawUnsafe(`ALTER TABLE "${t}" DISABLE TRIGGER "${t}_inmutable"`);
-    await c.$executeRawUnsafe(
-      `UPDATE "${t}" SET "instante" = "instante" - interval '2 days', "dia" = "libro_stock_dia"("instante" - interval '2 days') WHERE "instante" <= '${corte}'`
-    );
-    await c.$executeRawUnsafe(`ALTER TABLE "${t}" ENABLE TRIGGER "${t}_inmutable"`);
-  }
-
-  // El carrito como lo manda el POS del depósito (`itemCrearPayload`): en
-  // NORMAL cuenta bultos al precio del bulto; en UNIDAD_REMANENTE cuenta
-  // unidades al precio y al costo de la unidad.
-  const linea = (p, nombre, precio, cantidad, precioCosto, modoVentaLinea = "NORMAL", listaPrecioId = lista.id) => ({
-    productoBaseId: p.baseId, nombre, precio, cantidad, precioCosto, modoVentaLinea,
-    listaPrecioId, tipoPrecioAplicado: listaPrecioId ? "COSTO_PURO" : "PRECIO_VENTA", margenAplicado: listaPrecioId ? 0 : null,
-    esServicio: false, importeBaseServicio: null, subtotalFijado: null,
-  });
-  const vender = async (txn, items, clienteId) => {
-    const total = items.reduce((a, i) => a + Math.round(i.precio * i.cantidad * 100), 0) / 100;
-    return comoPantalla(uDep, R.venta, "POST", "/api/pos-ventas/crear", {
-      cuerpo: {
-        clientTxnId: `${marca}-${txn}`, localId: dep.id, turnoId: turno.id, ...(clienteId ? { clienteId } : {}),
-        formaPago: "EFECTIVO", totalPantalla: total, items, pagos: [{ medio: "EFECTIVO", monto: total }],
-      },
-      contexto: enDep, extraCookie: pinDep,
-    });
-  };
   const detallesDe = (ventaId) =>
     c.ventaDetalle.findMany({
       where: { ventaId },
@@ -225,11 +124,8 @@ try {
   ], cliente.id);
   requerir("la venta interna se registra", interna.status === 200 && interna.ok === true, json(interna).slice(0, 400));
   const ventaInterna = await c.venta.findFirst({ where: { localId: dep.id, clienteId: cliente.id }, orderBy: { id: "desc" }, select: { id: true } });
-  const transf = await c.transferencia.findFirst({
-    where: { ventaId: ventaInterna.id },
-    include: { detalle: { orderBy: { id: "asc" }, include: { producto: { select: { baseId: true } } } } },
-  });
-  requerir("y crea su transferencia al mini", !!transf && transf.destinoId === local.id, json(transf).slice(0, 300));
+  const transf = await S.transferenciaDe(ventaInterna.id);
+  requerir("y crea su transferencia al mini", !!transf && transf.destinoId === S.local.id, json(transf).slice(0, 300));
 
   const antes = await detallesDe(ventaInterna.id);
   igual("crear graba COSTO_PURO en todos los renglones", [...new Set(antes.map((d) => d.tipoPrecioAplicado))], ["COSTO_PURO"]);
@@ -240,31 +136,7 @@ try {
   // ═════════════════════════════════════════════════════════════════════════
   seccion("El mini recibe con un faltante de CIF y confirma");
   // ═════════════════════════════════════════════════════════════════════════
-  // Lo contado va como lo manda la pantalla: los bultos (o kilos, piezas,
-  // unidades) en `recibido` y las sueltas del pack en `recibidoUnidadesSueltas`,
-  // tal como el remito los dejó en `cantidadPresentada` y `sueltasEnviadas`.
-  const esCif = (d) => d.producto.baseId === cif.baseId;
-  const contado = (d) => ({
-    recibido: n(d.cantidadPresentada) - (esCif(d) ? 1 : 0),
-    recibidoUnidadesSueltas: n(d.sueltasEnviadas),
-    motivoPrincipal: esCif(d) ? "Producto dañado" : null,
-  });
-  const g = await comoPantalla(uLocal, R.guardar, "POST", "/api/transferencias/guardar-recepcion", {
-    cuerpo: { transferenciaId: transf.id, items: transf.detalle.map((d) => ({ id: d.id, ...contado(d) })) },
-    contexto: enLocal, extraCookie: pinLocal,
-  });
-  requerir("guarda lo contado", g.status === 200, json(g).slice(0, 300));
-  for (const d of transf.detalle) {
-    const rv = await comoPantalla(uLocal, R.revisar, "POST", "/api/transferencias/revisar-producto", {
-      cuerpo: { transferenciaId: transf.id, detalleId: d.id, ...contado(d) },
-      contexto: enLocal, extraCookie: pinLocal,
-    });
-    requerir(`revisa ${d.nombre ?? d.id}`, rv.status === 200, json(rv).slice(0, 300));
-  }
-  const cf = await comoPantalla(uLocal, R.confirmar, "POST", "/api/transferencias/confirmar-recepcion", {
-    cuerpo: { transferenciaId: transf.id }, contexto: enLocal, extraCookie: pinLocal,
-  });
-  requerir("confirma la recepción", cf.status === 200 && cf.ok === true, json(cf).slice(0, 400));
+  await S.recibirConFaltante(transf, cif);
   const correccion = await c.ventaCorreccion.findFirst({ where: { ventaId: ventaInterna.id, tipo: TIPO_CORRECCION_RECEPCION } });
   requerir("y la venta pasa por la corrección económica de la recepción", !!correccion, "sin VentaCorreccion de la recepción");
 

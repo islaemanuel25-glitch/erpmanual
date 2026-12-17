@@ -17,7 +17,7 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **132 migraciones**, la última
-`20261208130000_diagnostico_por_empresa`. Faltan dos:
+`20261208130000_diagnostico_por_empresa`. Faltan tres:
 
 - `20261215120000_mozzarella_paladini_por_peso` — de DATOS, no de esquema: un
   UPDATE de una sola ficha (la 3749, Mozzarella Paladini) a compra por pieza
@@ -32,6 +32,13 @@ Producción está en **132 migraciones**, la última
   `editar_renglon_recepcion` guarda qué se cambió y lo que había antes para
   poder deshacerlo (DAB #1104). No rellena nada. Sale con las herramientas de
   editar renglones: sin ella, editar y deshacer fallan con P2022.
+- `20261217120000_reparacion_costo_venta` — de ESQUEMA, aditiva: la tabla
+  `ReparacionCostoVenta`, vacía, donde la reparación del INC-0016 deja cada
+  renglón corregido con su antes y su después, y de donde lee la reversión.
+  La reparación misma es OTRA migración, que no está en el árbol todavía: la
+  escribe `scripts/correcciones/generarReparacionCostoDividido.mjs` contra la
+  base a reparar (docs/incidents/INC-0016). Cuando se agregue, va acá y sube
+  los tres censos de migraciones.
 
 ---
 

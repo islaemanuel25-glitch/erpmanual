@@ -1,0 +1,69 @@
+// ARMA LA MIGRACIÓN QUE REPARA EL COSTO DIVIDIDO DOS VECES POR EL PACK (INC-0016).
+//
+//   DATABASE_URL=<la base a reparar> node --import ./scripts/alias-loader.mjs \
+//     scripts/correcciones/generarReparacionCostoDividido.mjs [--migracion <carpeta>] [--desde AAAA-MM-DD] [--hasta AAAA-MM-DD]
+//
+// Solo LEE la base (cliente en nivel LECTURA) y escribe un archivo: la
+// migración, en `prisma/migrations/<fecha>_reparacion_costo_dividido_por_el_pack/`
+// si no se le dice otra carpeta. Un paso de datos que corre en producción va
+// como migración (CLAUDE.md, "Scripts que tocan la base"): esto solo la redacta.
+//
+// La selección es `renglonesDelCostoDividido` + `seleccionDeLaReparacion`
+// (`lib/anomalias/costoDivididoPorElPack.js`), la misma de la auditoría y del
+// chequeo `costo_multiplicado_por_pack`. Si encuentra un renglón comercial con
+// la firma, uno expuesto sin costo en el libro para su día, uno que el detector
+// no marcó o una ubicación donde el detector y los renglones no cuadran, NO
+// ESCRIBE NADA y sale con código 1 diciendo cuáles. Sin renglones que reparar,
+// tampoco escribe: una migración vacía no se despliega.
+//
+// Por qué la migración lleva los renglones escritos, y qué vuelve a comprobar
+// al aplicarse: `scripts/correcciones/reparacionCostoDividido.mjs`.
+
+import { crearClientePrisma, LECTURA } from "../lib/clientePrisma.mjs";
+import fs from "node:fs";
+import path from "node:path";
+
+const args = process.argv.slice(2);
+const pide = (nombre) => {
+  const i = args.indexOf(`--${nombre}`);
+  return i > -1 && args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : null;
+};
+
+const RAIZ = path.resolve(import.meta.dirname, "../..");
+export const SUFIJO_MIGRACION = "reparacion_costo_dividido_por_el_pack";
+
+/** `20261217153000`, en UTC como las migraciones del repo. */
+const sello = (d) => d.toISOString().replace(/[-:T]/g, "").slice(0, 14);
+
+async function main() {
+  const db = await crearClientePrisma({ nivel: LECTURA });
+  const { renglonesDelCostoDividido, seleccionDeLaReparacion } = await import("../../lib/anomalias/costoDivididoPorElPack.js");
+  const { armarMigracionDeLaReparacion } = await import("./reparacionCostoDividido.mjs");
+
+  const resultado = await renglonesDelCostoDividido(db, { desde: pide("desde"), hasta: pide("hasta") });
+  await db.$disconnect();
+  const { reparar, motivos } = seleccionDeLaReparacion(resultado);
+
+  if (motivos.length) {
+    console.error("NO se arma la reparación. Motivos:");
+    for (const m of motivos) console.error(`  · ${m}`);
+    process.exit(1);
+  }
+  if (!reparar.length) {
+    console.log(`Ningún renglón que reparar entre ${resultado.periodo.desde} y ${resultado.periodo.hasta}. No se escribe nada.`);
+    return;
+  }
+
+  const ahora = new Date();
+  const carpeta = pide("migracion") ?? path.join(RAIZ, "prisma/migrations", `${sello(ahora)}_${SUFIJO_MIGRACION}`);
+  const sql = armarMigracionDeLaReparacion(reparar, { generadaEn: ahora.toISOString().slice(0, 16).replace("T", " ") + " UTC", periodo: resultado.periodo });
+  fs.mkdirSync(carpeta, { recursive: true });
+  fs.writeFileSync(path.join(carpeta, "migration.sql"), sql);
+  const ventas = new Set(reparar.map((r) => r.ventaId)).size;
+  console.log(`Migración escrita en ${path.relative(RAIZ, carpeta) || carpeta}: ${reparar.length} renglones de ${ventas} ventas internas.`);
+}
+
+main().catch((e) => {
+  console.error("Falló el generador:", e?.message ?? e);
+  process.exit(1);
+});
