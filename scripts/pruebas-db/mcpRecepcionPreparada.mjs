@@ -201,6 +201,34 @@ try {
   igual("se puede confirmar ⇔ la previsualización da confirmacionId", r3.datos.resumen.confirmar.sePuede, !prev2.error && !!prev2.datos?.confirmacionId);
   if (prev2.datos?.deuda) igual("con la misma deuda", r3.datos.resumen.confirmar.deuda?.total, prev2.datos.deuda.total);
   igual("la consulta sigue sin dejar la recepción confirmada", (await c.pedidoProveedor.findUnique({ where: { id: pid2 }, select: { estado: true } })).estado, "ENVIADO");
+  // EL ENSAYO NO DEJA NADA: una huella de CADA tabla de la base, antes y
+  // después de consultar la recepción que se puede confirmar —ahí el ensayo
+  // corre el cierre entero y lo deshace—. La única que puede cambiar es el
+  // registro de llamadas del MCP. La consulta de arriba ya dejó hecho lo que
+  // la primera llamada de un usuario prepara (cliente y token).
+  const TABLA_DE_LLAMADAS = "McpLlamada";
+  const huella = async () => {
+    const tablas = await c.$queryRaw`SELECT table_name AS "t" FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name`;
+    const h = {};
+    for (const { t } of tablas) {
+      if (t === TABLA_DE_LLAMADAS) continue;
+      const [{ m }] = await c.$queryRawUnsafe(`SELECT md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS "m" FROM "${t}" x`);
+      h[t] = m;
+    }
+    return h;
+  };
+  const llamadas = () => c.$queryRawUnsafe(`SELECT count(*)::int AS "n" FROM "${TABLA_DE_LLAMADAS}"`).then((f) => f[0].n);
+  const hAntes = await huella();
+  const llamadasAntes = await llamadas();
+  const r4 = await consultar({ recepcion: pid2, localId: dep.id });
+  requerir("la consulta contesta y dice que se puede confirmar", r4.datos?.resumen?.confirmar?.sePuede === true, json(r4.datos?.resumen?.confirmar));
+  const hDespues = await huella();
+  const cambiaron = Object.keys(hAntes).filter((t) => hAntes[t] !== hDespues[t]);
+  igual(`ninguna de las ${Object.keys(hAntes).length} tablas cambió, salvo el registro de llamadas`, cambiaron, []);
+  ok("y el registro de llamadas sí anotó la consulta", (await llamadas()) > llamadasAntes);
+  const { HERRAMIENTAS_RECEPCION_PREPARADA } = await import("../../lib/mcp/herramientasRecepcionPreparada.js");
+  ok("la descripción dice que ensaya y no deja nada guardado", /ensaya la confirmación .* y la deshace.*no deja nada guardado/.test(HERRAMIENTAS_RECEPCION_PREPARADA[0].descripcion));
+
   const listadas = await mcp.porElMcp("consultar_recepcion_preparada", uDep, { recepcion: pid2, localId: dep.id, confirmacionId: "x" });
   ok("no acepta confirmacionId: es de solo lectura", listadas.error && listadas.esquema, listadas.texto.slice(0, 200));
 
