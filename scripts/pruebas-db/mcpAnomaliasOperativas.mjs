@@ -131,6 +131,10 @@ try {
     const st = await c.stockLocal.create({ data: { localId, productoId: pl.id, cantidad: stock, ...(maximo !== undefined ? { stockMax: maximo } : {}) } });
     P[clave] = { baseId: base.id, plId: pl.id, stId: st.id, nombre: base.nombre, localId };
   }
+  // KIMBIES ya tenía las 1.189 unidades antes de que empezara la historia
+  // valorizable (en pruebas, el estado inicial del 27/09): el alta se escribe
+  // un día antes que todo lo demás.
+  await paso(`${D(-42)} 10:00:00`, () => producto("kimbies", "KIMBIES", dep.id, 1189, { costo: 10000 }));
   let combo = null;
   let comboSano = null;
   await paso(`${D(-40)} 10:00:00`, async () => {
@@ -186,6 +190,11 @@ try {
     // BARRA TREMBLAY en el depósito: un envío en gramos cargado como kilos y el
     // conteo del 15/12 que la llevó de −4.687 kg a 0.
     await producto("barraDep", "BARRA TREMBLAY", dep.id, 20, { costo: 10900, unidad: "kg" });
+    // La corrección no es el problema (corrida en pruebas): un conteo que baja
+    // un stock inflado a 0. PEHUAMAR en el depósito, inflado por una compra de
+    // 36.490 antes del período; KIMBIES (más arriba), inflado desde antes de
+    // la historia valorizable.
+    await producto("pehuDep", "PEHUAMAR PAPAS DEPOSITO", dep.id, 20, { costo: 1500 });
     // Un costo ×10 y su corrección, tres días después.
     await producto("revertido", "COSTO REVERTIDO", ayala.id, 10, { costo: 1000, precio: 20000 });
     // TARTA PROMO (producto 3257 en pruebas) con la receta en gramos cargados como kilos.
@@ -242,6 +251,17 @@ try {
   for (const [n, q] of [[-28, 1], [-25, 1.5], [-20, 2], [-15, 1], [-12, 1.5]]) await paso(`${D(n)} 14:00:00`, () => mover(P.barraDep, -q, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, `T-BARRA${n}`));
   await paso(`${D(-7)} 14:00:00`, () => mover(P.barraDep, -4700, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, "T-BARRA-7"));
   await paso(`${D(-3)} 14:00:00`, () => mover(P.barraDep, 4687, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-BARRA"));
+  // PEHUAMAR en el depósito: sus envíos de siempre, la compra de 36.490 que lo
+  // infló (D-36, antes del período), más envíos, y el conteo a 0.
+  for (const [n, q] of [[-39, 5], [-38, 3], [-37, 4]]) await paso(`${D(n)} 09:30:00`, () => mover(P.pehuDep, -q, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, `T-PEHU${n}`));
+  await paso(`${D(-36)} 09:30:00`, () => mover(P.pehuDep, 36490, ORIGEN_STOCK.COMPRA_PROVEEDOR, "PP-INFLA"));
+  for (const [n, q] of [[-20, 6], [-15, 2], [-10, 2], [-8, 2]]) await paso(`${D(n)} 09:30:00`, () => mover(P.pehuDep, -q, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, `T-PEHU${n}`));
+  // KIMBIES: envíos chicos y el conteo a 0.
+  for (const [n, q] of [[-30, 3], [-25, 2], [-20, 4], [-15, 3], [-12, 5], [-10, 2]]) await paso(`${D(n)} 09:45:00`, () => mover(P.kimbies, -q, ORIGEN_STOCK.TRANSFERENCIA_ENVIO, `T-KIM${n}`));
+  await paso(`${D(-3)} 15:00:00`, async () => {
+    await mover(P.pehuDep, -36486, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-INFLA");
+    await mover(P.kimbies, -1170, ORIGEN_STOCK.AJUSTE_POR_CONTROL, "CTRL-KIM");
+  });
   // El costo ×10 y su corrección.
   await paso(`${D(-6)} 11:00:00`, () => c.productoBase.update({ where: { id: P.revertido.baseId }, data: { precio_costo: 10000 } }));
   await paso(`${D(-3)} 11:00:00`, () => c.productoBase.update({ where: { id: P.revertido.baseId }, data: { precio_costo: 1000 } }));
@@ -386,6 +406,21 @@ try {
   ok("dice que parece una carga en gramos", typeof barra.evidencia.posibleCargaEnGramos === "string", json(barra.evidencia));
   // El alta (20) y los cinco envíos: mediana de 1 1 1,5 1,5 2 20 = 1,5.
   igual("y lo compara con la mediana de sus seis movimientos anteriores", [barra.valorEsperado.movimientosMirados, barra.valorEsperado.medianaDeSusMovimientos, barra.evidencia.vecesLaMediana], [6, 1.5, 3133.33]);
+
+  seccion("Caso real · la corrección de un stock inflado no es el problema");
+  igual("PEHUAMAR en el depósito sale una sola vez, por la entrada", tiposDe(rD, P.pehuDep), [TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO]);
+  const infla = uno(rD, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO, P.pehuDep);
+  igual(
+    "el incidente es la compra PP-INFLA (+36.490, D-36), resuelta por el conteo CTRL-INFLA (36.486 → 0), con el neto: 4 unidades a $1.500",
+    [infla?.origen?.comprobante, infla?.origen?.dia, infla?.valorRegistrado?.cantidad, infla?.estado, infla?.evidencia?.corregidoCon?.comprobante, infla?.evidencia?.corregidoCon?.antes, infla?.evidencia?.corregidoCon?.despues, infla?.impactoEconomico, infla?.evidencia?.impactoBruto, infla?.gravedad],
+    ["PP-INFLA", D(-36), 36490, "resuelta", "CTRL-INFLA", 36486, 0, 6000, 54735000, "baja"]
+  );
+  const kim = uno(rD, TIPO_STOCK.AJUSTE_EXCESIVO, P.kimbies);
+  igual(
+    "KIMBIES (1.170 → 0, inflado desde antes de la historia valorizable): corrección de stock inflado de origen desconocido, media, resuelta, sin inventar la causa",
+    [tiposDe(rD, P.kimbies), kim?.gravedad, kim?.estado, kim?.evidencia?.correccionDeStockInflado?.origen, kim?.evidencia?.correccionDeStockInflado?.entradaAnteriorALaHistoria?.dia < kim?.evidencia?.correccionDeStockInflado?.historiaValorizableDesde, /origen desconocido/.test(kim?.explicacion ?? "")],
+    [[TIPO_STOCK.AJUSTE_EXCESIVO], "media", "resuelta", "desconocido", true, true]
+  );
 
   seccion("Caso real · TARTA PROMO en Minimarket ayala");
   const tarta = (rA.datos.anomalias ?? []).find((a) => a.tipo === TIPO_COSTOS.COMBO && a.producto?.productoLocalId === combo.productoLocalId);

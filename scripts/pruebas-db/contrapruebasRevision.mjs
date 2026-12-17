@@ -2470,7 +2470,7 @@ const CASOS = [
     archivo: "lib/anomalias/detectoresStock.js",
     suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
     minimo: 60,
-    inyecciones: [{ de: "    const propios = ajustes.filter((m) => !inc.esCorreccion.has(m.id) && !inc.cierraNegativo.has(m.id));", a: "    const propios = ajustes;" }],
+    inyecciones: [{ de: "    const propios = ajustes.filter((m) => !inc.esCorreccion.has(m.id) && !inc.cierraNegativo.has(m.id) && !inflados.get(m.id)?.entrada);", a: "    const propios = ajustes.filter((m) => !inflados.get(m.id)?.entrada);" }],
     esperadas: ["sale una sola vez"],
   },
   {
@@ -2583,6 +2583,27 @@ const CASOS = [
     minimo: 60,
     inyecciones: [{ de: "    const ventas = desproporcionados.filter(", a: "    const ventas = [].filter(" }],
     esperadas: ["sus ventas (150, 150 y 300 kg de Barra Tremblay) van adentro, con su impacto sumado: −$6.540.000 de las ventas y −$1.866.236 de la receta"],
+  },
+  {
+    n: "AN-17",
+    defecto: "el conteo que baja un stock inflado sale como ajuste crítico en vez de en la entrada que lo infló",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [
+      { de: "      if (!e) continue;\n", a: "      continue;\n" },
+      { de: " && !inflados.get(m.id)?.entrada);", a: ");" },
+    ],
+    esperadas: ["PEHUAMAR en el depósito sale una sola vez, por la entrada"],
+  },
+  {
+    n: "AN-18",
+    defecto: "la corrección de un stock inflado de origen desconocido sale como ajuste crítico pendiente",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "      const inflado = inflados.get(m.id) ?? null;", a: "      const inflado = null;" }],
+    esperadas: ["KIMBIES (1.170 → 0, inflado desde antes de la historia valorizable): corrección de stock inflado de origen desconocido, media, resuelta, sin inventar la causa"],
   },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
