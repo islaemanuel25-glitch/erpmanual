@@ -291,6 +291,10 @@ try {
   igual("resuelto por el 17980 del D-2, que lo llevó de 9.900 a 0", [sup.estado, sup.evidencia.corregidoCon?.comprobante, sup.evidencia.corregidoCon?.dia, sup.evidencia.corregidoCon?.antes, sup.evidencia.corregidoCon?.despues], ["resuelta", "17980", D(-2), 9900, 0]);
   igual("impacto neto: los 10 kg que quedaron a $6.400 = $64.000 (bruto $63.424.000), gravedad del neto", [sup.impactoEconomico, sup.evidencia.impactoBruto, sup.gravedad], [64000, 63424000, "baja"]);
   ok("y la explicación lo dice", /Lo corrigió AJUSTE_MANUAL 17980/.test(sup.explicacion) && /resuelto/.test(sup.explicacion), sup.explicacion);
+  // 9.900 kg dividido por mil son 9,9 kg: la escala de Supremas (su mayor
+  // saldo anterior fue 13 kg).
+  igual("posible carga sin coma: el saldo de 9.900 kg serían 9,9 kg", [sup.evidencia.posibleCargaSinComa?.que, sup.evidencia.posibleCargaSinComa?.factor, sup.evidencia.posibleCargaSinComa?.seria, sup.evidencia.posibleCargaSinComa?.escala], ["saldo", 1000, 9.9, 13]);
+  ok("y la explicación lo dice con esas palabras", /posible carga sin coma o con unidad equivocada/i.test(sup.explicacion) && /serían 9,9 kg/.test(sup.explicacion), sup.explicacion);
   igual("la corrección: contar el producto (un ajuste manual no tiene deshacer)", sup.correccionSugerida.herramienta, "contar_stock");
   igual("el usuario: sin dato, el libro no lo guarda", sup.usuario.sinDato, true);
   igual("el negativo chico de Supremas (−10 kg, $64.000, un día) NO aparece", de(rC, TIPO_STOCK.NEGATIVO, P.supremas), []);
@@ -374,6 +378,7 @@ try {
   const aj = uno(rA, TIPO_STOCK.AJUSTE_EXCESIVO, P.ajuste);
   igual("ajuste: el conteo CTRL-1 de −50 a $10.000", [aj?.impactoEconomico, aj?.origen?.comprobante, aj?.correccionSugerida?.herramienta], [-500000, "CTRL-1", "deshacer_conteo"]);
   igual("el conteo chico (−$20.000) no", de(rA, TIPO_STOCK.AJUSTE_EXCESIVO, P.ajusteChico), []);
+  igual("el CTRL-1 (de 60 a 10, su escala) no parece una carga sin coma", aj?.evidencia?.posibleCargaSinComa, undefined);
   const libro = uno(rA, TIPO_STOCK.CONTRA_EL_LIBRO, P.libro);
   igual("stock distinto del libro: el que se cambió sin el trigger, comprobado", [libro?.comprobada, libro?.evidencia?.stockLocalId], [true, P.libro.stId]);
   igual("solo ése", de(rA, TIPO_STOCK.CONTRA_EL_LIBRO).length, 1);

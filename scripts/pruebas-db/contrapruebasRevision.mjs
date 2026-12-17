@@ -2470,7 +2470,7 @@ const CASOS = [
     archivo: "lib/anomalias/detectoresStock.js",
     suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
     minimo: 60,
-    inyecciones: [{ de: "      if (inc.esCorreccion.has(m.id) || inc.cierraNegativo.has(m.id)) continue;", a: "" }],
+    inyecciones: [{ de: "    const propios = ajustes.filter((m) => !inc.esCorreccion.has(m.id) && !inc.cierraNegativo.has(m.id));", a: "    const propios = ajustes;" }],
     esperadas: ["sale una sola vez"],
   },
   {
@@ -2481,6 +2481,15 @@ const CASOS = [
     minimo: 60,
     inyecciones: [{ de: "    marcarCorrecciones(hallados, U);", a: "" }],
     esperadas: ["costo ×10 y su corrección tres días después: un salto, resuelto, neto $0 (bruto $90.000), con la corrección en la evidencia"],
+  },
+  {
+    n: "AN-7",
+    defecto: "un ajuste cargado sin coma no lo dice",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "      const coma = cargaSinComa({ posterior: deMilesimas(m.posterior), delta }, hist.get(m.id));", a: "      const coma = null;" }],
+    esperadas: ["posible carga sin coma: el saldo de 9.900 kg serían 9,9 kg"],
   },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
