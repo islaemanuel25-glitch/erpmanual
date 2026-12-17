@@ -2491,6 +2491,24 @@ const CASOS = [
     inyecciones: [{ de: "      const coma = cargaSinComa({ posterior: deMilesimas(m.posterior), delta }, hist.get(m.id));", a: "      const coma = null;" }],
     esperadas: ["posible carga sin coma: el saldo de 9.900 kg serían 9,9 kg"],
   },
+  {
+    n: "AN-8",
+    defecto: "la fecha de una anomalía queda en UTC y una venta de la noche cae al día siguiente",
+    archivo: "lib/anomalias/anomalia.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "    fecha: enHoraArgentina(a.fecha ?? null),", a: "    fecha: a.fecha ?? null," }],
+    esperadas: ["la venta de las 22:30 tiene la fecha de su día en hora de Argentina, como el texto"],
+  },
+  {
+    n: "AN-9",
+    defecto: "cada página vuelve a correr todos los detectores",
+    archivo: "lib/anomalias/consultar.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "      const guardado = calculoGuardado(clave);", a: "      const guardado = null;" }],
+    esperadas: ["la primera página calcula, la segunda reusa ese cálculo"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El

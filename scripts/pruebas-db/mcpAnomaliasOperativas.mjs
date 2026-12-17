@@ -193,10 +193,10 @@ try {
     });
   let numero = 0;
   /** Una venta del POS: la venta, su renglón con el costo que congeló, y el stock. */
-  async function vender(p, dia, { cantidad = 1, precio, precioCosto }) {
+  async function vender(p, dia, { cantidad = 1, precio, precioCosto, horaAR = "12:00" }) {
     numero += 1;
     const v = await c.venta.create({
-      data: { localId: p.localId, vendedorId: uAdmin.id, numero, fecha: new Date(`${dia}T15:00:00.000Z`), subtotal: precio * cantidad, total: precio * cantidad, formaPago: "EFECTIVO" },
+      data: { localId: p.localId, vendedorId: uAdmin.id, numero, fecha: new Date(`${dia}T${horaAR}:00.000-03:00`), subtotal: precio * cantidad, total: precio * cantidad, formaPago: "EFECTIVO" },
     });
     await c.ventaDetalle.create({
       data: { ventaId: v.id, productoBaseId: p.baseId, productoLocalId: p.plId, nombre: p.nombre, precio, precioCosto, cantidad, cantidadStock: cantidad, subtotal: precio * cantidad, ganancia: (precio - precioCosto) * cantidad },
@@ -243,7 +243,8 @@ try {
   });
   // Las ventas.
   await paso(`${D(-3)} 12:00:00`, async () => {
-    await vender(P.pehuamar, D(-3), { precio: 2400, precioCosto: 18030 });
+    // A las 22:30 de Argentina: en UTC ya es el día siguiente (el caso de pruebas).
+    await vender(P.pehuamar, D(-3), { precio: 2400, precioCosto: 18030, horaAR: "22:30" });
     await vender(P.sinCosto, D(-3), { precio: 700, precioCosto: 0 });
   });
   await paso(`${D(-2)} 12:00:00`, async () => {
@@ -323,6 +324,11 @@ try {
   seccion("Caso real · PEHUAMAR vendida bajo costo, precio ya corregido");
   const bajo = de(rA, TIPO_COSTOS.VENTA_BAJO_COSTO, P.pehuamar);
   igual("dos días de ventas a $2.400 con costo $18.030", bajo.map((a) => [a.origen.dia, a.valorRegistrado.precio, a.valorRegistrado.costo]).sort(), [[D(-3), 2400, 18030], [D(-2), 2400, 18030]].sort());
+  igual(
+    "la venta de las 22:30 tiene la fecha de su día en hora de Argentina, como el texto",
+    bajo.filter((a) => a.origen.dia === D(-3)).map((a) => [a.fecha, a.explicacion.includes(D(-3).split("-").reverse().slice(0, 2).join("/")) || a.explicacion.includes(D(-3))]),
+    [[`${D(-3)}T22:30:00.000-03:00`, true]]
+  );
   ok("comprobadas (el costo es 7,5 veces el precio) y resueltas (hoy $25.500)", bajo.length === 2 && bajo.every((a) => a.comprobada && a.estado === "resuelta" && a.impactoEconomico === -15630), json(bajo.map((a) => [a.comprobada, a.estado, a.impactoEconomico])));
   const precioBajo = de(rA, TIPO_COSTOS.MARGEN_NEGATIVO, P.pehuamar);
   igual("el precio bajo costo: uno, resuelto, corregido a $25.500", precioBajo.map((a) => [a.estado, a.evidencia.corregidoCon?.precioNuevo, a.valorRegistrado.precio, a.valorRegistrado.costo]), [["resuelta", 25500, 2400, 18030]]);
@@ -420,6 +426,19 @@ try {
   const p1 = await consultar({ localId: ayala.id, tamanioPagina: 3 });
   igual("paginada: 3 por página, los mismos totales", [p1.datos?.anomalias?.length, json(p1.datos?.totales), p1.datos?.paginas], [3, json(T), Math.ceil(T.anomalias / 3)]);
   igual("de la más grave a la menos", p1.datos.anomalias.map((a) => a.gravedad).every((g, i, xs) => i === 0 || ["crítica", "alta", "media", "baja"].indexOf(xs[i - 1]) <= ["crítica", "alta", "media", "baja"].indexOf(g)), true);
+  // Calcular una vez y paginar sobre eso: un período que nadie pidió todavía.
+  const reloj0 = performance.now();
+  const pag1 = await consultar({ localId: ayala.id, fechaDesde: D(-20), tamanioPagina: 4 });
+  const msPrimera = performance.now() - reloj0;
+  const reloj1 = performance.now();
+  const pag2 = await consultar({ localId: ayala.id, fechaDesde: D(-20), tamanioPagina: 4, pagina: 2 });
+  const msSegunda = performance.now() - reloj1;
+  const todoD20 = await consultar({ localId: ayala.id, fechaDesde: D(-20) });
+  console.log(`    (primera página ${Math.round(msPrimera)} ms, segunda ${Math.round(msSegunda)} ms)`);
+  igual("la primera página calcula, la segunda reusa ese cálculo", [pag1.datos?.calculo?.reusado, pag2.datos?.calculo?.reusado, pag2.datos?.calculo?.calculadoEn === pag1.datos?.calculo?.calculadoEn], [false, true, true]);
+  igual("y las páginas son tramos de la misma lista", [...(pag1.datos?.anomalias ?? []), ...(pag2.datos?.anomalias ?? [])].map((a) => a.id), (todoD20.datos?.anomalias ?? []).slice(0, 8).map((a) => a.id));
+  ok("la segunda página en menos de 2 segundos", msSegunda < 2000, `${Math.round(msSegunda)} ms`);
+  ok("el cálculo dice hasta cuándo vale: 5 minutos, en hora de Argentina", /-03:00$/.test(pag1.datos?.calculo?.vigenteHasta ?? "") && Date.parse(pag1.datos.calculo.vigenteHasta) - Date.parse(pag1.datos.calculo.calculadoEn) === 5 * 60_000, json(pag1.datos?.calculo));
   const crit = await consultar({ localId: ayala.id, gravedad: "crítica" });
   igual("por gravedad: las críticas son las tres aceitunas, por el salto y por el precio", crit.datos?.anomalias?.map((a) => [a.producto.productoLocalId, a.tipo]).sort(), ["aceituna1", "aceituna2", "aceituna3"].flatMap((k) => [[P[k].plId, TIPO_COSTOS.SALTO], [P[k].plId, TIPO_COSTOS.MARGEN_NEGATIVO]]).sort());
   const res = await consultar({ localId: ayala.id, estado: "resuelta" });
