@@ -42,7 +42,10 @@ const { declararOrigenDeStock, ORIGEN_STOCK } = await import("../../lib/stock/li
 const { hoyArgentinaISO } = await import("../../lib/fechas/rangoArgentina.js");
 const { sumarDias } = await import("../../lib/transferencias/periodoDePago.js");
 const { crearCombo } = await import("../../lib/combos/service.js");
-const { CHEQUEOS, ejecutarChequeos } = await import("../../lib/diagnostico/chequeosDeSalud.js");
+const { CHEQUEOS, ejecutarChequeos, localesDeLaEmpresa } = await import("../../lib/diagnostico/chequeosDeSalud.js");
+const { consultarAnomalias } = await import("../../lib/anomalias/consultar.js");
+const { ubicacionesPorId } = await import("../../lib/anomalias/chequeos.js");
+const { UMBRALES } = await import("../../lib/anomalias/umbrales.js");
 const { TIPOS_DE_ANOMALIA } = await import("../../lib/anomalias/detectores.js");
 const { TIPO_STOCK } = await import("../../lib/anomalias/detectoresStock.js");
 const { TIPO_COSTOS } = await import("../../lib/anomalias/detectoresCostos.js");
@@ -328,7 +331,9 @@ try {
   });
   ok("guion escrito y reubicado", true);
 
-  const consultar = (args, u = uAdmin) => mcp.porElMcp("consultar_anomalias_operativas", u, { tamanioPagina: 200, ...args });
+  // El guion dura 30 días: se piden los 30 a propósito. El período por defecto
+  // (los últimos 7) tiene su propia sección.
+  const consultar = (args, u = uAdmin) => mcp.porElMcp("consultar_anomalias_operativas", u, { tamanioPagina: 200, ...(args.fechaDesde || args.fechaHasta ? {} : { fechaDesde: D(-29) }), ...args });
   const de = (r, tipo, p) => (r.datos?.anomalias ?? []).filter((a) => a.tipo === tipo && (!p || a.producto?.productoLocalId === p.plId || (a.producto?.productoLocalId === null && a.productoId === p.baseId)));
   const uno = (r, tipo, p) => de(r, tipo, p)[0] ?? null;
   // El OAuth del arnés (el cliente y un token por usuario) se emite antes de
@@ -345,7 +350,9 @@ try {
   requerir("contesta para el depósito", !rD.error && rD.datos?.ok === true, rD.texto.slice(0, 800));
   for (const r of [rC, rA, rD]) igual(`ningún detector falló en ${r.datos.alcance}`, r.datos.detectores.filter((d) => d.fallo), []);
   igual("corre los catorce detectores", rA.datos.detectores.map((d) => d.tipo), [...TIPOS_DE_ANOMALIA]);
-  igual("el período por defecto: los últimos 30 días hasta hoy", rA.datos.periodo, { desde: D(-29), hasta: HOY, hoy: HOY });
+  igual("la respuesta dice el período que usó: los 30 días pedidos", rA.datos.periodo, { desde: D(-29), hasta: HOY, hoy: HOY, dias: 30, porDefecto: false });
+  const porDefecto = await mcp.porElMcp("consultar_anomalias_operativas", uAdmin, { localId: ayala.id });
+  igual("sin fechas, el período por defecto: los últimos 7 días hasta hoy, y lo dice", porDefecto.datos?.periodo, { desde: D(-6), hasta: HOY, hoy: HOY, dias: 7, porDefecto: true });
 
   seccion("Caso real · Supremas en Casiano casas");
   // El ajuste manual 16907 (de −10 a 9.900 kg a $6.400) y el 17980 que lo
@@ -624,11 +631,36 @@ try {
   igual("y las anomalías de las tres, con los mismos ids", [rA, rC, rD].flatMap((r) => r.datos.anomalias.map((a) => a.id)).filter((id) => !idsEmpresa.has(id)), []);
 
   seccion("ejecutar_chequeos_salud: los nuevos, y los viejos iguales");
+  // En frío: nadie pidió todavía las ubicaciones de la empresa con el período
+  // por defecto. Los catorce detectores corren una vez para todos los chequeos.
+  const relojCh = performance.now();
   const ch = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id });
+  const msFrio = performance.now() - relojCh;
   requerir("corre", !ch.error && ch.datos?.ok, ch.texto.slice(0, 500));
+  const relojCh2 = performance.now();
+  const chOtraVez = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id });
+  const msTibio = performance.now() - relojCh2;
+  const msAnomalias = (r) => r.datos.chequeos.filter((x) => TIPOS_DE_ANOMALIA.includes(x.nombre)).map((x) => x.duracionMs);
+  console.log(`    (ejecutar_chequeos_salud en frío ${Math.round(msFrio)} ms, otra vez ${Math.round(msTibio)} ms; chequeos de anomalías en frío ${json(msAnomalias(ch))} ms)`);
+  ok("en frío, menos de 15 segundos", msFrio < 15_000, `${Math.round(msFrio)} ms`);
+  // Un solo cálculo: el primer chequeo de anomalías paga la cuenta y los demás
+  // la toman de la memoria (cada uno tarda lo que tarda leerla).
+  const [primero, ...resto] = msAnomalias(ch);
+  ok("el primer chequeo de anomalías calcula y los otros reusan esa cuenta", resto.every((ms) => ms < Math.max(500, primero / 2)), json(msAnomalias(ch)));
+  const sinMs = (xs) => xs.map(({ duracionMs, ...x }) => x);
+  igual("la segunda vez, lo mismo y sacado de la memoria", sinMs(chOtraVez.datos.chequeos), sinMs(ch.datos.chequeos));
+  igual("dice qué período miraron los chequeos de anomalías: los últimos 7 días, el mismo que consultar_anomalias_operativas por defecto", [ch.datos.periodoDeLasAnomalias?.desde, ch.datos.periodoDeLasAnomalias?.hasta, ch.datos.periodoDeLasAnomalias?.dias], [porDefecto.datos.periodo.desde, porDefecto.datos.periodo.hasta, 7]);
+  igual("y cada chequeo de anomalías lo trae", [...new Set(ch.datos.chequeos.filter((x) => TIPOS_DE_ANOMALIA.includes(x.nombre)).map((x) => json([x.periodo?.desde, x.periodo?.hasta])))], [json([D(-6), HOY])]);
   const nuevos = TIPOS_DE_ANOMALIA.filter((t) => t !== TIPO_STOCK.CONTRA_EL_LIBRO);
   igual("muestra un chequeo por detector nuevo (el del libro ya era stock_vs_libro)", ch.datos.chequeos.map((x) => x.nombre).filter((n) => TIPOS_DE_ANOMALIA.includes(n)), nuevos);
   igual("ninguno falló", ch.datos.chequeos.filter((x) => x.error).map((x) => [x.nombre, x.error]), []);
+  // La misma memoria con la misma clave: la consulta de las ubicaciones de la
+  // empresa con el período por defecto toma la cuenta que hicieron los
+  // chequeos. Va por la función que usa la herramienta y no por el MCP porque
+  // acá el selector de un administrador trae además las ubicaciones de la
+  // plantilla de la base (1 a 15), que no son de la empresa: otra clave.
+  const despuesDeLosChequeos = await consultarAnomalias(c, { ubicaciones: await ubicacionesPorId(c, await localesDeLaEmpresa(c, grupo.id)), umbrales: UMBRALES });
+  igual("consultar_anomalias_operativas, con las mismas ubicaciones y el mismo período, reusa la cuenta de los chequeos", [despuesDeLosChequeos.calculo?.reusado, despuesDeLosChequeos.periodo?.porDefecto], [true, true]);
   const viejos = CHEQUEOS.filter((x) => !TIPOS_DE_ANOMALIA.includes(x.nombre));
   const soloViejos = await ejecutarChequeos(c, { grupoId: grupo.id, chequeos: viejos });
   const sinDuracion = (xs) => xs.map(({ duracionMs, ...x }) => x);

@@ -2506,8 +2506,22 @@ const CASOS = [
     archivo: "lib/anomalias/consultar.js",
     suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
     minimo: 60,
-    inyecciones: [{ de: "      const guardado = calculoGuardado(clave);", a: "      const guardado = null;" }],
+    inyecciones: [{ de: "  const guardado = calculoGuardado(clave);", a: "  const guardado = null;" }],
     esperadas: ["la primera página calcula, la segunda reusa ese cálculo"],
+  },
+  {
+    n: "AN-19",
+    defecto: "cada chequeo de anomalías arma su propia cuenta, con otra clave que la consulta: 13 cálculos y ninguno compartido",
+    archivo: "lib/anomalias/chequeos.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "desde, hasta, hoy, umbrales: UMBRALES });", a: "desde, hasta, hoy, umbrales: UMBRALES, tipo: d.tipo });" }],
+    // La de los tiempos («el primer chequeo calcula y los otros reusan») no se
+    // pone roja acá: con los datos del guion un detector solo tarda lo mismo
+    // que leer la memoria. La que lo atrapa es la de la clave compartida.
+    esperadas: [
+      "consultar_anomalias_operativas, con las mismas ubicaciones y el mismo período, reusa la cuenta de los chequeos",
+    ],
   },
   {
     n: "AN-10",
