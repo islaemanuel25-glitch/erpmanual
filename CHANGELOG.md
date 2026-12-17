@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-17] - Actualización: transferencias
+
+### Modificado
+- **transferencias**: feat: editar y deshacer en qué factura el proveedor los renglones de una recepción preparada (MCP)
+
+
 ## [2026-12-16] - Actualización: proveedores
 
 ### Modificado
