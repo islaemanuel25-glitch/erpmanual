@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-17 00:15
+**Última actualización:** 2026-12-17 18:56
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,7 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-17: feat: reparación del costo dividido por el pack en las ventas internas, con su reversión
 - 2026-12-16: feat: editar y deshacer en qué factura el proveedor los renglones de una recepción preparada (MCP)
 - 2026-12-15: fix: kilos de la recepción — la estimación por pieza no pisa a los kilos del papel (#1079), y la mozzarella 3749 por peso
 - 2026-12-13: fix: el chat no puede dejar al POS sin conexiones a la base
