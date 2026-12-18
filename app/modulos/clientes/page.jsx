@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import SunmiCard from "@/components/sunmi/SunmiCard";
@@ -18,6 +18,7 @@ import useContextoActivo from "@/hooks/useContextoActivo";
 import ModalMergeClientes from "@/components/clientes/ModalMergeClientes";
 import SinPermisos from "@/components/auth/SinPermisos";
 import { construirOpcionesVinculo } from "@/lib/ventas-internas/configurarVinculo";
+import { nuevaClaveDePago } from "@/lib/finanzas/pagosProveedores";
 
 export default function ClientesPage() {
   const router = useRouter();
@@ -1571,6 +1572,7 @@ function ModalCuentaCorriente({ cliente, localId, onCerrar }) {
   // Sub-modales
   const [mostrarPago, setMostrarPago] = useState(false);
   const [mostrarAjuste, setMostrarAjuste] = useState(false);
+  const clavePago = useRef(null);
 
   // Form pago
   const [montoPago, setMontoPago] = useState("");
@@ -1627,7 +1629,7 @@ function ModalCuentaCorriente({ cliente, localId, onCerrar }) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({ monto, nota: notaPago || null }),
+          body: JSON.stringify({ monto, nota: notaPago || null, idempotencyKey: clavePago.current }),
         }
       );
       const data = await res.json();
@@ -1743,6 +1745,9 @@ function ModalCuentaCorriente({ cliente, localId, onCerrar }) {
           <SunmiButton
             color="amber"
             onClick={() => {
+              // Un intento nuevo por formulario abierto: el reintento del mismo
+              // envío cae en el mismo pago (AUD-23), uno nuevo es otro pago.
+              if (!mostrarPago) clavePago.current = nuevaClaveDePago(`cc-${cliente.id}`);
               setMostrarPago(!mostrarPago);
               setMostrarAjuste(false);
               setErrorMsg("");

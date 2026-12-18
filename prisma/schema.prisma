@@ -2193,6 +2193,13 @@ model MovimientoCuenta {
   correccionId Int   @default(0)
   userId    Int?
   nota      String?
+  // Idempotencia del pago de cuenta corriente (AUD-23, 2026-12-18): la pantalla
+  // manda una clave por intento y la reusa en el reintento; dos POST con la
+  // misma clave para el mismo cliente son un solo pago (se devuelve el ya
+  // registrado). Mismo patrón que `VentaCorreccion.idempotencyKey`. Null en los
+  // movimientos que no la llevan (ventas, ajustes, todo lo anterior a la
+  // columna): Postgres no compara nulos en un índice único.
+  idempotencyKey String?
   createdAt DateTime @default(now())
 
   grupo   Grupo    @relation(fields: [grupoId], references: [id])
@@ -2202,6 +2209,7 @@ model MovimientoCuenta {
   user    Usuario? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@unique([ventaId, tipo, correccionId])
+  @@unique([clienteId, idempotencyKey])
   @@index([grupoId, localId, clienteId])
   @@index([clienteId])
   @@index([localId])

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
+import { nuevaClaveDePago } from "@/lib/finanzas/pagosProveedores";
 import { useUser } from "@/app/context/UserContext";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
@@ -472,6 +473,7 @@ function TabCuentaCorriente({ cliente, localId }) {
   // Sub-modales
   const [mostrarPago, setMostrarPago] = useState(false);
   const [mostrarAjuste, setMostrarAjuste] = useState(false);
+  const clavePago = useRef(null);
 
   // Form pago
   const [montoPago, setMontoPago] = useState("");
@@ -527,7 +529,7 @@ function TabCuentaCorriente({ cliente, localId }) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({ monto, nota: notaPago || null }),
+          body: JSON.stringify({ monto, nota: notaPago || null, idempotencyKey: clavePago.current }),
         }
       );
       const data = await res.json();
@@ -624,6 +626,9 @@ function TabCuentaCorriente({ cliente, localId }) {
         <SunmiButton
           color="amber"
           onClick={() => {
+            // Un intento nuevo por formulario abierto: el reintento del mismo
+            // envío cae en el mismo pago (AUD-23), uno nuevo es otro pago.
+            if (!mostrarPago) clavePago.current = nuevaClaveDePago(`cc-${cliente.id}`);
             setMostrarPago(!mostrarPago);
             setMostrarAjuste(false);
             setErrorMsg("");

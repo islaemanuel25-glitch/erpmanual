@@ -173,6 +173,23 @@ export function esperarEnCandadoDelLocal(prisma, localId, cantidad, tope = 30_00
  * candado roto (TV-1 y VA-1, 2026-12-06). La base se lee de la sesión que
  * espera, en `pg_stat_activity`.
  */
+/**
+ * Cuántas sesiones esperan un candado de TABLA sobre `tabla` (un `LOCK TABLE`
+ * retenido). Sirve para forzar la carrera de dos INSERT que chocan en un índice
+ * único: las lecturas pasan, las dos escrituras quedan paradas acá.
+ */
+export function esperarEnTabla(prisma, tabla, cantidad, tope = 30_000) {
+  const contar = async () => Number((await prisma.$queryRaw`
+    SELECT count(*)::int AS n
+      FROM pg_locks l
+      JOIN pg_stat_activity a ON a.pid = l.pid
+     WHERE l.locktype = 'relation'
+       AND l.relation = to_regclass(${`"${tabla}"`})
+       AND NOT l.granted
+       AND a.datname = current_database()`)[0].n);
+  return esperar(contar, cantidad, tope);
+}
+
 export function esperarEnFila(prisma, cantidad, tope = 30_000) {
   const contar = async () => Number((await prisma.$queryRaw`
     SELECT count(*)::int AS n

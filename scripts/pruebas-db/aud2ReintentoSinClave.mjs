@@ -18,7 +18,8 @@ import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 const prisma = await crearClientePrisma({ nivel: ESCRITURA });
 const { test, after } = await import("node:test");
 const assert = (await import("node:assert/strict")).default;
-const { montarLocalPos, abrirCaja, pedido, leer } = await import("./lib/aud2Fixture.mjs");
+const { montarLocalPos, abrirCaja, pedido, leer, retenerFila } = await import("./lib/aud2Fixture.mjs");
+const { esperarEnTabla } = await import("./carreraForzada.mjs");
 const rutaPagoCC = await import("../../app/api/clientes/[id]/cuenta-corriente/pagos/route.js");
 const rutaCajaMov = await import("../../app/api/pos-ventas/caja-movimientos/crear/route.js");
 
@@ -32,14 +33,19 @@ function requerir(cond, msg) {
   throw new Error(`PRECONDICIÓN: ${msg}`);
 }
 
-test("AUD-23 · un pago de cuenta corriente reintentado con la misma clave es un solo pago", {
-  todo: "AUD-23: POST clientes/[id]/cuenta-corriente/pagos no tiene clave de idempotencia: un reintento tras la respuesta perdida acredita el pago dos veces",
-}, async () => {
-  const f = await montarLocalPos(prisma, { marca: `aud23-${Date.now()}`, permisos: ["pos.usar", "clientes.cc.pagar"] });
-  const cliente = await prisma.cliente.create({ data: { grupoId: f.grupo.id, localId: f.local.id, nombre: "aud23-cliente" } });
-  const url = `http://ci/api/clientes/${cliente.id}/cuenta-corriente/pagos?localId=${f.local.id}`;
+// AUD-23 está CORREGIDO (2026-12-18): la ruta exige la clave y la guarda con
+// índice único (clienteId, idempotencyKey). Sus pruebas ya no son `todo`.
+async function clienteConCuenta(marca, permisos = ["pos.usar", "clientes.cc.pagar"]) {
+  const f = await montarLocalPos(prisma, { marca: `${marca}-${Date.now()}`, permisos });
+  const cliente = await prisma.cliente.create({ data: { grupoId: f.grupo.id, localId: f.local.id, nombre: `${marca}-cliente` } });
+  const url = (que) => `http://ci/api/clientes/${cliente.id}/cuenta-corriente/${que}?localId=${f.local.id}`;
+  return { f, cliente, url };
+}
+
+test("AUD-23 · un pago de cuenta corriente reintentado con la misma clave es un solo pago", async () => {
+  const { f, cliente, url } = await clienteConCuenta("aud23");
   const cuerpo = { monto: 5000, nota: "pago en mostrador", idempotencyKey: `aud23-${Date.now()}` };
-  const pagar = async () => leer(await rutaPagoCC.POST(pedido(url, { sesion: f.quien.sesion }, cuerpo), { params: Promise.resolve({ id: String(cliente.id) }) }));
+  const pagar = async () => leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, cuerpo), { params: Promise.resolve({ id: String(cliente.id) }) }));
 
   const primero = await pagar(); // confirmó; la respuesta "se perdió"
   requerir(primero.ok === true, `el pago entra: ${primero.status} ${primero.error ?? ""}`);
@@ -48,6 +54,69 @@ test("AUD-23 · un pago de cuenta corriente reintentado con la misma clave es un
 
   const pagos = await prisma.movimientoCuenta.findMany({ where: { clienteId: cliente.id, tipo: "PAGO" }, select: { monto: true } });
   assert.equal(pagos.length, 1, `pagos acreditados: ${pagos.map((p) => Number(p.monto)).join(" + ")}`);
+  assert.equal(reintento.yaRegistrado, true, "el reintento dice que devolvió el ya registrado");
+  assert.equal(reintento.movimiento.id, primero.movimiento.id, "y es el mismo movimiento");
+
+  // Otro pago —otra clave— es otro pago.
+  const otro = await leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, { ...cuerpo, idempotencyKey: `${cuerpo.idempotencyKey}-b` }), { params: Promise.resolve({ id: String(cliente.id) }) }));
+  assert.equal(otro.ok, true);
+  assert.equal(await prisma.movimientoCuenta.count({ where: { clienteId: cliente.id, tipo: "PAGO" } }), 2);
+});
+
+test("AUD-23 · la misma clave con otro monto no acredita nada: 409", async () => {
+  const { f, cliente, url } = await clienteConCuenta("aud23m");
+  const clave = `aud23m-${Date.now()}`;
+  const pagar = async (monto) => leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, { monto, idempotencyKey: clave }), { params: Promise.resolve({ id: String(cliente.id) }) }));
+  requerir((await pagar(5000)).ok === true, "el primer pago entra");
+  const distinto = await pagar(7000);
+  assert.equal(distinto.status, 409, JSON.stringify(distinto));
+  assert.equal(await prisma.movimientoCuenta.count({ where: { clienteId: cliente.id, tipo: "PAGO" } }), 1);
+});
+
+test("AUD-23 · un pago sin clave se rechaza, no se registra", async () => {
+  const { f, cliente, url } = await clienteConCuenta("aud23s");
+  const r = await leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, { monto: 5000 }), { params: Promise.resolve({ id: String(cliente.id) }) }));
+  assert.equal(r.status, 400, JSON.stringify(r));
+  assert.equal(await prisma.movimientoCuenta.count({ where: { clienteId: cliente.id } }), 0);
+});
+
+test("AUD-23 · dos envíos simultáneos con la misma clave: un solo pago, y los dos contestan ese", async () => {
+  const { f, cliente, url } = await clienteConCuenta("aud23c");
+  const cuerpo = { monto: 5000, idempotencyKey: `aud23c-${Date.now()}` };
+  const pagar = async () => leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, cuerpo), { params: Promise.resolve({ id: String(cliente.id) }) }));
+
+  // La carrera se FUERZA: con la tabla retenida, las dos lecturas de "¿ya está
+  // registrado?" pasan y no encuentran nada, y los dos INSERT quedan parados.
+  // Al soltar, uno entra y el otro choca con el índice único.
+  const candado = await retenerFila(prisma, (tx) => tx.$executeRawUnsafe(`LOCK TABLE "MovimientoCuenta" IN SHARE ROW EXCLUSIVE MODE`));
+  let dos;
+  try {
+    dos = [pagar(), pagar()];
+    dos.forEach((p) => p.catch(() => {}));
+    requerir(await esperarEnTabla(prisma, "MovimientoCuenta", 2) === 2, "los dos INSERT esperan la tabla: la carrera quedó forzada");
+  } finally {
+    await candado.soltar();
+  }
+  const [a, b] = await Promise.all(dos);
+  assert.deepEqual([a.ok, b.ok], [true, true], JSON.stringify([a, b]));
+  assert.equal(await prisma.movimientoCuenta.count({ where: { clienteId: cliente.id, tipo: "PAGO" } }), 1, "un solo pago acreditado");
+  assert.equal(a.movimiento.id, b.movimiento.id, "los dos contestan el mismo movimiento");
+});
+
+test("AUD-23 · un ajuste de cuenta corriente reintentado con la misma clave es un solo ajuste", {
+  todo: "AUD-23 (ajustes): POST clientes/[id]/cuenta-corriente/ajustes no tiene clave de idempotencia: un reintento tras la respuesta perdida ajusta dos veces",
+}, async () => {
+  const { f, cliente, url } = await clienteConCuenta("aud23a", ["pos.usar", "clientes.cc.pagar", "clientes.cc.ajustar"]);
+  const rutaAjusteCC = await import("../../app/api/clientes/[id]/cuenta-corriente/ajustes/route.js");
+  const cuerpo = { monto: 1500, direccion: "CREDITO", nota: "bonificación", idempotencyKey: `aud23a-${Date.now()}` };
+  const ajustar = async () => leer(await rutaAjusteCC.POST(pedido(url("ajustes"), { sesion: f.quien.sesion }, cuerpo), { params: Promise.resolve({ id: String(cliente.id) }) }));
+
+  const primero = await ajustar();
+  requerir(primero.ok === true, `el ajuste entra: ${primero.status} ${primero.error ?? ""}`);
+  const reintento = await ajustar();
+  requerir(reintento.ok === true, `el reintento contesta ok: ${reintento.status} ${reintento.error ?? ""}`);
+
+  assert.equal(await prisma.movimientoCuenta.count({ where: { clienteId: cliente.id, tipo: "AJUSTE" } }), 1, "un solo ajuste");
 });
 
 test("AUD-24 · un Caja +/− reintentado con la misma clave es un solo movimiento", {

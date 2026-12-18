@@ -18,8 +18,14 @@ Si la lista está vacía, el despliegue es solo de código.
 
 Producción está en **139 migraciones**, la última
 `20261218120000_local_no_confirma_recepcion` (dato de Emanuel, 2026-12-18).
+Falta una, de la rama `arreglo/aud-23` (no está en `main` hasta que se junte):
 
-Ninguna.
+- `20261218150000_idempotencia_pago_cuenta_corriente` — de ESQUEMA y
+  aditiva: la columna nula `idempotencyKey` en `MovimientoCuenta` y el índice
+  único `(clienteId, idempotencyKey)`. No toca filas: todas quedan en NULL y
+  el índice no compara nulos. Va ANTES de levantar la imagen que la usa (la
+  ruta del pago de cuenta corriente la escribe): sin la columna, el pago falla
+  con P2022.
 
 ---
 
