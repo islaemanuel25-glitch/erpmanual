@@ -492,7 +492,7 @@ await consultarAnomalias(c, { ubicaciones, fechaDesde: desde, fechaHasta: HOY, u
 const msSegunda = performance.now() - inicio2;
 olvidarCalculosDeAnomalias();
 
-console.log(`\nconsultarAnomalias, ${DIAS_PERIODO} días, ${ubicaciones.length} ubicaciones: ${seg(msTotal)} (repetida sin cronómetro: ${seg(msSegunda)})${error ? ` — FALLÓ: ${String(error.message).slice(0, 300)}` : ""}`);
+console.log(`\nconsultarAnomalias, ${DIAS_PERIODO} días, ${ubicaciones.length} ubicaciones: ${seg(msTotal)} (repetida sin medir cada consulta: ${seg(msSegunda)})${error ? ` — FALLÓ: ${String(error.message).slice(0, 300)}` : ""}`);
 if (resultado?.detectores) {
   const caidos = resultado.detectores.filter((d) => d.fallo);
   console.log(`Anomalías: ${resultado.totales?.anomalias}; detectores caídos: ${caidos.length ? caidos.map((d) => `${d.tipo} (${d.fallo.slice(-160)})`).join("; ") : "ninguno"}`);
