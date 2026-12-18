@@ -81,7 +81,12 @@ try {
   const dep = await c.local.create({ data: { nombre: `DEPOSITO ${marca}`, es_deposito: true } });
   const norte = await c.local.create({ data: { nombre: `Local norte ${marca}`, es_deposito: false } });
   const casiano = await c.local.create({ data: { nombre: `Casiano casas ${marca}`, es_deposito: false } });
-  const mini = await c.local.create({ data: { nombre: `Mini el 7 ${marca}`, es_deposito: false } });
+  // La opción del local, como la deja la migración en producción: el nombre ya no cuenta.
+  const mini = await c.local.create({ data: { nombre: `Mini el 7 ${marca}`, es_deposito: false, noConfirmaRecepcion: true } });
+  // Y uno que se llama como el otro que no confirma, sin la opción: confirma.
+  const ayala = await c.local.create({ data: { nombre: `Minimarket ayala ${marca}`, es_deposito: false } });
+  await c.grupoLocal.create({ data: { grupoId: grupo.id, localId: ayala.id } });
+  await c.configuracionLocal.create({ data: { localId: ayala.id, exigirOperador: false } });
   await c.grupoDeposito.create({ data: { grupoId: grupo.id, localId: dep.id } });
   for (const l of [norte, casiano, mini]) await c.grupoLocal.create({ data: { grupoId: grupo.id, localId: l.id } });
   // Norte exige operador (como casi todos); Casiano y Mini no.
@@ -103,7 +108,7 @@ try {
   const yerba = await base("YERBA", "unidad", null, 5000);
   const presentacion = presentacionParaGuardar(gaseosa, "mcpAnomaliasFinanzas");
   const PL = {};
-  for (const l of [dep, norte, casiano, mini]) {
+  for (const l of [dep, norte, casiano, mini, ayala]) {
     PL[l.id] = {
       gaseosa: await c.productoLocal.create({ data: { localId: l.id, baseId: gaseosa.id, activo: true } }),
       yerba: await c.productoLocal.create({ data: { localId: l.id, baseId: yerba.id, activo: true } }),
@@ -156,6 +161,8 @@ try {
   await transferencia("canc2", { destino: casiano, cajones: 3, estado: "Cancelada", envio: en(D(-3), "10:30") });
   // Mini el 7 no confirma recepciones: "Enviada" hace cinco días es lo normal.
   await transferencia("mini", { destino: mini, cajones: 5, estado: "Enviada", envio: en(D(-5), "10:00") });
+  // El que se llama "Minimarket ayala" sin la opción: la misma, ahí, es pendiente vieja.
+  await transferencia("ayala", { destino: ayala, cajones: 5, estado: "Enviada", envio: en(D(-5), "10:00") });
   // Norte sí confirma: la misma, ahí, es pendiente vieja. Una de hoy, no.
   await transferencia("pendiente", { destino: norte, cajones: 5, estado: "Enviada", envio: en(D(-5), "10:00") });
   await transferencia("reciente", { destino: norte, cajones: 1, estado: "Enviada", envio: hace(5) });
@@ -165,7 +172,7 @@ try {
   await transferencia("difAhora", { destino: norte, cajones: 2, estado: "Recibiendo", envio: en(D(-4), "11:00"), recibido: 1, actualizada: new Date() });
   // Una diferencia ya cerrada en la recepción: el local paga lo recibido.
   await transferencia("difCerrada", { destino: norte, cajones: 6, estado: "Recibida", envio: en(D(-3), "09:00"), recibido: 5, recepcion: en(D(-3), "17:00") });
-  ok("transferencias sembradas", Object.keys(T).length === 13);
+  ok("transferencias sembradas", Object.keys(T).length === 14);
 
   // ── Compras de Norte, cada una con su deuda (como la recepción) ───────────
   const P = {};
@@ -344,6 +351,11 @@ try {
   igual("Norte: la enviada hace cinco días, no la de hace cinco horas ni la que tiene su recepción con diferencias", pend.map((a) => a.origen.transferenciaId), [T.pendiente.id]);
   igual("con el importe enviado y los días", [pend[0]?.impactoEconomico, pend[0]?.valorRegistrado?.diasSinRecibir >= 4], [Math.round(5 * CAJON * 100) / 100, true]);
   igual("NEGATIVO: Mini el 7, 'Enviada' hace cinco días, no es anomalía", de(rM, TIPO_COMPRAS.TRANSFERENCIA_PENDIENTE), []);
+  // Lo decide la opción del local, no el nombre: con el nombre de antes y sin
+  // la opción, la pendiente sale. Si volviera a mirarse el nombre, esto da rojo.
+  const rA = await consultar({ localId: ayala.id });
+  requerir("Minimarket ayala contesta", !rA.error && rA.datos?.ok, rA.texto.slice(0, 800));
+  igual("'Minimarket ayala' sin la opción: la enviada hace cinco días sí es pendiente vieja", de(rA, TIPO_COMPRAS.TRANSFERENCIA_PENDIENTE).map((a) => a.origen.transferenciaId), [T.ayala.id]);
 
   seccion("Diferencia entre enviado y recibido sin resolver");
   const dif = de(rN, TIPO_COMPRAS.DIFERENCIA_SIN_RESOLVER);

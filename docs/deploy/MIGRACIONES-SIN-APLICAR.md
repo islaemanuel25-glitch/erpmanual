@@ -17,7 +17,7 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **132 migraciones**, la última
-`20261208130000_diagnostico_por_empresa`. Faltan cinco:
+`20261208130000_diagnostico_por_empresa`. Faltan seis:
 
 - `20261215120000_mozzarella_paladini_por_peso` — de DATOS, no de esquema: un
   UPDATE de una sola ficha (la 3749, Mozzarella Paladini) a compra por pieza
@@ -60,6 +60,13 @@ Producción está en **132 migraciones**, la última
   (`scripts/auditoria/costo-doble-conversion.mjs`) y, si aparece algo, se
   genera otra. El clasificador la va a marcar (bloque DO, UPDATE): necesita
   autorización.
+- `20261218120000_local_no_confirma_recepcion` — de ESQUEMA y DATOS: una
+  columna `noConfirmaRecepcion` booleana, falsa por defecto, en `Local`, y un
+  UPDATE que la pone en verdadero para los locales 2 y 3 (mini el 7 y
+  Minimarket ayala, comprobado por id en producción el 2026-12-18). La
+  detección de transferencias pendientes deja de mirar el nombre y lee la
+  opción: sale en el MISMO despliegue que ese código, porque sin la columna la
+  consulta falla con P2022. El clasificador la va a marcar por el UPDATE.
 
 ---
 

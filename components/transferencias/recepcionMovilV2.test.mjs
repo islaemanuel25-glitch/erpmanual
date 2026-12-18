@@ -786,7 +786,9 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // Sube a 137 el mismo día: `20261217200000_reparacion_costo_dividido_por_el_pack`,
   // la reparación del INC-0016, generada contra la base de pruebas. Corrige el
   // costo y la ganancia de renglones de venta interna; no toca transferencias.
-  assert.equal(migraciones.length, 137,"aparecio una migracion que nadie declaro aca");
+  // Sube a 138 el 2026-12-18: `20261218120000_local_no_confirma_recepcion`,
+  // una columna booleana en `Local`. No toca transferencias.
+  assert.equal(migraciones.length, 138,"aparecio una migracion que nadie declaro aca");
   assert.ok(migraciones.includes("20261206233000_reversion_prueba_erp"));
   assert.ok(migraciones.includes("20261207120000_anular_recepcion"));
   assert.ok(migraciones.includes("20261206230000_prueba_erp"));

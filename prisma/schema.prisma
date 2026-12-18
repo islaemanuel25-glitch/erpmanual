@@ -209,6 +209,10 @@ model Local {
   activo                Boolean  @default(true)
   es_deposito           Boolean  @default(false)
   politicaLimiteCredito String   @default("ADVERTIR")
+  /// El local no confirma en el sistema la recepción de sus transferencias
+  /// (Emanuel, 2026-12-17): que queden "Enviada" es lo normal, y una pendiente
+  /// ahí es informativa, no anomalía. Era el nombre; desde el 2026-12-18 es esto.
+  noConfirmaRecepcion   Boolean  @default(false)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 

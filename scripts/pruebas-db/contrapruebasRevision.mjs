@@ -2566,7 +2566,7 @@ const CASOS = [
     archivo: "lib/anomalias/detectoresCompras.js",
     suite: "scripts/pruebas-db/mcpAnomaliasFinanzas.mjs",
     minimo: 40,
-    inyecciones: [{ de: "const destinos = ctx.ubicaciones.filter((u) => !noConfirmaRecepcion(u.nombre)).map((u) => u.id);", a: "const destinos = ctx.ubicaciones.map((u) => u.id);" }],
+    inyecciones: [{ de: "const destinos = ids.filter((id) => !sinConfirmar.has(id));", a: "const destinos = ids;" }],
     esperadas: ["NEGATIVO: Mini el 7, 'Enviada' hace cinco días, no es anomalía"],
   },
   {
