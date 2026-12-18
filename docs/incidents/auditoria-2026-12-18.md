@@ -221,8 +221,9 @@ Ordenados por impacto en plata.
   - El pago de un gasto está defendido: `(gastoId, idempotencyKey)`.
   - El sueldo está defendido: va como gasto.
   - El retiro formal de caja está defendido: confirma por token, con su clave.
-  - El "Caja +/−", que también es un retiro, NO está defendido. Ya era AUD-24
-    y su prueba ya era `todo`.
+  - El "Caja +/−", que también es un retiro, no estaba defendido (AUD-24).
+    **CORREGIDO el 2026-12-19** en la rama `arreglo/aud-24`; el detalle está
+    más abajo, en AUD-24.
   - El ajuste de cuenta corriente (`cuenta-corriente/ajustes`) tenía el mismo
     agujero que el pago. **CORREGIDO el 2026-12-18** en la rama
     `arreglo/aud-23-ajustes`; el detalle está más abajo, en "AUD-23 (ajustes)".
@@ -308,13 +309,52 @@ Ordenados por impacto en plata.
 - Reproducir: un RETIRO de $ 3.000; la respuesta se pierde; se reintenta.
 - Impacto: el esperado de la caja baja dos veces y aparece un sobrante o
   faltante falso en el cierre; pega en el arqueo y en Tesorería.
-- Corrección: pendiente.
-- Prueba: `aud2ReintentoSinClave.mjs`, AUD-24 — "2 !== 1".
-- Producción, solo lectura (trae también repeticiones legítimas, revisar caso
-  por caso): SELECT "turnoId", tipo, monto, motivo, count(*) AS veces,
-  max("createdAt") - min("createdAt") AS separacion FROM "CajaMovimiento" GROUP
-  BY 1, 2, 3, 4 HAVING count(*) > 1 AND max("createdAt") - min("createdAt") <=
-  interval '2 minutes';
+- Corrección: **CORREGIDO** en la rama `arreglo/aud-24` (2026-12-19). Se tomó
+  después del ajuste de cuenta corriente porque es el siguiente que mueve plata:
+  el duplicado cambia el esperado del turno y deja un sobrante o faltante falso
+  en el cierre; AUD-26, AUD-21 y AUD-22 son de stock. El patrón es el de AUD-23,
+  reusado y no copiado: la decisión de "¿es el mismo intento?" se mudó a
+  `veredictoDeReintento` en `lib/caja/retiroDinero.js`, y la usan las tres
+  rutas (pago y ajuste de cuenta corriente, y ésta).
+  - El modal manda una clave por modal abierto (`nuevaClaveDePago`) y la reusa
+    si se vuelve a tocar. La ruta la exige (400 `idempotency_requerida` sin
+    ella).
+  - Con el turno tomado (`bloquearTurno`), busca el movimiento de esa clave en
+    ese turno. Si coincide en tipo, monto y usuario, devuelve el ya registrado
+    con `yaRegistrado: true`, sin mover la caja ni escribir otro renglón de
+    Bitácora. Si difiere, contesta 409 `idempotency_conflicto` sin escribir.
+    La búsqueda va antes de releer el turno: un reintento que llega después
+    del corte devuelve lo que ya contó, no un rechazo.
+  - Migración aditiva `20261219120000_idempotencia_caja_movimiento`: la columna
+    nula `idempotencyKey` y el índice único `(turnoId, idempotencyKey)`.
+  - No hay rama de P2002: dos envíos de la misma clave van al mismo turno y el
+    FOR UPDATE los pone en fila. El índice queda de red.
+- Prueba: `aud2ReintentoSinClave.mjs`, AUD-24, ya no es `todo`. Más tres
+  casos: misma clave con otro monto u otro tipo da 409; sin clave da 400; dos
+  envíos simultáneos forzados sobre el turno retenido dan uno solo y la misma
+  respuesta. Contrapruebas: sin guardar la clave da 3 rojos; sin la búsqueda
+  previa da 3 rojos.
+- Producción, solo lectura, **sin correr** (validada contra una base local, donde
+  encontró justo los duplicados que dejaron la prueba vieja y las contrapruebas
+  y dejó afuera los que tienen clave). Solo Caja +/− a mano: deja afuera el
+  retiro de recaudación, los pagos y sus anulaciones. SELECT a.id AS primero,
+  b.id AS repetido, a."turnoId", t."localId", a.tipo, a.monto, a.motivo,
+  a."usuarioId", a."createdAt", b."createdAt" - a."createdAt" AS separacion
+  FROM "CajaMovimiento" a JOIN "CajaMovimiento" b ON b."turnoId" = a."turnoId"
+  AND b.tipo = a.tipo AND b.monto = a.monto AND b.motivo IS NOT DISTINCT FROM
+  a.motivo AND b."usuarioId" = a."usuarioId" AND b.id > a.id AND b."createdAt"
+  - a."createdAt" BETWEEN interval '0' AND interval '2 minutes' JOIN "Turno" t
+  ON t.id = a."turnoId" WHERE a."idempotencyKey" IS NULL AND b."idempotencyKey"
+  IS NULL AND a.motivo NOT ILIKE 'Retiro de recaudaci%' AND NOT EXISTS (SELECT 1
+  FROM "ArqueoCaja" x WHERE x."cajaMovimientoRetiroId" IN (a.id, b.id)) AND NOT
+  EXISTS (SELECT 1 FROM "PagoProveedor" x WHERE x."cajaMovimientoId" IN (a.id,
+  b.id) OR x."movimientoAnulacionId" IN (a.id, b.id)) AND NOT EXISTS (SELECT 1
+  FROM "PagoGasto" x WHERE x."cajaMovimientoId" IN (a.id, b.id) OR
+  x."movimientoAnulacionId" IN (a.id, b.id)) AND NOT EXISTS (SELECT 1 FROM
+  "CajaMovimientoDePago" x WHERE x."cajaMovimientoId" IN (a.id, b.id)) ORDER BY
+  a."createdAt";
+  Dos Caja +/− iguales y seguidos pueden ser legítimos (dos pagos al fletero),
+  así que cada caso se confirma con el cajero antes de revertirlo.
 
 ### AUD-21 · El cambio de escala pisa una venta que confirmó en el medio
 
