@@ -46,6 +46,8 @@ export const CORREN_SOLAS = Object.freeze({
     "Reparte sus 125 casos entre todos los núcleos por su cuenta, cada uno en su base: junto a otras pruebas se pisarían por la CPU y tardaría más, no menos.",
   "scripts/pruebas-db/topesDeTransaccion.mjs":
     "Mide cuánto tarda cada transacción contra su tope: con otras pruebas peleando la CPU mediría la carga de la máquina, no la herramienta.",
+  "scripts/pruebas-db/aud5RendimientoAnomalias.mjs":
+    "Siembra ~185.000 movimientos y ~90.000 ventas (unos 30 s) y cronometra consultar_anomalias_operativas a 90 días contra el tope del conector: junto a otras pruebas mediría la CPU de la máquina, no la consulta.",
 });
 
 /**

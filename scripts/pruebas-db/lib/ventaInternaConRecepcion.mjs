@@ -122,12 +122,14 @@ export async function sembrarDepositoYMini(c, { marca, requerir }) {
     listaPrecioId, tipoPrecioAplicado: listaPrecioId ? "COSTO_PURO" : "PRECIO_VENTA", margenAplicado: listaPrecioId ? 0 : null,
     esServicio: false, importeBaseServicio: null, subtotalFijado: null,
   });
-  const vender = async (txn, items, clienteId) => {
+  // `medio` (auditoría 2026-12-18): por defecto EFECTIVO, como siempre; FIADO
+  // para la venta interna a cuenta corriente del local vinculado.
+  const vender = async (txn, items, clienteId, medio = "EFECTIVO") => {
     const total = items.reduce((a, i) => a + Math.round(i.precio * i.cantidad * 100), 0) / 100;
     return comoPantalla(uDep, R.venta, "POST", "/api/pos-ventas/crear", {
       cuerpo: {
         clientTxnId: `${marca}-${txn}`, localId: dep.id, turnoId: turno.id, ...(clienteId ? { clienteId } : {}),
-        formaPago: "EFECTIVO", totalPantalla: total, items, pagos: [{ medio: "EFECTIVO", monto: total }],
+        formaPago: medio, totalPantalla: total, items, pagos: [{ medio, monto: total }],
       },
       contexto: enDep, extraCookie: pinDep,
     });
