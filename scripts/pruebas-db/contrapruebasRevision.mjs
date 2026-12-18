@@ -2611,8 +2611,19 @@ const CASOS = [
     archivo: "lib/anomalias/detectoresCompras.js",
     suite: "scripts/pruebas-db/mcpAnomaliasFinanzas.mjs",
     minimo: 40,
-    inyecciones: [{ de: 'return existen.get(tabla)?.has(id) ? null : "el documento no existe";', a: "return null;" }],
+    // La línea cambió de forma con AUD-01 (2026-12-18): el defecto inyectado es
+    // el mismo, todo documento se da por existente.
+    inyecciones: [{ de: "if (existen.get(tabla)?.has(id)) return null;", a: "return null;" }],
     esperadas: ["la recepción que nombra una transferencia que no existe: comprobada, un movimiento"],
+  },
+  {
+    n: "AUD-01",
+    defecto: "una corrección de venta que nombra a la venta (que contiene el producto) sale como movimiento sin comprobante",
+    archivo: "lib/anomalias/detectoresCompras.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasFinanzas.mjs",
+    minimo: 40,
+    inyecciones: [{ de: "return REFERENCIA_ES_LA_VENTA;\n", a: 'return "el documento no existe";\n' }],
+    esperadas: ["la que nombra una venta que contiene el producto NO es anomalía pendiente: resuelta, impacto 0, con el porqué en la evidencia"],
   },
   {
     n: "AN-30",
