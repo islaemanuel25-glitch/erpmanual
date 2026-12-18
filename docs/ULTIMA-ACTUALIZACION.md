@@ -1,12 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-18 14:20
+**Fecha:** 2026-12-18 17:03
 
 ## Módulos modificados recientemente
 
 ### pos-ventas
-- fix: la venta del depósito cuenta piezas con el predicado único (AUD-31), test: las pruebas de la auditoría 2026-12-18, los defectos sin arreglar marcados todo
-- Archivos: 1 nuevos, 3 modificados (4 total)
+- test: las huellas de la tanda 14 se toman sin los campos del predicado (AUD-31), fix: la venta del depósito cuenta piezas con el predicado único (AUD-31), test: las pruebas de la auditoría 2026-12-18, los defectos sin arreglar marcados todo
+- Archivos: 1 nuevos, 5 modificados (6 total)
 
 ### productos
 - fix: la venta del depósito cuenta piezas con el predicado único (AUD-31)
