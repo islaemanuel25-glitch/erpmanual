@@ -16,31 +16,23 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **137 migraciones** (`5df1a77a`), la última
-`20261217200000_reparacion_costo_dividido_por_el_pack`. Faltan dos:
+Producción está en **139 migraciones**, la última
+`20261218120000_local_no_confirma_recepcion` (dato de Emanuel, 2026-12-18).
 
-- `20261218024700_reparacion_costo_cantidad_en_unidades` — de DATOS: la
-  reparación del INC-0017, generada contra producción (solo lectura) el
-  2026-12-18 02:47 UTC. 267 renglones de 5 ventas internas del depósito a
-  Casiano casas (13317, 14029, 15234, 15973, 15976), todas de septiembre de
-  2026, −$ 96.254.145,71 de ganancia que no existía; ninguno sin fuente. Toca
-  `VentaDetalle`, `Venta`, la bitácora y `ReparacionCostoVenta`; es
-  idempotente y aborta entera ante una comercial. El clasificador la va a
-  marcar y el quinto chequeo del backup aplica (los 267 renglones con su
-  valor de antes). Después del despliegue: correr
-  `scripts/auditoria/costo-doble-conversion.mjs` y esperar 0 pendientes en
-  las dos firmas.
-- `20261218120000_local_no_confirma_recepcion` — de ESQUEMA y DATOS: una
-  columna `noConfirmaRecepcion` booleana, falsa por defecto, en `Local`, y un
-  UPDATE que la pone en verdadero para los locales 2 y 3 (mini el 7 y
-  Minimarket ayala, comprobado por id en producción el 2026-12-18). La
-  detección de transferencias pendientes deja de mirar el nombre y lee la
-  opción: sale en el MISMO despliegue que ese código, porque sin la columna la
-  consulta falla con P2022. El clasificador la va a marcar por el UPDATE.
+Ninguna.
 
 ---
 
 ## Historial reciente
+
+`20261218024700_reparacion_costo_cantidad_en_unidades` —de DATOS: la
+reparación del INC-0017, 267 renglones de 5 ventas internas del depósito a
+Casiano casas— y `20261218120000_local_no_confirma_recepcion` —de ESQUEMA y
+DATOS: la columna `noConfirmaRecepcion` en `Local`, verdadera para los locales
+2 y 3— están aplicadas: producción está en 139 migraciones (dato de Emanuel,
+2026-12-18). Lo que había que correr después de la primera
+(`scripts/auditoria/costo-doble-conversion.mjs`, 0 pendientes en las dos
+firmas) está en docs/incidents/INC-0017.
 
 `20261215120000_mozzarella_paladini_por_peso`,
 `20261216180000_edicion_de_lectura_del_renglon` y las tres del INC-0016
