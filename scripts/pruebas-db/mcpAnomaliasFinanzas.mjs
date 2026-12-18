@@ -320,6 +320,21 @@ try {
   await mover(stGaseosa, 8, ORIGEN_STOCK.TRANSFERENCIA_RECEPCION, String(inexistente));
   // Y una que sí existe.
   await mover(stGaseosa, 32, ORIGEN_STOCK.TRANSFERENCIA_RECEPCION, String(T.dup1.id));
+  // AUD-01: correcciones de venta que nombran a la VENTA y no a un
+  // VentaCorreccion, como las quince del 2210 del 2026-11-16. Una venta que
+  // contiene la yerba, una que no (ventaBien no tiene líneas) y un id que no es
+  // ni corrección ni venta.
+  const ventaConYerba = await c.venta.create({
+    data: {
+      localId: norte.id, vendedorId: uAdmin.id, numero: 900004, fecha: en(D(-1), "16:00"), subtotal: 7500, total: 7500, netoRecibido: 7500, formaPago: "EFECTIVO",
+      pagos: { create: [{ medio: "EFECTIVO", monto: 7500, neto: 7500 }] },
+      detalles: { create: [{ productoBaseId: yerba.id, nombre: yerba.nombre, precio: 7500, precioCosto: 5000, cantidad: 1, subtotal: 7500, productoLocalId: PL[norte.id].yerba.id, cantidadStock: 1 }] },
+    },
+  });
+  const ventaInexistente = (await c.venta.aggregate({ _max: { id: true } }))._max.id + 100000;
+  await mover(stYerba, 2, ORIGEN_STOCK.CORRECCION_VENTA, String(ventaConYerba.id));
+  await mover(stYerba, 3, ORIGEN_STOCK.CORRECCION_VENTA, String(ventaBien.id));
+  await mover(stYerba, 4, ORIGEN_STOCK.CORRECCION_VENTA, String(ventaInexistente));
   ok("sembrado", true);
 
   // Los tokens del MCP de cada usuario se emiten en su primera llamada: antes de la huella.
@@ -379,10 +394,22 @@ try {
   igual("el libro de Norte cubre el período", rN.datos.historia?.filter((h) => h.sinHistorialSuficiente), []);
   const mdup = de(rN, TIPO_COMPRAS.MOVIMIENTO_DUPLICADO);
   igual("la recepción del papel A aplicada dos veces a la yerba: uno, pendiente", mdup.map((a) => [a.producto?.productoLocalId, a.evidencia.documento, a.estado]), [[PL[norte.id].yerba.id, `COMPRA_PROVEEDOR ${P.papelA.id}`, "pendiente"]]);
-  const sinDoc = de(rN, TIPO_COMPRAS.MOVIMIENTO_SIN_COMPROBANTE);
+  const sinDocTodas = de(rN, TIPO_COMPRAS.MOVIMIENTO_SIN_COMPROBANTE);
+  const sinDoc = sinDocTodas.filter((a) => a.evidencia.origen === ORIGEN_STOCK.TRANSFERENCIA_RECEPCION);
   igual("la recepción que nombra una transferencia que no existe: comprobada, un movimiento", sinDoc.map((a) => [a.evidencia.origen, a.evidencia.motivo, a.valorRegistrado.movimientos, a.certeza]), [["TRANSFERENCIA_RECEPCION", "el documento no existe", 1, "error comprobado"]]);
   ok("NEGATIVO: las que nombran su documento no", sinDoc.every((a) => a.evidencia.movimientos.every((m) => m.referencia === String(inexistente))));
 
+  seccion("AUD-01 · correcciones de venta que nombran a la venta");
+  const corr = sinDocTodas.filter((a) => a.evidencia.origen === ORIGEN_STOCK.CORRECCION_VENTA);
+  const refs = (a) => a.evidencia.movimientos.map((m) => m.referencia).sort();
+  const pendientes = corr.filter((a) => a.estado === "pendiente");
+  const resueltas = corr.filter((a) => a.estado === "resuelta");
+  igual("la que nombra una venta que contiene el producto NO es anomalía pendiente: resuelta, impacto 0, con el porqué en la evidencia",
+    resueltas.map((a) => [refs(a), a.evidencia.motivo, a.impactoEconomico]),
+    [[[String(ventaConYerba.id)], "la referencia es la venta, no la corrección", 0]]);
+  igual("la que nombra una venta sin el producto y la que nombra un id inexistente SÍ: pendientes, el documento no existe",
+    pendientes.map((a) => [refs(a), a.evidencia.motivo]),
+    [[[String(ventaBien.id), String(ventaInexistente)].sort(), "el documento no existe"]]);
   seccion("Pagos duplicados");
   const pdup = de(rN, TIPO_FINANZAS.PAGO_DUPLICADO);
   const pProv = pdup.find((a) => a.origen.clave === `pago-proveedor:${pagoDup1.id}+${pagoDup2.id}`);
