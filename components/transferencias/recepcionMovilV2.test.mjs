@@ -791,7 +791,11 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // Sube a 139 el mismo día: `20261218024700_reparacion_costo_cantidad_en_unidades`,
   // la reparación del INC-0017, generada contra la base de producción. Corrige
   // el costo y la ganancia de renglones de venta interna; no toca transferencias.
-  assert.equal(migraciones.length, 139,"aparecio una migracion que nadie declaro aca");
+  // Sube a 140 el mismo día: `20261218150000_idempotencia_pago_cuenta_corriente`
+  // (AUD-23), una columna nula y un índice único en `MovimientoCuenta`. No toca
+  // transferencias.
+  assert.equal(migraciones.length, 140,"aparecio una migracion que nadie declaro aca");
+  assert.ok(migraciones.includes("20261218150000_idempotencia_pago_cuenta_corriente"));
   assert.ok(migraciones.includes("20261206233000_reversion_prueba_erp"));
   assert.ok(migraciones.includes("20261207120000_anular_recepcion"));
   assert.ok(migraciones.includes("20261206230000_prueba_erp"));
