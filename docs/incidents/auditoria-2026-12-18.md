@@ -7,7 +7,8 @@ copias descartables del corredor. Producción no se tocó: lo único leído de
 producción fue la Bitácora del 2026-11-16 y la historia del producto 2210, de
 solo lectura, para el punto 1.a. Sin navegador ni capturas.
 
-Alcance de los arreglos: solo AUD-01 está corregido. Cada otro confirmado tiene
+Alcance de los arreglos: AUD-01 está corregido, y AUD-31 en la tanda siguiente
+del mismo día (sin leer producción). Cada otro confirmado tiene
 su prueba, que falla hoy y está marcada `todo` con su id, así la suite queda en
 verde. Las correcciones van en tandas siguientes, una por defecto.
 
@@ -42,20 +43,73 @@ Ordenados por impacto en plata.
   destino con 77 de menos, y el remito valorizado a 1/78. En el 2210 obligó a
   una corrección a mano de trece ventas internas; en la #342 derivó en una venta
   inflada a $ 570.722,88 (arreglado en el código por `26e871d4`).
-- Corrección: pendiente (usar el predicado canónico).
-- Prueba: `lib/pos-ventas/aud31ConsumoDePiezaFueraDeKilo.test.mjs` — "esperaba
-  78 y salió 1", `not ok # TODO`.
-- Producción, solo lectura. Las fichas que hoy muerden: SELECT id, nombre,
-  unidad_medida, factor_pack, "modoVentaDeposito", "pesoEsFijo",
-  "pesoReferenciaKg", activo FROM "ProductoBase" WHERE unidad_medida::text <>
-  'kg' AND "modoVentaDeposito" = 'PIEZA' AND COALESCE("pesoReferenciaKg", 0) > 0;
-  Los renglones afectados (aproximado): SELECT vd."ventaId", vd.id, b.id AS
-  base, b.nombre, b.factor_pack, vd.cantidad, vd."cantidadStock", vd.precio,
-  v."createdAt" FROM "VentaDetalle" vd JOIN "Venta" v ON v.id = vd."ventaId"
-  JOIN "Local" l ON l.id = v."localId" JOIN "ProductoBase" b ON b.id =
-  vd."productoBaseId" WHERE l.es_deposito AND COALESCE(b.factor_pack, 1) > 1 AND
-  b.unidad_medida::text <> 'kg' AND vd."cantidadStock" = vd.cantidad AND
-  vd.precio >= b.precio_costo * 0.9 ORDER BY v."createdAt";
+- Corrección: **CORREGIDO el 2026-12-18** en la rama `auditoria/2026-12-18`.
+  `cantidadParaStockNormal` decide "se cuenta en piezas" con
+  `esFiambreFijoEnUbicacion`, el predicado único. Todos los caminos que
+  calculan cuánto stock sale de una venta pasan por esa función: el cobro
+  (`pos-ventas/crear`, que también recibe la venta en espera retomada y la cola
+  offline, porque las dos terminan en esa ruta), la venta interna con
+  transferencia (el remito sale del `cantidadStock` que congela el cobro), el
+  consumo personal y la corrección completa (`resolverLineasCorregidas`). Tenían
+  copia propia del predicado viejo y se unificaron: la reconstrucción legacy de
+  la corrección (`enriquecerReconstruccion`, `reconEsPiezaFiambre`) y una
+  bandera `esFiambrePieza` del editor que no leía nadie y se borró.
+  `cargarMapsProductos` no traía `modoCompraProveedor` ni `pesoEsFijo`, que el
+  predicado necesita: ahora los trae. `copiasPredicadoFiambre.test.mjs` bajó de
+  15 a 12 copias conocidas y su tope con ellas.
+- Lo que el arreglo NO cambia, y es a propósito: anular y corregir devuelven lo
+  congelado en `VentaDetalle.cantidadStock`, no lo recalculado. Una venta vieja
+  de dos bolsas que descontó 2 devuelve 2 al anularse, no 156. Si la devolución
+  se recalculara, el factor se aplicaría dos veces para el otro lado.
+- Cambio de alcance que conviene saber: el predicado único exige además
+  `modoCompraProveedor = UNIDAD`. Una ficha en kilos con pieza en el depósito
+  pero comprada por bulto deja de contarse en piezas en la venta, igual que ya
+  no se contaba en la recepción ni en el remito. La primera consulta de abajo
+  la incluye.
+- Pruebas: `lib/pos-ventas/aud31ConsumoDePiezaFueraDeKilo.test.mjs` (dejó de ser
+  `todo`; contraprueba: con la función vieja, rojo "esperaba 78 y salió 1") y
+  `scripts/pruebas-db/aud31VentaViejaDeBolsa.mjs`: una bolsa vendida hoy por la
+  ruta descuenta 78; anular una venta vieja devuelve lo congelado; corregirla
+  devuelve lo congelado y descuenta lo nuevo con el cálculo de hoy.
+  Contrapruebas: con la función vieja, rojo; con la devolución recalculada en
+  la anulación y en la corrección, rojo.
+- Producción, solo lectura, SIN CORRER. Las fichas que hoy están en esta
+  configuración (todas las que la venta trataba como pieza y el predicado único
+  no): SELECT id, nombre, unidad_medida, "modoCompraProveedor", factor_pack,
+  modo_envio, "modoVentaDeposito", "pesoEsFijo", "pesoReferenciaKg", activo
+  FROM "ProductoBase" WHERE "modoVentaDeposito" = 'PIEZA' AND
+  COALESCE("pesoReferenciaKg", 0) > 0 AND NOT (unidad_medida::text = 'kg' AND
+  "modoCompraProveedor"::text = 'UNIDAD') ORDER BY id;
+- Producción, solo lectura, SIN CORRER. Las ventas históricas afectadas y el
+  faltante por ubicación. Un renglón afectado es una venta no anulada del
+  depósito, de una de esas fichas (más la 2210, que ya se corrigió y no sale en
+  la consulta anterior), que congeló 1 por bolsa y cuyo producto sale por
+  bulto. En el depósito el sistema quedó con unidades DE MÁS (las que salieron
+  y no se descontaron); en el local destino de una venta interna, con unidades
+  DE MENOS (el remito valió 1 por bolsa): WITH fichas AS (SELECT id FROM
+  "ProductoBase" WHERE ("modoVentaDeposito" = 'PIEZA' AND
+  COALESCE("pesoReferenciaKg", 0) > 0 AND NOT (unidad_medida::text = 'kg' AND
+  "modoCompraProveedor"::text = 'UNIDAD')) OR id = 2210), lineas AS (SELECT
+  v.id AS venta, v."createdAt" AS fecha, v."localId" AS deposito, t."destinoId"
+  AS destino, b.id AS base, b.nombre, vd.cantidad, vd."cantidadStock",
+  vd.cantidad * b.factor_pack - vd."cantidadStock" AS diferencia FROM
+  "VentaDetalle" vd JOIN "Venta" v ON v.id = vd."ventaId" JOIN "Local" l ON
+  l.id = v."localId" JOIN fichas f ON f.id = vd."productoBaseId" JOIN
+  "ProductoBase" b ON b.id = f.id LEFT JOIN "Transferencia" t ON t."ventaId" =
+  v.id AND t."canceladaEn" IS NULL WHERE l.es_deposito AND v."anuladaEn" IS
+  NULL AND vd."cantidadStock" = vd.cantidad AND COALESCE(b.factor_pack, 1) > 1
+  AND COALESCE(b.modo_envio::text, CASE WHEN b.unidad_medida::text IN ('pack',
+  'cajon') THEN 'SOLO_BULTO' ELSE 'SOLO_UNIDAD' END) <> 'SOLO_UNIDAD') SELECT
+  'deposito: de mas en sistema' AS lado, deposito AS ubicacion, base, nombre,
+  COUNT(*) AS renglones, MIN(fecha) AS desde, MAX(fecha) AS hasta,
+  SUM(diferencia) AS unidades FROM lineas GROUP BY deposito, base, nombre UNION
+  ALL SELECT 'destino: de menos en sistema', destino, base, nombre, COUNT(*),
+  MIN(fecha), MAX(fecha), SUM(diferencia) FROM lineas WHERE destino IS NOT NULL
+  GROUP BY destino, base, nombre ORDER BY 1, 2, 3;
+  Dos límites que hay que leer junto con el resultado: usa el factor de HOY de
+  la ficha (si cambió desde la venta, la diferencia cambia con él), y no sabe
+  de la corrección a mano del 2026-11-16 (bitácora 7827–7840), que ya compensó
+  trece ventas internas de la 2210: esas aparecen y hay que restarlas.
 
 ### AUD-41 · Venta interna fiada recibida con faltante: la cuenta corriente sigue cobrando lo que no llegó
 
@@ -76,7 +130,11 @@ Ordenados por impacto en plata.
 - Impacto: la venta baja de $ 54.163,35 a $ 52.330,68 y la cuenta corriente
   sigue debiendo $ 54.163,35. Por cada venta interna fiada recibida con
   faltante, el local queda debiendo la mercadería que no llegó.
-- Corrección: pendiente. Ver la pregunta de negocio del final.
+- Corrección: pendiente, para su propia tanda. **Decisión de negocio de
+  Emanuel (2026-12-18), que esa tanda tiene que respetar:** cuando un local
+  recibe con faltante una venta interna fiada, su cuenta corriente baja
+  exactamente lo mismo que baja la venta. Cada local paga solo la mercadería que
+  le llegó.
 - Prueba: `scripts/pruebas-db/aud4IntegridadVentaInterna.mjs`, AUD-41, `not ok
   # TODO`.
 - Producción, solo lectura: SELECT v.id, v.numero, v."localId", v.total, t.id
@@ -528,3 +586,5 @@ tránsito (los cubren sus candados de `lib/stock/libro` y `libroCostos`).
    cuenta corriente del local tiene que bajar lo mismo que baja la venta? Hoy la
    venta baja y la deuda no. Si sí, el arreglo es compensar el débito en la
    misma transacción de la recepción, como ya hace la corrección desde Reportes.
+   **Contestada el 2026-12-18: sí.** La cuenta corriente baja exactamente lo
+   mismo que baja la venta; cada local paga solo la mercadería que le llegó.
