@@ -260,7 +260,7 @@ function pasos(f) {
         )
       ),
     movimiento: async (quien, turnoId, tipo, monto) =>
-      leer(await rutaMovimiento.POST(pedido(`${BASE}/caja-movimientos/crear`, quien, { turnoId, tipo, monto, motivo: `${tipo} de prueba` }))),
+      leer(await rutaMovimiento.POST(pedido(`${BASE}/caja-movimientos/crear`, quien, { turnoId, tipo, monto, motivo: `${tipo} de prueba`, idempotencyKey: `caja-${crypto.randomUUID()}` }))),
     arquear: async (quien, turnoId, efectivoContado) =>
       leer(await rutaArqueo.POST(pedido(`${BASE}/arqueos/registrar`, quien, {
         turnoId, efectivoContado, idempotencyKey: `${marca}-arqueo-${turnoId}-${Math.random()}`,

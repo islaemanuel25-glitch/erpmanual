@@ -734,7 +734,7 @@ async function correr() {
     const catalogo = await leer(await rutaCatalogo.GET(conCookie(`http://ci/api/config/turnos-operativos?activos=1`, `erpazul_sesion=${J.sesion}`, null, "GET")));
     const deHoy = await cajaPorRuta(J, catalogo.turnos[0].id);
     await vender(deHoy, 5000);
-    const mas = await leer(await rutaMovimiento.POST(pedido(`${BASE}/caja-movimientos/crear`, deHoy.quien, { turnoId: deHoy.turnoId, tipo: "INGRESO", monto: 700, motivo: "cambio" })));
+    const mas = await leer(await rutaMovimiento.POST(pedido(`${BASE}/caja-movimientos/crear`, deHoy.quien, { turnoId: deHoy.turnoId, tipo: "INGRESO", monto: 700, motivo: "cambio", idempotencyKey: `caja-${crypto.randomUUID()}` })));
     requerir("Caja + en la caja de hoy", mas.ok === true, `${mas.status} ${mas.error ?? ""}`);
     const huella = async () => {
       const [ventas, movs] = await Promise.all([

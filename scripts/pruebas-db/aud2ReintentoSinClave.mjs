@@ -19,7 +19,7 @@ const prisma = await crearClientePrisma({ nivel: ESCRITURA });
 const { test, after } = await import("node:test");
 const assert = (await import("node:assert/strict")).default;
 const { montarLocalPos, abrirCaja, pedido, leer, retenerFila } = await import("./lib/aud2Fixture.mjs");
-const { esperarEnTabla } = await import("./carreraForzada.mjs");
+const { esperarEnTabla, esperarEnFila, retenerTurno } = await import("./carreraForzada.mjs");
 const rutaPagoCC = await import("../../app/api/clientes/[id]/cuenta-corriente/pagos/route.js");
 const rutaCajaMov = await import("../../app/api/pos-ventas/caja-movimientos/crear/route.js");
 
@@ -180,21 +180,78 @@ test("AUD-23 · dos ajustes simultáneos con la misma clave: uno solo, y los dos
   assert.equal(a.movimiento.id, b.movimiento.id, "los dos contestan el mismo movimiento");
 });
 
-test("AUD-24 · un Caja +/− reintentado con la misma clave es un solo movimiento", {
-  todo: "AUD-24: POST pos-ventas/caja-movimientos/crear no tiene clave de idempotencia: un reintento tras la respuesta perdida mueve la caja dos veces",
-}, async () => {
-  const f = await montarLocalPos(prisma, { marca: `aud24-${Date.now()}`, permisos: ["pos.usar"] });
+// AUD-24 está CORREGIDO (2026-12-19): la ruta exige la clave y la guarda con
+// índice único (turnoId, idempotencyKey). Sus pruebas ya no son `todo`.
+async function cajaParaMover(marca) {
+  const f = await montarLocalPos(prisma, { marca: `${marca}-${Date.now()}`, permisos: ["pos.usar"] });
   const turnoId = await abrirCaja(prisma, f);
-  const cuerpo = { turnoId, tipo: "RETIRO", monto: 3000, motivo: "Pago al fletero", idempotencyKey: `aud24-${Date.now()}` };
-  const mover = async () => leer(await rutaCajaMov.POST(pedido("http://ci/api/pos-ventas/caja-movimientos/crear", f.quien, cuerpo)));
+  const mover = async (cuerpo) => leer(await rutaCajaMov.POST(pedido("http://ci/api/pos-ventas/caja-movimientos/crear", f.quien, { turnoId, ...cuerpo })));
+  return { f, turnoId, mover };
+}
 
-  const primero = await mover();
+test("AUD-24 · un Caja +/− reintentado con la misma clave es un solo movimiento", async () => {
+  const { turnoId, mover } = await cajaParaMover("aud24");
+  const cuerpo = { tipo: "RETIRO", monto: 3000, motivo: "Pago al fletero", idempotencyKey: `aud24-${Date.now()}` };
+
+  const primero = await mover(cuerpo);
   requerir(primero.ok === true, `el retiro entra: ${primero.status} ${primero.error ?? ""}`);
-  const reintento = await mover();
+  const reintento = await mover(cuerpo);
   requerir(reintento.ok === true, `el reintento contesta ok: ${reintento.status} ${reintento.error ?? ""}`);
 
   const movs = await prisma.cajaMovimiento.findMany({ where: { turnoId, tipo: "RETIRO" }, select: { monto: true } });
   assert.equal(movs.length, 1, `retiros en la caja: ${movs.map((m) => Number(m.monto)).join(" + ")}`);
+  assert.equal(reintento.yaRegistrado, true, "el reintento dice que devolvió el ya registrado");
+  assert.equal(reintento.item.id, primero.item.id, "y es el mismo movimiento");
+  // Un solo renglón en la Bitácora: el reintento no vuelve a auditar.
+  const renglones = await prisma.auditoriaBitacora.count({ where: { accion: "caja.retiro_manual", entidadId: String(turnoId) } });
+  assert.equal(renglones, 1, "un solo renglón de Bitácora");
+
+  // Otro movimiento —otra clave— es otro movimiento, con los mismos datos.
+  const otro = await mover({ ...cuerpo, idempotencyKey: `aud24-otro-${Date.now()}` });
+  assert.equal(otro.ok, true, JSON.stringify(otro));
+  assert.notEqual(otro.item.id, primero.item.id);
+  assert.equal(await prisma.cajaMovimiento.count({ where: { turnoId, tipo: "RETIRO" } }), 2);
+});
+
+test("AUD-24 · la misma clave con otro monto u otro tipo es 409 y no escribe", async () => {
+  const { turnoId, mover } = await cajaParaMover("aud24c");
+  const clave = `aud24c-${Date.now()}`;
+  const primero = await mover({ tipo: "INGRESO", monto: 2000, motivo: "cambio", idempotencyKey: clave });
+  requerir(primero.ok === true, `el ingreso entra: ${primero.status} ${primero.error ?? ""}`);
+
+  const otroMonto = await mover({ tipo: "INGRESO", monto: 2500, motivo: "cambio", idempotencyKey: clave });
+  const otroTipo = await mover({ tipo: "RETIRO", monto: 2000, motivo: "cambio", idempotencyKey: clave });
+  assert.deepEqual([otroMonto.status, otroTipo.status], [409, 409], JSON.stringify([otroMonto, otroTipo]));
+  assert.equal(await prisma.cajaMovimiento.count({ where: { turnoId } }), 1);
+});
+
+test("AUD-24 · un Caja +/− sin clave se rechaza, no se registra", async () => {
+  const { turnoId, mover } = await cajaParaMover("aud24s");
+  const r = await mover({ tipo: "RETIRO", monto: 1000, motivo: "sin clave" });
+  assert.equal(r.status, 400, JSON.stringify(r));
+  assert.equal(r.code, "idempotency_requerida");
+  assert.equal(await prisma.cajaMovimiento.count({ where: { turnoId } }), 0);
+});
+
+test("AUD-24 · dos envíos simultáneos con la misma clave: uno solo, y los dos contestan ése", async () => {
+  const { turnoId, mover } = await cajaParaMover("aud24r");
+  const cuerpo = { tipo: "RETIRO", monto: 1800, motivo: "Pago al fletero", idempotencyKey: `aud24r-${Date.now()}` };
+
+  // Los dos envíos se forman en el turno tomado —el mismo FOR UPDATE de
+  // `bloquearTurno`— y salen uno detrás del otro al soltarlo.
+  const candado = await retenerTurno(prisma, turnoId);
+  let dos;
+  try {
+    dos = [mover(cuerpo), mover(cuerpo)];
+    dos.forEach((p) => p.catch(() => {}));
+    requerir(await esperarEnFila(prisma, 2) === 2, "los dos envíos esperan el turno: la carrera quedó forzada");
+  } finally {
+    await candado.soltar();
+  }
+  const [a, b] = await Promise.all(dos);
+  assert.deepEqual([a.ok, b.ok], [true, true], JSON.stringify([a, b]));
+  assert.equal(await prisma.cajaMovimiento.count({ where: { turnoId, tipo: "RETIRO" } }), 1, "un solo retiro");
+  assert.equal(a.item.id, b.item.id, "los dos contestan el mismo movimiento");
 });
 
 test("AUD-26 · un ajuste de stock \"restar\" reintentado con la misma clave resta una sola vez", {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { nuevaClaveDePago } from "@/lib/finanzas/pagosProveedores";
 import { useOperadorContext } from "@/app/context/OperadorContext";
 import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiButton from "@/components/sunmi/SunmiButton";
@@ -12,6 +13,10 @@ export default function ModalCajaMovimiento({ turnoId, onClose, onSuccess }) {
   const [motivo, setMotivo] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
+  // Una clave por modal abierto (AUD-24): si la respuesta se pierde y se toca
+  // de nuevo, el servidor reconoce el mismo intento y no mueve la caja dos
+  // veces. El modal se cierra al registrar, así que el próximo es otra clave.
+  const clave = useRef(nuevaClaveDePago(`caja-${turnoId}`));
 
   const handleGuardar = async () => {
     setError("");
@@ -32,7 +37,7 @@ export default function ModalCajaMovimiento({ turnoId, onClose, onSuccess }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ turnoId, tipo, monto: montoNum, motivo: motivo.trim() }),
+        body: JSON.stringify({ turnoId, tipo, monto: montoNum, motivo: motivo.trim(), idempotencyKey: clave.current }),
       });
 
       // Sin operario activo → modal de PIN encima (sin cerrar el de movimiento).

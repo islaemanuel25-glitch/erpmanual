@@ -149,7 +149,7 @@ async function correr() {
     return { op, quien, turnoId: r.turno.id };
   }
   const mover = async (caja, tipo, monto) =>
-    leer(await rutaMovimiento.POST(pedido(`${BASE}/caja-movimientos/crear`, caja.quien, { turnoId: caja.turnoId, tipo, monto, motivo: `${tipo} de prueba` })));
+    leer(await rutaMovimiento.POST(pedido(`${BASE}/caja-movimientos/crear`, caja.quien, { turnoId: caja.turnoId, tipo, monto, motivo: `${tipo} de prueba`, idempotencyKey: `caja-${crypto.randomUUID()}` })));
   const iniciar = async (caja) => leer(await rutaIniciar.POST(pedido(`${BASE}/cierres/iniciar`, caja.quien, { turnoId: caja.turnoId, desgloseCambio: {} })));
   const confirmar = async (caja, token, monto) =>
     leer(await rutaConfirmar.POST(pedido(`${BASE}/cierres/${token}/confirmar`, caja.quien, { desgloseRetiroContado: desgloseDe(monto) }), conToken(token)));

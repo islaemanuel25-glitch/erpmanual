@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { requirePerm } from "@/lib/authorize";
-import { esMotivoReservado } from "@/lib/caja/retiroDinero";
+import { esMotivoReservado, validarIdempotencyKey, veredictoDeReintento, REINTENTO } from "@/lib/caja/retiroDinero";
 import { identidadParaOperar } from "@/lib/caja/identidadCajaServer";
 import { bloquearTurno } from "@/lib/caja/cierreRelevoServer";
 import { LIMITES_TRANSACCION_DEL_LOCAL } from "@/lib/pos-ventas/candadoDelLocal";
@@ -10,6 +10,39 @@ import { LIMITES_TRANSACCION_DEL_LOCAL } from "@/lib/pos-ventas/candadoDelLocal"
 import { SELECT_TURNO, rechazoDelTurno } from "@/lib/caja/turnoParaMover";
 import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 import { CANAL, origenDelMovimiento } from "@/lib/caja/origenDelMovimiento";
+
+/** El movimiento como lo contesta la ruta, nuevo o ya registrado. */
+function itemDeRespuesta(m) {
+  return {
+    id: m.id,
+    tipo: m.tipo,
+    monto: Number(m.monto),
+    motivo: m.motivo,
+    createdAt: m.createdAt,
+  };
+}
+
+/**
+ * El movimiento ya registrado con esta clave en este turno, como respuesta, o
+ * null si no hay. La decisión de qué es un reintento es la misma del pago de
+ * cuenta corriente (`veredictoDeReintento`): la misma clave con otro tipo u
+ * otro monto es otro movimiento con la clave repetida, y contesta 409 sin
+ * escribir.
+ */
+async function movimientoYaRegistrado(db, { turnoId, idempotencyKey, tipo, monto, usuarioId }) {
+  const previo = await db.cajaMovimiento.findUnique({
+    where: { turnoId_idempotencyKey: { turnoId, idempotencyKey } },
+  });
+  const veredicto = veredictoDeReintento(previo, { tipo, monto, usuarioId });
+  if (veredicto === REINTENTO.NUEVO) return null;
+  if (veredicto === REINTENTO.CONFLICTO) {
+    return NextResponse.json(
+      { ok: false, error: "Ese movimiento de caja ya se registró con otros datos. Cerrá y volvé a abrir el cambio de caja.", code: "idempotency_conflicto" },
+      { status: 409 }
+    );
+  }
+  return NextResponse.json({ ok: true, yaRegistrado: true, item: itemDeRespuesta(previo) });
+}
 
 export async function POST(req) {
   try {
@@ -90,6 +123,23 @@ export async function POST(req) {
       );
     }
 
+    // ── IDEMPOTENCIA (AUD-24) ─────────────────────────────────────────────
+    // El modal manda una clave por intento y la reusa si reintenta después de
+    // un "Error de conexión". Sin clave, una respuesta perdida y el segundo
+    // toque movían la caja dos veces: el esperado bajaba (o subía) de más y el
+    // cierre mostraba un sobrante o faltante falso. Es obligatoria, como en el
+    // retiro, el pago a proveedor y el pago de cuenta corriente.
+    const clave = validarIdempotencyKey(body.idempotencyKey, { de: "del movimiento de caja" });
+    if (!clave.valido) {
+      return NextResponse.json(
+        { ok: false, error: clave.error, code: "idempotency_requerida" },
+        { status: 400 }
+      );
+    }
+    // `usuarioId` entra en la comparación: la clave solo devuelve lo registrado
+    // a quien lo registró. Otra sesión con la misma clave es un conflicto.
+    const idempotencia = { turnoId, idempotencyKey: clave.clave, tipo, monto: montoNum, usuarioId: session.id };
+
     // Validar turno: existe, mismo local, es la caja de quien mueve, abierto.
     //
     // Antes se validaba solo el local: cualquier sesión del local con `pos.usar`
@@ -102,7 +152,13 @@ export async function POST(req) {
     // que decide es la de adentro de la transacción, con el turno tomado.
     const turno = await prisma.turno.findUnique({ where: { id: turnoId }, select: SELECT_TURNO });
     const rechazo = rechazoDelTurno(turno, localId, id.identidad);
-    if (rechazo) return NextResponse.json(rechazo.cuerpo, { status: rechazo.status });
+    if (rechazo) {
+      // Un reintento puede llegar después de que la caja se cortó: lo que ya
+      // quedó registrado con esta clave se devuelve, no se rechaza como nuevo.
+      const yaRegistrado = turno ? await movimientoYaRegistrado(prisma, idempotencia) : null;
+      if (yaRegistrado) return yaRegistrado;
+      return NextResponse.json(rechazo.cuerpo, { status: rechazo.status });
+    }
 
     // LA VALIDACIÓN Y LA ESCRITURA SON UNA SOLA FRONTERA.
     //
@@ -123,6 +179,13 @@ export async function POST(req) {
     // cierre que a su vez está esperando a una venta.
     const resultado = await prisma.$transaction(async (tx) => {
       await bloquearTurno(tx, turnoId);
+      // Con el turno tomado, dos envíos del mismo intento quedan en fila: el
+      // segundo encuentra el movimiento del primero y lo devuelve, sin mover la
+      // caja otra vez ni dejar otro renglón en la Bitácora. Va antes del
+      // rechazo: si el corte llegó entre los dos envíos, el primero ya contó.
+      const yaRegistrado = await movimientoYaRegistrado(tx, idempotencia);
+      if (yaRegistrado) return { respuesta: yaRegistrado };
+
       const vigente = await tx.turno.findUnique({ where: { id: turnoId }, select: SELECT_TURNO });
       const rechazoVigente = rechazoDelTurno(vigente, localId, id.identidad);
       if (rechazoVigente) return { rechazo: rechazoVigente };
@@ -135,6 +198,7 @@ export async function POST(req) {
           monto: montoNum,
           motivo: motivo || null,
           origen: origenDelMovimiento(CANAL.POS),
+          idempotencyKey: idempotencia.idempotencyKey,
         },
       });
       // La Bitácora, en la misma transacción (2026-12-05): el Caja +/− a mano,
@@ -164,22 +228,17 @@ export async function POST(req) {
       return { movimiento: creado };
     }, LIMITES_TRANSACCION_DEL_LOCAL);
 
+    if (resultado.respuesta) return resultado.respuesta;
     if (resultado.rechazo) {
       return NextResponse.json(resultado.rechazo.cuerpo, { status: resultado.rechazo.status });
     }
-    const { movimiento } = resultado;
 
-    return NextResponse.json({
-      ok: true,
-      item: {
-        id: movimiento.id,
-        tipo: movimiento.tipo,
-        monto: Number(movimiento.monto),
-        motivo: movimiento.motivo,
-        createdAt: movimiento.createdAt,
-      },
-    });
+    return NextResponse.json({ ok: true, item: itemDeRespuesta(resultado.movimiento) });
   } catch (error) {
+    // Sin rama de P2002, a propósito: dos envíos de la misma clave van al mismo
+    // turno y `bloquearTurno` los pone en fila, así que el segundo siempre
+    // encuentra al primero. El índice único (turnoId, idempotencyKey) queda de
+    // red: si algún día se saca la búsqueda, el duplicado es un 500, no plata.
     console.error("Error crear movimiento caja:", error);
     return NextResponse.json(
       { ok: false, error: "Error interno" },

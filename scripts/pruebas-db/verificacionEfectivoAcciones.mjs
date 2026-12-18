@@ -294,7 +294,7 @@ async function correr() {
   // Un Caja − manual: no es entrega.
   const c7m = await nuevaCaja(A);
   {
-    const r = await leer(await rutaMovimiento.POST(pedidoPos(`${BASE}/caja-movimientos/crear`, c7m.quien, { turnoId: c7m.turnoId, tipo: "RETIRO", monto: 500, motivo: "manual" })));
+    const r = await leer(await rutaMovimiento.POST(pedidoPos(`${BASE}/caja-movimientos/crear`, c7m.quien, { turnoId: c7m.turnoId, tipo: "RETIRO", monto: 500, motivo: "manual", idempotencyKey: `caja-${crypto.randomUUID()}` })));
     requerir("Caja − manual", r.ok === true, `${r.status} ${r.error ?? ""}`);
   }
   const manual = await prisma.cajaMovimiento.findFirst({ where: { turnoId: c7m.turnoId, tipo: "RETIRO" }, select: { id: true } });

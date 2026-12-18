@@ -372,7 +372,7 @@ try {
   // Ingreso y retiro manuales: el MCP no tiene herramienta para ellos; la ruta
   // del POS, corrida como la corre el chat, guarda MCP; desde el POS, POS.
   for (const [tipo, monto, comoChat, esperado] of [["INGRESO", 200, true, "MCP"], ["RETIRO", 100, true, "MCP"], ["INGRESO", 300, false, "POS"], ["RETIRO", 400, false, "POS"]]) {
-    const r = await comoPos(R.mover, `${ORIGEN}/api/pos-ventas/caja-movimientos/crear`, cookieCaja, { turnoId, tipo, monto, motivo: `${tipo} ${monto}` }, { comoChat });
+    const r = await comoPos(R.mover, `${ORIGEN}/api/pos-ventas/caja-movimientos/crear`, cookieCaja, { turnoId, tipo, monto, motivo: `${tipo} ${monto}`, idempotencyKey: `caja-${crypto.randomUUID()}` }, { comoChat });
     requerir(`${tipo} ${monto} por la ruta del POS`, r.ok === true, json(r));
     const m = await c.cajaMovimiento.findFirstOrThrow({ where: { turnoId, tipo, monto }, orderBy: { id: "desc" } });
     igual(`${tipo} manual ${comoChat ? "del chat" : "del POS"} guarda ${esperado}`, m.origen, esperado);

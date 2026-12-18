@@ -249,7 +249,7 @@ async function main() {
   assertOk("Venta del DUEÑO: vendedorId === DuenoA", !!ventaRow && ventaRow.vendedorId === S.duenoA.id);
 
   // DUEÑO crea movimiento de caja → usuarioId = DUEÑO (trazabilidad del usuario).
-  const rCaja = await check("DUEÑO crea movimiento de caja sin operario → 200", req("POST", `/api/pos-ventas/caja-movimientos/crear`, { cookie: DUE, body: { turnoId: turnoDuenoId, tipo: "INGRESO", monto: 50, motivo: "prueba bypass" } }), 200);
+  const rCaja = await check("DUEÑO crea movimiento de caja sin operario → 200", req("POST", `/api/pos-ventas/caja-movimientos/crear`, { cookie: DUE, body: { turnoId: turnoDuenoId, tipo: "INGRESO", monto: 50, motivo: "prueba bypass", idempotencyKey: `caja-${crypto.randomUUID()}` } }), 200);
   const movId = rCaja.json?.item?.id ?? null;
   const movRow = movId ? await prisma.cajaMovimiento.findUnique({ where: { id: movId } }) : null;
   assertOk("CajaMovimiento del DUEÑO: usuarioId === DuenoA", !!movRow && movRow.usuarioId === S.duenoA.id);

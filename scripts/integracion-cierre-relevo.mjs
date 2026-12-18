@@ -189,6 +189,7 @@ async function main() {
 
   const rMov = await crearMovimiento(pedido(`${BASE}/pos-ventas/caja-movimientos/crear`, A, {
     turnoId: turnoA.id, tipo: "INGRESO", monto: 1000, motivo: "No debería entrar",
+    idempotencyKey: `caja-${crypto.randomUUID()}`,
   }));
   const jMov = await json(rMov);
   chequear("7. turno congelado no admite Caja +/−", rMov.status === 409 && jMov.turnoEnPreparacionDeCierre === true, jMov.error);
@@ -619,7 +620,7 @@ async function main() {
   // rechaza después, pero nunca cae en la ventana ambigua.
   const turnoJ = await prisma.turno.create({ data: { localId: local.id, vendedorId: cajeroA.id, montoInicial: 8000 } });
   const [mv, cj] = await Promise.all([
-    crearMovimiento(pedido(`${BASE}/pos-ventas/caja-movimientos/crear`, A, { turnoId: turnoJ.id, tipo: "INGRESO", monto: 2000, motivo: "En paralelo al corte" })),
+    crearMovimiento(pedido(`${BASE}/pos-ventas/caja-movimientos/crear`, A, { turnoId: turnoJ.id, tipo: "INGRESO", monto: 2000, motivo: "En paralelo al corte", idempotencyKey: `caja-${crypto.randomUUID()}` })),
     iniciarCierre(pedido(`${BASE}/pos-ventas/cierres/iniciar`, A, { turnoId: turnoJ.id, desgloseCambio: {} })),
   ]);
   const corteJ = await prisma.cierrePreparacion.findFirst({ where: { turnoId: turnoJ.id } });

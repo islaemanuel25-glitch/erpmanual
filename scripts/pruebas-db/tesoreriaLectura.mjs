@@ -191,7 +191,7 @@ async function correr() {
     requerir("confirma el cierre", fin.ok === true, `${fin.status} ${fin.error ?? ""}`);
   }
   const mover = async (caja, tipo, monto) => {
-    const r = await leer(await rutaMovimiento.POST(pedido(`${BASE}/caja-movimientos/crear`, caja.quien, { turnoId: caja.turnoId, tipo, monto, motivo: `${tipo} manual` })));
+    const r = await leer(await rutaMovimiento.POST(pedido(`${BASE}/caja-movimientos/crear`, caja.quien, { turnoId: caja.turnoId, tipo, monto, motivo: `${tipo} manual`, idempotencyKey: `caja-${crypto.randomUUID()}` })));
     requerir(`Caja ${tipo} $${monto}`, r.ok === true, `${r.status} ${r.error ?? ""}`);
   };
 

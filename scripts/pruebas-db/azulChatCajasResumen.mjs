@@ -225,7 +225,7 @@ try {
     requerir("confirma el cierre", fin.ok === true, `${fin.status} ${fin.error ?? ""}`);
   }
   const mover = async (caja, tipo, monto, motivo) => {
-    const r = await leer(rutaMovimiento.POST(pedidoPos(`${BASE}/caja-movimientos/crear`, caja.quien, { turnoId: caja.turnoId, tipo, monto, motivo })));
+    const r = await leer(rutaMovimiento.POST(pedidoPos(`${BASE}/caja-movimientos/crear`, caja.quien, { turnoId: caja.turnoId, tipo, monto, motivo, idempotencyKey: `caja-${crypto.randomUUID()}` })));
     requerir(`Caja ${tipo} $${monto}`, r.ok === true, `${r.status} ${r.error ?? ""}`);
   };
 

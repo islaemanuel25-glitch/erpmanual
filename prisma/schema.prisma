@@ -3551,6 +3551,14 @@ model CajaMovimiento {
   /// anulación—. Nullable: los anteriores a la columna quedan "sin dato", que
   /// es la verdad; no se adivina.
   origen    OrigenMovimientoCaja?
+  /// Idempotencia del Caja +/− a mano (AUD-24, 2026-12-19): el modal del POS
+  /// manda una clave por intento y la reusa en el reintento; dos POST con la
+  /// misma clave en el mismo turno son un solo movimiento (se devuelve el ya
+  /// registrado). Mismo patrón que `MovimientoCuenta.idempotencyKey`. Null en
+  /// los movimientos que crean el retiro, los pagos y el cierre —que tienen su
+  /// clave en su propia tabla— y en todo lo anterior a la columna: Postgres no
+  /// compara nulos en un índice único.
+  idempotencyKey String?
   createdAt DateTime @default(now())
 
   turno   Turno   @relation(fields: [turnoId], references: [id])
@@ -3576,6 +3584,7 @@ model CajaMovimiento {
   verificacionesEntrega VerificacionEfectivoEntrega[]
 
   @@index([turnoId])
+  @@unique([turnoId, idempotencyKey])
 }
 
 // PUNTOS DE FIDELIDAD

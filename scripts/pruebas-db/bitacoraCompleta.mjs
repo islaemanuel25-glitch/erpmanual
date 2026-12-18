@@ -253,7 +253,7 @@ try {
   seccion("2 · Caja a mano: Caja +/− y retiro de recaudación");
   // ═════════════════════════════════════════════════════════════════════════
   const mover = (tipo, monto, motivo, origen = null) =>
-    auditado(() => pedir(R.mover, "POST", `${B}/pos-ventas/caja-movimientos/crear`, sPin, { cuerpo: { turnoId: turno.id, tipo, monto, motivo } }), origen);
+    auditado(() => pedir(R.mover, "POST", `${B}/pos-ventas/caja-movimientos/crear`, sPin, { cuerpo: { turnoId: turno.id, tipo, monto, motivo, idempotencyKey: `caja-${crypto.randomUUID()}` } }), origen);
   {
     const ing = await mover("INGRESO", 2500, "cambio que trajo el dueño");
     requerir("el ingreso a mano se carga", ing.ok === true, json(ing));

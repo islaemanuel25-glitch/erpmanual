@@ -186,6 +186,7 @@ async function main() {
   await venderEfectivo(turno, 20000);
   const movPosterior = await json(await crearMovimiento(pedido(`${BASE}/pos-ventas/caja-movimientos/crear`, A, {
     turnoId: turno.id, tipo: "INGRESO", monto: 3000, motivo: "Aporte posterior al corte",
+    idempotencyKey: `caja-${crypto.randomUUID()}`,
   })));
   chequear("7. la caja acepta ventas y movimientos DESPUÉS del corte", movPosterior.ok === true);
 
