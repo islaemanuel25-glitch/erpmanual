@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-18 02:38
+**Última actualización:** 2026-12-18 13:26
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,7 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-18: feat: la reparación del INC-0017 generada contra producción
 - 2026-12-18: feat: "no confirma la recepción" pasa a ser una opción del local, no su nombre
 - 2026-12-17: feat: la reparación del costo dividido por el pack cubre los días sin Libro de Costos
 - 2026-12-17: feat: reparación del costo dividido por el pack en las ventas internas, con su reversión
