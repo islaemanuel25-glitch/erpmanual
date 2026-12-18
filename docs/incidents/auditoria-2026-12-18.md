@@ -1,0 +1,530 @@
+# Auditoría técnica 2026-12-18 — errores de programación
+
+Rama `auditoria/2026-12-18`, sin juntar con `main` y sin desplegar. Todo se
+ejecutó en el PostgreSQL local de la sesión, sobre las bases de la lista blanca
+(`erpazul_term_test`, `erpazul_correccion_test`, `erpazul_migration_test`) y sus
+copias descartables del corredor. Producción no se tocó: lo único leído de
+producción fue la Bitácora del 2026-11-16 y la historia del producto 2210, de
+solo lectura, para el punto 1.a. Sin navegador ni capturas.
+
+Alcance de los arreglos: solo AUD-01 está corregido. Cada otro confirmado tiene
+su prueba, que falla hoy y está marcada `todo` con su id, así la suite queda en
+verde. Las correcciones van en tandas siguientes, una por defecto.
+
+Las pruebas nuevas: `scripts/pruebas-db/aud2*.mjs`, `aud3BolsaDe78.mjs`,
+`aud4IntegridadVentaInterna.mjs`, `aud5RendimientoAnomalias.mjs` (va en
+CORREN_SOLAS: cronometra), `aud5PoolEnTransaccion.mjs`, y el candado puro
+`lib/pos-ventas/aud31ConsumoDePiezaFueraDeKilo.test.mjs`. En los `todo`, las
+precondiciones (que el caso se armó, que la carrera quedó forzada) NO son
+`todo`: si se rompen, la corrida da rojo. Solo la afirmación del defecto lo es.
+
+Ordenados por impacto en plata.
+
+## CONFIRMADOS
+
+### AUD-31 · POS del depósito: una bolsa "por pieza" descuenta 1 en vez de 78
+
+- Módulo: POS / stock del depósito. Archivo y función:
+  `lib/pos-ventas/consumoStock.js`, `cantidadParaStockNormal`.
+- Causa raíz: decide "vende por pieza" con `modoVentaDeposito === "PIEZA"` y
+  `pesoReferenciaKg > 0`, sin preguntar si el producto se mide en kilos. El
+  predicado canónico `esFiambreFijoEnUbicacion` sí lo pregunta; por eso el
+  remito de la misma venta salió "0 PACK x78 + 1". Es la causa raíz del 2210:
+  cada bolsa descontó 1 unidad de stock, el remito valió 1/78 de bolsa
+  ($ 93,81) y la venta cobró $ 7.316,96. La divergencia ya figuraba como deuda
+  en `copiasPredicadoFiambre.test.mjs`; desde el 2026-11-16 la tapa solo que
+  crear y editar producto rechazan esa ficha (`piezaFijaFueraDeKilo`). Una
+  ficha así que ya esté en la base sigue vendiendo de a 1/78, y ningún chequeo
+  de salud las busca.
+- Reproducir: ficha `pack`, factor 78, `modoVentaDeposito` PIEZA, peso 0,5 kg;
+  vender 1 bolsa en el depósito: `cantidadStock` 1, no 78.
+- Impacto: el depósito queda con 77 unidades de más por bolsa vendida, el
+  destino con 77 de menos, y el remito valorizado a 1/78. En el 2210 obligó a
+  una corrección a mano de trece ventas internas; en la #342 derivó en una venta
+  inflada a $ 570.722,88 (arreglado en el código por `26e871d4`).
+- Corrección: pendiente (usar el predicado canónico).
+- Prueba: `lib/pos-ventas/aud31ConsumoDePiezaFueraDeKilo.test.mjs` — "esperaba
+  78 y salió 1", `not ok # TODO`.
+- Producción, solo lectura. Las fichas que hoy muerden: SELECT id, nombre,
+  unidad_medida, factor_pack, "modoVentaDeposito", "pesoEsFijo",
+  "pesoReferenciaKg", activo FROM "ProductoBase" WHERE unidad_medida::text <>
+  'kg' AND "modoVentaDeposito" = 'PIEZA' AND COALESCE("pesoReferenciaKg", 0) > 0;
+  Los renglones afectados (aproximado): SELECT vd."ventaId", vd.id, b.id AS
+  base, b.nombre, b.factor_pack, vd.cantidad, vd."cantidadStock", vd.precio,
+  v."createdAt" FROM "VentaDetalle" vd JOIN "Venta" v ON v.id = vd."ventaId"
+  JOIN "Local" l ON l.id = v."localId" JOIN "ProductoBase" b ON b.id =
+  vd."productoBaseId" WHERE l.es_deposito AND COALESCE(b.factor_pack, 1) > 1 AND
+  b.unidad_medida::text <> 'kg' AND vd."cantidadStock" = vd.cantidad AND
+  vd.precio >= b.precio_costo * 0.9 ORDER BY v."createdAt";
+
+### AUD-41 · Venta interna fiada recibida con faltante: la cuenta corriente sigue cobrando lo que no llegó
+
+- Módulo: transferencias / ventas internas / cuenta corriente. Archivo y
+  función: `lib/transferencias/aplicarCorreccionEconomica.js`,
+  `aplicarCorreccionEconomica`, llamada desde
+  `app/api/transferencias/confirmar-recepcion/route.js`.
+- Causa raíz: si la venta interna fue FIADO, `pos-ventas/crear` escribe el
+  débito en `MovimientoCuenta` por el total. Al recibir con faltante, la
+  corrección económica baja `Venta.total` y el `VentaPago` FIADO, pero no
+  compensa `MovimientoCuenta`. Es explícito ("no crea MovimientoCuenta", y lo
+  sostienen el candado 42 de `integracionVenta.test.mjs` y el 20c de
+  `recepcionDiferencias.test.mjs`): vale para no inventar deuda nueva, pero acá
+  la deuda ya existía y queda inflada. La corrección desde Reportes sí compensa
+  (`ajustarCuentaCorriente`).
+- Reproducir: venta interna FIADO de 2 packs de Coca y 5 CIF; el local recibe
+  con un CIF de menos.
+- Impacto: la venta baja de $ 54.163,35 a $ 52.330,68 y la cuenta corriente
+  sigue debiendo $ 54.163,35. Por cada venta interna fiada recibida con
+  faltante, el local queda debiendo la mercadería que no llegó.
+- Corrección: pendiente. Ver la pregunta de negocio del final.
+- Prueba: `scripts/pruebas-db/aud4IntegridadVentaInterna.mjs`, AUD-41, `not ok
+  # TODO`.
+- Producción, solo lectura: SELECT v.id, v.numero, v."localId", v.total, t.id
+  AS transferencia, SUM(CASE WHEN m.direccion = 'DEBITO' THEN m.monto ELSE
+  -m.monto END) AS deuda_cc FROM "Venta" v JOIN "Transferencia" t ON
+  t."ventaId" = v.id JOIN "MovimientoCuenta" m ON m."ventaId" = v.id WHERE
+  v."esFiado" AND v."anuladaEn" IS NULL GROUP BY v.id, t.id HAVING
+  ROUND(SUM(CASE WHEN m.direccion = 'DEBITO' THEN m.monto ELSE -m.monto END), 2)
+  <> ROUND(v.total, 2) ORDER BY v.id;
+
+### AUD-23 · Pago de cuenta corriente de un cliente acreditado dos veces
+
+- Módulo: clientes / cuenta corriente. Archivo y función:
+  `app/api/clientes/[id]/cuenta-corriente/pagos/route.js`, POST.
+- Causa raíz: no tiene clave de idempotencia ni transacción: es un `create`
+  directo de `MovimientoCuenta`. La pantalla (`app/modulos/clientes/page.jsx` y
+  `[id]/page.jsx`) tampoco manda clave, y ante "Error de conexión" vuelve a
+  habilitar el botón.
+- Reproducir: un pago de $ 5.000; la respuesta se pierde; el reintento sale con
+  el mismo cuerpo.
+- Impacto: al cliente se le descuenta dos veces de lo que debe: plata perdida
+  directa. La ruta hermana `cuenta-corriente/ajustes` tiene la misma forma, sin
+  prueba.
+- Corrección: pendiente.
+- Prueba: `scripts/pruebas-db/aud2ReintentoSinClave.mjs`, AUD-23 — "2 !== 1",
+  dos movimientos PAGO.
+- Producción, solo lectura: SELECT a.id, b.id AS repetido, a."clienteId",
+  a.tipo, a.monto, b."createdAt" - a."createdAt" AS separacion FROM
+  "MovimientoCuenta" a JOIN "MovimientoCuenta" b ON b."clienteId" =
+  a."clienteId" AND b.tipo = a.tipo AND b.direccion = a.direccion AND b.monto =
+  a.monto AND b.id > a.id AND b."ventaId" IS NULL AND b."createdAt" -
+  a."createdAt" <= interval '2 minutes' WHERE a.tipo IN ('PAGO', 'AJUSTE') AND
+  a."ventaId" IS NULL;
+
+### AUD-24 · Caja +/− duplicado al reintentar
+
+- Módulo: POS / caja. Archivo y función:
+  `app/api/pos-ventas/caja-movimientos/crear/route.js`, POST.
+- Causa raíz: tiene transacción pero no clave de idempotencia; desde
+  `ModalCajaMovimiento` cada toque es un movimiento nuevo.
+- Reproducir: un RETIRO de $ 3.000; la respuesta se pierde; se reintenta.
+- Impacto: el esperado de la caja baja dos veces y aparece un sobrante o
+  faltante falso en el cierre; pega en el arqueo y en Tesorería.
+- Corrección: pendiente.
+- Prueba: `aud2ReintentoSinClave.mjs`, AUD-24 — "2 !== 1".
+- Producción, solo lectura (trae también repeticiones legítimas, revisar caso
+  por caso): SELECT "turnoId", tipo, monto, motivo, count(*) AS veces,
+  max("createdAt") - min("createdAt") AS separacion FROM "CajaMovimiento" GROUP
+  BY 1, 2, 3, 4 HAVING count(*) > 1 AND max("createdAt") - min("createdAt") <=
+  interval '2 minutes';
+
+### AUD-21 · El cambio de escala pisa una venta que confirmó en el medio
+
+- Módulo: productos / stock. Archivo y función:
+  `lib/productos/cambioDeEscala.js`, `cambiarSueltosPorUnidad` (lo llama
+  `app/api/productos/editar/[id]`).
+- Causa raíz: lee `StockLocal` sin FOR UPDATE, convierte y escribe el resultado
+  como valor absoluto (`cantidad: X`), no como delta.
+- Reproducir (carrera forzada): otra sesión retiene la ficha con FOR NO KEY
+  UPDATE, así el cambio queda frenado después de leer el stock; se vende 1 por
+  la ruta real del POS (100 → 99); se suelta.
+- Impacto: la unidad vendida vuelve al stock multiplicada por los sueltos.
+- Corrección: pendiente.
+- Prueba: `scripts/pruebas-db/aud2CambioDeEscalaConVenta.mjs`, AUD-21 — "1000
+  !== 990".
+- Producción, solo lectura: SELECT c.id, c."stockLocalId", c."origenRef" AS
+  base_id, c.instante, c."cantidadAnterior", c."cantidadPosterior",
+  v."origenRef" AS venta_id FROM "MovimientoStock" c JOIN "MovimientoStock" v ON
+  v."stockLocalId" = c."stockLocalId" AND v.origen IN ('VENTA',
+  'AJUSTE_MANUAL', 'CORRECCION_VENTA') AND v.id < c.id AND v.instante >=
+  c.instante - interval '60 seconds' WHERE c.origen = 'CAMBIO_DE_ESCALA' AND
+  c."cantidadAnterior" <> 0 AND c."cantidadPosterior" % c."cantidadAnterior" <>
+  0 AND (c."cantidadPosterior" = 0 OR c."cantidadAnterior" %
+  c."cantidadPosterior" <> 0);
+
+### AUD-22 · Una venta descuenta con la escala vieja sobre el stock ya convertido
+
+- Módulo: POS / productos. Archivo y función: `app/api/pos-ventas/crear/route.js`
+  (lee `sueltos_por_unidad` antes de su transacción, ~línea 701) junto con
+  `cambiarSueltosPorUnidad`.
+- Causa raíz: la venta leyó la ficha con la escala vieja; el cambio confirma
+  primero; la venta descuenta 1 con el factor viejo y queda con
+  `sueltosPorUnidadCongelado` en null.
+- Reproducir: se retiene la fila de `StockLocal`; el cambio y la venta esperan,
+  el cambio primero; se suelta.
+- Impacto: el stock queda alto por N−1 sueltos por unidad vendida. Sin
+  verificar: anular después esa venta probablemente devuelva N sueltos donde se
+  descontó 1.
+- Corrección: pendiente.
+- Prueba: `aud2CambioDeEscalaConVenta.mjs`, AUD-22 — "999 !== 990".
+- Producción, solo lectura: SELECT v."origenRef" AS venta_id, c."origenRef" AS
+  base_id, c.instante AS cambio, v.instante AS venta, d."cantidadStock",
+  d."sueltosPorUnidadCongelado", pb.sueltos_por_unidad FROM "MovimientoStock" c
+  JOIN "MovimientoStock" v ON v."stockLocalId" = c."stockLocalId" AND v.origen
+  = 'VENTA' AND v.id > c.id AND v.instante <= c.instante + interval '60
+  seconds' JOIN "VentaDetalle" d ON d."ventaId" = v."origenRef"::int AND
+  d."productoLocalId" = c."productoLocalId" JOIN "ProductoBase" pb ON pb.id =
+  d."productoBaseId" WHERE c.origen = 'CAMBIO_DE_ESCALA' AND
+  d."sueltosPorUnidadCongelado" IS DISTINCT FROM pb.sueltos_por_unidad;
+
+### AUD-26 · Ajuste manual de stock aplicado dos veces al reintentar
+
+- Módulo: stock. Archivo y función: `app/api/stock_locales/ajustar/route.js`.
+- Causa raíz: sin clave de idempotencia; un ajuste relativo (sumar o restar)
+  reintentado se aplica dos veces.
+- Reproducir: restar 12 con "Producto dañado" y reintentar.
+- Impacto: movimiento de stock duplicado con dos auditorías; el stock queda mal
+  hasta el próximo conteo.
+- Corrección: pendiente.
+- Prueba: `aud2ReintentoSinClave.mjs`, AUD-26 — "26 !== 38".
+- Producción, solo lectura: SELECT a.id, b.id AS repetido, a."localId",
+  a."productoLocalId", a."userId", a."cantidadAnterior", a."cantidadNueva",
+  b."cantidadNueva" AS tras_repetir FROM "AuditoriaStock" a JOIN
+  "AuditoriaStock" b ON b."localId" = a."localId" AND b."productoLocalId" =
+  a."productoLocalId" AND b."userId" = a."userId" AND b.accion = a.accion AND
+  b.id > a.id AND b."cantidadAnterior" = a."cantidadNueva" AND
+  b."cantidadNueva" - b."cantidadAnterior" = a."cantidadNueva" -
+  a."cantidadAnterior" AND b."motivoPrincipal" IS NOT DISTINCT FROM
+  a."motivoPrincipal" AND b.motivo IS NOT DISTINCT FROM a.motivo AND
+  b."createdAt" - a."createdAt" <= interval '2 minutes' WHERE
+  a."controlStockId" IS NULL AND a."transferenciaId" IS NULL AND
+  a."cantidadNueva" <> a."cantidadAnterior";
+
+### AUD-42 · Puntos de fidelidad que se pierden si su escritura falla
+
+- Módulo: POS / puntos. Archivo y función: `app/api/pos-ventas/crear/route.js`,
+  bloque "Post-transacción: puntos de fidelidad".
+- Causa raíz: la acreditación va fuera de la transacción, en un try/catch que
+  solo escribe en la consola; el reintento con el mismo `clientTxnId` contesta
+  "ya registrada" y no vuelve a acreditar.
+- Reproducir: falla forzada con un trigger sobre `ClientePuntoMovimiento` en la
+  copia descartable: cobro 200, reintento 200, una venta y 0 movimientos de
+  puntos.
+- Impacto: puntos perdidos para siempre; poco en plata.
+- Corrección: pendiente.
+- Prueba: `aud4IntegridadVentaInterna.mjs`, AUD-42, `not ok # TODO`.
+- Producción, solo lectura (cota superior: no descuenta exclusiones ni cambios
+  de configuración): SELECT v.id, v.numero, v."localId", v."clienteId",
+  v.total, v."createdAt" FROM "Venta" v JOIN "PuntosConfigLocal" p ON
+  p."localId" = v."localId" AND p.activo WHERE v."clienteId" IS NOT NULL AND
+  v."anuladaEn" IS NULL AND FLOOR(v.total * COALESCE((p."reglasJson" ->>
+  'puntosPorPeso')::numeric, 0)) > 0 AND NOT EXISTS (SELECT 1 FROM
+  "ClientePuntoMovimiento" c WHERE c."ventaId" = v.id AND c.tipo =
+  'ACREDITACION') ORDER BY v.id;
+
+### AUD-25 · Dos canjes de puntos simultáneos gastan los mismos puntos
+
+- Módulo: clientes / puntos. Archivo y función:
+  `app/api/clientes/[id]/puntos/route.js`, POST.
+- Causa raíz: `groupBy` del saldo, comparación y `create` del DEBITO, sin
+  transacción ni bloqueo.
+- Reproducir: cliente con 100 puntos de una venta real; otra sesión retiene la
+  fila del cliente; los dos canjes leen 100 y esperan; se suelta. Los dos
+  responden 200 y el saldo queda en −100.
+- Impacto hoy: bajo. Ninguna pantalla llama a ese POST (la ficha y el POS solo
+  hacen GET; el canje del POS va dentro de `pos-ventas/crear`, con su candado),
+  pero la ruta responde a cualquiera con `clientes.puntos.canjear`. Por la regla
+  de borrar el código sin uso, la tanda que lo cierre la borra.
+- Corrección: pendiente.
+- Prueba: `scripts/pruebas-db/aud2CanjePuntosSimultaneo.mjs`, AUD-25.
+- Producción, solo lectura: SELECT "clienteId", "localId", SUM(CASE WHEN
+  direccion = 'CREDITO' THEN puntos ELSE -puntos END) AS saldo, COUNT(*) FILTER
+  (WHERE tipo = 'CANJE' AND "ventaId" IS NULL) AS canjes_sueltos FROM
+  "ClientePuntoMovimiento" GROUP BY 1, 2 HAVING SUM(CASE WHEN direccion =
+  'CREDITO' THEN puntos ELSE -puntos END) < 0 OR COUNT(*) FILTER (WHERE tipo =
+  'CANJE' AND "ventaId" IS NULL) > 0;
+
+### AUD-54 · Cada escritura auditada dentro de una transacción pide una segunda conexión del pool
+
+- Módulo: auditoría (transversal). Archivo y función:
+  `lib/auditoria/interceptor.js`, `auditarParaBitacora`: en cada update, upsert
+  o delete de un modelo auditado lee el "antes" con el cliente base
+  (`delegate.findFirst`, o `findMany` en los masivos), fuera del tx, mientras el
+  tx retiene su conexión.
+- Reproducir: `scripts/pruebas-db/aud5PoolEnTransaccion.mjs`, con el cliente de
+  la app (`lib/prisma.js`), pool de 2 y `pool_timeout` de 3 s. Una transacción
+  sola: 113 ms (contraprueba, pasa). Dos a la vez: 3.018 ms cada una, exactamente
+  el `pool_timeout`. Inferido de esos 3.018 ms y no comprobado: la lectura del
+  "antes" se corta por el tope y el `catch {}` se la traga, así que la Bitácora
+  pierde el estado anterior.
+- Impacto: operativo. Con el pool de producción ocupado, cada escritura auditada
+  en un tx espera una conexión libre; un bucle de escrituras auditadas pide una
+  por vuelta. Termina en transacciones vencidas (P2028) y pool agotado (P2024).
+  Lo agravan los bucles de `productos/precios/apply/route.js:316` y
+  `lib/proveedores/listas/revertirEnLaBase.js:178` y `:184`.
+- Corrección: pendiente (hacia dónde: leer el "antes" con el mismo tx).
+- Prueba: `aud5PoolEnTransaccion.mjs`, `todo`.
+- Producción, solo lectura: SELECT state, wait_event_type, wait_event, count(*)
+  FROM pg_stat_activity WHERE datname = current_database() GROUP BY 1, 2, 3; y
+  SELECT "creadoEn", "ruta", "herramienta", "mensaje" FROM "ErrorDelSistema"
+  WHERE "mensaje" ILIKE ANY (ARRAY['%P2024%', '%P2028%', '%connection pool%',
+  '%Transaction already closed%', '%expired%']) ORDER BY "creadoEn" DESC LIMIT
+  50;
+
+### AUD-52 · Las anomalías de costos recorren todas las ventas del local, no las del período
+
+- Módulo: anomalías. Archivo y función: `lib/anomalias/detectoresCostos.js`,
+  `ventasDelPeriodo`; la misma forma en `lib/anomalias/costoDivididoPorElPack.js`
+  líneas 171, 254 y 348.
+- Causa raíz: el filtro `"libro_stock_dia"(v."fecha") BETWEEN …` no puede usar
+  el índice de fecha: Postgres lee todas las ventas del local y descarta.
+- Reproducir: `aud5RendimientoAnomalias.mjs` toma el plan real: con 180 días de
+  ventas previas examina 22.400 ventas para devolver 7.120.
+- Impacto: operativo; crece con la historia de la tabla, no con el período.
+- Corrección: pendiente. Prueba: `aud5RendimientoAnomalias.mjs`, `todo`.
+- Producción, solo lectura: SELECT "localId", count(*) AS examinadas, count(*)
+  FILTER (WHERE "libro_stock_dia"("fecha") >= current_date - 89) AS del_periodo,
+  min("fecha") FROM "Venta" WHERE "anuladaEn" IS NULL GROUP BY 1;
+
+### AUD-53 · Una llamada a consultar_anomalias_operativas lee 29 veces cada venta del período
+
+- Módulo: anomalías. Archivos: `ventasDelPeriodo` (3 consultas por ubicación),
+  `filasDeTurnosYCierres` (caja_diferencia), `lecturaTesoreria`, y los cobros
+  de `detectoresFinanzas.js:516`.
+- Medido: 834.911 filas de Venta leídas para 28.801 ventas del período (29
+  veces); MovimientoStock 8,9 veces los del período; ProductoLocal 8 veces el
+  catálogo; las fichas se piden 6 veces.
+- Impacto: operativo. Prueba: `aud5RendimientoAnomalias.mjs`, `todo` (afirma 2
+  lecturas o menos).
+- Producción, solo lectura: leer SELECT relname, seq_tup_read +
+  coalesce(idx_tup_fetch, 0) FROM pg_stat_user_tables WHERE relname IN
+  ('Venta', 'VentaDetalle', 'MovimientoStock', 'ProductoLocal') justo antes y
+  justo después de una llamada real a la herramienta, y restar.
+
+### AUD-01 · Falsos "sin comprobante" en CORRECCION_VENTA — CORREGIDO
+
+- Módulo: anomalías. Archivo y función: `lib/anomalias/detectoresCompras.js`,
+  `documentosQueExisten` y `faltaElDocumento` (y `ORIGENES_CON_REFERENCIA` de
+  `lib/stock/libro/origenesDeStock.js`, que no se tocó).
+- Quién escribió esos movimientos (1.a): **ningún archivo del repo ni ningún
+  commit.** Fue una corrección hecha a mano directamente sobre la base de
+  producción el 2026-11-16, entre 15:14 y 15:23 UTC: Bitácora 7827
+  (`producto.corregir` del 2210: venta en depósito PIEZA → PESO, peso fijo 0,5
+  kg → ninguno) y 7828 a 7840 (`venta.corregir`, sin usuario, motivo
+  «Corrección directa autorizada por Emanuel (2026-11-16): cada salida de
+  Gusanitos Extreme del depósito desde el 2026-07-31 fue 1 bolsa = 78 unidades a
+  $ 7.316,96; se había registrado como 1 unidad por bolsa»). Las acciones
+  `producto.corregir` y `venta.corregir` no existen en el código de ninguna
+  revisión (buscado en todo el historial). El código de la app declara el id del
+  VentaCorreccion desde que existe el origen (`cec81f13`, 2026-09-30) y en la
+  revisión vigente el 16/11 (`1fa0bddc`) también. Ese día se commiteó
+  `26e871d4`, el tope de lo facturado para la #342, sin desplegar.
+- Por qué 15 movimientos y 12 ventas: la corrección tocó **13** ventas (3157,
+  4351, 9351, 10484, 16832, 17196, 19237, 31195, 33009, 58346, 65670, 68445 y
+  78054). La 33009 (venta 1364, #342) ya tenía stock 78: solo se le corrigió la
+  plata (de $ 1.765.197,84 a $ 1.201.791,92) y no movió stock, por eso no está
+  entre las referencias. Las otras 12 movieron una fila en el depósito cada una
+  (−77 o −154; cuando la transferencia no estaba recibida, el tránsito subió en
+  la misma fila, que es un solo movimiento). Tres estaban recibidas y movieron
+  además el destino: 10484 (#130, Casiano +154), 31195 (#329, Mini unidas +77) y
+  68445 (#588, Mini unidas +77). 12 + 3 = 15.
+- Causa raíz del falso positivo: el detector buscaba `origenRef` solo en
+  VentaCorreccion.
+- Corrección hecha (1.b): para CORRECCION_VENTA y ANULACION_VENTA, si la
+  referencia no es un VentaCorreccion, se acepta la venta solo si existe y
+  contiene el producto del movimiento (línea o componente de combo). Queda como
+  **resuelta**, impacto 0, con «la referencia es la venta, no la corrección» en
+  la evidencia. Venta sin el producto o id inexistente: sigue pendiente, "el
+  documento no existe". Los movimientos no se tocaron.
+- 1.c: el escritor no está vivo en el código: no hay nada que corregir del lado
+  de la escritura. Lo que hay que evitar es el procedimiento (corregir a mano en
+  producción); el CLAUDE.md ya lo prohíbe desde entonces.
+- Pruebas (1.d): `scripts/pruebas-db/mcpAnomaliasFinanzas.mjs`, sección "AUD-01",
+  por la ruta del MCP: corrección con referencia a venta que contiene el
+  producto → resuelta; a venta sin el producto → pendiente; a id inexistente →
+  pendiente. Contraprueba: con el detector anterior, los dos casos dan rojo (la
+  venta con el producto cae en "el documento no existe").
+- 1.e, la venta 10484: **no es error de conversión.** La venta original
+  descontó 2 (stock 2) y la corrección −154: 156 = 2 bolsas × 78. Casiano
+  había recibido 2 y la corrección le sumó 154: 156. El 154 es 156 − 2.
+- Producción, solo lectura (lo que queda con referencia a algo que no es
+  corrección): SELECT m.id, m."localId", m."productoBaseId", m.origen,
+  m."origenRef", m."cantidadPosterior" - m."cantidadAnterior" AS delta, m.dia
+  FROM "MovimientoStock" m WHERE m.origen IN ('CORRECCION_VENTA',
+  'ANULACION_VENTA') AND NOT EXISTS (SELECT 1 FROM "VentaCorreccion" vc WHERE
+  vc.id::text = m."origenRef") ORDER BY m.id;
+
+## SOSPECHAS
+
+### S-01 · Lo que dejó la corrección a mano del 2210 en los remitos (plata posible)
+
+Lo que la Bitácora sí dice: la #342 recibió solo corrección de plata (no se
+movió dos veces); la #588 sumó +77 en Mini unidas; la #653 se envió a las 11:47
+UTC como 1 UNIDAD, la corrección la pasó a 1 bolsa = 78 con +77 en tránsito, y
+se recibió a las 18:11 contando "1".
+
+- #653: **coherente.** Reproducida con los mismos números
+  (`aud3BolsaDe78.mjs`, caso B, verde): con el remito corregido a 1 PACK x78 y
+  sueltas en 0, contar "1" acredita 78 y el tránsito queda en 0. La "presentación
+  UNIDAD" es `unidadEnviada`, que toda venta interna escribe como UNIDAD; la
+  escala real está en `presentacionEnvio`. Que entraran 78 y no 79 prueba que a
+  la #653 sí le pusieron las sueltas en 0.
+- #588: el stock cierra (1 + 77 = 78 de cada lado). Queda abierto si se
+  reescribió `recibido`: la recepción se hizo sobre "0 PACK + 1"; si quedó
+  "recibido 0 + 1 suelta", el renglón se lee "enviado 78, recibido 1", con un
+  faltante falso de 77 y Pago a depósito cobrando $ 93,81 en vez de $ 7.316,96.
+- #342: el stock estaba bien desde la recepción; la plata la corrigió la entrada
+  7836. Falta confirmar que el `recibido` del renglón se lea como 78 físicas y no
+  78 bolsas (sería $ 570.722,88 en Pago a depósito).
+- #685: sin datos; por el código, si salió antes de las 15:14 y no estuvo entre
+  las trece, es el caso C (`aud3BolsaDe78.mjs`, verde): remito "0 PACK x78 + 1",
+  cierra consigo mismo pero la bolsa física son 78: el depósito queda con 77 de
+  más y el local con 77 de menos.
+- Las 1014 en tránsito del depósito son exactamente 13 bolsas. O son remitos
+  abiertos (casi seguro hacia locales que no confirman la recepción, ver S-04),
+  o tránsito huérfano que la corrección sumó a remitos ya recibidos.
+- Consultas de solo lectura que lo resuelven. Los remitos: SELECT t.id,
+  t.estado, t."fechaEnvio", t."fechaRecepcion", t."ventaId", l.nombre AS
+  destino, l."noConfirmaRecepcion", d.id AS detalle, d.cantidad,
+  d."unidadEnviada", d."presentacionEnvio", d."cantidadPresentada",
+  d."sueltasEnviadas", d."factorPresentacion", d.recibido,
+  d."recibidoUnidadesSueltas", d."precioCosto" FROM "TransferenciaDetalle" d
+  JOIN "Transferencia" t ON t.id = d."transferenciaId" JOIN "ProductoLocal" pl
+  ON pl.id = d."productoId" JOIN "Local" l ON l.id = t."destinoId" WHERE
+  pl."baseId" = 2210 ORDER BY t.id; El tránsito contra los documentos: SELECT
+  s."localId", s.cantidad, s."enTransito", (SELECT COALESCE(SUM(CASE WHEN
+  d."presentacionEnvio" IN ('PACK', 'CAJON') AND d."factorPresentacion" > 1 THEN
+  d."cantidadPresentada" * d."factorPresentacion" + COALESCE(d."sueltasEnviadas",
+  0) WHEN d."presentacionEnvio" IS NULL THEN d.cantidad ELSE
+  COALESCE(d."cantidadPresentada", d.cantidad) END), 0) FROM
+  "TransferenciaDetalle" d JOIN "Transferencia" t ON t.id = d."transferenciaId"
+  JOIN "ProductoLocal" p2 ON p2.id = d."productoId" WHERE p2."baseId" = 2210 AND
+  t."origenId" = s."localId" AND t.estado IN ('Enviada', 'Recibiendo',
+  'Confirmando') AND NOT d."agregadoEnRecepcion") AS transito_de_los_documentos
+  FROM "StockLocal" s JOIN "ProductoLocal" pl ON pl.id = s."productoId" WHERE
+  pl."baseId" = 2210 AND s."enTransito" <> 0; Si da 1014, son remitos abiertos;
+  si da menos, la diferencia es tránsito huérfano.
+
+### S-02 · El costo de la línea de venta lo pone el cliente
+
+`lib/combos/ventaConsumo.js` congela `precioCosto` del renglón normal con lo que
+manda el cliente; solo si no manda nada usa el costo del bulto ÷ factor. Un POS
+viejo o la cola offline pueden escribir costos falsos, que llegan a ganancia y
+CMV. Se mide con el detector que ya existe, `costo_multiplicado_por_pack`.
+
+### S-03 · Tránsito eterno hacia los locales que no confirman la recepción
+
+Lo que va a un local con `noConfirmaRecepcion` queda "Enviada" (decisión del
+2026-12-17): el tránsito del depósito no baja y el stock del local no sube.
+Ningún chequeo de salud concilia el tránsito; solo el Valor del Stock
+(`productosNoConciliados`). Solo lectura: SELECT l.id, l.nombre,
+l."noConfirmaRecepcion", COUNT(DISTINCT t.id) AS transferencias,
+MIN(t."fechaEnvio") AS desde, SUM(d.cantidad) AS unidades FROM "Transferencia" t
+JOIN "TransferenciaDetalle" d ON d."transferenciaId" = t.id JOIN "Local" l ON
+l.id = t."destinoId" WHERE t.estado IN ('Enviada', 'Recibiendo') GROUP BY l.id,
+l.nombre, l."noConfirmaRecepcion" ORDER BY unidades DESC;
+
+### S-04 · Más escrituras sin clave de idempotencia
+
+Relevamiento: 248 rutas que escriben (`git ls-files --cached --others
+--exclude-standard 'app/api/**/route.js'` filtrado por exportar
+POST/PUT/PATCH/DELETE); 17 con clave (`git grep -l --untracked -iE
+"idempotencyKey|clientTxnId|idempotenc" -- app/api`). Sin clave ni protección
+por estado y sin prueba: `clientes/[id]/cuenta-corriente/ajustes` (misma forma
+que AUD-23), y `compras-proveedor/crear`, `pos-transferencias/crear` y
+`solicitar`, que crean documentos duplicados sin mover plata hasta otro paso.
+
+### S-05 · consultar_anomalias_operativas a 90 días (AUD-51, sin reproducir)
+
+En la base de prueba, con 151.245 movimientos en el período, 28.801 ventas del
+período y 15.000 ProductoLocal, tarda 12,5 a 14 s (corrida dos veces); al doble
+20 s, al cuádruple 37,6 s: lineal. No reproduce los 72,5 s de producción y la
+prueba (`aud5RendimientoAnomalias.mjs`, tope 25 s, marcada `todo`) hoy pasa en
+esta máquina. Ninguna consulta sola pasa de 0,6 s: el tiempo se reparte entre
+30 detectores en serie, en una transacción REPEATABLE READ con una sola conexión
+(`lib/anomalias/consultar.js:171`, tope 120 s, mayor que el del conector: cuando
+el chat corta, el servidor sigue calculando con la conexión tomada). Lo más caro:
+el motor del Valor del Stock por ubicación (0,7 a 1,1 s cada una, el WITH
+RECURSIVE de las cadenas está bien planeado), `ventasDelPeriodo` (4,5 s sumados,
+AUD-52) y leer las fichas 5 veces (1,1 s). No faltan índices en MovimientoStock
+para lo que domina: usan (localId, dia) y (localId, productoLocalId, dia, id).
+Las diferencias con producción pueden venir de más volumen, de la CPU del VPS
+compartida con el POS, o de datos que no se sembraron (los negativos heredados,
+más versiones de costo y precio). Solo lectura para recalibrar: SELECT
+"creadoEn", "duracionMs", "ok", "estado", "argumentos" FROM "McpLlamada" WHERE
+"herramienta" = 'consultar_anomalias_operativas' ORDER BY "creadoEn" DESC LIMIT
+30; SELECT "localId", count(*) FROM "MovimientoStock" WHERE "dia" >=
+current_date - 89 GROUP BY 1; SELECT "localId", count(*) FROM "ProductoLocal"
+GROUP BY 1; y SELECT relname, n_live_tup,
+pg_size_pretty(pg_total_relation_size(relid)) FROM pg_stat_user_tables WHERE
+relname IN ('MovimientoStock', 'Venta', 'VentaDetalle', 'ProductoLocal',
+'PrecioVentaVersion', 'CostoBaseVersion') ORDER BY 2 DESC;
+
+### S-06 · Transacciones largas y riesgosas
+
+Enumerado con `git grep --untracked` de `$transaction(` sobre `app` y `lib` sin
+tests: 177 llamadas en 141 archivos. No hay llamadas a IA ni `fetch` dentro de
+un tx, y el único PrismaClient es `lib/prisma.js:9`. Las de riesgo: tope de 300 s
+en `proveedores/listas/[id]/aplicar/route.js:396` y `:737` (y
+`columna-de-precio`, `pasar-a-actualizar`, `pasar-a-controlar`); 120 s en
+`productos/precios/apply/route.js:383` con un bucle de updates auditados (ver
+AUD-54) y en `lib/stock/control/controlStockServer.js:118`, `:1157` y `:1302`;
+30 minutos en `lib/mcp/reversionDePrueba.js:1011`; 60 s en
+`productos/import/apply`, `recepcion/anular/[id]`, cambio de presentación,
+unificación, edición de renglón, reprocesar macheo y persistencia de listas.
+
+### S-07 · Puntos: carreras chicas
+
+La acreditación posterior a la venta no mira `anuladaEn`: si la venta se anula
+entre el commit y la acreditación, quedan los puntos de una venta anulada.
+`ajustarPuntosCorreccion` relee el saldo sin bloquear al cliente: una ventana de
+una sentencia contra un canje simultáneo (no se pudo forzar). Y anular con un
+canje simultáneo se rechaza con 409 `puntos_insuficientes_para_corregir` en vez
+de descontar hasta 0 como dice la regla del 2026-12-06 (reintentar funciona).
+
+### S-08 · El candado de anular comparte espacio de llaves con el del local
+
+`pg_advisory_xact_lock(ventaId)` en anular y corregir usa el mismo espacio que
+el candado del local: anular la venta #N frena las ventas del local N mientras
+dura. Solo afecta ventas con id menor o igual al id de local más alto. Ya
+anotado en `lib/semanaOperativa/semanaOperativaServer.js`.
+
+### S-09 · Otras
+
+`preciosBajoCosto` (`detectoresCostos.js:489`) hace una consulta por versión de
+precio que corrige (N+1); con los datos sembrados no pesó.
+`compras-proveedor/recibir/[id]` lee lo ya pagado desde el POS fuera de la
+transacción; por código, un pago que se cruce choca contra el UNIQUE y falla, no
+duplica (sin ejecutar). `carreraVentaCorte.mjs`, sección 7 (prueba existente),
+dio rojo una vez corriendo junto con otras 14 (5 de 6 cortes) y verde 3 de 3
+sola: posible inestabilidad por tiempos.
+
+## Lo verificado que está bien defendido
+
+Misma venta confirmada dos veces, cola offline con voucher incluida
+(`ventaDuplicada`, `cobroIdempotente`, `cobrosOffline`); transferencia enviada
+dos veces (`ventaDuplicada` 14 y 15) y recibida dos veces
+(`recepcionTransferencias`, "Carrera"); recepción de compra desde dos
+dispositivos (`recepcionCompras` 11, FOR UPDATE sobre el pedido); dos cajas
+descontando el mismo producto (FOR UPDATE en `crear` y `aplicarDeltaStock` por
+delta; `ajusteStockTrazable` B); dos anulaciones simultáneas de la misma venta,
+del mismo pago a proveedor y del mismo gasto con su pago
+(`aud2AnulacionesSimultaneas.mjs`, nueva); anulación con canje simultáneo sin
+saldo negativo (`aud2PuntosAnulacionYCanje.mjs`, nueva); la bolsa de 78 con la
+ficha de hoy, de la venta a Pago a depósito (`aud3BolsaDe78.mjs`, caso A);
+`confirmar-recepcion` y `pos-ventas/crear` escriben stock, plata y fiado en una
+sola transacción (el único escape son los puntos, AUD-42); recepción de compras
+con deuda y pago inicial en la misma transacción; pagos a proveedor rechazan otra
+ubicación con 403. Por lectura de código y sin ejecutar: cancelar dos veces la
+misma transferencia (barrera `updateMany` a Cancelando) y anular dos veces la
+misma recepción.
+
+Lo que no se revisó a fondo: kg ↔ g y el motor del Valor del Stock más allá del
+tránsito (los cubren sus candados de `lib/stock/libro` y `libroCostos`).
+
+## Preguntas de negocio
+
+1. AUD-41: cuando un local recibe con faltante una venta interna fiada, ¿la
+   cuenta corriente del local tiene que bajar lo mismo que baja la venta? Hoy la
+   venta baja y la deuda no. Si sí, el arreglo es compensar el débito en la
+   misma transacción de la recepción, como ya hace la corrección desde Reportes.
