@@ -158,16 +158,57 @@ Ordenados por impacto en plata.
 - Impacto: al cliente se le descuenta dos veces de lo que debe: plata perdida
   directa. La ruta hermana `cuenta-corriente/ajustes` tiene la misma forma, sin
   prueba.
-- Corrección: pendiente.
-- Prueba: `scripts/pruebas-db/aud2ReintentoSinClave.mjs`, AUD-23 — "2 !== 1",
-  dos movimientos PAGO.
-- Producción, solo lectura: SELECT a.id, b.id AS repetido, a."clienteId",
-  a.tipo, a.monto, b."createdAt" - a."createdAt" AS separacion FROM
-  "MovimientoCuenta" a JOIN "MovimientoCuenta" b ON b."clienteId" =
-  a."clienteId" AND b.tipo = a.tipo AND b.direccion = a.direccion AND b.monto =
-  a.monto AND b.id > a.id AND b."ventaId" IS NULL AND b."createdAt" -
-  a."createdAt" <= interval '2 minutes' WHERE a.tipo IN ('PAGO', 'AJUSTE') AND
-  a."ventaId" IS NULL;
+- Corrección: **CORREGIDO el 2026-12-18** en la rama `arreglo/aud-23`, sin
+  juntar con `main`. La pantalla (las dos que registran el pago) genera una
+  clave por formulario abierto con `nuevaClaveDePago` y la reusa en el
+  reintento. La ruta la exige (`validarIdempotencyKey`) y la guarda en
+  `MovimientoCuenta.idempotencyKey`, con índice único `(clienteId,
+  idempotencyKey)`: el patrón de la corrección de venta. Ante la misma clave
+  devuelve el pago ya registrado sin escribir. Si dos envíos llegan juntos,
+  chocan en el índice, y el que pierde devuelve el pago del que ganó. La misma
+  clave con otro monto no es un reintento: contesta 409 y no escribe. Hay
+  migración, solo aditiva:
+  `20261218150000_idempotencia_pago_cuenta_corriente`.
+- El cobro de una venta fiada no tiene camino propio: es este mismo pago de
+  cuenta corriente, así que queda cubierto.
+- Los otros que mueven plata, revisados el mismo día:
+  - El pago a proveedor está defendido: `(cuentaId, idempotencyKey)`.
+  - El gasto está defendido: `(localId, idempotencyKey)`.
+  - El pago de un gasto está defendido: `(gastoId, idempotencyKey)`.
+  - El sueldo está defendido: va como gasto.
+  - El retiro formal de caja está defendido: confirma por token, con su clave.
+  - El "Caja +/−", que también es un retiro, NO está defendido. Ya era AUD-24
+    y su prueba ya era `todo`.
+  - El ajuste de cuenta corriente (`cuenta-corriente/ajustes`) tiene el mismo
+    agujero que tenía el pago y NO se arregla en esta tanda. Su prueba entra
+    como `todo` en el mismo archivo.
+- Pruebas: `scripts/pruebas-db/aud2ReintentoSinClave.mjs`. El reintento con la
+  misma clave da un solo pago y devuelve el mismo movimiento, y otra clave es
+  otro pago. La misma clave con otro monto contesta 409. Un pago sin clave da
+  400 y no escribe nada. Dos envíos simultáneos con la misma clave dan un solo
+  pago: la carrera se fuerza reteniendo la tabla hasta ver los dos INSERT
+  parados, y los dos contestan el mismo movimiento. Contrapruebas: sin guardar
+  la clave, rojo; sin la rama del índice único, rojo.
+- Producción, solo lectura, SIN CORRER. Los pagos de cuenta corriente que ya
+  entraron duplicados. Un duplicado es un segundo PAGO del mismo cliente, con
+  el mismo monto, la misma nota y la misma persona, a menos de dos minutos del
+  anterior. Antes de la columna ningún pago tenía clave, así que la firma es
+  esa. La consulta: SELECT a.id AS pago,
+  b.id AS repetido, a."clienteId", c.nombre AS cliente, a."localId", a.monto,
+  a.nota, a."userId", a."createdAt", b."createdAt" - a."createdAt" AS
+  separacion FROM "MovimientoCuenta" a JOIN "MovimientoCuenta" b ON
+  b."clienteId" = a."clienteId" AND b.tipo = 'PAGO' AND b.direccion =
+  a.direccion AND b.monto = a.monto AND b.nota IS NOT DISTINCT FROM a.nota AND
+  b."userId" IS NOT DISTINCT FROM a."userId" AND b.id > a.id AND b."createdAt"
+  - a."createdAt" BETWEEN interval '0' AND interval '2 minutes' JOIN "Cliente"
+  c ON c.id = a."clienteId" WHERE a.tipo = 'PAGO' AND a."ventaId" IS NULL AND
+  b."ventaId" IS NULL AND a."idempotencyKey" IS NULL AND b."idempotencyKey" IS
+  NULL ORDER BY a."createdAt";
+  Hay que leerla con el cliente al lado: dos pagos iguales y seguidos pueden
+  ser de verdad. Por eso cada uno se confirma con la persona antes de
+  revertirlo. Las dos condiciones sobre `idempotencyKey` hacen que, una vez
+  desplegado el arreglo, ya no aparezcan pagos nuevos: después de la
+  migración, solo hace falta correr esa consulta una vez.
 
 ### AUD-24 · Caja +/− duplicado al reintentar
 
