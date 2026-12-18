@@ -47,15 +47,19 @@ Producción está en **132 migraciones**, la última
 - `20261217200000_reparacion_costo_dividido_por_el_pack` — de DATOS: la
   reparación del INC-0016, escrita por
   `scripts/correcciones/generarReparacionCostoDividido.mjs` contra la base de
-  PRUEBAS (copia de producción del 2026-12-17 a las 07:17 UTC). 41 renglones
-  de 25 ventas internas: 39 con el libro del día y 2 con el precio de la venta
-  al costo; un renglón sin fuente queda sin reparar (venta 15234, renglón
-  70688). Toca solo `VentaDetalle.precioCosto` y `ganancia`, los totales de la
-  `Venta`, `ReparacionCostoVenta` y la bitácora; un renglón se toca solo si
-  sigue con el costo y la ganancia de antes. **Generada con los datos de
-  pruebas: antes de producción hay que volver a generarla contra producción**,
-  porque las ventas posteriores a esa copia no están en la lista. El
-  clasificador la va a marcar (bloque DO, UPDATE): necesita autorización.
+  PRODUCCIÓN, en solo lectura, el 2026-12-18 a las 01:10 UTC. 41 renglones de
+  25 ventas internas: 39 con el libro del día y 2 con el precio de la venta al
+  costo; un renglón sin fuente queda sin reparar (venta 15234, renglón 70688).
+  Son los mismos 41 renglones, con el mismo antes y después, que la versión
+  generada contra pruebas y probada aplicada ahí. Toca solo
+  `VentaDetalle.precioCosto` y `ganancia`, los totales de la `Venta`,
+  `ReparacionCostoVenta` y la bitácora; un renglón se toca solo si sigue con el
+  costo y la ganancia de antes. El arreglo de la causa sale en el mismo
+  despliegue: una venta interna dañada entre la generación y el despliegue no
+  está en la lista, así que después de desplegar se corre la auditoría
+  (`scripts/auditoria/costo-doble-conversion.mjs`) y, si aparece algo, se
+  genera otra. El clasificador la va a marcar (bloque DO, UPDATE): necesita
+  autorización.
 
 ---
 

@@ -1,6 +1,6 @@
 -- REPARACIÓN DEL COSTO DIVIDIDO DOS VECES POR EL PACK EN LAS VENTAS INTERNAS (INC-0016).
 --
--- Generada el 2026-12-17 19:54 UTC por scripts/correcciones/generarReparacionCostoDividido.mjs
+-- Generada el 2026-12-18 01:10 UTC por scripts/correcciones/generarReparacionCostoDividido.mjs
 -- con la selección de lib/anomalias/costoDivididoPorElPack.js —la del chequeo
 -- costo_multiplicado_por_pack—, período 2026-05-12 a 2026-12-17:
 -- 41 renglones de 25 ventas internas, 692650.12 de ganancia que no existía.
