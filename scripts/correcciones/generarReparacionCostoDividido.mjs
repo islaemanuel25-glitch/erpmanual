@@ -21,12 +21,18 @@
 // imprimen como "sin fuente de costo, no reparado" y van listados en el
 // encabezado de la migración.
 //
+// `--firma cantidad-en-unidades` arma solo la del INC-0017 (cantidad en
+// unidades con costo por bulto) y `--firma doble-division` solo la del
+// INC-0016; sin `--firma`, las dos. Lo que hace abortar mira TODO, pida la
+// firma que pida: un comercial o un renglón fuera del detector frena igual.
+//
 // Por qué la migración lleva los renglones escritos, y qué vuelve a comprobar
 // al aplicarse: `scripts/correcciones/reparacionCostoDividido.mjs`.
 
 import { crearClientePrisma, LECTURA } from "../lib/clientePrisma.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import { firmaPedida } from "./firmaPedida.mjs";
 
 const args = process.argv.slice(2);
 const pide = (nombre) => {
@@ -41,17 +47,22 @@ export const SUFIJO_MIGRACION = "reparacion_costo_dividido_por_el_pack";
 const sello = (d) => d.toISOString().replace(/[-:T]/g, "").slice(0, 14);
 
 async function main() {
+  const firma = firmaPedida(args);
   const db = await crearClientePrisma({ nivel: LECTURA });
   const { renglonesDelCostoDividido, seleccionDeLaReparacion } = await import("../../lib/anomalias/costoDivididoPorElPack.js");
   const { armarMigracionDeLaReparacion } = await import("./reparacionCostoDividido.mjs");
 
   const resultado = await renglonesDelCostoDividido(db, { desde: pide("desde"), hasta: pide("hasta") });
   await db.$disconnect();
-  const { reparar, motivos, sinFuente } = seleccionDeLaReparacion(resultado);
+  const seleccion = seleccionDeLaReparacion(resultado);
+  const { motivos } = seleccion;
+  const deLaFirma = (x) => !firma || x.firma === firma.firma;
+  const reparar = seleccion.reparar.filter(deLaFirma);
+  const sinFuente = seleccion.sinFuente.filter(deLaFirma);
 
   console.log(`Sin fuente de costo, no reparado: ${sinFuente.length} renglones.`);
   for (const x of sinFuente) {
-    console.log(`  venta ${x.ventaId} (#${x.numero}) renglón ${x.ventaDetalleId} · ${x.producto} · ${x.fecha} · ${x.motivo}`);
+    console.log(`  [${x.firma ?? "sin firma"}] venta ${x.ventaId} (#${x.numero}) renglón ${x.ventaDetalleId} · ${x.producto} · ${x.fecha} · ${x.motivo}`);
   }
   if (motivos.length) {
     console.error("NO se arma la reparación. Motivos:");
@@ -64,7 +75,8 @@ async function main() {
   }
 
   const ahora = new Date();
-  const carpeta = pide("migracion") ?? path.join(RAIZ, "prisma/migrations", `${sello(ahora)}_${SUFIJO_MIGRACION}`);
+  const sufijo = firma ? `reparacion_costo_${firma.sufijo}` : SUFIJO_MIGRACION;
+  const carpeta = pide("migracion") ?? path.join(RAIZ, "prisma/migrations", `${sello(ahora)}_${sufijo}`);
   const sql = armarMigracionDeLaReparacion(reparar, { generadaEn: ahora.toISOString().slice(0, 16).replace("T", " ") + " UTC", periodo: resultado.periodo, sinFuente });
   fs.mkdirSync(carpeta, { recursive: true });
   fs.writeFileSync(path.join(carpeta, "migration.sql"), sql);

@@ -1,5 +1,10 @@
 // EL SQL DE LA REPARACIÓN DEL COSTO DIVIDIDO POR EL PACK, Y EL DE SU REVERSIÓN (INC-0016).
 //
+// También repara la segunda firma (INC-0017, cantidad en unidades con costo por
+// bulto) con la fuente "precio del renglón llevado a la unidad": la misma
+// tabla, la misma bitácora y la misma reversión, que puede limitarse a sus
+// tandas (`armarReversion({ fuentes })`).
+//
 // Funciones puras: reciben la selección y devuelven texto. No tocan la base.
 // La selección no se decide acá: es `seleccionDeLaReparacion` sobre
 // `renglonesDelCostoDividido` (`lib/anomalias/costoDivididoPorElPack.js`), la
@@ -38,7 +43,8 @@ export const ACCION_REVERTIR = "venta.revertir_reparacion_costo";
 
 const MOTIVO =
   "INC-0016: la recepción con diferencias había dividido dos veces por el pack el costo de un renglón vendido en unidades. " +
-  "Costo del Libro de Costos del día de la venta o, en los días sin libro, el precio de la venta al costo.";
+  "Costo del Libro de Costos del día de la venta o, en los días sin libro, el precio de la venta al costo. " +
+  "INC-0017: la recepción había dejado la cantidad en unidades con el costo del bulto; costo = el precio del renglón llevado a la unidad.";
 
 const texto = (v) => `'${String(v).replace(/'/g, "''")}'`;
 const nulo = (v, f) => (v === null || v === undefined ? "NULL" : f(v));
@@ -100,6 +106,7 @@ export function armarMigracionDeLaReparacion(reparar, { generadaEn, periodo, sin
 -- ${reparar.length} renglones de ${ventas.size} ventas internas, ${numero(ganancia)} de ganancia que no existía.
 --   fuente "${FUENTE_DEL_COSTO.LIBRO}": ${deLaFuente(FUENTE_DEL_COSTO.LIBRO)} renglones
 --   fuente "${FUENTE_DEL_COSTO.VENTA_AL_COSTO}": ${deLaFuente(FUENTE_DEL_COSTO.VENTA_AL_COSTO)} renglones
+--   fuente "${FUENTE_DEL_COSTO.PRECIO_DEL_RENGLON}" (INC-0017): ${deLaFuente(FUENTE_DEL_COSTO.PRECIO_DEL_RENGLON)} renglones
 --
 -- Cada renglón lleva lo que tenía al generarse y lo que tiene que quedar: el
 -- costo del Libro de Costos del DÍA DE LA VENTA o, en los días sin libro y solo
@@ -163,13 +170,19 @@ ${filas.join(",\n")};
               WHERE NOT (
                 (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.LIBRO}' AND r."costoPorUnidadDelLibro" > 0 AND r."diaDelLibro" IS NOT NULL)
                 OR (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.VENTA_AL_COSTO}' AND r."costoPorUnidadDeLaVenta" > 0
-                    AND d."tipoPrecioAplicado" = '${VENTA_AL_COSTO}' AND r."gananciaDespues" = 0))) THEN
+                    AND d."tipoPrecioAplicado" = '${VENTA_AL_COSTO}' AND r."gananciaDespues" = 0)
+                OR (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.PRECIO_DEL_RENGLON}' AND r."costoPorUnidadDeLaVenta" > 0
+                    AND d."tipoPrecioAplicado" = '${VENTA_AL_COSTO}' AND r."gananciaDespues" = 0
+                    AND d."cantidad" = d."cantidadStock"))) THEN
     RAISE EXCEPTION 'INC-0016: la reparación lista renglones sin fuente de costo: %',
       (SELECT string_agg(r."ventaDetalleId"::text, ', ') FROM "_reparacion_costo" r JOIN "VentaDetalle" d ON d."id" = r."ventaDetalleId"
         WHERE NOT (
           (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.LIBRO}' AND r."costoPorUnidadDelLibro" > 0 AND r."diaDelLibro" IS NOT NULL)
           OR (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.VENTA_AL_COSTO}' AND r."costoPorUnidadDeLaVenta" > 0
-              AND d."tipoPrecioAplicado" = '${VENTA_AL_COSTO}' AND r."gananciaDespues" = 0)));
+              AND d."tipoPrecioAplicado" = '${VENTA_AL_COSTO}' AND r."gananciaDespues" = 0)
+          OR (r."fuenteDelCosto" = '${FUENTE_DEL_COSTO.PRECIO_DEL_RENGLON}' AND r."costoPorUnidadDeLaVenta" > 0
+              AND d."tipoPrecioAplicado" = '${VENTA_AL_COSTO}' AND r."gananciaDespues" = 0
+              AND d."cantidad" = d."cantidadStock")));
   END IF;
 
   FOR v IN SELECT DISTINCT r."ventaId" FROM "_reparacion_costo" r ORDER BY 1 LOOP
@@ -249,8 +262,23 @@ $reparacion$;
  * más vieja, y devuelve una tanda solo si la venta y cada uno de sus renglones
  * siguen exactamente en el "después": si alguien los movió desde entonces, esa
  * venta no se toca y se avisa. Correrla dos veces no cambia nada la segunda.
+ *
+ * Con `fuentes`, solo las tandas cuyos renglones son TODOS de esas fuentes:
+ * así se deshace la reparación del INC-0017 (`PRECIO_DEL_RENGLON`) sin tocar
+ * la del INC-0016. Se filtra la tanda entera y no el renglón, porque la
+ * cabecera de la venta se devuelve por tanda. Sin `fuentes`, todas.
+ *
+ * @param {{ fuentes?: string[] | null }} [opciones]
  */
-export const REVERSION_SQL = `-- REVERSIÓN DE LA REPARACIÓN DEL COSTO DIVIDIDO POR EL PACK (INC-0016).
+export function armarReversion({ fuentes = null } = {}) {
+  const conocidas = new Set(Object.values(FUENTE_DEL_COSTO));
+  if (fuentes) {
+    if (!fuentes.length) throw new Error("la reversión por fuente necesita al menos una fuente");
+    for (const f of fuentes) if (!conocidas.has(f)) throw new Error(`fuente de costo desconocida en la reversión: ${f}`);
+  }
+  const soloEsas = fuentes ? `\n    HAVING bool_and(x."fuenteDelCosto" IN (${fuentes.map(texto).join(", ")}))` : "";
+  const alcance = fuentes ? `solo las tandas de la fuente ${fuentes.map((f) => `"${f}"`).join(", ")}` : "todas las tandas";
+  return `-- REVERSIÓN DE LA REPARACIÓN DEL COSTO DE VENTAS (INC-0016 / INC-0017): ${alcance}.
 --
 -- Armada por scripts/correcciones/reversionReparacionCostoDividido.mjs. Devuelve
 -- cada renglón y cada venta reparados a su valor de antes, leyendo de
@@ -273,7 +301,7 @@ BEGIN
            min(x."ventaGananciaNetaAntes") AS "gananciaNetaAntes", min(x."ventaGananciaNetaDespues") AS "gananciaNetaDespues"
       FROM "ReparacionCostoVenta" x
      WHERE x."revertidaEn" IS NULL
-     GROUP BY x."ventaId", x."reparadaEn"
+     GROUP BY x."ventaId", x."reparadaEn"${soloEsas}
      ORDER BY x."reparadaEn" DESC, x."ventaId"
   LOOP
     SELECT ve."costoTotal", ve."gananciaBruta", ve."gananciaNeta", ve."localId", ve."numero" INTO cab
@@ -325,3 +353,7 @@ BEGIN
 END
 $reversion$;
 `;
+}
+
+/** La reversión de todas las tandas: la del INC-0016, tal como se escribió. */
+export const REVERSION_SQL = armarReversion();

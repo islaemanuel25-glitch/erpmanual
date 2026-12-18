@@ -59,6 +59,11 @@
 // días que no tienen fuente (`sinFuente`): no se reparan y no frenan nada.
 // Los números son los del generador porque la selección es la misma.
 //
+// La segunda firma (INC-0017, venta 15234): renglones internos al costo con la
+// CANTIDAD en unidades y el precio y el costo del bulto. Los busca la misma
+// selección, con el factor de la fecha de la venta; el informe separa las dos
+// firmas —`porFirma`— y cada sin fuente dice la suya.
+//
 // Y aparte, lo que haría abortar la reparación: los que tienen la firma y el
 // detector no marcó, y los comerciales con la firma.
 //
@@ -118,7 +123,7 @@ const resumenDe = (renglones) => ({
 async function main() {
   const db = await crearClientePrisma({ nivel: LECTURA });
   // La fábrica va primero de todo; lo que arrastra a Prisma, después.
-  const { renglonesDelCostoDividido, seleccionDeLaReparacion, FUENTE_DEL_COSTO } = await import("../../lib/anomalias/costoDivididoPorElPack.js");
+  const { renglonesDelCostoDividido, seleccionDeLaReparacion, FUENTE_DEL_COSTO, FIRMA } = await import("../../lib/anomalias/costoDivididoPorElPack.js");
 
   const resultado = await renglonesDelCostoDividido(db, { desde: DESDE, hasta: HASTA, localId: LOCAL });
   await db.$disconnect();
@@ -137,6 +142,17 @@ async function main() {
     porFuente: {
       libro: resumenDe(renglones.filter((x) => x.reparable && x.fuenteDelCosto === FUENTE_DEL_COSTO.LIBRO)),
       ventaAlCosto: resumenDe(renglones.filter((x) => x.reparable && x.fuenteDelCosto === FUENTE_DEL_COSTO.VENTA_AL_COSTO)),
+      precioDelRenglon: resumenDe(renglones.filter((x) => x.reparable && x.fuenteDelCosto === FUENTE_DEL_COSTO.PRECIO_DEL_RENGLON)),
+    },
+    porFirma: {
+      dobleDivision: {
+        reparables: resumenDe(renglones.filter((x) => x.reparable && x.firma === FIRMA.DOBLE_DIVISION)),
+        sinFuente: resultado.sinFuente.filter((x) => x.firma === FIRMA.DOBLE_DIVISION).length,
+      },
+      cantidadEnUnidades: {
+        reparables: resumenDe(renglones.filter((x) => x.reparable && x.firma === FIRMA.CANTIDAD_EN_UNIDADES)),
+        sinFuente: resultado.sinFuente.filter((x) => x.firma === FIRMA.CANTIDAD_EN_UNIDADES).length,
+      },
     },
     sinFuente: resultado.sinFuente,
     fueraDelDetector: resultado.fueraDelDetector,
@@ -185,10 +201,25 @@ function imprimir(i) {
     `    fuente "precio de la venta al costo" (días sin libro): ${i.porFuente.ventaAlCosto.renglones} renglones en ` +
       `${i.porFuente.ventaAlCosto.ventas} ventas · ${plata(i.porFuente.ventaAlCosto.impacto)}`
   );
+  console.log(
+    `    fuente "precio del renglón llevado a la unidad": ${i.porFuente.precioDelRenglon.renglones} renglones en ` +
+      `${i.porFuente.precioDelRenglon.ventas} ventas · ${plata(i.porFuente.precioDelRenglon.impacto)}`
+  );
   console.log("");
-  console.log(`Sin fuente de costo, no reparado (días sin libro): ${i.sinFuente.length} renglones`);
+  console.log("Por firma:");
+  for (const [nombre, f] of [
+    ['"doble división" (INC-0016)', i.porFirma.dobleDivision],
+    ['"cantidad en unidades con costo por bulto" (INC-0017)', i.porFirma.cantidadEnUnidades],
+  ]) {
+    console.log(
+      `  ${nombre}: ${f.reparables.renglones} reparables en ${f.reparables.ventas} ventas · ${plata(f.reparables.impacto)} · ` +
+        `${f.sinFuente} sin fuente`
+    );
+  }
+  console.log("");
+  console.log(`Sin fuente de costo, no reparado: ${i.sinFuente.length} renglones`);
   for (const x of i.sinFuente) {
-    console.log(`  venta ${x.ventaId} (#${x.numero}) renglón ${x.ventaDetalleId} · ${x.producto} · ${x.fecha} · ${x.motivo}`);
+    console.log(`  [${x.firma ?? "sin firma"}] venta ${x.ventaId} (#${x.numero}) renglón ${x.ventaDetalleId} · ${x.producto} · ${x.fecha} · ${x.motivo}`);
   }
   console.log("");
   if (i.impideLaReparacion.length) {
