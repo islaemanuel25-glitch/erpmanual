@@ -78,7 +78,6 @@ export async function GET(req, { params }) {
         // Tipo/naturaleza de la línea:
         esServicio: d.esServicio === true,
         esCombo,
-        esFiambrePieza: info.modoVentaDeposito === "PIEZA" && Number(info.pesoReferenciaKg) > 0,
         unidad: info.unidad_medida || null,
         // modoVentaLinea NO se persistió → null (no se infiere). La única
         // excepción es el SUELTO (tercer nivel de empaque): con N congelado se
