@@ -17,8 +17,19 @@ Si la lista está vacía, el despliegue es solo de código.
 ## Pendientes
 
 Producción está en **137 migraciones** (`5df1a77a`), la última
-`20261217200000_reparacion_costo_dividido_por_el_pack`. Falta una:
+`20261217200000_reparacion_costo_dividido_por_el_pack`. Faltan dos:
 
+- `20261218024700_reparacion_costo_cantidad_en_unidades` — de DATOS: la
+  reparación del INC-0017, generada contra producción (solo lectura) el
+  2026-12-18 02:47 UTC. 267 renglones de 5 ventas internas del depósito a
+  Casiano casas (13317, 14029, 15234, 15973, 15976), todas de septiembre de
+  2026, −$ 96.254.145,71 de ganancia que no existía; ninguno sin fuente. Toca
+  `VentaDetalle`, `Venta`, la bitácora y `ReparacionCostoVenta`; es
+  idempotente y aborta entera ante una comercial. El clasificador la va a
+  marcar y el quinto chequeo del backup aplica (los 267 renglones con su
+  valor de antes). Después del despliegue: correr
+  `scripts/auditoria/costo-doble-conversion.mjs` y esperar 0 pendientes en
+  las dos firmas.
 - `20261218120000_local_no_confirma_recepcion` — de ESQUEMA y DATOS: una
   columna `noConfirmaRecepcion` booleana, falsa por defecto, en `Local`, y un
   UPDATE que la pone en verdadero para los locales 2 y 3 (mini el 7 y

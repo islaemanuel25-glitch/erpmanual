@@ -4,8 +4,10 @@
 INC-0016), que está en producción (`5df1a77`). Lo ya grabado **sigue mal**: la
 auditoría y la reparación están armadas en la rama
 `claude/costo-unidades-por-bulto` y probadas contra Postgres en una base de
-prueba; **la migración con los renglones reales no existe todavía** — se genera
-en el servidor (ver "La reparación").
+prueba. **La migración con los renglones reales es
+`20261218024700_reparacion_costo_cantidad_en_unidades`**, generada contra
+producción (solo lectura) el 2026-12-18 y probada en la base de pruebas; se
+aplica con el próximo despliegue.
 **Cuándo:** la venta es del 07/09/2026; la recepción que la reescribió, del
 15/09/2026. Cuántas más hay: **sin verificar**, lo dice la auditoría.
 **Alcance:** ventas internas del depósito vendidas por bulto, recibidas con
@@ -126,12 +128,17 @@ ventas internas y no cambian.
 están (20 a $ 54.594 con subtotal $ 109.188). Corregir la cantidad sería tocar
 cantidades, que la reparación no hace; los importes cobrados están bien.
 
-## Sin verificar
+## Lo que dio la auditoría en producción
 
-- Cuántos renglones y ventas tienen la firma, y cuántos de los 27 de la 15234
-  son `COSTO_PURO` con un solo factor en el renglón original. Lo dice la
-  auditoría en el servidor.
-- Si alguna venta corregida antes del 30/09 no tiene el renglón original en
-  `snapshotAntes`: esa queda sin fuente.
-- El renglón 70688 (Super Pancho), que el INC-0016 dejó "sin fuente": con esta
-  firma tendría que salir reparable con factor 24.
+**Verificado** el 2026-12-18 contra producción (`5df1a77a`, solo lectura):
+
+- "doble división" (INC-0016): 0 pendientes, ya reparada.
+- "cantidad en unidades con costo por bulto": 267 renglones en 5 ventas
+  internas, todas del depósito a Casiano casas y de septiembre de 2026, por
+  −$ 96.254.145,71: 13317 (74 renglones), 14029 (81), 15234 (los 27), 15973
+  (28) y 15976 (57). Todos `COSTO_PURO`, con cantidad = cantidadStock y factor
+  mayor que 1. **Ninguno sin fuente** y ninguna comercial.
+- El renglón 70688 (Super Pancho) sale reparable con factor 24, como se
+  esperaba: 8850 → 368,75.
+- El generador dio los mismos 267 renglones, uno por uno, con el mismo antes,
+  el mismo después y el mismo impacto.
