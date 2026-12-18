@@ -25,7 +25,7 @@ const jwt = (await import("jsonwebtoken")).default;
 const fs = await import("node:fs");
 const path = await import("node:path");
 const { execFileSync } = await import("node:child_process");
-const { aplicarMigraciones, MIGRACIONES } = await import("./lib/libroEnElTiempo.mjs");
+const { aplicarMigraciones, MIGRACIONES, localEnEsquemaViejo } = await import("./lib/libroEnElTiempo.mjs");
 
 const MIGRACION = "20261015154425_empleados";
 const ARCHIVO_MIGRACION = path.join(process.cwd(), "prisma", "migrations", MIGRACION, "migration.sql");
@@ -75,8 +75,8 @@ async function sembrarAntes(url) {
   const p = await crearClientePrisma({ nivel: ESCRITURA, url });
   try {
     const grupo = await p.grupo.create({ data: { nombre: "Grupo previo" }, select: { id: true } });
-    const localA = await p.local.create({ data: { nombre: "Local A" }, select: { id: true } });
-    const localB = await p.local.create({ data: { nombre: "Local B" }, select: { id: true } });
+    const localA = { id: await localEnEsquemaViejo(p, "Local A") };
+    const localB = { id: await localEnEsquemaViejo(p, "Local B") };
     await p.grupoLocal.create({ data: { grupoId: grupo.id, localId: localA.id } });
     await p.grupoLocal.create({ data: { grupoId: grupo.id, localId: localB.id } });
     const rol = await p.rol.create({ data: { nombre: "Previo", permisos: [] }, select: { id: true } });

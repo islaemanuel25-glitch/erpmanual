@@ -123,6 +123,10 @@ try {
       // `origen` y `operacionId`. Sin ellas los casos de borrar dan 500.
       "20261204120000_bitacora_origen",
       "20261205180000_bitacora_operacion",
+      // Y la opción de no confirmar recepción (2026-12-18): una columna de
+      // `Local` con valor por defecto, que el cliente manda en cada
+      // `local.create` de la siembra de abajo.
+      "20261218120000_local_no_confirma_recepcion",
     ],
   });
   const rolEncargado = await c.rol.findUnique({ where: { nombre: "ENCARGADO" } });

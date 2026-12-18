@@ -32,7 +32,7 @@ const jwt = (await import("jsonwebtoken")).default;
 const fs = await import("node:fs");
 const path = await import("node:path");
 const { execFileSync } = await import("node:child_process");
-const { aplicarMigraciones } = await import("./lib/libroEnElTiempo.mjs");
+const { aplicarMigraciones, localEnEsquemaViejo } = await import("./lib/libroEnElTiempo.mjs");
 
 const MIGRACION = "20261015232632_operadores_y_empleados_por_local";
 const ARCHIVO_MIGRACION = path.join(process.cwd(), "prisma", "migrations", MIGRACION, "migration.sql");
@@ -89,7 +89,7 @@ async function sembrarAntes(url, { extra = null } = {}) {
   try {
     const locales = {};
     for (const nombre of Object.keys(PRODUCCION)) {
-      locales[nombre] = (await p.local.create({ data: { nombre }, select: { id: true } })).id;
+      locales[nombre] = await localEnEsquemaViejo(p, nombre);
     }
     const ids = {};
     for (const [local, personas] of Object.entries(PRODUCCION)) {

@@ -91,6 +91,19 @@ export function aplicarMigraciones(url, { hasta = null, solo = null } = {}) {
 /** Las migraciones del libro en adelante: se aplican DESPUÉS de sembrar, así el punto cero tiene filas. */
 export const aplicarLibroEnAdelante = (url) => aplicarMigraciones(url, { solo: MIGRACIONES.filter((m) => m >= MIGRACION_LIBRO) });
 
+/**
+ * Un local sembrado en una base que está en el esquema de ANTES. Devuelve su id.
+ *
+ * Con el cliente no se puede, ni con `select`: Prisma manda en el INSERT toda
+ * columna con valor por defecto, y una agregada después —`noConfirmaRecepcion`,
+ * 2026-12-18— no existe todavía en esa base. Por eso va el INSERT crudo, con
+ * las tres columnas que existen desde el principio.
+ */
+export async function localEnEsquemaViejo(cliente, nombre, { esDeposito = false } = {}) {
+  const [fila] = await cliente.$queryRaw`INSERT INTO "Local" ("nombre", "es_deposito", "updatedAt") VALUES (${nombre}, ${esDeposito}, now()) RETURNING "id"`;
+  return fila.id;
+}
+
 // Un momento del guion en hora ARGENTINA, pasado a UTC por PostgreSQL con la zona
 // explícita: Node no convierte ninguna hora en estas pruebas.
 export const AR = (texto) => `(timestamp '${texto}' AT TIME ZONE 'America/Argentina/Cordoba') AT TIME ZONE 'UTC'`;

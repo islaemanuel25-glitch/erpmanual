@@ -17,7 +17,7 @@ import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
 const principal = await crearClientePrisma({ nivel: ESCRITURA });
 
-const { aplicarMigraciones, MIGRACIONES } = await import("./lib/libroEnElTiempo.mjs");
+const { aplicarMigraciones, MIGRACIONES, localEnEsquemaViejo } = await import("./lib/libroEnElTiempo.mjs");
 const MIGRACION_GASTOS = "20260929230000_gastos";
 
 const DB = "erpazul_gastos_prueba";
@@ -49,8 +49,8 @@ async function sembrarPagoPrevio(url) {
   const p = await crearClientePrisma({ nivel: ESCRITURA, url });
   try {
     const grupo = await p.grupo.create({ data: { nombre: "Previo a Gastos" } });
-    const deposito = await p.local.create({ data: { nombre: "Depósito previo", es_deposito: true } });
-    const local = await p.local.create({ data: { nombre: "Local previo" } });
+    const deposito = { id: await localEnEsquemaViejo(p, "Depósito previo", { esDeposito: true }) };
+    const local = { id: await localEnEsquemaViejo(p, "Local previo") };
     await p.grupoDeposito.create({ data: { grupoId: grupo.id, localId: deposito.id } });
     await p.grupoLocal.create({ data: { grupoId: grupo.id, localId: local.id } });
     const rol = await p.rol.create({ data: { nombre: "CI previo", permisos: [] } });
