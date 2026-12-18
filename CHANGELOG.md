@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-18] - Actualización: transferencias
+
+### Modificado
+- **transferencias**: feat: "no confirma la recepción" pasa a ser una opción del local, no su nombre
+
+
 ## [2026-12-17] - Actualización: transferencias
 
 ### Modificado

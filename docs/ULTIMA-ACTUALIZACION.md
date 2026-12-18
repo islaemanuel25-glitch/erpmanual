@@ -1,15 +1,11 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-17 19:31
+**Fecha:** 2026-12-18 02:38
 
 ## Módulos modificados recientemente
 
 ### transferencias
-- feat: la reparación del costo dividido por el pack cubre los días sin Libro de Costos, feat: reparación del costo dividido por el pack en las ventas internas, con su reversión
-- Archivos: 1 modificados (1 total)
-
-### reportes-ventas
-- feat: consultar_ventas pagina y filtra por producto el detalle de una venta
+- feat: "no confirma la recepción" pasa a ser una opción del local, no su nombre
 - Archivos: 1 modificados (1 total)
 
 
