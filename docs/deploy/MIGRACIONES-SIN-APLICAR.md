@@ -16,50 +16,9 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **132 migraciones**, la última
-`20261208130000_diagnostico_por_empresa`. Faltan seis:
+Producción está en **137 migraciones** (`5df1a77a`), la última
+`20261217200000_reparacion_costo_dividido_por_el_pack`. Falta una:
 
-- `20261215120000_mozzarella_paladini_por_peso` — de DATOS, no de esquema: un
-  UPDATE de una sola ficha (la 3749, Mozzarella Paladini) a compra por pieza
-  con peso de referencia 4,3, y su fila en `AuditoriaBitacora`. Solo toca la
-  fila si sigue exactamente como la dejó el alta; en otra base no hace nada.
-  Sale en el MISMO despliegue que el arreglo de los kilos de la recepción
-  (`kilosAlAbrirElPedido`): sin él, la mozzarella ingresaría 14,13 × 4,3 kg.
-  Después de aplicarla: `previsualizar_confirmar_recepcion` de la #1079 tiene
-  que dar 35,63 / 70 / 3 bultos / 14,13.
-- `20261216180000_edicion_de_lectura_del_renglon` — de ESQUEMA, aditiva: una
-  columna `edicionDeLectura` JSONB nula en `ComprobanteLinea`, donde
-  `editar_renglon_recepcion` guarda qué se cambió y lo que había antes para
-  poder deshacerlo (DAB #1104). No rellena nada. Sale con las herramientas de
-  editar renglones: sin ella, editar y deshacer fallan con P2022.
-- `20261217120000_reparacion_costo_venta` — de ESQUEMA, aditiva: la tabla
-  `ReparacionCostoVenta`, vacía, donde la reparación del INC-0016 deja cada
-  renglón corregido con su antes y su después, y de donde lee la reversión.
-  La reparación misma es OTRA migración, que no está en el árbol todavía: la
-  escribe `scripts/correcciones/generarReparacionCostoDividido.mjs` contra la
-  base a reparar (docs/incidents/INC-0016). Cuando se agregue, va acá y sube
-  los tres censos de migraciones.
-- `20261217190000_reparacion_costo_venta_fuente` — de ESQUEMA, aditiva, sobre
-  la anterior: `fuenteDelCosto` (texto, "libro del día" o "precio de la venta
-  al costo"), `costoPorUnidadDeLaVenta` nula, y el costo y el día del libro
-  pasan a nulos. Es para los días sin Libro de Costos (antes del 30/09/2026),
-  que se reparan con el precio de la venta al costo. Va con la anterior.
-- `20261217200000_reparacion_costo_dividido_por_el_pack` — de DATOS: la
-  reparación del INC-0016, escrita por
-  `scripts/correcciones/generarReparacionCostoDividido.mjs` contra la base de
-  PRODUCCIÓN, en solo lectura, el 2026-12-18 a las 01:10 UTC. 41 renglones de
-  25 ventas internas: 39 con el libro del día y 2 con el precio de la venta al
-  costo; un renglón sin fuente queda sin reparar (venta 15234, renglón 70688).
-  Son los mismos 41 renglones, con el mismo antes y después, que la versión
-  generada contra pruebas y probada aplicada ahí. Toca solo
-  `VentaDetalle.precioCosto` y `ganancia`, los totales de la `Venta`,
-  `ReparacionCostoVenta` y la bitácora; un renglón se toca solo si sigue con el
-  costo y la ganancia de antes. El arreglo de la causa sale en el mismo
-  despliegue: una venta interna dañada entre la generación y el despliegue no
-  está en la lista, así que después de desplegar se corre la auditoría
-  (`scripts/auditoria/costo-doble-conversion.mjs`) y, si aparece algo, se
-  genera otra. El clasificador la va a marcar (bloque DO, UPDATE): necesita
-  autorización.
 - `20261218120000_local_no_confirma_recepcion` — de ESQUEMA y DATOS: una
   columna `noConfirmaRecepcion` booleana, falsa por defecto, en `Local`, y un
   UPDATE que la pone en verdadero para los locales 2 y 3 (mini el 7 y
@@ -71,6 +30,16 @@ Producción está en **132 migraciones**, la última
 ---
 
 ## Historial reciente
+
+`20261215120000_mozzarella_paladini_por_peso`,
+`20261216180000_edicion_de_lectura_del_renglon` y las tres del INC-0016
+—`20261217120000_reparacion_costo_venta`,
+`20261217190000_reparacion_costo_venta_fuente` y
+`20261217200000_reparacion_costo_dividido_por_el_pack`, la última generada
+contra producción— están aplicadas: producción está en `5df1a77a` con 137
+migraciones (dato de Emanuel, 2026-12-18). Lo que había que revisar después de
+cada una (la #1079 de la mozzarella, la auditoría del costo después de la
+reparación) está en sus commits y en docs/incidents/INC-0016.
 
 `20261208120000_registro_de_errores_y_llamadas` y
 `20261208130000_diagnostico_por_empresa` —de esquema y aditivas: la tabla
