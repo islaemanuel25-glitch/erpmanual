@@ -180,7 +180,7 @@ test("AUD-23 · dos ajustes simultáneos con la misma clave: uno solo, y los dos
   assert.equal(a.movimiento.id, b.movimiento.id, "los dos contestan el mismo movimiento");
 });
 
-// AUD-24 está CORREGIDO (2026-12-19): la ruta exige la clave y la guarda con
+// AUD-24 está CORREGIDO (2026-12-18): la ruta exige la clave y la guarda con
 // índice único (turnoId, idempotencyKey). Sus pruebas ya no son `todo`.
 async function cajaParaMover(marca) {
   const f = await montarLocalPos(prisma, { marca: `${marca}-${Date.now()}`, permisos: ["pos.usar"] });

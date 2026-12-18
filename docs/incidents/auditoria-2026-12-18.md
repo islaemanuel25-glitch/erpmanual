@@ -222,7 +222,7 @@ Ordenados por impacto en plata.
   - El sueldo está defendido: va como gasto.
   - El retiro formal de caja está defendido: confirma por token, con su clave.
   - El "Caja +/−", que también es un retiro, no estaba defendido (AUD-24).
-    **CORREGIDO el 2026-12-19** en la rama `arreglo/aud-24`; el detalle está
+    **CORREGIDO el 2026-12-18** en la rama `arreglo/aud-24`; el detalle está
     más abajo, en AUD-24.
   - El ajuste de cuenta corriente (`cuenta-corriente/ajustes`) tenía el mismo
     agujero que el pago. **CORREGIDO el 2026-12-18** en la rama
@@ -309,7 +309,7 @@ Ordenados por impacto en plata.
 - Reproducir: un RETIRO de $ 3.000; la respuesta se pierde; se reintenta.
 - Impacto: el esperado de la caja baja dos veces y aparece un sobrante o
   faltante falso en el cierre; pega en el arqueo y en Tesorería.
-- Corrección: **CORREGIDO** en la rama `arreglo/aud-24` (2026-12-19). Se tomó
+- Corrección: **CORREGIDO** en la rama `arreglo/aud-24` (2026-12-18). Se tomó
   después del ajuste de cuenta corriente porque es el siguiente que mueve plata:
   el duplicado cambia el esperado del turno y deja un sobrante o faltante falso
   en el cierre; AUD-26, AUD-21 y AUD-22 son de stock. El patrón es el de AUD-23,
@@ -325,7 +325,7 @@ Ordenados por impacto en plata.
     Bitácora. Si difiere, contesta 409 `idempotency_conflicto` sin escribir.
     La búsqueda va antes de releer el turno: un reintento que llega después
     del corte devuelve lo que ya contó, no un rechazo.
-  - Migración aditiva `20261219120000_idempotencia_caja_movimiento`: la columna
+  - Migración aditiva `20261218233000_idempotencia_caja_movimiento`: la columna
     nula `idempotencyKey` y el índice único `(turnoId, idempotencyKey)`.
   - No hay rama de P2002: dos envíos de la misma clave van al mismo turno y el
     FOR UPDATE los pone en fila. El índice queda de red.

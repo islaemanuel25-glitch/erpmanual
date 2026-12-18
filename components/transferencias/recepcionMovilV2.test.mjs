@@ -794,11 +794,11 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // Sube a 140 el mismo día: `20261218150000_idempotencia_pago_cuenta_corriente`
   // (AUD-23), una columna nula y un índice único en `MovimientoCuenta`. No toca
   // transferencias.
-  // Sube a 141 el 2026-12-19: `20261219120000_idempotencia_caja_movimiento`
+  // Sube a 141 el mismo día: `20261218233000_idempotencia_caja_movimiento`
   // (AUD-24), una columna nula y un índice único en `CajaMovimiento`. No toca
   // transferencias.
   assert.equal(migraciones.length, 141,"aparecio una migracion que nadie declaro aca");
-  assert.ok(migraciones.includes("20261219120000_idempotencia_caja_movimiento"));
+  assert.ok(migraciones.includes("20261218233000_idempotencia_caja_movimiento"));
   assert.ok(migraciones.includes("20261218150000_idempotencia_pago_cuenta_corriente"));
   assert.ok(migraciones.includes("20261206233000_reversion_prueba_erp"));
   assert.ok(migraciones.includes("20261207120000_anular_recepcion"));

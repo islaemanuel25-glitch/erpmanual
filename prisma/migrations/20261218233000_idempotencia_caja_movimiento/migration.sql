@@ -1,4 +1,4 @@
--- LA CLAVE DE IDEMPOTENCIA DEL CAJA +/− (AUD-24, 2026-12-19).
+-- LA CLAVE DE IDEMPOTENCIA DEL CAJA +/− (AUD-24, 2026-12-18).
 --
 -- Aditiva: una columna nula y un índice único. No toca ninguna fila existente:
 -- todas quedan en NULL, y Postgres no compara nulos en un índice único, así que

@@ -3551,7 +3551,7 @@ model CajaMovimiento {
   /// anulación—. Nullable: los anteriores a la columna quedan "sin dato", que
   /// es la verdad; no se adivina.
   origen    OrigenMovimientoCaja?
-  /// Idempotencia del Caja +/− a mano (AUD-24, 2026-12-19): el modal del POS
+  /// Idempotencia del Caja +/− a mano (AUD-24, 2026-12-18): el modal del POS
   /// manda una clave por intento y la reusa en el reintento; dos POST con la
   /// misma clave en el mismo turno son un solo movimiento (se devuelve el ya
   /// registrado). Mismo patrón que `MovimientoCuenta.idempotencyKey`. Null en

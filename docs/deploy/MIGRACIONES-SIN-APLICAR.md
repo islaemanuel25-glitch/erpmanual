@@ -20,7 +20,7 @@ Producción está en **140 migraciones**, la última
 `20261218150000_idempotencia_pago_cuenta_corriente` (dato de Emanuel,
 2026-12-18). El árbol trae una más:
 
-- `20261219120000_idempotencia_caja_movimiento` — de ESQUEMA y aditiva: la
+- `20261218233000_idempotencia_caja_movimiento` — de ESQUEMA y aditiva: la
   columna nula `idempotencyKey` en `CajaMovimiento` y el índice único
   `(turnoId, idempotencyKey)`, del arreglo de AUD-24 (Caja +/− duplicado al
   reintentar). Las filas existentes quedan con la clave en NULL y no chocan
