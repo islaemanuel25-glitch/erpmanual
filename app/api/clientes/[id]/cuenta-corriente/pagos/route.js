@@ -3,38 +3,12 @@ import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { validarIdempotencyKey } from "@/lib/caja/retiroDinero";
+import { movimientoDeRespuesta, movimientoYaRegistrado } from "@/lib/clientes/idempotenciaCuentaCorriente";
 
-function movimientoDeRespuesta(m) {
-  return {
-    id: m.id,
-    tipo: m.tipo,
-    direccion: m.direccion,
-    monto: Number(m.monto),
-    nota: m.nota,
-    createdAt: m.createdAt.toISOString(),
-  };
-}
-
-/**
- * El pago ya registrado con esta clave, como respuesta, o null si no hay.
- * Si la clave ya se usó con OTRO monto no es un reintento sino otro pago con
- * una clave repetida: 409, sin escribir, para que la pantalla recargue la
- * cuenta en vez de acreditar dos veces.
- */
-async function pagoYaRegistrado({ clienteId, idempotencyKey, monto }) {
-  const previo = await prisma.movimientoCuenta.findUnique({
-    where: { clienteId_idempotencyKey: { clienteId, idempotencyKey } },
-  });
-  if (!previo) return null;
-  // La columna guarda centavos (Decimal(12, 2)): se compara en centavos.
-  if (previo.tipo !== "PAGO" || Math.round(Number(previo.monto) * 100) !== Math.round(monto * 100)) {
-    return NextResponse.json(
-      { ok: false, error: "Ese pago ya se registró con otros datos. Recargá la cuenta corriente.", code: "idempotency_conflicto" },
-      { status: 409 }
-    );
-  }
-  return NextResponse.json({ ok: true, yaRegistrado: true, movimiento: movimientoDeRespuesta(previo) });
-}
+// El pago ya registrado con esta clave (AUD-23). La decisión de qué es un
+// reintento es la misma del ajuste: vive en `idempotenciaCuentaCorriente.js`.
+const pagoYaRegistrado = (idempotencia) =>
+  movimientoYaRegistrado(prisma, { ...idempotencia, tipo: "PAGO", direccion: "CREDITO", que: "pago" });
 
 export async function POST(req, context) {
   let idempotencia = null;

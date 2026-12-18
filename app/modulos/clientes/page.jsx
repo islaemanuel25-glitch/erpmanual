@@ -1573,6 +1573,7 @@ function ModalCuentaCorriente({ cliente, localId, onCerrar }) {
   const [mostrarPago, setMostrarPago] = useState(false);
   const [mostrarAjuste, setMostrarAjuste] = useState(false);
   const clavePago = useRef(null);
+  const claveAjuste = useRef(null);
 
   // Form pago
   const [montoPago, setMontoPago] = useState("");
@@ -1665,6 +1666,7 @@ function ModalCuentaCorriente({ cliente, localId, onCerrar }) {
             monto,
             direccion: direccionAjuste,
             nota: notaAjuste || null,
+            idempotencyKey: claveAjuste.current,
           }),
         }
       );
@@ -1759,6 +1761,9 @@ function ModalCuentaCorriente({ cliente, localId, onCerrar }) {
           <SunmiButton
             color="cyan"
             onClick={() => {
+              // Igual que el pago: una clave por formulario abierto, así el
+              // reintento del mismo envío es el mismo ajuste.
+              if (!mostrarAjuste) claveAjuste.current = nuevaClaveDePago(`cc-ajuste-${cliente.id}`);
               setMostrarAjuste(!mostrarAjuste);
               setMostrarPago(false);
               setErrorMsg("");

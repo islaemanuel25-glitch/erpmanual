@@ -223,9 +223,9 @@ Ordenados por impacto en plata.
   - El retiro formal de caja está defendido: confirma por token, con su clave.
   - El "Caja +/−", que también es un retiro, NO está defendido. Ya era AUD-24
     y su prueba ya era `todo`.
-  - El ajuste de cuenta corriente (`cuenta-corriente/ajustes`) tiene el mismo
-    agujero que tenía el pago y NO se arregla en esta tanda. Su prueba entra
-    como `todo` en el mismo archivo.
+  - El ajuste de cuenta corriente (`cuenta-corriente/ajustes`) tenía el mismo
+    agujero que el pago. **CORREGIDO el 2026-12-18** en la rama
+    `arreglo/aud-23-ajustes`; el detalle está más abajo, en "AUD-23 (ajustes)".
 - Pruebas: `scripts/pruebas-db/aud2ReintentoSinClave.mjs`. El reintento con la
   misma clave da un solo pago y devuelve el mismo movimiento, y otra clave es
   otro pago. La misma clave con otro monto contesta 409. Un pago sin clave da
@@ -253,6 +253,51 @@ Ordenados por impacto en plata.
   revertirlo. Las dos condiciones sobre `idempotencyKey` hacen que, una vez
   desplegado el arreglo, ya no aparezcan pagos nuevos: después de la
   migración, solo hace falta correr esa consulta una vez.
+
+### AUD-23 (ajustes) · Ajuste de cuenta corriente aplicado dos veces al reintentar
+
+- Elegido después de AUD-41 por ser el de más plata directa: mueve la deuda del
+  cliente, igual que el pago. AUD-24 (Caja +/−) mueve el esperado del turno y
+  deja un sobrante o faltante falso en el arqueo. AUD-26 mueve stock.
+- Módulo: clientes / cuenta corriente. Archivo y función:
+  `app/api/clientes/[id]/cuenta-corriente/ajustes/route.js`, POST.
+- Causa raíz: la misma del pago. Era un `create` directo, sin clave. La
+  pantalla, ante "Error de conexión", deja tocar otra vez.
+- Impacto: un débito o un crédito a mano sobre la deuda del cliente, aplicado
+  dos veces.
+- Corrección: **CORREGIDO el 2026-12-18** en la rama `arreglo/aud-23-ajustes`.
+  Es el patrón de AUD-23, y con la misma pieza. La decisión de "ya registrado"
+  se sacó de la ruta del pago a `lib/clientes/idempotenciaCuentaCorriente.js`
+  (`movimientoYaRegistrado`), y la usan las dos rutas. La misma clave con otro
+  tipo, otra dirección u otro monto contesta 409 y no escribe. Por eso la
+  clave de un pago no devuelve un ajuste, ni al revés. Las dos pantallas de
+  clientes generan una clave por formulario de ajuste abierto. **Sin
+  migración**: usa la columna `idempotencyKey` y el índice único
+  `(clienteId, idempotencyKey)` que trajo
+  `20261218150000_idempotencia_pago_cuenta_corriente`, ya aplicada.
+- Pruebas: `scripts/pruebas-db/aud2ReintentoSinClave.mjs`. El reintento da un
+  solo ajuste y devuelve el mismo, y otra clave es otro ajuste. Otro monto u
+  otra dirección con la misma clave da 409. La clave de un pago da 409. Sin
+  clave, 400. Dos simultáneos con la carrera forzada dan uno solo, y los dos
+  contestan ése. Contrapruebas: sin guardar la clave, rojo; sin la rama del
+  índice único, rojo.
+- Producción, solo lectura, SIN CORRER. Los ajustes que ya entraron
+  duplicados: un segundo AJUSTE a mano del mismo cliente, con la misma
+  dirección, el mismo monto, la misma nota y la misma persona, a menos de dos
+  minutos del anterior. Los ajustes de una corrección o de una recepción tienen
+  `ventaId` y quedan afuera. La consulta: SELECT a.id AS ajuste, b.id AS
+  repetido, a."clienteId", c.nombre AS cliente, a."localId", a.direccion,
+  a.monto, a.nota, a."userId", a."createdAt", b."createdAt" - a."createdAt" AS
+  separacion FROM "MovimientoCuenta" a JOIN "MovimientoCuenta" b ON
+  b."clienteId" = a."clienteId" AND b.tipo = 'AJUSTE' AND b.direccion =
+  a.direccion AND b.monto = a.monto AND b.nota IS NOT DISTINCT FROM a.nota AND
+  b."userId" IS NOT DISTINCT FROM a."userId" AND b.id > a.id AND b."createdAt"
+  - a."createdAt" BETWEEN interval '0' AND interval '2 minutes' JOIN "Cliente"
+  c ON c.id = a."clienteId" WHERE a.tipo = 'AJUSTE' AND a."ventaId" IS NULL AND
+  b."ventaId" IS NULL AND a."idempotencyKey" IS NULL AND b."idempotencyKey" IS
+  NULL ORDER BY a."createdAt";
+  Se lee igual que la del pago: dos ajustes iguales y seguidos pueden ser de
+  verdad, así que cada caso se confirma antes de revertirlo.
 
 ### AUD-24 · Caja +/− duplicado al reintentar
 

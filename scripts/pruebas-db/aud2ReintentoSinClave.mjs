@@ -103,20 +103,81 @@ test("AUD-23 · dos envíos simultáneos con la misma clave: un solo pago, y los
   assert.equal(a.movimiento.id, b.movimiento.id, "los dos contestan el mismo movimiento");
 });
 
-test("AUD-23 · un ajuste de cuenta corriente reintentado con la misma clave es un solo ajuste", {
-  todo: "AUD-23 (ajustes): POST clientes/[id]/cuenta-corriente/ajustes no tiene clave de idempotencia: un reintento tras la respuesta perdida ajusta dos veces",
-}, async () => {
-  const { f, cliente, url } = await clienteConCuenta("aud23a", ["pos.usar", "clientes.cc.pagar", "clientes.cc.ajustar"]);
-  const rutaAjusteCC = await import("../../app/api/clientes/[id]/cuenta-corriente/ajustes/route.js");
-  const cuerpo = { monto: 1500, direccion: "CREDITO", nota: "bonificación", idempotencyKey: `aud23a-${Date.now()}` };
-  const ajustar = async () => leer(await rutaAjusteCC.POST(pedido(url("ajustes"), { sesion: f.quien.sesion }, cuerpo), { params: Promise.resolve({ id: String(cliente.id) }) }));
+// AUD-23 (ajustes) está CORREGIDO (2026-12-18, rama arreglo/aud-23-ajustes):
+// el ajuste tenía el mismo agujero que el pago y ahora usa la misma decisión
+// (`lib/clientes/idempotenciaCuentaCorriente.js`) y el mismo índice.
+const rutaAjusteCC = await import("../../app/api/clientes/[id]/cuenta-corriente/ajustes/route.js");
+const PERMISOS_AJUSTE = ["pos.usar", "clientes.cc.pagar", "clientes.cc.ajustar"];
+const ajustarCon = (f, cliente, url) => async (cuerpo) =>
+  leer(await rutaAjusteCC.POST(pedido(url("ajustes"), { sesion: f.quien.sesion }, cuerpo), { params: Promise.resolve({ id: String(cliente.id) }) }));
 
-  const primero = await ajustar();
+test("AUD-23 · un ajuste de cuenta corriente reintentado con la misma clave es un solo ajuste", async () => {
+  const { f, cliente, url } = await clienteConCuenta("aud23a", PERMISOS_AJUSTE);
+  const ajustar = ajustarCon(f, cliente, url);
+  const cuerpo = { monto: 1500, direccion: "CREDITO", nota: "bonificación", idempotencyKey: `aud23a-${Date.now()}` };
+
+  const primero = await ajustar(cuerpo);
   requerir(primero.ok === true, `el ajuste entra: ${primero.status} ${primero.error ?? ""}`);
-  const reintento = await ajustar();
+  const reintento = await ajustar(cuerpo);
   requerir(reintento.ok === true, `el reintento contesta ok: ${reintento.status} ${reintento.error ?? ""}`);
 
   assert.equal(await prisma.movimientoCuenta.count({ where: { clienteId: cliente.id, tipo: "AJUSTE" } }), 1, "un solo ajuste");
+  assert.equal(reintento.yaRegistrado, true, "el reintento dice que devolvió el ya registrado");
+  assert.equal(reintento.movimiento.id, primero.movimiento.id, "y es el mismo movimiento");
+
+  // Otro ajuste —otra clave— es otro ajuste.
+  const otro = await ajustar({ ...cuerpo, idempotencyKey: `${cuerpo.idempotencyKey}-b` });
+  assert.equal(otro.ok, true);
+  assert.equal(await prisma.movimientoCuenta.count({ where: { clienteId: cliente.id, tipo: "AJUSTE" } }), 2);
+});
+
+test("AUD-23 · un ajuste con la misma clave y otro monto u otra dirección no ajusta nada: 409", async () => {
+  const { f, cliente, url } = await clienteConCuenta("aud23am", PERMISOS_AJUSTE);
+  const ajustar = ajustarCon(f, cliente, url);
+  const clave = `aud23am-${Date.now()}`;
+  requerir((await ajustar({ monto: 1500, direccion: "CREDITO", idempotencyKey: clave })).ok === true, "el primer ajuste entra");
+  const otroMonto = await ajustar({ monto: 2500, direccion: "CREDITO", idempotencyKey: clave });
+  const otraDireccion = await ajustar({ monto: 1500, direccion: "DEBITO", idempotencyKey: clave });
+  assert.deepEqual([otroMonto.status, otraDireccion.status], [409, 409], JSON.stringify([otroMonto, otraDireccion]));
+  assert.equal(await prisma.movimientoCuenta.count({ where: { clienteId: cliente.id } }), 1);
+});
+
+test("AUD-23 · la clave de un pago no sirve para un ajuste: 409, no devuelve el pago", async () => {
+  const { f, cliente, url } = await clienteConCuenta("aud23ap", PERMISOS_AJUSTE);
+  const clave = `aud23ap-${Date.now()}`;
+  const pago = await leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, { monto: 1500, idempotencyKey: clave }), { params: Promise.resolve({ id: String(cliente.id) }) }));
+  requerir(pago.ok === true, "el pago entra");
+  const ajuste = await ajustarCon(f, cliente, url)({ monto: 1500, direccion: "CREDITO", idempotencyKey: clave });
+  assert.equal(ajuste.status, 409, JSON.stringify(ajuste));
+  assert.equal(await prisma.movimientoCuenta.count({ where: { clienteId: cliente.id } }), 1);
+});
+
+test("AUD-23 · un ajuste sin clave se rechaza, no se registra", async () => {
+  const { f, cliente, url } = await clienteConCuenta("aud23as", PERMISOS_AJUSTE);
+  const r = await ajustarCon(f, cliente, url)({ monto: 1500, direccion: "DEBITO" });
+  assert.equal(r.status, 400, JSON.stringify(r));
+  assert.equal(await prisma.movimientoCuenta.count({ where: { clienteId: cliente.id } }), 0);
+});
+
+test("AUD-23 · dos ajustes simultáneos con la misma clave: uno solo, y los dos contestan ése", async () => {
+  const { f, cliente, url } = await clienteConCuenta("aud23ac", PERMISOS_AJUSTE);
+  const ajustar = ajustarCon(f, cliente, url);
+  const cuerpo = { monto: 1500, direccion: "DEBITO", idempotencyKey: `aud23ac-${Date.now()}` };
+
+  // La misma carrera forzada que la del pago.
+  const candado = await retenerFila(prisma, (tx) => tx.$executeRawUnsafe(`LOCK TABLE "MovimientoCuenta" IN SHARE ROW EXCLUSIVE MODE`));
+  let dos;
+  try {
+    dos = [ajustar(cuerpo), ajustar(cuerpo)];
+    dos.forEach((p) => p.catch(() => {}));
+    requerir(await esperarEnTabla(prisma, "MovimientoCuenta", 2) === 2, "los dos INSERT esperan la tabla: la carrera quedó forzada");
+  } finally {
+    await candado.soltar();
+  }
+  const [a, b] = await Promise.all(dos);
+  assert.deepEqual([a.ok, b.ok], [true, true], JSON.stringify([a, b]));
+  assert.equal(await prisma.movimientoCuenta.count({ where: { clienteId: cliente.id, tipo: "AJUSTE" } }), 1, "un solo ajuste");
+  assert.equal(a.movimiento.id, b.movimiento.id, "los dos contestan el mismo movimiento");
 });
 
 test("AUD-24 · un Caja +/− reintentado con la misma clave es un solo movimiento", {

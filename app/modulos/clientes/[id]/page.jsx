@@ -474,6 +474,7 @@ function TabCuentaCorriente({ cliente, localId }) {
   const [mostrarPago, setMostrarPago] = useState(false);
   const [mostrarAjuste, setMostrarAjuste] = useState(false);
   const clavePago = useRef(null);
+  const claveAjuste = useRef(null);
 
   // Form pago
   const [montoPago, setMontoPago] = useState("");
@@ -565,6 +566,7 @@ function TabCuentaCorriente({ cliente, localId }) {
             monto,
             direccion: direccionAjuste,
             nota: notaAjuste || null,
+            idempotencyKey: claveAjuste.current,
           }),
         }
       );
@@ -640,6 +642,9 @@ function TabCuentaCorriente({ cliente, localId }) {
         <SunmiButton
           color="cyan"
           onClick={() => {
+            // Igual que el pago: una clave por formulario abierto, así el
+            // reintento del mismo envío es el mismo ajuste.
+            if (!mostrarAjuste) claveAjuste.current = nuevaClaveDePago(`cc-ajuste-${cliente.id}`);
             setMostrarAjuste(!mostrarAjuste);
             setMostrarPago(false);
             setErrorMsg("");
