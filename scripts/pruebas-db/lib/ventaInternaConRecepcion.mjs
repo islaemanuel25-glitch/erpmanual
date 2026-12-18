@@ -140,10 +140,13 @@ export async function sembrarDepositoYMini(c, { marca, requerir }) {
    * sueltas del pack en `recibidoUnidadesSueltas`, tal como el remito los dejó
    * en `cantidadPresentada` y `sueltasEnviadas`.
    */
+  //
+  // Un renglón del remito VIEJO —sin presentación congelada, como el de la
+  // transferencia 180— se cuenta en su `cantidad` y su `unidadEnviada`.
   const recibirConFaltante = async (transf, faltaUnoDe) => {
     const falta = (d) => d.producto.baseId === faltaUnoDe.baseId;
     const contado = (d) => ({
-      recibido: n(d.cantidadPresentada) - (falta(d) ? 1 : 0),
+      recibido: (d.presentacionEnvio == null ? n(d.cantidad) : n(d.cantidadPresentada)) - (falta(d) ? 1 : 0),
       recibidoUnidadesSueltas: n(d.sueltasEnviadas),
       motivoPrincipal: falta(d) ? "Producto dañado" : null,
     });
