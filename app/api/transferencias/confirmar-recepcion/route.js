@@ -61,6 +61,9 @@ const MENSAJES_CORRECCION = {
   VENTA_VERSION_DESACTUALIZADA:
     "No se puede confirmar la recepción: alguien corrigió la venta vinculada mientras contabas. " +
     "Volvé a abrir el remito y confirmá de nuevo.",
+  VENTA_FIADA_SIN_GRUPO_PARA_CUENTA:
+    "No se puede confirmar la recepción: la venta vinculada es fiada y el local que la vendió no " +
+    "tiene grupo, así que no se puede ajustar la cuenta corriente. Avisá antes de continuar.",
 };
 
 const MENSAJE_STOCK_INSUFICIENTE =
@@ -795,9 +798,13 @@ export async function POST(req) {
       //
       // Qué NO hace, y está medido: no mueve inventario —ya lo movió el bucle de
       // arriba—, no crea CajaMovimiento —una venta interna con remito está
-      // excluida del arqueo, lo dice `impactoEnArqueo`— y no crea
-      // MovimientoCuenta. Y no exige turno abierto: 147 de las 196 ventas
-      // internas con remito tienen el turno original cerrado.
+      // excluida del arqueo, lo dice `impactoEnArqueo`—. Y no exige turno
+      // abierto: 147 de las 196 ventas internas con remito tienen el turno
+      // original cerrado.
+      //
+      // Lo que SÍ hace desde AUD-41 (2026-12-18): si la venta es fiada, el
+      // aplicador compensa su cuenta corriente con el mismo plan que reescribe
+      // la venta. Esta ruta no escribe MovimientoCuenta por su cuenta.
       // ============================================================
       await aplicarCorreccionEconomica(tx, {
         transferencia,
@@ -836,7 +843,8 @@ export async function POST(req) {
       err.code === "LINEA_AGREGADA_SIN_PRECIO" ||
       err.code === "LINEA_SIN_CONSUMO_FISICO" ||
       err.code === "VENTA_CON_AJUSTES_NO_SOPORTADOS" ||
-      err.code === "VENTA_VERSION_DESACTUALIZADA"
+      err.code === "VENTA_VERSION_DESACTUALIZADA" ||
+      err.code === "VENTA_FIADA_SIN_GRUPO_PARA_CUENTA"
     ) {
       return NextResponse.json(
         { ok: false, codigo: err.code, error: MENSAJES_CORRECCION[err.code] },

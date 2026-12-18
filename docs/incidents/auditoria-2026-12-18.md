@@ -130,20 +130,64 @@ Ordenados por impacto en plata.
 - Impacto: la venta baja de $ 54.163,35 a $ 52.330,68 y la cuenta corriente
   sigue debiendo $ 54.163,35. Por cada venta interna fiada recibida con
   faltante, el local queda debiendo la mercadería que no llegó.
-- Corrección: pendiente, para su propia tanda. **Decisión de negocio de
-  Emanuel (2026-12-18), que esa tanda tiene que respetar:** cuando un local
-  recibe con faltante una venta interna fiada, su cuenta corriente baja
-  exactamente lo mismo que baja la venta. Cada local paga solo la mercadería que
-  le llegó.
-- Prueba: `scripts/pruebas-db/aud4IntegridadVentaInterna.mjs`, AUD-41, `not ok
-  # TODO`.
-- Producción, solo lectura: SELECT v.id, v.numero, v."localId", v.total, t.id
-  AS transferencia, SUM(CASE WHEN m.direccion = 'DEBITO' THEN m.monto ELSE
-  -m.monto END) AS deuda_cc FROM "Venta" v JOIN "Transferencia" t ON
-  t."ventaId" = v.id JOIN "MovimientoCuenta" m ON m."ventaId" = v.id WHERE
-  v."esFiado" AND v."anuladaEn" IS NULL GROUP BY v.id, t.id HAVING
-  ROUND(SUM(CASE WHEN m.direccion = 'DEBITO' THEN m.monto ELSE -m.monto END), 2)
-  <> ROUND(v.total, 2) ORDER BY v.id;
+- **Decisión de negocio de Emanuel (2026-12-18):** cuando un local recibe con
+  faltante una venta interna fiada, su cuenta corriente baja exactamente lo
+  mismo que baja la venta. Cada local paga solo la mercadería que le llegó.
+- Corrección: **CORREGIDO el 2026-12-18** en la rama `arreglo/aud-41`, sin
+  juntar con `main`. `aplicarCorreccionEconomica`, después de escribir la
+  `VentaCorreccion` de la recepción, llama a `ajustarCuentaCorriente` (la misma
+  pieza que usan la corrección completa y la anulación) con los totales del
+  MISMO plan que reescribe la venta: reversa de lo que se debía y débito de lo
+  que llegó. Es la misma transacción de `confirmar-recepcion`. Los dos
+  movimientos llevan `ventaId` y `correccionId`, y la corrección nombra la
+  transferencia en su `idempotencyKey`: ése es el documento. Un reintento no
+  aplica dos veces: la ruta rechaza una recepción ya confirmada, el plan no ve
+  diferencia contra la venta ya corregida, y por debajo están los únicos
+  `(ventaId, idempotencyKey)` de la corrección y `(ventaId, tipo,
+  correccionId)` del movimiento. Si la venta es fiada y el local de origen no
+  tiene grupo, la recepción entera se frena con un 409 legible
+  (`VENTA_FIADA_SIN_GRUPO_PARA_CUENTA`) en vez de dejar la venta corregida y la
+  cuenta vieja. Sin migración.
+- Para poder reusarla, `ajustarCuentaCorriente` se mudó a
+  `lib/pos-ventas/ajusteCuentaCorriente.js` (y `correccionCompletaServer` la
+  reexporta): el aplicador tiene prohibido importar el flujo COMPLETA (candado
+  20e de `recepcionDiferencias.test.mjs`). El candado 20c dejó de prohibir la
+  cuenta corriente y el 20f nuevo exige el ajuste con la pieza compartida.
+- El caso inverso: un **sobrante** no se factura (regla del 2026-11-16, "recibir
+  de más no factura de más"), así que la venta y la cuenta quedan iguales. Un
+  **producto agregado al recibir** sí sube la venta, y la cuenta sube lo mismo
+  por el mismo camino.
+- La anulación: **una recepción confirmada no se puede anular** por ningún
+  camino. Cancelar el remito contesta 409 ("Ya fue recibida"). Anular la venta
+  desde el POS se rechaza porque tiene remito. Las dos quedan con la cuenta
+  igual a la venta corregida. La anulación de una venta sin remito revierte el
+  total vigente, así que si algún día se abre ese camino, la cuenta llega a
+  cero.
+- Pruebas: `scripts/pruebas-db/aud4IntegridadVentaInterna.mjs`, cinco pruebas
+  de AUD-41 normales: el faltante, el reintento (por la ruta y por el aplicador
+  directo), el sobrante, el agregado y la anulación rechazada. Contraprueba:
+  sin la llamada al ajuste, el faltante da rojo.
+- Producción, solo lectura, **no corrida**: las ventas internas fiadas vivas
+  cuya cuenta corriente no coincide con el total de la venta, con la diferencia
+  por local que recibe. Diferencia positiva = el local debe de más. Una venta
+  interna es la de un cliente con `localVinculadoId`. Fiada es el pago FIADO o
+  el flag legado. Se validó contra el esquema de una base local vacía (corre,
+  cero filas). WITH internas AS (SELECT v.id, v.numero, v."localId" AS
+  local_vende, cl."localVinculadoId" AS local_recibe, v.total FROM "Venta" v
+  JOIN "Cliente" cl ON cl.id = v."clienteId" WHERE cl."localVinculadoId" IS NOT
+  NULL AND v."anuladaEn" IS NULL AND (v."esFiado" OR EXISTS (SELECT 1 FROM
+  "VentaPago" p WHERE p."ventaId" = v.id AND p.medio = 'FIADO'))), deuda AS
+  (SELECT m."ventaId", SUM(CASE WHEN m.direccion = 'DEBITO' THEN m.monto ELSE
+  -m.monto END) AS deuda_cc FROM "MovimientoCuenta" m WHERE m."ventaId" IS NOT
+  NULL GROUP BY m."ventaId") SELECT i.local_recibe, l.nombre, COUNT(*) AS
+  ventas, SUM(ROUND(COALESCE(d.deuda_cc, 0) - i.total, 2)) AS diferencia,
+  STRING_AGG(i.numero::text, ', ' ORDER BY i.numero) AS ventas_numero FROM
+  internas i LEFT JOIN deuda d ON d."ventaId" = i.id JOIN "Local" l ON l.id =
+  i.local_recibe WHERE ROUND(COALESCE(d.deuda_cc, 0), 2) <> ROUND(i.total, 2)
+  GROUP BY i.local_recibe, l.nombre ORDER BY diferencia DESC;
+- El arreglo corrige de acá en adelante. Lo que esa consulta encuentre ya está
+  descuadrado y no se toca solo: repararlo es una migración de datos aparte,
+  que se decide viendo el resultado.
 
 ### AUD-23 · Pago de cuenta corriente de un cliente acreditado dos veces
 

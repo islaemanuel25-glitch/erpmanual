@@ -32,19 +32,22 @@ export async function sembrarDepositoYMini(c, { marca, requerir }) {
     guardar: await import("../../../app/api/transferencias/guardar-recepcion/route.js"),
     revisar: await import("../../../app/api/transferencias/revisar-producto/route.js"),
     confirmar: await import("../../../app/api/transferencias/confirmar-recepcion/route.js"),
+    lineaRecepcion: await import("../../../app/api/transferencias/linea-recepcion/route.js"),
+    cancelar: await import("../../../app/api/transferencias/cancelar/route.js"),
+    anular: await import("../../../app/api/pos-ventas/venta/[id]/anular/route.js"),
   };
   const json = (x) => JSON.stringify(x, (_, v) => (typeof v === "bigint" ? String(v) : v));
   const n = (x) => (x === null || x === undefined ? null : Number(x));
 
-  /** Una ruta como la llama la pantalla. */
-  async function comoPantalla(usuario, handler, metodo, ruta, { cuerpo, contexto, extraCookie } = {}) {
+  /** Una ruta como la llama la pantalla. `params` es el de una ruta dinámica (`[id]`). */
+  async function comoPantalla(usuario, handler, metodo, ruta, { cuerpo, contexto, extraCookie, params } = {}) {
     const u = await leerUsuario(c, usuario.id);
     let cookie = cookiesDelUsuario(u, contexto);
     if (extraCookie) cookie = `${cookie}; ${extraCookie}`;
     const headers = { cookie };
     if (cuerpo !== undefined) headers["content-type"] = "application/json";
     const req = new NextRequest(new URL(ruta, ORIGEN), { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
-    const res = await handler[metodo](req);
+    const res = await (params ? handler[metodo](req, { params: Promise.resolve(params) }) : handler[metodo](req));
     return { status: res.status, ...(await res.json().catch(() => ({}))) };
   }
 
@@ -145,13 +148,28 @@ export async function sembrarDepositoYMini(c, { marca, requerir }) {
   //
   // Un renglón del remito VIEJO —sin presentación congelada, como el de la
   // transferencia 180— se cuenta en su `cantidad` y su `unidadEnviada`.
-  const recibirConFaltante = async (transf, faltaUnoDe) => {
-    const falta = (d) => d.producto.baseId === faltaUnoDe.baseId;
-    const contado = (d) => ({
-      recibido: (d.presentacionEnvio == null ? n(d.cantidad) : n(d.cantidadPresentada)) - (falta(d) ? 1 : 0),
-      recibidoUnidadesSueltas: n(d.sueltasEnviadas),
-      motivoPrincipal: falta(d) ? "Producto dañado" : null,
-    });
+  const recibirConFaltante = (transf, faltaUnoDe) =>
+    recibirContando(transf, (d) => (d.producto.baseId === faltaUnoDe.baseId ? -1 : 0));
+
+  /**
+   * El mini cuenta, revisa y confirma, con la diferencia que diga `diferencia(d)`
+   * por renglón (−1 un faltante, +1 un sobrante, 0 como vino). Un renglón
+   * agregado al recibir (`agregadoEnRecepcion`) no tiene enviado: se cuenta en
+   * lo que ya trae `recibido`. `confirmar: false` deja todo revisado sin
+   * confirmar, para que la prueba confirme por su cuenta.
+   */
+  const recibirContando = async (transf, diferencia, { confirmar = true } = {}) => {
+    const contado = (d) => {
+      if (d.agregadoEnRecepcion) {
+        return { recibido: n(d.recibido), recibidoUnidadesSueltas: n(d.recibidoUnidadesSueltas), motivoPrincipal: "Llegó sin estar en el remito" };
+      }
+      const delta = diferencia(d);
+      return {
+        recibido: (d.presentacionEnvio == null ? n(d.cantidad) : n(d.cantidadPresentada)) + delta,
+        recibidoUnidadesSueltas: n(d.sueltasEnviadas),
+        motivoPrincipal: delta < 0 ? "Producto dañado" : delta > 0 ? "Vino de más" : null,
+      };
+    };
     const g = await comoPantalla(uLocal, R.guardar, "POST", "/api/transferencias/guardar-recepcion", {
       cuerpo: { transferenciaId: transf.id, items: transf.detalle.map((d) => ({ id: d.id, ...contado(d) })) },
       contexto: enLocal, extraCookie: pinLocal,
@@ -164,11 +182,39 @@ export async function sembrarDepositoYMini(c, { marca, requerir }) {
       });
       requerir(`revisa ${d.nombre ?? d.id}`, rv.status === 200, json(rv).slice(0, 300));
     }
-    const cf = await comoPantalla(uLocal, R.confirmar, "POST", "/api/transferencias/confirmar-recepcion", {
+    if (!confirmar) return null;
+    const cf = await confirmarRecepcion(transf);
+    requerir("confirma la recepción", cf.status === 200 && cf.ok === true, json(cf).slice(0, 400));
+    return cf;
+  };
+
+  /** El toque de "Confirmar recepción", tal cual; la prueba decide qué esperaba. */
+  const confirmarRecepcion = (transf) =>
+    comoPantalla(uLocal, R.confirmar, "POST", "/api/transferencias/confirmar-recepcion", {
       cuerpo: { transferenciaId: transf.id }, contexto: enLocal, extraCookie: pinLocal,
     });
-    requerir("confirma la recepción", cf.status === 200 && cf.ok === true, json(cf).slice(0, 400));
+
+  /** El mini agrega al remito un producto que llegó sin estar declarado. */
+  const agregarAlRecibir = async (transf, producto, recibido, unidadEnviada = "BULTO") => {
+    const r = await comoPantalla(uLocal, R.lineaRecepcion, "POST", "/api/transferencias/linea-recepcion", {
+      cuerpo: { transferenciaId: transf.id, productoLocalId: producto.productoLocalId, unidadEnviada, recibido },
+      contexto: enLocal, extraCookie: pinLocal,
+    });
+    requerir("agrega el producto no declarado", r.status === 200 && r.ok === true, json(r).slice(0, 400));
+    return r;
   };
+
+  /** Cancelar el remito desde Transferencias, como el depósito. */
+  const cancelarRemito = (transf, motivo = "Prueba de cancelación") =>
+    comoPantalla(uDep, R.cancelar, "POST", "/api/transferencias/cancelar", {
+      cuerpo: { transferenciaId: transf.id, motivo }, contexto: enDep, extraCookie: pinDep,
+    });
+
+  /** Anular la venta desde el POS del depósito. */
+  const anularVenta = (venta, motivo = "Prueba de anulación") =>
+    comoPantalla(uDep, R.anular, "POST", `/api/pos-ventas/venta/${venta.id}/anular`, {
+      cuerpo: { motivo, version: venta.version }, contexto: enDep, extraCookie: pinDep, params: { id: String(venta.id) },
+    });
 
   /** La transferencia que creó una venta interna, con su detalle y la ficha de cada renglón. */
   const transferenciaDe = (ventaId) =>
@@ -177,5 +223,9 @@ export async function sembrarDepositoYMini(c, { marca, requerir }) {
       include: { detalle: { orderBy: { id: "asc" }, include: { producto: { select: { baseId: true } } } } },
     });
 
-  return { grupo, dep, local, uDep, uLocal, lista, cliente, productos, linea, vender, recibirConFaltante, transferenciaDe, leerUsuario, ORIGEN };
+  return {
+    grupo, dep, local, uDep, uLocal, lista, cliente, productos, linea, vender,
+    recibirConFaltante, recibirContando, confirmarRecepcion, agregarAlRecibir, cancelarRemito, anularVenta,
+    transferenciaDe, leerUsuario, ORIGEN,
+  };
 }

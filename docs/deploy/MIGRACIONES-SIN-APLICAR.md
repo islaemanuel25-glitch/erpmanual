@@ -16,20 +16,18 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **139 migraciones**, la última
-`20261218120000_local_no_confirma_recepcion` (dato de Emanuel, 2026-12-18).
-Falta una, de la rama `arreglo/aud-23` (no está en `main` hasta que se junte):
-
-- `20261218150000_idempotencia_pago_cuenta_corriente` — de ESQUEMA y
-  aditiva: la columna nula `idempotencyKey` en `MovimientoCuenta` y el índice
-  único `(clienteId, idempotencyKey)`. No toca filas: todas quedan en NULL y
-  el índice no compara nulos. Va ANTES de levantar la imagen que la usa (la
-  ruta del pago de cuenta corriente la escribe): sin la columna, el pago falla
-  con P2022.
+Ninguna. Producción está en **140 migraciones**, la última
+`20261218150000_idempotencia_pago_cuenta_corriente` (dato de Emanuel,
+2026-12-18), las mismas que el árbol.
 
 ---
 
 ## Historial reciente
+
+`20261218150000_idempotencia_pago_cuenta_corriente` —de ESQUEMA y aditiva: la
+columna nula `idempotencyKey` en `MovimientoCuenta` y el índice único
+`(clienteId, idempotencyKey)`, del arreglo de AUD-23— está aplicada:
+producción está en 140 migraciones (dato de Emanuel, 2026-12-18).
 
 `20261218024700_reparacion_costo_cantidad_en_unidades` —de DATOS: la
 reparación del INC-0017, 267 renglones de 5 ventas internas del depósito a
