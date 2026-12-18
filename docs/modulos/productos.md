@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-15 19:34
+**Última actualización:** 2026-12-18 14:20
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-18: fix: la venta del depósito cuenta piezas con el predicado único (AUD-31)
 - 2026-12-15: fix: confirmar una recepción es todo o nada, la previsualización ensaya el cierre y lo por kilo sin peso se recibe en kilos (#1074)
 - 2026-12-15: fix: la configuración operativa la decide quien crea el producto — las reglas son las del formulario y nada más
 - 2026-12-15: feat: configuración operativa — una sola regla, la herramienta para cambiarla y el chequeo de los por kilo

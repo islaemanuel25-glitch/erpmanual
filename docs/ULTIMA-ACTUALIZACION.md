@@ -1,12 +1,16 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-18 13:26
+**Fecha:** 2026-12-18 14:20
 
 ## Módulos modificados recientemente
 
 ### pos-ventas
-- test: las pruebas de la auditoría 2026-12-18, los defectos sin arreglar marcados todo
-- Archivos: 1 nuevos (1 total)
+- fix: la venta del depósito cuenta piezas con el predicado único (AUD-31), test: las pruebas de la auditoría 2026-12-18, los defectos sin arreglar marcados todo
+- Archivos: 1 nuevos, 3 modificados (4 total)
+
+### productos
+- fix: la venta del depósito cuenta piezas con el predicado único (AUD-31)
+- Archivos: 1 modificados (1 total)
 
 ### transferencias
 - feat: la reparación del INC-0017 generada contra producción, feat: "no confirma la recepción" pasa a ser una opción del local, no su nombre

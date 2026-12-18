@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-18 13:26
+**Última actualización:** 2026-12-18 14:20
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-18: fix: la venta del depósito cuenta piezas con el predicado único (AUD-31)
 - 2026-12-18: test: las pruebas de la auditoría 2026-12-18, los defectos sin arreglar marcados todo
 - 2026-12-14: fix: la pestaña vieja de una caja no vuelve a cobrar el carrito ya cobrado
 - 2026-12-14: fix: el id del cobro sobrevive a una recarga y a otra pestaña de la caja
