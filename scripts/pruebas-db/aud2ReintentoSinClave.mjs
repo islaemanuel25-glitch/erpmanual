@@ -11,7 +11,9 @@
 // segunda escritura.
 //
 // Cada caso manda la MISMA clave dos veces —como la mandan las rutas que sí la
-// tienen— y afirma una sola fila. Hoy la ruta ignora la clave.
+// tienen— y afirma una sola fila. Las tres de la auditoría ya la exigen: el
+// pago y el ajuste de cuenta corriente (AUD-23), Caja +/− (AUD-24) y el ajuste
+// manual de stock (AUD-26).
 
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
@@ -19,7 +21,7 @@ const prisma = await crearClientePrisma({ nivel: ESCRITURA });
 const { test, after } = await import("node:test");
 const assert = (await import("node:assert/strict")).default;
 const { montarLocalPos, abrirCaja, pedido, leer, retenerFila } = await import("./lib/aud2Fixture.mjs");
-const { esperarEnTabla, esperarEnFila, retenerTurno } = await import("./carreraForzada.mjs");
+const { esperarEnTabla, esperarEnFila, retenerTurno, retenerFilaDeStock } = await import("./carreraForzada.mjs");
 const rutaPagoCC = await import("../../app/api/clientes/[id]/cuenta-corriente/pagos/route.js");
 const rutaCajaMov = await import("../../app/api/pos-ventas/caja-movimientos/crear/route.js");
 
@@ -254,24 +256,123 @@ test("AUD-24 · dos envíos simultáneos con la misma clave: uno solo, y los dos
   assert.equal(a.item.id, b.item.id, "los dos contestan el mismo movimiento");
 });
 
-test("AUD-26 · un ajuste de stock \"restar\" reintentado con la misma clave resta una sola vez", {
-  todo: "AUD-26: POST stock_locales/ajustar no tiene clave de idempotencia: un reintento de un ajuste relativo (sumar/restar) lo aplica dos veces",
-}, async () => {
-  const f = await montarLocalPos(prisma, { marca: `aud26-${Date.now()}`, permisos: ["stock.editar"], stock: 50 });
-  const { MOTIVO_DIFERENCIA } = await import("../../lib/stock/motivosDeDiferencia.js");
-  const rutaAjuste = await import("../../app/api/stock_locales/ajustar/route.js");
-  // El cuerpo es el de `ajusteStockTrazable.mjs`, sección A, más la clave.
-  const cuerpo = {
-    modo: "ajuste", localId: f.local.id, productoLocalId: f.producto.productoLocalId,
-    tipo: "restar", cantidad: 12, motivoPrincipal: MOTIVO_DIFERENCIA.PRODUCTO_DANADO, motivo: "cajón roto", idempotencyKey: `aud26-${Date.now()}`,
-  };
-  const ajustar = async () => leer(await rutaAjuste.POST(pedido("http://ci/api/stock_locales/ajustar", { sesion: f.quien.sesion }, cuerpo)));
+// AUD-26 está CORREGIDO (2026-12-19): el modo ajuste exige la clave y la guarda
+// en `AuditoriaStock` con índice único (localId, idempotencyKey). Sus pruebas
+// ya no son `todo`.
+const { MOTIVO_DIFERENCIA } = await import("../../lib/stock/motivosDeDiferencia.js");
+const rutaAjuste = await import("../../app/api/stock_locales/ajustar/route.js");
 
-  const primero = await ajustar();
+async function stockParaAjustar(marca) {
+  const f = await montarLocalPos(prisma, { marca: `${marca}-${Date.now()}`, permisos: ["stock.editar"], stock: 50 });
+  // El cuerpo es el de `ajusteStockTrazable.mjs`, sección A, más la clave.
+  const base = { modo: "ajuste", localId: f.local.id, productoLocalId: f.producto.productoLocalId };
+  const ajustar = async (cuerpo) => leer(await rutaAjuste.POST(pedido("http://ci/api/stock_locales/ajustar", { sesion: f.quien.sesion }, { ...base, ...cuerpo })));
+  const stock = async (productoLocalId = f.producto.productoLocalId) =>
+    Number((await prisma.stockLocal.findFirst({ where: { localId: f.local.id, productoId: productoLocalId } }))?.cantidad ?? NaN);
+  const auditorias = (productoLocalId = f.producto.productoLocalId) =>
+    prisma.auditoriaStock.count({ where: { localId: f.local.id, productoLocalId } });
+  return { f, ajustar, stock, auditorias };
+}
+const RESTAR_12 = { tipo: "restar", cantidad: 12, motivoPrincipal: MOTIVO_DIFERENCIA.PRODUCTO_DANADO, motivo: "cajón roto" };
+
+test("AUD-26 · un ajuste de stock \"restar\" reintentado con la misma clave resta una sola vez", async () => {
+  const { ajustar, stock, auditorias } = await stockParaAjustar("aud26");
+  const cuerpo = { ...RESTAR_12, idempotencyKey: `aud26-${Date.now()}` };
+
+  const primero = await ajustar(cuerpo);
   requerir(primero.ok === true, `el ajuste entra: ${primero.status} ${primero.error ?? ""}`);
-  const reintento = await ajustar();
+  const reintento = await ajustar(cuerpo);
   requerir(reintento.ok === true, `el reintento contesta ok: ${reintento.status} ${reintento.error ?? ""}`);
 
-  const stock = Number((await prisma.stockLocal.findFirst({ where: { localId: f.local.id, productoId: f.producto.productoLocalId } })).cantidad);
-  assert.equal(stock, 38, "50 − 12 una sola vez");
+  assert.equal(await stock(), 38, "50 − 12 una sola vez");
+  assert.equal(reintento.yaRegistrado, true, "el reintento dice que devolvió el ya registrado");
+  assert.equal(reintento.item.cantidad, 38, "y contesta el stock que quedó");
+  assert.equal(await auditorias(), 1, "una sola fila de auditoría");
+
+  // Otro ajuste —otra clave— es otro ajuste, con los mismos datos.
+  const otro = await ajustar({ ...RESTAR_12, idempotencyKey: `aud26-otro-${Date.now()}` });
+  assert.equal(otro.ok, true, JSON.stringify(otro));
+  assert.equal(await stock(), 26);
+});
+
+test("AUD-26 · un \"fijar\" reintentado contesta lo hecho, no un rechazo por falta de diferencia", async () => {
+  const { ajustar, stock, auditorias } = await stockParaAjustar("aud26f");
+  // Tras el primero el stock ya es 40: el segundo, calculado de nuevo, no
+  // tendría diferencia y su causa "Faltante" se rechazaría. Es el mismo
+  // intento: tiene que contestar el ajuste ya hecho.
+  const cuerpo = { tipo: "fijar", cantidad: 40, motivoPrincipal: MOTIVO_DIFERENCIA.FALTANTE, motivo: "conteo", idempotencyKey: `aud26f-${Date.now()}` };
+  requerir((await ajustar(cuerpo)).ok === true, "el ajuste entra");
+  const reintento = await ajustar(cuerpo);
+  assert.equal(reintento.ok, true, JSON.stringify(reintento));
+  assert.equal(reintento.yaRegistrado, true);
+  assert.equal(await stock(), 40);
+  assert.equal(await auditorias(), 1);
+});
+
+test("AUD-26 · la misma clave con otro tipo u otra causa es 409 y no toca el stock", async () => {
+  const { ajustar, stock, auditorias } = await stockParaAjustar("aud26c");
+  const clave = `aud26c-${Date.now()}`;
+  requerir((await ajustar({ ...RESTAR_12, idempotencyKey: clave })).ok === true, "el ajuste entra");
+
+  const otroTipo = await ajustar({ ...RESTAR_12, tipo: "sumar", motivoPrincipal: MOTIVO_DIFERENCIA.SOBRANTE, idempotencyKey: clave });
+  const otraCausa = await ajustar({ ...RESTAR_12, motivoPrincipal: MOTIVO_DIFERENCIA.FALTANTE, idempotencyKey: clave });
+  assert.deepEqual([otroTipo.status, otraCausa.status], [409, 409], JSON.stringify([otroTipo, otraCausa]));
+  assert.equal(await stock(), 38);
+  assert.equal(await auditorias(), 1);
+});
+
+test("AUD-26 · un ajuste sin clave se rechaza diciendo \"Recargá la página\", y no toca el stock", async () => {
+  const { ajustar, stock, auditorias } = await stockParaAjustar("aud26s");
+  const r = await ajustar(RESTAR_12);
+  assert.equal(r.status, 400, JSON.stringify(r));
+  assert.equal(r.code, "idempotency_requerida");
+  assert.match(r.error, /Recargá la página/);
+  assert.equal(await stock(), 50);
+  assert.equal(await auditorias(), 0);
+});
+
+test("AUD-26 · dos envíos simultáneos con la misma clave: un solo ajuste, y los dos contestan ése", async () => {
+  const { f, ajustar, stock, auditorias } = await stockParaAjustar("aud26r");
+  const cuerpo = { ...RESTAR_12, idempotencyKey: `aud26r-${Date.now()}` };
+
+  // Los dos envíos se forman en la fila de stock tomada —el mismo FOR UPDATE
+  // de `bloquearFila`— y salen uno detrás del otro al soltarla.
+  const candado = await retenerFilaDeStock(prisma, { localId: f.local.id, productoLocalId: f.producto.productoLocalId });
+  let dos;
+  try {
+    dos = [ajustar(cuerpo), ajustar(cuerpo)];
+    dos.forEach((p) => p.catch(() => {}));
+    requerir(await esperarEnFila(prisma, 2) === 2, "los dos envíos esperan la fila: la carrera quedó forzada");
+  } finally {
+    await candado.soltar();
+  }
+  const [a, b] = await Promise.all(dos);
+  assert.deepEqual([a.ok, b.ok], [true, true], JSON.stringify([a, b]));
+  assert.equal(await stock(), 38, "50 − 12 una sola vez");
+  assert.equal(await auditorias(), 1);
+});
+
+test("AUD-26 · el primer ajuste de un producto sin fila de stock, enviado dos veces a la vez: uno solo", async () => {
+  const { f, ajustar, stock, auditorias } = await stockParaAjustar("aud26n");
+  // Un producto del local que todavía no tiene fila de stock: no hay fila que
+  // bloquear, así que los dos envíos llegan juntos a escribir la auditoría.
+  const base = await prisma.productoBase.create({
+    data: { grupoId: f.grupo.id, nombre: "aud26n-sin-fila", unidad_medida: "unidad", precio_costo: 600, precio_venta: 1000, redondeo_100: false, activo: true },
+  });
+  const pl = await prisma.productoLocal.create({ data: { localId: f.local.id, baseId: base.id, nombre: "aud26n-sin-fila", activo: true } });
+  const cuerpo = { productoLocalId: pl.id, tipo: "sumar", cantidad: 7, motivoPrincipal: MOTIVO_DIFERENCIA.SOBRANTE, motivo: "apareció", idempotencyKey: `aud26n-${Date.now()}` };
+
+  const candado = await retenerFila(prisma, (tx) => tx.$executeRawUnsafe(`LOCK TABLE "AuditoriaStock" IN SHARE ROW EXCLUSIVE MODE`));
+  let dos;
+  try {
+    dos = [ajustar(cuerpo), ajustar(cuerpo)];
+    dos.forEach((p) => p.catch(() => {}));
+    requerir(await esperarEnTabla(prisma, "AuditoriaStock", 2) === 2, "los dos INSERT esperan la tabla: la carrera quedó forzada");
+  } finally {
+    await candado.soltar();
+  }
+  const [a, b] = await Promise.all(dos);
+  assert.deepEqual([a.ok, b.ok], [true, true], JSON.stringify([a, b]));
+  assert.equal(await stock(pl.id), 7, "0 + 7 una sola vez");
+  assert.equal(await auditorias(pl.id), 1);
 });

@@ -117,7 +117,7 @@ try {
       new Request("http://ci/api/stock_locales/ajustar", {
         method: "POST",
         headers: cookie(localId),
-        body: JSON.stringify({ modo: "ajuste", localId, productoLocalId: pl, ...cuerpo }),
+        body: JSON.stringify({ modo: "ajuste", localId, productoLocalId: pl, idempotencyKey: `ajuste-${crypto.randomUUID()}`, ...cuerpo }),
       })
     );
     return { status: res.status, cuerpo: await res.json().catch(() => ({})) };

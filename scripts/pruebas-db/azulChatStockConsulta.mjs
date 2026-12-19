@@ -170,7 +170,7 @@ try {
     const r = await leer(rutaAjustar.POST(await pedidoErp("http://ci/api/stock_locales/ajustar", u, { metodo: "POST", cuerpo })));
     requerir(titulo, r.status === 200 && r.ok === true, `${r.status} ${json(r)}`);
   };
-  const fijar = (u, pl, cantidad) => ajustar(u, { productoLocalId: pl.id, modo: "ajuste", tipo: "fijar", cantidad }, `fijar ${cantidad} en ${pl.nombre}`);
+  const fijar = (u, pl, cantidad) => ajustar(u, { productoLocalId: pl.id, modo: "ajuste", tipo: "fijar", cantidad, idempotencyKey: `ajuste-${crypto.randomUUID()}` }, `fijar ${cantidad} en ${pl.nombre}`);
   const limites = (u, pl, nuevoMin) => ajustar(u, { productoLocalId: pl.id, modo: "limites", nuevoMin, nuevoMax: "" }, `mínimo ${nuevoMin} en ${pl.nombre}`);
 
   await fijar(U.encargado, P.lecheEntera, 24);

@@ -16,21 +16,25 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **140 migraciones**, la última
-`20261218150000_idempotencia_pago_cuenta_corriente` (dato de Emanuel,
-2026-12-18). El árbol trae una más:
+Producción está en **141 migraciones**, la última
+`20261218233000_idempotencia_caja_movimiento` (dato de Emanuel,
+2026-12-19). El árbol trae una más:
 
-- `20261218233000_idempotencia_caja_movimiento` — de ESQUEMA y aditiva: la
-  columna nula `idempotencyKey` en `CajaMovimiento` y el índice único
-  `(turnoId, idempotencyKey)`, del arreglo de AUD-24 (Caja +/− duplicado al
-  reintentar). Las filas existentes quedan con la clave en NULL y no chocan
-  entre sí (en PostgreSQL dos NULL no son iguales para un índice único). Va
-  ANTES que la imagen: la ruta nueva escribe la columna y, sin ella, todo
-  Caja +/− da error.
+- `20261219010000_idempotencia_ajuste_stock` — de ESQUEMA y aditiva: la
+  columna nula `idempotencyKey` en `AuditoriaStock` y el índice único
+  `(localId, idempotencyKey)`, del arreglo de AUD-26 (ajuste manual de stock
+  aplicado dos veces al reintentar). Las filas existentes quedan con la clave
+  en NULL y no chocan entre sí. Va ANTES que la imagen: la ruta nueva escribe
+  la columna y, sin ella, todo ajuste manual de stock da error.
 
 ---
 
 ## Historial reciente
+
+`20261218233000_idempotencia_caja_movimiento` —de ESQUEMA y aditiva: la
+columna nula `idempotencyKey` en `CajaMovimiento` y el índice único
+`(turnoId, idempotencyKey)`, del arreglo de AUD-24— está aplicada: producción
+está en 141 migraciones (dato de Emanuel, 2026-12-19).
 
 `20261218150000_idempotencia_pago_cuenta_corriente` —de ESQUEMA y aditiva: la
 columna nula `idempotencyKey` en `MovimientoCuenta` y el índice único

@@ -16,6 +16,7 @@ import {
 import { presentacionCantidadStock, textoDeBultos, textoDeStockEnTresNiveles, unidadFisicaDeItem } from "@/lib/stock/presentacion";
 import { UNIDAD_FISICA_STOCK, motivoCantidadNoAdmitida } from "@/lib/stock/escalaFisica";
 import { useNumberInputHandlers } from "@/hooks/useNumberInputHandlers";
+import { nuevaClaveDePago } from "@/lib/finanzas/pagosProveedores";
 
 export default function ModalAjuste({ open, onClose, producto, local }) {
   // Hooks deben ejecutarse siempre, antes de cualquier return condicional
@@ -30,6 +31,11 @@ export default function ModalAjuste({ open, onClose, producto, local }) {
   // afirma "opcional" antes de preguntarle al servidor.
   const [causaObligatoria, setCausaObligatoria] = useState(null);
   const cantidadRef = useRef(null);
+  // La clave del intento en curso (AUD-26). Se reusa solo si se vuelve a
+  // mandar EXACTAMENTE el mismo ajuste —el reintento después de un error de
+  // conexión—; si cambió algo es otro ajuste, con otra clave. Al registrarse
+  // se descarta: el próximo ajuste, aunque sea igual, es uno nuevo.
+  const intento = useRef({ firma: null, clave: null });
 
   // ── LA REGLA LA DICE EL SERVIDOR, CON LA MISMA FUNCIÓN QUE LA APLICA ──────
   //
@@ -155,15 +161,20 @@ export default function ModalAjuste({ open, onClose, producto, local }) {
         motivoPrincipal: causaVigente,
         motivo,
       };
+      const firma = JSON.stringify(body);
+      if (intento.current.firma !== firma) {
+        intento.current = { firma, clave: nuevaClaveDePago(`stock-${producto.id}`) };
+      }
 
       const res = await fetch("/api/stock_locales/ajustar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, idempotencyKey: intento.current.clave }),
       });
 
       const json = await res.json();
       if (json.ok) {
+        intento.current = { firma: null, clave: null };
         onClose(true);
       } else {
         alert(json.error || "Error ajustando stock");

@@ -372,7 +372,7 @@ try {
   const ajustar = async (productoLocalId, cuerpo) =>
     leer(await rutaAjustar.POST(new Request("http://ci/api/stock_locales/ajustar", {
       method: "POST", headers: cabeceras(local.id),
-      body: JSON.stringify({ modo: "ajuste", localId: local.id, productoLocalId, ...cuerpo }),
+      body: JSON.stringify({ modo: "ajuste", localId: local.id, productoLocalId, idempotencyKey: `ajuste-${crypto.randomUUID()}`, ...cuerpo }),
     })));
 
   const aj = await ajustar(plLocal.id, { tipo: "fijar", unidades: 9, sueltos: 15, motivoPrincipal: MOTIVO_DIFERENCIA.FALTANTE });

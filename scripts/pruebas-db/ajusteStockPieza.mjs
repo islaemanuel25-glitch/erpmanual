@@ -122,7 +122,7 @@ try {
       new Request("http://ci/api/stock_locales/ajustar", {
         method: "POST",
         headers: { "content-type": "application/json", cookie: `erpazul_sesion=${sesion(localId)}` },
-        body: JSON.stringify({ modo: "ajuste", localId, productoLocalId, cantidad, tipo, motivo: "prueba" }),
+        body: JSON.stringify({ modo: "ajuste", localId, productoLocalId, cantidad, tipo, motivo: "prueba", idempotencyKey: `ajuste-${crypto.randomUUID()}` }),
       })
     );
     return { status: res.status, cuerpo: await res.json().catch(() => ({})) };

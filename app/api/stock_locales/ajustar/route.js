@@ -67,6 +67,7 @@ import {
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 // La fila bloqueada y la creación en cero: las comparte con el Control de stock.
 import { bloquearFila, crearFilaEnCero } from "@/lib/stock/filaDeStock";
+import { validarIdempotencyKey, veredictoDeReintento, REINTENTO } from "@/lib/caja/retiroDinero";
 
 const TEXTO_SIN_AUDITORIA =
   "No se puede registrar el ajuste porque no se pudo determinar el grupo de la " +
@@ -77,6 +78,54 @@ const TEXTO_FILA_CONCURRENTE =
   "intentarlo: el stock no se tocó.";
 
 const MODOS = new Set(["ajuste", "limites"]);
+
+// Una pantalla abierta desde antes del arreglo de AUD-26 no manda la clave: el
+// mensaje le dice cómo salir, en vez de dejarla rebotando contra el 400.
+const TEXTO_SIN_CLAVE =
+  "Falta la clave del ajuste: esta pantalla quedó de una versión anterior. " +
+  "Recargá la página y volvé a cargar el ajuste. El stock no se tocó.";
+
+const TEXTO_CLAVE_EN_CONFLICTO =
+  "Ese ajuste ya se registró con otros datos. Recargá la página y revisá el " +
+  "stock antes de volver a ajustar.";
+
+/** La fila de stock como la contesta el modo ajuste, nuevo o ya registrado. */
+function itemDelAjuste(fila) {
+  return {
+    id: fila.id,
+    localId: fila.localId,
+    productoId: fila.productoId,
+    cantidad: Number(fila.cantidad || 0),
+    stockMin: Number(fila.stockMin || 0),
+    stockMax: Number(fila.stockMax || 0),
+  };
+}
+
+/**
+ * La respuesta para un ajuste que ya se registró con esta clave en este
+ * local, o null si no hay ninguno. "¿Es el mismo intento?" lo decide
+ * `veredictoDeReintento`, la misma de Caja +/− y de la cuenta corriente: el
+ * mismo producto, la misma acción (sumar / restar / fijar), la misma causa y el
+ * mismo detalle, de la misma persona. Si algo difiere es otro ajuste con la
+ * clave repetida: 409 sin tocar el stock.
+ */
+async function ajusteYaRegistrado(db, { localId, idempotencyKey, datos }) {
+  const previo = await db.auditoriaStock.findUnique({
+    where: { localId_idempotencyKey: { localId, idempotencyKey } },
+  });
+  const veredicto = veredictoDeReintento(previo, datos);
+  if (veredicto === REINTENTO.NUEVO) return null;
+  if (veredicto === REINTENTO.CONFLICTO) {
+    return NextResponse.json(
+      { ok: false, error: TEXTO_CLAVE_EN_CONFLICTO, code: "idempotency_conflicto" },
+      { status: 409 }
+    );
+  }
+  const fila = await db.stockLocal.findUnique({
+    where: { localId_productoId: { localId, productoId: previo.productoLocalId } },
+  });
+  return NextResponse.json({ ok: true, yaRegistrado: true, item: itemDelAjuste(fila) });
+}
 
 /** Un rechazo que se decide adentro de la transacción y la revierte entera. */
 class RechazoDelAjuste extends Error {
@@ -163,6 +212,9 @@ export async function GET(req) {
 }
 
 export async function POST(req) {
+  // Se arma en el modo ajuste, cuando la clave ya se validó; el catch la usa
+  // para el choque en el índice único.
+  let idempotencia = null;
   try {
     const body = await req.json();
 
@@ -334,10 +386,43 @@ export async function POST(req) {
         return NextResponse.json({ ok: false, error: pedido.error }, { status: pedido.status });
       }
 
-      const actualizado = await prisma.$transaction(async (tx) => {
+      // ── IDEMPOTENCIA (AUD-26) ───────────────────────────────────────────
+      // Sumar y restar son relativos: si la respuesta se perdía y se tocaba
+      // "Guardar" de nuevo, el ajuste se aplicaba dos veces. El modal manda una
+      // clave por intento y la reusa en el reintento. Es obligatoria, como en
+      // Caja +/−; solo en el modo ajuste: los límites se guardan como valor
+      // absoluto y repetirlos no cambia nada.
+      const clave = validarIdempotencyKey(body.idempotencyKey, { de: "del ajuste" });
+      if (!clave.valido) {
+        return NextResponse.json(
+          { ok: false, error: TEXTO_SIN_CLAVE, code: "idempotency_requerida" },
+          { status: 400 }
+        );
+      }
+      idempotencia = {
+        localId,
+        idempotencyKey: clave.clave,
+        datos: {
+          productoLocalId,
+          userId: session.id,
+          accion: ACCION_AUDITORIA_AJUSTE[pedido.tipo],
+          motivoPrincipal: pedido.motivoPrincipal,
+          motivo: pedido.motivo,
+        },
+      };
+
+      const resultado = await prisma.$transaction(async (tx) => {
         // 1 · La cantidad REAL, bloqueada. Sin fila todavía, es cero: la fila
         //     se crea más abajo, ya con el origen declarado.
         const fila = await bloquearFila(tx, localId, productoLocalId);
+
+        // Con la fila tomada, dos envíos del mismo intento quedan en fila: el
+        // segundo encuentra el ajuste del primero y lo devuelve. Va antes de
+        // calcular: un "fijar" repetido ya no tiene diferencia y la causa se
+        // rechazaría por eso, cuando lo que corresponde es contestar lo hecho.
+        const yaRegistrado = await ajusteYaRegistrado(tx, idempotencia);
+        if (yaRegistrado) return { respuesta: yaRegistrado };
+
         const actual = fila ? Number(fila.cantidad) : 0;
 
         // 2 · Calcular desde ella y validar la causa contra lo que pasa de
@@ -368,6 +453,7 @@ export async function POST(req) {
             cantidadNueva: nuevoStock,
             motivoPrincipal: pedido.motivoPrincipal,
             motivo: pedido.motivo,
+            idempotencyKey: idempotencia.idempotencyKey,
           },
         });
 
@@ -388,23 +474,15 @@ export async function POST(req) {
         }
 
         // 6 · El cambio.
-        return tx.stockLocal.update({
+        const actualizado = await tx.stockLocal.update({
           where: { localId_productoId: { localId, productoId: productoLocalId } },
           data: { cantidad: nuevoStock },
         });
+        return { actualizado };
       });
 
-      return NextResponse.json({
-        ok: true,
-        item: {
-          id: actualizado.id,
-          localId: actualizado.localId,
-          productoId: actualizado.productoId,
-          cantidad: Number(actualizado.cantidad || 0),
-          stockMin: Number(actualizado.stockMin || 0),
-          stockMax: Number(actualizado.stockMax || 0),
-        },
-      });
+      if (resultado.respuesta) return resultado.respuesta;
+      return NextResponse.json({ ok: true, item: itemDelAjuste(resultado.actualizado) });
     }
 
     // ======================================================
@@ -484,6 +562,14 @@ export async function POST(req) {
   } catch (err) {
     if (err instanceof RechazoDelAjuste) {
       return NextResponse.json({ ok: false, error: err.message }, { status: err.status });
+    }
+    // El primer ajuste de un producto sin fila de stock no tiene fila que
+    // bloquear: dos envíos de la misma clave no quedan en fila y el segundo
+    // choca en el índice único (localId, idempotencyKey) al escribir la
+    // auditoría, que va antes que la fila. Gana el que escribió.
+    if (err?.code === "P2002" && idempotencia) {
+      const ganador = await ajusteYaRegistrado(prisma, idempotencia).catch(() => null);
+      if (ganador) return ganador;
     }
     console.error("❌ ERROR AJUSTAR:", err);
     return NextResponse.json(

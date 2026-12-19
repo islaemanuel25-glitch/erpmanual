@@ -4603,12 +4603,21 @@ model AuditoriaStock {
   // auditoría es historia y no depende de que el control siga existiendo.
   controlStockId         Int?
 
+  /// Idempotencia del ajuste manual (AUD-26, 2026-12-19): el modal manda una
+  /// clave por intento y la reusa en el reintento; dos POST con la misma clave
+  /// en el mismo local son un solo ajuste (se devuelve el ya registrado). Mismo
+  /// patrón que `CajaMovimiento.idempotencyKey`. Null en los límites, las
+  /// recepciones, el Control de stock y todo lo anterior a la columna:
+  /// Postgres no compara nulos en un índice único.
+  idempotencyKey         String?
+
   createdAt        DateTime @default(now())
 
   local   Local   @relation(fields: [localId], references: [id])
   usuario Usuario @relation(fields: [userId], references: [id])
   transferenciaDetalle TransferenciaDetalle? @relation(fields: [transferenciaDetalleId], references: [id], onDelete: SetNull)
 
+  @@unique([localId, idempotencyKey])
   @@index([grupoId, localId])
   @@index([productoLocalId])
   @@index([createdAt])
