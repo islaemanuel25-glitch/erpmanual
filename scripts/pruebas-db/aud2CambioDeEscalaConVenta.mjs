@@ -2,11 +2,12 @@
 //
 //   DATABASE_URL=… npm run test:db -- aud2CambioDeEscalaConVenta
 //
-// `cambiarSueltosPorUnidad` (lib/productos/cambioDeEscala.js) lee el stock de
-// todas las ubicaciones SIN bloquearlo, calcula la cantidad en la escala nueva
-// y la escribe como valor absoluto (`cantidad: X`). Una venta que descuenta
-// entre esa lectura y esa escritura se pierde: el stock vuelve al valor de
-// antes de la venta, convertido.
+// `cambiarSueltosPorUnidad` (lib/productos/cambioDeEscala.js) leía el stock de
+// todas las ubicaciones SIN bloquearlo, calculaba la cantidad en la escala
+// nueva y la escribía como valor absoluto (`cantidad: X`). Una venta que
+// descontaba entre esa lectura y esa escritura se perdía: el stock volvía al
+// valor de antes de la venta, convertido (AUD-21, corregido el 2026-12-19:
+// ahora toma la ficha y las filas de stock antes de leer).
 //
 // La carrera se fuerza, no se espera: otra sesión toma la ficha del producto
 // con FOR NO KEY UPDATE —el mismo modo que pide el `productoBase.update` del
@@ -25,7 +26,7 @@ const prisma = await crearClientePrisma({ nivel: ESCRITURA });
 const { test, after } = await import("node:test");
 const assert = (await import("node:assert/strict")).default;
 const { montarLocalPos, abrirCaja, vender, retenerFila, stockDe } = await import("./lib/aud2Fixture.mjs");
-const { esperarEnFila } = await import("./carreraForzada.mjs");
+const { esperarEnFila, esperarEnTabla } = await import("./carreraForzada.mjs");
 const { cambiarSueltosPorUnidad } = await import("../../lib/productos/cambioDeEscala.js");
 
 after(() => prisma.$disconnect());
@@ -40,9 +41,10 @@ function requerir(cond, msg) {
 
 const SUELTOS = 10;
 
-test("AUD-21 · una venta entre la lectura y la escritura del cambio de escala no se pierde", {
-  todo: "AUD-21: cambiarSueltosPorUnidad lee StockLocal sin FOR UPDATE y escribe cantidad absoluta: pisa la venta que confirmó en el medio",
-}, async () => {
+// AUD-21 está CORREGIDO (2026-12-19): el cambio toma la ficha y las filas de
+// stock ANTES de leer. Con la ficha retenida, ahora queda detenido antes de
+// leer el stock —no después—, la venta entra y el cambio convierte los 99.
+test("AUD-21 · una venta entre la lectura y la escritura del cambio de escala no se pierde", async () => {
   const f = await montarLocalPos(prisma, { marca: `aud21-${Date.now()}`, permisos: ["pos.usar"], stock: 100 });
   const turnoId = await abrirCaja(prisma, f);
   requerir(await stockDe(prisma, f.local.id, f.producto.productoLocalId) === 100, "stock inicial 100");
@@ -53,10 +55,17 @@ test("AUD-21 · una venta entre la lectura y la escritura del cambio de escala n
   let venta;
   try {
     cambio = prisma.$transaction((tx) => cambiarSueltosPorUnidad(tx, { baseId: f.producto.baseId, nuevo: SUELTOS }));
-    // El cambio ya leyó el stock (100) y espera la ficha.
+    // El cambio espera la ficha. Antes del arreglo ya había leído el stock
+    // (100); ahora la toma primero y todavía no leyó nada.
     const esperando = await esperarEnFila(prisma, 1);
     requerir(esperando === 1, "el cambio de escala quedó esperando la ficha");
-    venta = await vender(f, turnoId, { clientTxnId: `aud21-${Date.now()}`, cantidad: 1 });
+    // Con plazo: si el cambio ya tomó la fila de stock (leyó antes de tomar la
+    // ficha), la venta lo espera a él y él a la ficha. Sin plazo, eso colgaba
+    // la corrida en vez de dar rojo.
+    const enCurso = vender(f, turnoId, { clientTxnId: `aud21-${Date.now()}`, cantidad: 1 });
+    enCurso.catch(() => {});
+    venta = await Promise.race([enCurso, new Promise((r) => setTimeout(() => r(null), 15_000))]);
+    assert.ok(venta, "la venta entra mientras el cambio espera la ficha: el cambio no tomó el stock antes de leerla");
     requerir(venta.ok === true, `la venta entra mientras el cambio espera: ${venta.status} ${venta.error ?? ""}`);
     requerir(await stockDe(prisma, f.local.id, f.producto.productoLocalId) === 99, "la venta descontó 1 en la escala vieja");
   } finally {
@@ -65,9 +74,49 @@ test("AUD-21 · una venta entre la lectura y la escritura del cambio de escala n
   const r = await cambio;
   requerir(r.ok === true, `el cambio de escala confirma: ${r.error}`);
 
-  // 99 unidades en la escala vieja son 990 sueltos en la nueva. Hoy queda 1000:
-  // la unidad vendida volvió al stock.
+  // 99 unidades en la escala vieja son 990 sueltos en la nueva. Antes quedaba
+  // 1000: la unidad vendida volvía al stock.
   assert.equal(await stockDe(prisma, f.local.id, f.producto.productoLocalId), 99 * SUELTOS);
+});
+
+test("AUD-21 · una venta que llega con el stock ya leído por el cambio espera, no se cuela", async () => {
+  const f = await montarLocalPos(prisma, { marca: `aud21b-${Date.now()}`, permisos: ["pos.usar"], stock: 100 });
+  const turnoId = await abrirCaja(prisma, f);
+
+  // El hueco: el cambio ya leyó el stock y está escribiendo la ficha, cuyo
+  // trigger anota la `ReinterpretacionDeStock`. Retener esa tabla lo deja
+  // detenido ahí, entre la lectura y la escritura del stock.
+  const tabla = await retenerFila(prisma, (tx) => tx.$executeRawUnsafe(`LOCK TABLE "ReinterpretacionDeStock" IN SHARE ROW EXCLUSIVE MODE`));
+  let cambio;
+  let venta;
+  try {
+    cambio = prisma.$transaction((tx) => cambiarSueltosPorUnidad(tx, { baseId: f.producto.baseId, nuevo: SUELTOS }));
+    requerir(await esperarEnTabla(prisma, "ReinterpretacionDeStock", 1) === 1, "el cambio quedó detenido después de leer el stock");
+    venta = vender(f, turnoId, { clientTxnId: `aud21b-${Date.now()}`, cantidad: 1 });
+    venta.catch(() => {});
+    // La venta no puede descontar: la fila de stock la tiene el cambio.
+    assert.equal(await esperarEnFila(prisma, 1), 1, "la venta espera la fila de stock que tomó el cambio");
+    assert.equal(await stockDe(prisma, f.local.id, f.producto.productoLocalId), 100, "y no descontó nada todavía");
+  } finally {
+    await tabla.soltar();
+  }
+  const r = await cambio;
+  requerir(r.ok === true, `el cambio de escala confirma: ${r.error}`);
+  const v = await venta;
+  requerir(v.ok === true, `la venta entra después del cambio: ${v.status} ${v.error ?? ""}`);
+  // La venta no se perdió: el stock bajó desde los 1000 convertidos. CON QUÉ
+  // FACTOR bajó (1 suelto o 10) es AUD-22, que sigue abierto y tiene su prueba.
+  assert.ok(await stockDe(prisma, f.local.id, f.producto.productoLocalId) < 100 * SUELTOS, "la venta descontó sobre el stock convertido");
+});
+
+test("AUD-21 · cambiar la escala de una ficha sin ubicaciones no se cae", async () => {
+  const f = await montarLocalPos(prisma, { marca: `aud21c-${Date.now()}`, permisos: ["pos.usar"], stock: 100 });
+  const base = await prisma.productoBase.create({
+    data: { grupoId: f.grupo.id, nombre: "aud21c-sin-ubicaciones", unidad_medida: "unidad", precio_costo: 600, precio_venta: 1000, redondeo_100: false, activo: true },
+  });
+  const r = await prisma.$transaction((tx) => cambiarSueltosPorUnidad(tx, { baseId: base.id, nuevo: SUELTOS }));
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal((await prisma.productoBase.findUnique({ where: { id: base.id } })).sueltos_por_unidad, SUELTOS);
 });
 
 test("AUD-22 · una venta que leyó la escala vieja no descuenta en esa escala sobre el stock ya convertido", {

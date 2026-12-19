@@ -16,20 +16,18 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **141 migraciones**, la última
-`20261218233000_idempotencia_caja_movimiento` (dato de Emanuel,
-2026-12-19). El árbol trae una más:
-
-- `20261219010000_idempotencia_ajuste_stock` — de ESQUEMA y aditiva: la
-  columna nula `idempotencyKey` en `AuditoriaStock` y el índice único
-  `(localId, idempotencyKey)`, del arreglo de AUD-26 (ajuste manual de stock
-  aplicado dos veces al reintentar). Las filas existentes quedan con la clave
-  en NULL y no chocan entre sí. Va ANTES que la imagen: la ruta nueva escribe
-  la columna y, sin ella, todo ajuste manual de stock da error.
+Ninguna. Producción está en **142 migraciones**, la última
+`20261219010000_idempotencia_ajuste_stock` (dato de Emanuel, 2026-12-19), las
+mismas que el árbol.
 
 ---
 
 ## Historial reciente
+
+`20261219010000_idempotencia_ajuste_stock` —de ESQUEMA y aditiva: la columna
+nula `idempotencyKey` en `AuditoriaStock` y el índice único
+`(localId, idempotencyKey)`, del arreglo de AUD-26— está aplicada: producción
+está en 142 migraciones (dato de Emanuel, 2026-12-19).
 
 `20261218233000_idempotencia_caja_movimiento` —de ESQUEMA y aditiva: la
 columna nula `idempotencyKey` en `CajaMovimiento` y el índice único
