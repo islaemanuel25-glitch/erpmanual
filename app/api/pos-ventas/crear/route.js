@@ -1175,8 +1175,10 @@ async function procesarCrear(req, intento) {
     const formaPagoVenta = derivado.formaPago; // medio si 1 tender, "mixto" si ≥2
 
     // Los productos de la venta. Sus mapas (costo, escala, combo) se leen
-    // ADENTRO de la transacción, después de tomar el stock (AUD-22).
+    // ADENTRO de la transacción, después de tomar el stock (AUD-22). La
+    // categoría de cada producto (`pbMap`) se usa también afuera, en los puntos.
     const productoBaseIds = items.map((i) => i.productoBaseId);
+    let pbMap = {};
 
     // === VENTA INTERNA: ¿esta venta despacha mercadería a un local propio? ===
     //
@@ -1318,10 +1320,13 @@ async function procesarCrear(req, intento) {
       // con el N viejo sobre el stock ya convertido.
       // Compartido con el consumo del personal: los dos descuentan stock igual.
       await bloquearStockDeLosProductos(tx, { localId, productoBaseIds });
-      const { costosMap, pbMap, baseStockMap, productosBaseMap } = await cargarMapasDeProductos(
+      const mapas = await cargarMapasDeProductos(
         tx,
         productoBaseIds
       );
+      const { costosMap, baseStockMap, productosBaseMap } = mapas;
+      // Las categorías las leen los puntos, DESPUÉS de la transacción.
+      pbMap = mapas.pbMap;
       const { lineasComerciales, consumoFisicoConsolidado } = await construirLineasComerciales(tx, {
         items,
         productosBaseMap,
