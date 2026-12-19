@@ -367,10 +367,28 @@ Ordenados por impacto en plata.
   UPDATE, así el cambio queda frenado después de leer el stock; se vende 1 por
   la ruta real del POS (100 → 99); se suelta.
 - Impacto: la unidad vendida vuelve al stock multiplicada por los sueltos.
-- Corrección: pendiente.
-- Prueba: `scripts/pruebas-db/aud2CambioDeEscalaConVenta.mjs`, AUD-21 — "1000
-  !== 990".
-- Producción, solo lectura: SELECT c.id, c."stockLocalId", c."origenRef" AS
+- Corrección: CORREGIDO 2026-12-19, rama `arreglo/aud-21`, sin migración. Se
+  eligió después de AUD-26 porque, de lo que quedaba, es lo que más plata mueve:
+  la venta perdida vuelve multiplicada por los sueltos (AUD-22 deja el stock
+  alto en N−1; el resto es poco en plata o de rendimiento).
+  - `cambiarSueltosPorUnidad` ahora primero toma y después lee: la ficha con
+    `FOR NO KEY UPDATE` (dos cambios del mismo producto quedan en fila) y las
+    filas de `StockLocal` de sus ubicaciones con `FOR UPDATE`, ordenadas por id,
+    antes de leer nada. Una venta que confirmó antes ya está en lo leído; una
+    que llega después espera al cambio. La venta solo toma KEY SHARE sobre la
+    ficha, así que no hay ciclo.
+  - Pruebas (ya no son `todo`): la venta que entra con el cambio frenado en la
+    ficha da 990; una venta que llega con el stock ya leído espera y no se
+    cuela; una ficha sin ubicaciones cambia de escala sin caerse.
+  - Contrapruebas: sin el bloqueo de la ficha la primera da rojo; sin el de las
+    filas de stock, la segunda.
+  - Queda abierto AUD-22: la venta que esperó descuenta con la escala vieja.
+- Prueba: `scripts/pruebas-db/aud2CambioDeEscalaConVenta.mjs`, AUD-21.
+- Producción, solo lectura, sin correr (el trigger del libro anota el
+  `cantidadAnterior` real, ya con la venta descontada, mientras que el cambio
+  escribía lo convertido de lo leído antes; por eso el cociente deja de ser
+  entero. Punto ciego: si la venta dejó un valor que justo divide, no aparece):
+  SELECT c.id, c."stockLocalId", c."origenRef" AS
   base_id, c.instante, c."cantidadAnterior", c."cantidadPosterior",
   v."origenRef" AS venta_id FROM "MovimientoStock" c JOIN "MovimientoStock" v ON
   v."stockLocalId" = c."stockLocalId" AND v.origen IN ('VENTA',
