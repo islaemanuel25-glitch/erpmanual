@@ -434,7 +434,8 @@ Ordenados por impacto en plata.
     (`pos-ventas/venta/[id]/corregir`), que toma además las filas de los
     componentes que consumió la venta original. La venta en espera no toca
     stock. No se tocó la anulación, que no descuenta pero tiene la misma forma:
-    lee la escala de hoy antes de tomar el stock para devolver.
+    lee la escala de hoy antes de tomar el stock para devolver. Quedó como
+    AUD-22b, confirmado y corregido después.
   - Pruebas: la de AUD-22 dejó de ser `todo` y da 990; la segunda de AUD-21
     ahora exige 990 exacto; y una nueva cruza las dos operaciones en el peor
     momento —la venta con el stock tomado, el cambio con la ficha— y exige que
@@ -463,6 +464,59 @@ Ordenados por impacto en plata.
   v."origenRef"::int AND d."productoBaseId" = v."productoBaseId" WHERE v.origen
   = 'VENTA' AND COALESCE(d."sueltosPorUnidadCongelado", 1) <>
   COALESCE(NULLIF(r."valorPosterior", '')::int, 1) ORDER BY v.instante;
+
+### AUD-22b · Una anulación devuelve con la escala vieja sobre el stock ya convertido
+
+- Módulo: POS / ventas. Archivo y función: `lib/pos-ventas/reversionVenta.js`,
+  `revertirVenta` (la usan la anulación desde el detalle de la venta, la
+  herramienta `anular_venta` y la cancelación de la transferencia de una venta
+  interna).
+- Causa raíz: la devolución convierte lo consumido al N de hoy, y ese N venía
+  con la venta que cargó el llamador, ANTES de tomar el stock. Si en ese momento
+  corría un cambio de escala, la anulación lo esperaba en `aplicarDeltaStock`
+  con el N viejo y devolvía en esa escala sobre el stock ya convertido. Es
+  AUD-22 del lado de la devolución; quedó anotado ahí y se confirmó aparte.
+- Reproducir: venta de 1 unidad sin sueltos (100 → 99); se retiene la fila de
+  `StockLocal`; el cambio a 10 sueltos y la anulación la esperan, el cambio
+  primero; se suelta. Antes: 991 (990 convertidos + 1). Debe dar 1000.
+- Impacto: por cada unidad anulada en el cruce el stock queda bajo en N−1
+  sueltos (o alto, si la escala baja). Pega en el valorizado y en los pedidos
+  hasta el próximo conteo. Necesita que un cambio de escala caiga en medio de
+  una anulación.
+- Corrección: CORREGIDO 2026-12-19, rama `arreglo/aud-22b`, sin migración. Se
+  eligió después de AUD-22 porque, de lo que quedaba, es el que mueve stock
+  valorizado: AUD-42 es poco en plata, AUD-25 no lo llama ninguna pantalla y
+  AUD-52, 53 y 54 son de rendimiento.
+  - `revertirVenta` ahora toma las filas de stock de la venta —las de sus
+    líneas y las de los componentes que consumió— con
+    `bloquearStockDeLosProductos`, la pieza de AUD-22, y recién después relee
+    el N de hoy de cada producto. Lo congelado de la venta no cambia.
+  - Sin abrazo mortal por el mismo motivo que la venta: no toma la ficha, y el
+    stock lo toma en el mismo orden que `aplicarDeltaStock`.
+  - Prueba: `aud2CambioDeEscalaConVenta.mjs`, AUD-22b. No había prueba `todo`
+    para este caso: se escribió, dio rojo sin el arreglo (991) y verde con él.
+- Producción, solo lectura, sin correr. Compara lo que devolvió cada movimiento
+  de anulación contra lo que tenía que devolver en la escala vigente en ese
+  instante (la última `ReinterpretacionDeStock` de la ficha). Compara escalas,
+  así que no tiene el punto ciego de dividir de AUD-21. No ve los componentes
+  de combo ni los cambios anteriores al registro de reinterpretaciones.
+  Validada en una base local: trae el caso de 991 y no el corregido.
+  WITH dev AS (SELECT m.id, m."productoLocalId", m."productoBaseId",
+  m.instante, vc."ventaId", m."cantidadPosterior" - m."cantidadAnterior" AS
+  devuelto FROM "MovimientoStock" m JOIN "VentaCorreccion" vc ON vc.id =
+  m."origenRef"::int WHERE m.origen = 'ANULACION_VENTA') SELECT dev.id AS
+  movimiento, dev."ventaId", dev."productoBaseId", dev.instante, dev.devuelto,
+  SUM(d."cantidadStock" * COALESCE(NULLIF(r."valorPosterior", '')::int, 1) /
+  COALESCE(d."sueltosPorUnidadCongelado", 1)) AS esperado, r."valorPosterior"
+  AS escala_vigente FROM dev JOIN LATERAL (SELECT r."valorPosterior" FROM
+  "ReinterpretacionDeStock" r WHERE r.entidad = 'ProductoBase' AND r.campo =
+  'sueltos_por_unidad' AND r."entidadId" = dev."productoBaseId" AND r.instante
+  <= dev.instante ORDER BY r.instante DESC, r.id DESC LIMIT 1) r ON true JOIN
+  "VentaDetalle" d ON d."ventaId" = dev."ventaId" AND d."productoLocalId" =
+  dev."productoLocalId" GROUP BY dev.id, dev."ventaId", dev."productoBaseId",
+  dev.instante, dev.devuelto, r."valorPosterior" HAVING dev.devuelto <>
+  SUM(d."cantidadStock" * COALESCE(NULLIF(r."valorPosterior", '')::int, 1) /
+  COALESCE(d."sueltosPorUnidadCongelado", 1)) ORDER BY dev.instante;
 
 ### AUD-26 · Ajuste manual de stock aplicado dos veces al reintentar
 
