@@ -1736,10 +1736,19 @@ const CASOS = [
   {
     n: "DG-1",
     defecto: "la venta deja de releer el producto después de bloquear su stock: una unificación cruzada se cuela",
+    // Desde AUD-22 (2026-12-19) la venta toma el stock ANTES de armar sus
+    // líneas, así que `construirLineasComerciales` ya lee el producto con el
+    // stock tomado: sacar solo la relectura de `aplicarConsumoStock` no dejaba
+    // colar nada y esta contraprueba "no probaba nada". El defecto ahora es
+    // que las dos lecturas vuelvan a quedar antes del bloqueo.
     archivo: "lib/combos/ventaConsumo.js",
     suite: "scripts/pruebas-db/diagnosticoDelSistema.mjs",
     minimo: 100,
     inyecciones: [{ de: "    if (!aceptarInactivos) {", a: "    if (false) {" }],
+    masArchivos: [{
+      archivo: "app/api/pos-ventas/crear/route.js",
+      inyecciones: [{ de: "      await bloquearStockDeLosProductos(tx, { localId, productoBaseIds });", a: "" }],
+    }],
     esperadas: ["la venta del duplicado NO pasó: 409 producto inactivo", "quedó una sola venta en el local (la vieja)"],
   },
   {
