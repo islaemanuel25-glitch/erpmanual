@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026-12-19] - Actualización: stock, transferencias
+
+### Modificado
+- **stock**: fix(stock): un ajuste manual reintentado con la misma clave se aplica una sola vez (AUD-26)
+- **transferencias**: fix(stock): un ajuste manual reintentado con la misma clave se aplica una sola vez (AUD-26)
+
+
 ## [2026-12-18] - Actualización: transferencias
 
 ### Modificado
