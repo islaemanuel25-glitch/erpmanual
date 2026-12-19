@@ -127,6 +127,11 @@ try {
       // `Local` con valor por defecto, que el cliente manda en cada
       // `local.create` de la siembra de abajo.
       "20261218120000_local_no_confirma_recepcion",
+      // Y la clave del ajuste manual (AUD-26, 2026-12-19): una columna nula de
+      // `AuditoriaStock` que el cliente pide en cada `auditoriaStock.create`
+      // del conteo. Sin ella todo conteo da 500 con "The column
+      // AuditoriaStock.idempotencyKey does not exist".
+      "20261219010000_idempotencia_ajuste_stock",
     ],
   });
   const rolEncargado = await c.rol.findUnique({ where: { nombre: "ENCARGADO" } });
