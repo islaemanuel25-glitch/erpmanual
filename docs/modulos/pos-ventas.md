@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-18 23:37
+**Última actualización:** 2026-12-19 13:05
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-19: fix: la venta lee la escala después de tomar el stock (AUD-22)
 - 2026-12-18: fix(caja): un Caja +/− reintentado con la misma clave es un solo movimiento (AUD-24)
 - 2026-12-18: fix: la recepción con faltante de una venta interna fiada ajusta la cuenta corriente (AUD-41)
 - 2026-12-18: test: las huellas de la tanda 14 se toman sin los campos del predicado (AUD-31)
