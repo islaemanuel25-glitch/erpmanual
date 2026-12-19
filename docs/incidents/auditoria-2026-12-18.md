@@ -382,7 +382,8 @@ Ordenados por impacto en plata.
     cuela; una ficha sin ubicaciones cambia de escala sin caerse.
   - Contrapruebas: sin el bloqueo de la ficha la primera da rojo; sin el de las
     filas de stock, la segunda.
-  - Queda abierto AUD-22: la venta que esperó descuenta con la escala vieja.
+  - Quedaba abierto AUD-22 —la venta que esperó descontaba con la escala
+    vieja—: corregido el mismo día, ver su sección.
 - Prueba: `scripts/pruebas-db/aud2CambioDeEscalaConVenta.mjs`, AUD-21.
 - Producción, solo lectura, sin correr (el trigger del libro anota el
   `cantidadAnterior` real, ya con la venta descontada, mientras que el cambio
@@ -411,17 +412,57 @@ Ordenados por impacto en plata.
 - Impacto: el stock queda alto por N−1 sueltos por unidad vendida. Sin
   verificar: anular después esa venta probablemente devuelva N sueltos donde se
   descontó 1.
-- Corrección: pendiente.
-- Prueba: `aud2CambioDeEscalaConVenta.mjs`, AUD-22 — "999 !== 990".
-- Producción, solo lectura: SELECT v."origenRef" AS venta_id, c."origenRef" AS
-  base_id, c.instante AS cambio, v.instante AS venta, d."cantidadStock",
-  d."sueltosPorUnidadCongelado", pb.sueltos_por_unidad FROM "MovimientoStock" c
-  JOIN "MovimientoStock" v ON v."stockLocalId" = c."stockLocalId" AND v.origen
-  = 'VENTA' AND v.id > c.id AND v.instante <= c.instante + interval '60
-  seconds' JOIN "VentaDetalle" d ON d."ventaId" = v."origenRef"::int AND
-  d."productoLocalId" = c."productoLocalId" JOIN "ProductoBase" pb ON pb.id =
-  d."productoBaseId" WHERE c.origen = 'CAMBIO_DE_ESCALA' AND
-  d."sueltosPorUnidadCongelado" IS DISTINCT FROM pb.sueltos_por_unidad;
+- Corrección: CORREGIDO 2026-12-19, rama `arreglo/aud-22`, sin migración.
+  - La operación toma las filas de `StockLocal` que va a tocar —el producto de
+    cada línea en la ubicación y los componentes de sus combos— con
+    `FOR UPDATE` por `productoId` ascendente, y RECIÉN DESPUÉS lee la escala,
+    adentro de su transacción. La pieza es `bloquearStockDeLosProductos`
+    (`lib/combos/ventaConsumo.js`); los mapas de producto
+    (`cargarMapasDeProductos`) se mudaron adentro, después de ella.
+  - Por qué alcanza: el cambio de escala toma esas mismas filas antes de leer
+    (AUD-21). Cuando la venta consigue la fila, el cambio o ya confirmó —y la
+    venta ve el N nuevo con el stock convertido— o todavía no la tomó —y espera
+    a la venta para convertir lo que quedó—.
+  - Sin abrazo mortal: la venta no toma la ficha (sus detalles piden KEY SHARE,
+    compatible con el FOR NO KEY UPDATE del cambio); toma el stock en el mismo
+    orden en que ya lo tomaba `aplicarConsumoStock`, solo que antes de leer. Y
+    el cambio (un producto en todas sus ubicaciones) y una venta (una ubicación)
+    comparten a lo sumo una fila, así que no pueden cerrar un ciclo.
+  - Caminos: la venta del POS (`pos-ventas/crear`), que es también la cola
+    offline y la venta interna; el consumo del personal
+    (`consumoPersonalServer.js`); y la corrección completa
+    (`pos-ventas/venta/[id]/corregir`), que toma además las filas de los
+    componentes que consumió la venta original. La venta en espera no toca
+    stock. No se tocó la anulación, que no descuenta pero tiene la misma forma:
+    lee la escala de hoy antes de tomar el stock para devolver.
+  - Pruebas: la de AUD-22 dejó de ser `todo` y da 990; la segunda de AUD-21
+    ahora exige 990 exacto; y una nueva cruza las dos operaciones en el peor
+    momento —la venta con el stock tomado, el cambio con la ficha— y exige que
+    las dos confirmen.
+  - Contrapruebas: sin el bloqueo previo en la venta, las dos de escala dan
+    rojo (999); si la venta, con el stock tomado, pide la ficha en modo
+    `FOR SHARE`, la cruzada da rojo con `40P01 deadlock detected`.
+- Prueba: `aud2CambioDeEscalaConVenta.mjs`, AUD-22.
+- Producción, solo lectura, sin correr. Compara la escala con que la venta
+  descontó (`sueltosPorUnidadCongelado`) contra la que regía cuando escribió el
+  stock (la última `ReinterpretacionDeStock` de esa ficha antes del movimiento).
+  **No tiene el punto ciego de la de AUD-21**: no divide cantidades, compara
+  escalas, así que un número que divide justo no la engaña. Lo que no ve: los
+  componentes de combo (`VentaDetalleComponente`), el consumo del personal y la
+  corrección, y los cambios de escala anteriores a que existiera el registro de
+  reinterpretaciones. Validada en una base local: trae las ventas que
+  descontaron 999 y ninguna de las que descontaron bien.
+  SELECT v."origenRef" AS venta_id, v."productoBaseId", v.instante AS
+  descuento, r.instante AS cambio_de_escala, r."valorPosterior" AS
+  escala_vigente, d."sueltosPorUnidadCongelado" AS escala_con_que_desconto,
+  d."cantidadStock" FROM "MovimientoStock" v JOIN LATERAL (SELECT r.instante,
+  r."valorPosterior" FROM "ReinterpretacionDeStock" r WHERE r.entidad =
+  'ProductoBase' AND r.campo = 'sueltos_por_unidad' AND r."entidadId" =
+  v."productoBaseId" AND r.instante <= v.instante ORDER BY r.instante DESC,
+  r.id DESC LIMIT 1) r ON true JOIN "VentaDetalle" d ON d."ventaId" =
+  v."origenRef"::int AND d."productoBaseId" = v."productoBaseId" WHERE v.origen
+  = 'VENTA' AND COALESCE(d."sueltosPorUnidadCongelado", 1) <>
+  COALESCE(NULLIF(r."valorPosterior", '')::int, 1) ORDER BY v.instante;
 
 ### AUD-26 · Ajuste manual de stock aplicado dos veces al reintentar
 

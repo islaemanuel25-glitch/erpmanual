@@ -16,13 +16,19 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Ninguna. Producción está en **142 migraciones**, la última
+**Ninguna: la lista está vacía y el despliegue es solo de código.**
+
+Producción está en **142 migraciones**, la última
 `20261219010000_idempotencia_ajuste_stock` (dato de Emanuel, 2026-12-19), las
 mismas que el árbol.
 
 ---
 
 ## Historial reciente
+
+**Todo lo de esta sección YA ESTÁ APLICADO en producción.** No son pendientes:
+es el registro de cuándo se aplicó cada una. Lo único que falta aplicar es lo
+que figure arriba, en "Pendientes".
 
 `20261219010000_idempotencia_ajuste_stock` —de ESQUEMA y aditiva: la columna
 nula `idempotencyKey` en `AuditoriaStock` y el índice único
