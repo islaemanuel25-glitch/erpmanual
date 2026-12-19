@@ -56,7 +56,7 @@ import {
 } from "@/lib/pos-ventas/lineaPorImporte";
 import { resolverListaCliente } from "@/lib/precios/resolverListaCliente";
 import { fechaArgentinaISO, hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
-import { construirLineasComerciales, aplicarConsumoStock } from "@/lib/combos/ventaConsumo";
+import { construirLineasComerciales, aplicarConsumoStock, bloquearStockDeLosProductos } from "@/lib/combos/ventaConsumo";
 import { cargarMapasDeProductos } from "@/lib/pos-ventas/mapasDeProductos";
 import { getConfigLocalEfectiva } from "@/lib/config/local";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
@@ -1174,13 +1174,9 @@ async function procesarCrear(req, intento) {
     const comisionPctVenta = derivado.comisionPct; // pct del único tender, o null si mixto
     const formaPagoVenta = derivado.formaPago; // medio si 1 tender, "mixto" si ≥2
 
-    // Obtener precios de costo y datos para conversión piezas→kg (depósito PIEZA)
+    // Los productos de la venta. Sus mapas (costo, escala, combo) se leen
+    // ADENTRO de la transacción, después de tomar el stock (AUD-22).
     const productoBaseIds = items.map((i) => i.productoBaseId);
-    // Compartido con el consumo del personal: los dos descuentan stock igual.
-    const { costosMap, pbMap, baseStockMap, productosBaseMap } = await cargarMapasDeProductos(
-      prisma,
-      productoBaseIds
-    );
 
     // === VENTA INTERNA: ¿esta venta despacha mercadería a un local propio? ===
     //
@@ -1315,6 +1311,17 @@ async function procesarCrear(req, intento) {
       // confía en componentes/costos/disponibilidad del cliente). El plan agrupa por
       // ProductoLocal.id: un producto vendido suelto y como componente de uno o más
       // combos se descuenta UNA sola vez con el total consolidado.
+      //
+      // Antes, el stock que la venta va a tocar; recién después la escala con
+      // que se calcula cuánto descuenta (AUD-22, ver `bloquearStockDeLosProductos`).
+      // Leídos afuera, una venta que esperaba a un cambio de escala descontaba
+      // con el N viejo sobre el stock ya convertido.
+      // Compartido con el consumo del personal: los dos descuentan stock igual.
+      await bloquearStockDeLosProductos(tx, { localId, productoBaseIds });
+      const { costosMap, pbMap, baseStockMap, productosBaseMap } = await cargarMapasDeProductos(
+        tx,
+        productoBaseIds
+      );
       const { lineasComerciales, consumoFisicoConsolidado } = await construirLineasComerciales(tx, {
         items,
         productosBaseMap,

@@ -18,7 +18,8 @@
 //
 // Y la inversa: la venta leyó la ficha con la escala vieja, el cambio confirma
 // primero, y la venta descuenta en la escala vieja sobre un stock que ya está
-// en la nueva.
+// en la nueva (AUD-22, corregido el 2026-12-19: la venta lee la escala después
+// de tomar el stock).
 
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
@@ -104,9 +105,9 @@ test("AUD-21 · una venta que llega con el stock ya leído por el cambio espera,
   requerir(r.ok === true, `el cambio de escala confirma: ${r.error}`);
   const v = await venta;
   requerir(v.ok === true, `la venta entra después del cambio: ${v.status} ${v.error ?? ""}`);
-  // La venta no se perdió: el stock bajó desde los 1000 convertidos. CON QUÉ
-  // FACTOR bajó (1 suelto o 10) es AUD-22, que sigue abierto y tiene su prueba.
-  assert.ok(await stockDe(prisma, f.local.id, f.producto.productoLocalId) < 100 * SUELTOS, "la venta descontó sobre el stock convertido");
+  // La venta no se perdió y descontó una unidad en la escala nueva (10 sueltos,
+  // no 1: eso era AUD-22, corregido): 1000 convertidos menos 10.
+  assert.equal(await stockDe(prisma, f.local.id, f.producto.productoLocalId), 100 * SUELTOS - SUELTOS, "la venta descontó sobre el stock convertido");
 });
 
 test("AUD-21 · cambiar la escala de una ficha sin ubicaciones no se cae", async () => {
@@ -119,15 +120,18 @@ test("AUD-21 · cambiar la escala de una ficha sin ubicaciones no se cae", async
   assert.equal((await prisma.productoBase.findUnique({ where: { id: base.id } })).sueltos_por_unidad, SUELTOS);
 });
 
-test("AUD-22 · una venta que leyó la escala vieja no descuenta en esa escala sobre el stock ya convertido", {
-  todo: "AUD-22: la venta lee sueltos_por_unidad antes de su transacción y descuenta con ese factor sobre un stock que el cambio de escala ya convirtió",
-}, async () => {
+// AUD-22 está CORREGIDO (2026-12-19): la venta toma las filas de stock que va
+// a tocar y RECIÉN DESPUÉS lee la escala, adentro de su transacción
+// (`bloquearStockDeLosProductos`, lib/combos/ventaConsumo.js). Antes la leía
+// afuera, esperaba al cambio con el N viejo y descontaba 1 sobre 1000: 999.
+test("AUD-22 · una venta que esperó al cambio de escala descuenta en la escala nueva", async () => {
   const f = await montarLocalPos(prisma, { marca: `aud22-${Date.now()}`, permisos: ["pos.usar"], stock: 100 });
   const turnoId = await abrirCaja(prisma, f);
 
   // La fila de stock retenida: el cambio de escala llega primero a esperarla
-  // (ya escribió la ficha, sin confirmar) y la venta llega segunda, habiendo
-  // leído la ficha con la escala vieja.
+  // (ya tiene la ficha, todavía no leyó nada) y la venta llega segunda. Antes
+  // del arreglo la venta ya traía leída la escala vieja; ahora la lee recién
+  // cuando consigue la fila, con el cambio ya confirmado.
   const fila = await retenerFila(prisma, (tx) =>
     tx.$queryRaw`SELECT id FROM "StockLocal" WHERE "localId" = ${f.local.id} AND "productoId" = ${f.producto.productoLocalId} FOR UPDATE`);
   let cambio;
@@ -143,10 +147,52 @@ test("AUD-22 · una venta que leyó la escala vieja no descuenta en esa escala s
   const r = await cambio;
   requerir(r.ok === true, `el cambio de escala confirma: ${r.error}`);
   const v = await venta;
-  // Hoy la venta entra (es lo que reproduce el defecto). Si algún día se
-  // rechaza, el test deja de reproducir nada y tiene que avisarlo, no pasar.
+  // La venta entra: el arreglo no la rechaza, la hace descontar bien. Si algún
+  // día se rechaza, el test deja de probar el camino y tiene que avisarlo.
   requerir(v.ok === true, `la venta entra después del cambio: ${v.status} ${v.error ?? ""}`);
   const detalle = await prisma.ventaDetalle.findFirst({ where: { ventaId: v.ventaId }, select: { cantidadStock: true, sueltosPorUnidadCongelado: true } });
   assert.equal(await stockDe(prisma, f.local.id, f.producto.productoLocalId), 100 * SUELTOS - SUELTOS,
     `stock final; detalle de la venta: ${JSON.stringify(detalle)}`);
+  // Y congela la escala con que descontó: anularla devuelve 10 sueltos, no 100.
+  assert.deepEqual({ ...detalle, cantidadStock: Number(detalle.cantidadStock) }, { cantidadStock: SUELTOS, sueltosPorUnidadCongelado: SUELTOS });
+});
+
+// Sin abrazo mortal, con las dos operaciones al mismo tiempo y cruzadas en el
+// peor momento: la venta ya tiene la fila de stock y el cambio ya tiene la
+// ficha. Es el cruce que cerraría un ciclo si la venta, con el stock en la
+// mano, pidiera la ficha en un modo que choque con el del cambio. No se espera
+// a que la suerte lo produzca —largándolas juntas casi nunca se cruzan ahí—:
+// se fuerza. Otra sesión retiene las inserciones en `VentaDetalle`, así que la
+// venta queda detenida DESPUÉS de tomar y descontar el stock; recién entonces
+// arranca el cambio, toma la ficha y se pone a esperar la fila. Al soltar, la
+// venta termina —sus detalles solo piden KEY SHARE sobre la ficha— y el cambio
+// convierte lo que quedó. Un abrazo mortal lo corta PostgreSQL abortando a una
+// (40P01), y el `ok` de cada una lo atrapa; el plazo, una espera eterna.
+test("AUD-22 · venta y cambio de escala cruzados: ninguno aborta", async () => {
+  const f = await montarLocalPos(prisma, { marca: `aud22b-${Date.now()}`, permisos: ["pos.usar"], stock: 100 });
+  const turnoId = await abrirCaja(prisma, f);
+
+  const tabla = await retenerFila(prisma, (tx) => tx.$executeRawUnsafe(`LOCK TABLE "VentaDetalle" IN SHARE ROW EXCLUSIVE MODE`));
+  let venta;
+  let cambio;
+  try {
+    venta = vender(f, turnoId, { clientTxnId: `aud22b-${Date.now()}`, cantidad: 1 });
+    venta.catch(() => {});
+    requerir(await esperarEnTabla(prisma, "VentaDetalle", 1) === 1, "la venta quedó detenida con el stock tomado");
+    cambio = prisma.$transaction((tx) => cambiarSueltosPorUnidad(tx, { baseId: f.producto.baseId, nuevo: SUELTOS }));
+    cambio.catch(() => {});
+    requerir(await esperarEnFila(prisma, 1) === 1, "el cambio tomó la ficha y espera la fila que tiene la venta");
+  } finally {
+    await tabla.soltar();
+  }
+  const res = await Promise.race([
+    Promise.all([venta, cambio]).catch((e) => [{ ok: false, error: e.message }, { ok: false, error: e.message }]),
+    new Promise((r) => setTimeout(() => r(null), 20_000)),
+  ]);
+  assert.ok(res, "la venta y el cambio no terminaron en 20 s");
+  const [v, r] = res;
+  assert.equal(v.ok, true, `la venta confirma: ${v.status ?? ""} ${v.error ?? ""}`);
+  assert.equal(r.ok, true, `el cambio de escala confirma: ${r.error}`);
+  // La venta descontó 1 de 100 en la escala vieja; el cambio convirtió los 99.
+  assert.equal(await stockDe(prisma, f.local.id, f.producto.productoLocalId), 99 * SUELTOS);
 });

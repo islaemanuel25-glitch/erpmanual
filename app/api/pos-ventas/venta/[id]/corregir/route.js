@@ -34,6 +34,7 @@ import {
   mensajeBloqueoTurno,
 } from "@/lib/pos-ventas/correccionCompletaServer";
 import { reconstruirConsumoOriginal } from "@/lib/pos-ventas/motorCorreccion";
+import { bloquearStockDeLosProductos } from "@/lib/combos/ventaConsumo";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 import { camposDeLaCorreccion } from "@/lib/auditoria/camposDeBitacora";
@@ -101,6 +102,23 @@ export async function POST(req, { params }) {
     const resultado = await prisma.$transaction(async (tx) => {
       // Advisory lock por venta (se libera al terminar la tx).
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ventaId})`;
+
+      // Primero el stock, después la escala (AUD-22): la venta original trae la
+      // escala de HOY de cada producto y las líneas corregidas se resuelven con
+      // ella. Leídas antes de tomar el stock, una corrección que esperaba a un
+      // cambio de escala devolvía y descontaba con el N viejo sobre el stock ya
+      // convertido. Los productos: los de la venta —con los componentes que
+      // consumió— y los del editor. `lockStockActual`, más abajo, vuelve a
+      // pedir filas que ya son de esta transacción.
+      const detallesDeLaVenta = await tx.ventaDetalle.findMany({
+        where: { ventaId },
+        select: { productoBaseId: true, productoLocalId: true, componentes: { select: { productoLocalId: true } } },
+      });
+      await bloquearStockDeLosProductos(tx, {
+        localId,
+        productoBaseIds: [...detallesDeLaVenta.map((d) => d.productoBaseId), ...lineasEditor.map((l) => l?.productoBaseId)],
+        productoLocalIds: detallesDeLaVenta.flatMap((d) => [d.productoLocalId, ...d.componentes.map((c) => c.productoLocalId)]),
+      });
 
       const venta = await cargarVentaOriginal(tx, ventaId);
       const turno = estadoTurnoCorreccion(venta);
