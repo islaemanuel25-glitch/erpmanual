@@ -491,6 +491,12 @@ Ordenados por impacto en plata.
     líneas y las de los componentes que consumió— con
     `bloquearStockDeLosProductos`, la pieza de AUD-22, y recién después relee
     el N de hoy de cada producto. Lo congelado de la venta no cambia.
+  - Dónde: justo después de marcar la venta como anulada, no al principio. La
+    primera versión lo tomaba al principio y `aud2PuntosAnulacionYCanje` se
+    colgó: la anulación retenía el stock mientras esperaba la fila de la venta,
+    y una caja que vendía ese producto quedaba esperándola. Tomado ahí, la
+    anulación no retiene el stock más tiempo que antes, cuando lo tomaba al
+    devolver.
   - Sin abrazo mortal por el mismo motivo que la venta: no toma la ficha, y el
     stock lo toma en el mismo orden que `aplicarDeltaStock`.
   - Prueba: `aud2CambioDeEscalaConVenta.mjs`, AUD-22b. No había prueba `todo`
