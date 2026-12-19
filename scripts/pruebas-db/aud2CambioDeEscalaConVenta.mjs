@@ -26,7 +26,8 @@ import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 const prisma = await crearClientePrisma({ nivel: ESCRITURA });
 const { test, after } = await import("node:test");
 const assert = (await import("node:assert/strict")).default;
-const { montarLocalPos, abrirCaja, vender, retenerFila, stockDe } = await import("./lib/aud2Fixture.mjs");
+const { montarLocalPos, abrirCaja, vender, retenerFila, stockDe, pedido, leer } = await import("./lib/aud2Fixture.mjs");
+const rutaAnularVenta = await import("../../app/api/pos-ventas/venta/[id]/anular/route.js");
 const { esperarEnFila, esperarEnTabla } = await import("./carreraForzada.mjs");
 const { cambiarSueltosPorUnidad } = await import("../../lib/productos/cambioDeEscala.js");
 
@@ -155,6 +156,47 @@ test("AUD-22 · una venta que esperó al cambio de escala descuenta en la escala
     `stock final; detalle de la venta: ${JSON.stringify(detalle)}`);
   // Y congela la escala con que descontó: anularla devuelve 10 sueltos, no 100.
   assert.deepEqual({ ...detalle, cantidadStock: Number(detalle.cantidadStock) }, { cantidadStock: SUELTOS, sueltosPorUnidadCongelado: SUELTOS });
+});
+
+// AUD-22b, corregido el 2026-12-19: lo mismo del lado de la DEVOLUCIÓN. La
+// anulación convierte lo que la venta consumió al N de hoy, y ese N lo leía con
+// la venta, antes de tomar el stock. Si esperaba a un cambio de escala,
+// devolvía en la escala vieja sobre el stock ya convertido: 990 + 1 = 991 en
+// vez de 990 + 10 = 1000. Ahora `revertirVenta` toma el stock con
+// `bloquearStockDeLosProductos` y recién después lee el N.
+test("AUD-22b · una anulación que esperó al cambio de escala devuelve en la escala nueva", async () => {
+  const f = await montarLocalPos(prisma, { marca: `aud22c-${Date.now()}`, permisos: ["pos.usar", "ventas.corregir_completa"], stock: 100 });
+  const turnoId = await abrirCaja(prisma, f);
+  const v = await vender(f, turnoId, { clientTxnId: `aud22c-${Date.now()}`, cantidad: 1 });
+  requerir(v.ok === true, `la venta entra: ${v.status} ${v.error ?? ""}`);
+  requerir(await stockDe(prisma, f.local.id, f.producto.productoLocalId) === 99, "la venta descontó 1 en la escala de hoy (sin sueltos)");
+  const { version } = await prisma.venta.findUnique({ where: { id: v.ventaId }, select: { version: true } });
+
+  // La fila de stock retenida: el cambio llega primero a esperarla, con la
+  // ficha ya tomada; la anulación llega segunda.
+  const fila = await retenerFila(prisma, (tx) =>
+    tx.$queryRaw`SELECT id FROM "StockLocal" WHERE "localId" = ${f.local.id} AND "productoId" = ${f.producto.productoLocalId} FOR UPDATE`);
+  let cambio;
+  let anulacion;
+  try {
+    cambio = prisma.$transaction((tx) => cambiarSueltosPorUnidad(tx, { baseId: f.producto.baseId, nuevo: SUELTOS }));
+    cambio.catch(() => {});
+    requerir(await esperarEnFila(prisma, 1) === 1, "el cambio espera la fila de stock");
+    anulacion = (async () => leer(await rutaAnularVenta.POST(
+      pedido(`http://ci/api/pos-ventas/venta/${v.ventaId}/anular`, { sesion: f.quien.sesion }, { motivo: "ticket duplicado", version }),
+      { params: Promise.resolve({ id: String(v.ventaId) }) },
+    )))();
+    anulacion.catch(() => {});
+    requerir(await esperarEnFila(prisma, 2) === 2, "la anulación también espera la fila de stock");
+  } finally {
+    await fila.soltar();
+  }
+  const r = await cambio;
+  requerir(r.ok === true, `el cambio de escala confirma: ${r.error}`);
+  const a = await anulacion;
+  requerir(a.ok === true, `la anulación confirma: ${a.status} ${a.error ?? ""}`);
+  // 99 unidades convertidas son 990; la unidad vendida vuelve como 10 sueltos.
+  assert.equal(await stockDe(prisma, f.local.id, f.producto.productoLocalId), 100 * SUELTOS);
 });
 
 // Sin abrazo mortal, con las dos operaciones al mismo tiempo y cruzadas en el
