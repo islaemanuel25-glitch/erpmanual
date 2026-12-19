@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-19 15:53
+**Última actualización:** 2026-12-19 21:42
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,8 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-19: fix: el cierre directo no cierra con un retiro en preparación (AUD-55) y la prueba de retiro contra corte acepta los dos órdenes
+- 2026-12-19: fix: la anulación toma el stock después de marcar la venta (AUD-22b)
 - 2026-12-19: fix: la anulación relee la escala con el stock tomado (AUD-22b)
 - 2026-12-19: fix: los puntos de la venta vuelven a ver las categorías (AUD-22)
 - 2026-12-19: fix: la venta lee la escala después de tomar el stock (AUD-22)
