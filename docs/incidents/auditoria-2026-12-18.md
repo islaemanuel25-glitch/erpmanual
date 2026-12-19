@@ -413,20 +413,55 @@ Ordenados por impacto en plata.
 - Reproducir: restar 12 con "Producto dañado" y reintentar.
 - Impacto: movimiento de stock duplicado con dos auditorías; el stock queda mal
   hasta el próximo conteo.
-- Corrección: pendiente.
-- Prueba: `aud2ReintentoSinClave.mjs`, AUD-26 — "26 !== 38".
-- Producción, solo lectura: SELECT a.id, b.id AS repetido, a."localId",
-  a."productoLocalId", a."userId", a."cantidadAnterior", a."cantidadNueva",
-  b."cantidadNueva" AS tras_repetir FROM "AuditoriaStock" a JOIN
-  "AuditoriaStock" b ON b."localId" = a."localId" AND b."productoLocalId" =
-  a."productoLocalId" AND b."userId" = a."userId" AND b.accion = a.accion AND
-  b.id > a.id AND b."cantidadAnterior" = a."cantidadNueva" AND
-  b."cantidadNueva" - b."cantidadAnterior" = a."cantidadNueva" -
-  a."cantidadAnterior" AND b."motivoPrincipal" IS NOT DISTINCT FROM
-  a."motivoPrincipal" AND b.motivo IS NOT DISTINCT FROM a.motivo AND
-  b."createdAt" - a."createdAt" <= interval '2 minutes' WHERE
-  a."controlStockId" IS NULL AND a."transferenciaId" IS NULL AND
-  a."cantidadNueva" <> a."cantidadAnterior";
+- Corrección: **CORREGIDO el 2026-12-19** en la rama `arreglo/aud-26`. Se tomó
+  después de AUD-24 porque, entre los de stock que quedan, es el que pasa con
+  cualquier corte de wifi: AUD-21 y AUD-22 necesitan que un cambio de escala
+  (acción rara de administración) caiga en medio de una venta. El stock mal
+  pega en el valorizado y en los pedidos hasta el próximo conteo.
+  - Es el patrón de AUD-23 y AUD-24, reusando `veredictoDeReintento`. El modal
+    `ModalAjuste` manda una clave por intento: la reusa solo si reenvía
+    exactamente el mismo ajuste, y la descarta al registrarse (el próximo
+    ajuste igual es otro). El modo ajuste de la ruta la exige; sin ella
+    contesta 400 `idempotency_requerida` con "Recargá la página", para la
+    pantalla vieja que quedó abierta. Los límites no la piden: se guardan como
+    valor absoluto.
+  - Con la fila de stock tomada, busca el ajuste de esa clave en ese local. Si
+    coincide en producto, acción, causa, detalle y persona, devuelve el stock
+    como quedó, con `yaRegistrado: true`, sin otra auditoría. Si difiere, 409
+    sin tocar nada. La búsqueda va antes de calcular: si no, un "fijar"
+    repetido ya no tiene diferencia y su causa se rechaza.
+  - El primer ajuste de un producto sin fila de stock no tiene fila que
+    bloquear: ahí los dos envíos chocan en el índice único al escribir la
+    auditoría, y la rama de P2002 devuelve el que ganó.
+  - Migración aditiva `20261219010000_idempotencia_ajuste_stock`: la columna
+    nula `idempotencyKey` en `AuditoriaStock` y el índice único
+    `(localId, idempotencyKey)`.
+- Prueba: `aud2ReintentoSinClave.mjs`, AUD-26. Ya no es `todo`, y suma cinco
+  casos más: un "fijar" reintentado; la misma clave con otro tipo u otra
+  causa da 409; sin clave da 400 con "Recargá la página"; dos envíos
+  simultáneos sobre la fila retenida dan uno solo; dos envíos simultáneos sin
+  fila de stock dan uno solo. Contrapruebas: no guardar la clave da 4 rojos;
+  sacar la rama P2002 da 1 rojo; sacar la búsqueda previa da 1 rojo.
+- Producción, solo lectura, **sin correr**. La validé contra una base local:
+  encontró justo los dos duplicados que dejó la contraprueba sin clave y dejó
+  afuera los ajustes con clave. Busca solo sumar y restar, porque un "fijar"
+  repetido no mueve nada. SELECT a.id AS primero, b.id AS repetido,
+  a."localId", a."productoLocalId", a."userId", a.accion,
+  a."cantidadAnterior", a."cantidadNueva", b."cantidadNueva" AS tras_repetir,
+  a."motivoPrincipal", a.motivo, a."createdAt", b."createdAt" - a."createdAt"
+  AS separacion FROM "AuditoriaStock" a JOIN "AuditoriaStock" b ON
+  b."localId" = a."localId" AND b."productoLocalId" = a."productoLocalId" AND
+  b."userId" = a."userId" AND b.accion = a.accion AND b.id > a.id AND
+  b."cantidadAnterior" = a."cantidadNueva" AND b."cantidadNueva" -
+  b."cantidadAnterior" = a."cantidadNueva" - a."cantidadAnterior" AND
+  b."motivoPrincipal" IS NOT DISTINCT FROM a."motivoPrincipal" AND b.motivo IS
+  NOT DISTINCT FROM a.motivo AND b."createdAt" - a."createdAt" BETWEEN
+  interval '0' AND interval '2 minutes' WHERE a.accion IN ('AJUSTE_SUMAR',
+  'AJUSTE_RESTAR') AND a."idempotencyKey" IS NULL AND b."idempotencyKey" IS
+  NULL AND a."controlStockId" IS NULL AND a."transferenciaId" IS NULL AND
+  a."cantidadNueva" <> a."cantidadAnterior" ORDER BY a."createdAt";
+  Dos ajustes iguales y seguidos pueden ser legítimos (se rompieron dos
+  cajones), así que cada caso se confirma antes de corregirlo con un ajuste.
 
 ### AUD-42 · Puntos de fidelidad que se pierden si su escritura falla
 
