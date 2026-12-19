@@ -2838,6 +2838,41 @@ const CASOS = [
     inyecciones: [{ de: "      const inflado = inflados.get(m.id) ?? null;", a: "      const inflado = null;" }],
     esperadas: ["KIMBIES (1.170 → 0, inflado desde antes de la historia valorizable): corrección de stock inflado de origen desconocido, media, resuelta, sin inventar la causa"],
   },
+  // ── RETIRO CONTRA CORTE Y CIERRE (2026-12-19) ───────────────────────────
+  // La sección 7 de carreraVentaCorte exigía que el corte ganara siempre y daba
+  // rojo cuando el retiro llegaba primero, con la caja bien. Ahora acepta los
+  // dos órdenes y mira la caja: estos casos prueban que sigue dando rojo cuando
+  // la caja queda mal.
+  {
+    n: "RC-1",
+    defecto: "el corte deja de mirar el retiro en preparación: los dos congelan el mismo esperado",
+    archivo: "app/api/pos-ventas/cierres/iniciar/route.js",
+    suite: "scripts/pruebas-db/carreraVentaCorte.mjs",
+    minimo: 80,
+    inyecciones: [{ de: "      if (retiroEnCurso) {", a: "      if (false) {" }],
+    esperadas: ["el corte que llega segundo se rechaza con 409", "ningún problema en la caja"],
+  },
+  {
+    n: "RC-2",
+    defecto: "AUD-55: el cierre directo deja de mirar el retiro en preparación y cierra la caja con el retiro a medio contar",
+    archivo: "app/api/pos-ventas/turnos/cerrar/route.js",
+    suite: "scripts/pruebas-db/carreraVentaCorte.mjs",
+    minimo: 80,
+    inyecciones: [{ de: "      if (retiroBloqueante) {", a: "      if (false) {" }],
+    esperadas: ["el cierre que llega segundo se rechaza con 409", "ningún problema en la caja"],
+  },
+  {
+    n: "RC-3",
+    defecto: "el retiro congela un esperado que no es el fondo más las ventas de su lado de la frontera",
+    archivo: "app/api/pos-ventas/retiros/iniciar/route.js",
+    suite: "scripts/pruebas-db/carreraVentaCorte.mjs",
+    minimo: 80,
+    inyecciones: [{
+      de: "          efectivoEsperadoCorte: corte.efectivoEsperadoCorte,",
+      a: "          efectivoEsperadoCorte: Number(corte.efectivoEsperadoCorte) + 1,",
+    }],
+    esperadas: ["ningún problema en la caja"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El
@@ -3016,7 +3051,9 @@ async function correrCaso(c) {
     const salida = await correrSuiteAArchivo(raiz, suite, { ...entornoHijo(), DATABASE_URL: base.url });
 
     // Que la suite haya CORRIDO: si abortó al montar, el rojo no prueba nada.
-    const corrio = /Afirmaciones que pasaron: (\d+)/.exec(salida);
+    // Las suites cuentan con una de dos formas: la de la mayoría ("Afirmaciones
+    // que pasaron: N") y la de las de carrera ("N afirmaciones en verde").
+    const corrio = /Afirmaciones que pasaron: (\d+)/.exec(salida) ?? /(\d+) afirmaciones en verde/.exec(salida);
     const pasadas = corrio ? Number(corrio[1]) : 0;
     // El piso es de cada suite: la de compras tiene menos afirmaciones que la de
     // transferencias, y un piso de 100 la daría siempre por no corrida.

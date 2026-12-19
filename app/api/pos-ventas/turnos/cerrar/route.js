@@ -23,8 +23,12 @@ import {
   estadoDelTurno,
   ESTADO_TURNO,
   ERROR_CAJA_AJENA,
+  ERROR_RETIRO_EN_PREPARACION_PARA_CIERRE,
   puedeActuarSobreCaja,
 } from "@/lib/caja/cierreRelevo";
+import { retiroEnPreparacion } from "@/lib/caja/retiroRelevoServer";
+import { procesoPendienteDeRetiro } from "@/lib/caja/procesoPendiente";
+import { nombreDeOperador } from "@/lib/caja/procesoPendienteServer";
 import { contarCobrosOfflinePendientesDelTurno } from "@/lib/pos-ventas/cobroOfflineServidor";
 import { bloquearTurno } from "@/lib/caja/cierreRelevoServer";
 import { LIMITES_TRANSACCION_DEL_LOCAL } from "@/lib/pos-ventas/candadoDelLocal";
@@ -192,6 +196,21 @@ export async function POST(req) {
       if (vigente.cierre) {
         const e = new Error("El turno ya fue cerrado.");
         e.codigo = "turno_ya_cerrado";
+        throw e;
+      }
+
+      // ── EXCLUSIÓN MUTUA CON EL RETIRO (AUD-55) ────────────────────────────
+      // La misma regla que el corte (`cierres/iniciar`): con un retiro a medio
+      // contar la caja no se cierra. Antes este cierre no miraba: cerraba con
+      // la plata del retiro todavía en el esperado, el retiro ya no podía
+      // confirmarse sobre un turno cerrado y lo separado del cajón quedaba como
+      // faltante del cierre. Dentro del lock del turno, que es el que toma el
+      // retiro al iniciarse: uno iniciado un milisegundo antes se ve.
+      const retiroBloqueante = await retiroEnPreparacion(turnoId, tx);
+      if (retiroBloqueante) {
+        const e = new Error(ERROR_RETIRO_EN_PREPARACION_PARA_CIERRE);
+        e.codigo = "retiro_en_preparacion";
+        e.retiroBloqueante = retiroBloqueante;
         throw e;
       }
       // El instante del cierre, también con el turno tomado: ninguna venta de
@@ -370,6 +389,21 @@ export async function POST(req) {
     if (error?.codigo === "cobros_offline_pendientes") {
       return NextResponse.json(
         { ok: false, error: error.message, code: CODIGO_COBROS_OFFLINE_PENDIENTES, cantidad: error.cantidad },
+        { status: 409 }
+      );
+    }
+    if (error?.codigo === "retiro_en_preparacion") {
+      // La misma forma que el rechazo del corte: el proceso que bloquea viaja
+      // con el 409 para que se pueda continuar o cancelar.
+      return NextResponse.json(
+        {
+          ok: false,
+          error: error.message,
+          retiroToken: error.retiroBloqueante.token,
+          procesoPendiente: procesoPendienteDeRetiro(error.retiroBloqueante, {
+            operadorNombre: await nombreDeOperador(error.retiroBloqueante.iniciadoPorOperadorId),
+          }),
+        },
         { status: 409 }
       );
     }

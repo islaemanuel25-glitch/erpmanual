@@ -524,6 +524,58 @@ Ordenados por impacto en plata.
   SUM(d."cantidadStock" * COALESCE(NULLIF(r."valorPosterior", '')::int, 1) /
   COALESCE(d."sueltosPorUnidadCongelado", 1)) ORDER BY dev.instante;
 
+### AUD-55 · El cierre directo cierra la caja con un retiro a medio contar
+
+- Módulo: caja. Archivo y función: `app/api/pos-ventas/turnos/cerrar/route.js`,
+  `POST`. Hallado el 2026-12-19 investigando la prueba que fallaba a veces
+  (`carreraVentaCorte.mjs`, sección 7): no fue lo que la ponía en rojo, pero
+  apareció en la misma carrera.
+- Causa raíz: el retiro de recaudación y el corte de cierre se excluyen —los dos
+  congelan el esperado del mismo turno—, y la exclusión está escrita en
+  `cierres/iniciar` (corte con retiro en preparación → 409) y en
+  `retiros/iniciar` (retiro con corte tomado → 409). El cierre directo,
+  `turnos/cerrar`, no la tenía: con un retiro en preparación cerraba igual.
+- Reproducir: venta de $1.000 (caja con $2.000); se inicia el retiro; se cierra
+  por `turnos/cerrar`. Antes: el cierre da 200, la caja queda cerrada y el
+  retiro sigue en PREPARANDO. Debe dar 409 con el retiro que bloquea.
+- Impacto: el esperado del cierre incluye la plata del retiro, porque el retiro
+  todavía no es un movimiento; si el cajero ya la separó del cajón, el cierre
+  sale con faltante por todo el retiro. Y el retiro no se puede confirmar
+  después, porque `confirmar` rechaza un turno cerrado: queda colgado y la plata
+  sin registro. Alcance chico: ninguna pantalla llama hoy a `turnos/cerrar`
+  (`app/modulos/pos-ventas/page.jsx` lo deja como vía administrativa), así que
+  solo entra por la API.
+- Corrección: CORREGIDO 2026-12-19, rama `investigacion/retiro-vs-corte`, sin
+  migración. `turnos/cerrar` hace el mismo chequeo que el corte, con el turno
+  ya bloqueado —el mismo `bloquearTurno` que toma el retiro al iniciarse, así
+  que uno iniciado un instante antes se ve— y responde 409 con
+  `ERROR_RETIRO_EN_PREPARACION_PARA_CIERRE`, el token del retiro y su
+  `procesoPendiente`, igual que el corte. Reusa `retiroEnPreparacion`
+  (`lib/caja/retiroRelevoServer.js`), que no tenía llamadores, con el `select`
+  que necesita el aviso. No toma ningún candado nuevo: es una lectura dentro del
+  lock que ya tenía, así que no abre ningún ciclo con la venta.
+  - Prueba: `carreraVentaCorte.mjs`, sección 8c, con el orden "el retiro gana"
+    forzado en serie. Rojo sin el arreglo (cierre 200, "1 retiros, 0 cortes,
+    cierre sí"), verde con él. Contraprueba RC-2 en `contrapruebasRevision.mjs`.
+- La prueba que fallaba a veces era un error de la PRUEBA, no de la caja: la
+  sección 7 exigía que el corte se tomara en las seis rondas, y cuando el retiro
+  llegaba primero el corte recibía su 409 de diseño. Ahora acepta los dos
+  órdenes y exige que gane uno solo, que el otro salga con 409 y que la caja
+  quede con un solo proceso tomado y su esperado cerrando. Contrapruebas RC-1 y
+  RC-3: rompiendo la exclusión del corte o el esperado del retiro, da rojo.
+- Producción, solo lectura, sin correr. Retiros que estaban vivos —iniciados y
+  ni confirmados ni cancelados— cuando su turno se cerró. Con el corte de
+  `cierres/iniciar` no puede pasar (el corte los rechaza y el retiro no arranca
+  después del corte), así que todo lo que traiga es del cierre directo.
+  Validada en una base local: con el código viejo trae el retiro de 8c ($2.000
+  en PREPARANDO, cierre con −$1.000) y con el arreglado no trae nada.
+  SELECT r.id AS retiro, r."turnoId", r.estado, r."corteEn",
+  r."efectivoRetiradoEsperado", r."confirmadoEn", r."canceladoEn", t.cierre,
+  t."diferenciaEfectivo" FROM "RetiroPreparacion" r JOIN "Turno" t ON t.id =
+  r."turnoId" WHERE t.cierre IS NOT NULL AND r."corteEn" < t.cierre AND
+  (r."confirmadoEn" IS NULL OR r."confirmadoEn" > t.cierre) AND
+  (r."canceladoEn" IS NULL OR r."canceladoEn" > t.cierre) ORDER BY t.cierre;
+
 ### AUD-26 · Ajuste manual de stock aplicado dos veces al reintentar
 
 - Módulo: stock. Archivo y función: `app/api/stock_locales/ajustar/route.js`.

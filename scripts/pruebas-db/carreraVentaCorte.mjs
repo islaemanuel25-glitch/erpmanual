@@ -20,7 +20,10 @@
 //      y uno en revisión, que no frena el corte, tampoco entra después;
 //   6. idempotencia: reintentar la venta rechazada no la escribe, y una venta ya
 //      escrita se sigue reconociendo como duplicada;
-//   7. ventas, corte y retiro a la vez sobre la misma caja: ningún deadlock.
+//   7. ventas, corte y retiro a la vez sobre la misma caja: ningún deadlock, y
+//      gane el retiro o el corte, uno solo queda tomado y la caja cierra;
+//   8. el orden "el retiro gana" forzado en serie, contra el corte y contra el
+//      cierre directo (AUD-55), y el inverso.
 //
 // Siembra sus propios datos con una marca única y los borra al terminar.
 
@@ -193,6 +196,37 @@ async function correr() {
       select: { id: true, clientTxnId: true },
     });
   };
+
+  /**
+   * Lo que tiene que valer en la caja gane quien gane: un solo proceso tomado
+   * sobre el turno (retiro en preparación, corte o cierre), y el esperado que
+   * congeló el que ganó es exactamente el fondo más las ventas de su lado de la
+   * frontera. Devuelve la lista de problemas; vacía es caja bien.
+   */
+  async function problemasDeLaCaja(caja) {
+    const problemas = [];
+    const turno = await turnoDe(caja.turnoId);
+    const ventas = await prisma.venta.findMany({ where: { turnoId: caja.turnoId }, select: { id: true, total: true }, orderBy: { id: "asc" } });
+    const esperadoHasta = (ultimaVentaId) =>
+      Number(turno.montoInicial) + ventas.filter((v) => ultimaVentaId != null && v.id <= ultimaVentaId).reduce((s, v) => s + Number(v.total), 0);
+    const retiros = await prisma.retiroPreparacion.findMany({ where: { turnoId: caja.turnoId, estado: "PREPARANDO" } });
+    const cortes = await prisma.cierrePreparacion.findMany({ where: { turnoId: caja.turnoId } });
+    const tomados = retiros.length + cortes.length + (turno.cierre ? 1 : 0);
+    if (tomados !== 1) problemas.push(`procesos tomados sobre la caja: ${retiros.length} retiros, ${cortes.length} cortes, cierre ${turno.cierre ? "sí" : "no"}`);
+    for (const r of retiros) {
+      if (Number(r.efectivoEsperadoCorte) !== esperadoHasta(r.ultimaVentaId)) problemas.push(`retiro: esperado ${r.efectivoEsperadoCorte}, cuentan ${esperadoHasta(r.ultimaVentaId)}`);
+    }
+    for (const c of cortes) {
+      if (Number(c.efectivoEsperadoCorte) !== esperadoHasta(c.ultimaVentaId)) problemas.push(`corte: esperado ${c.efectivoEsperadoCorte}, cuentan ${esperadoHasta(c.ultimaVentaId)}`);
+      if (c.cantidadVentasCorte !== ventas.length) problemas.push(`corte: ${c.cantidadVentasCorte} ventas congeladas, ${ventas.length} en el turno`);
+    }
+    if (turno.cierre) {
+      const todas = esperadoHasta(ventas.at(-1)?.id ?? null);
+      if (Number(turno.montoEsperadoEfectivo) !== todas) problemas.push(`cierre: esperado ${turno.montoEsperadoEfectivo}, cuentan ${todas}`);
+      if (turno.cantidadVentas !== ventas.length) problemas.push(`cierre: ${turno.cantidadVentas} ventas, ${ventas.length} en el turno`);
+    }
+    return problemas;
+  }
 
   /**
    * La venta valida su turno, queda esperando el candado del local, y mientras
@@ -459,7 +493,8 @@ async function correr() {
     let fuera = 0;
     let quintos = 0;
     let ventasOk = 0;
-    let cortesOk = 0;
+    let cortesSinRetiro = 0;
+    const malas = [];
     for (let ronda = 0; ronda < 6; ronda++) {
       const caja = await nuevaCaja();
       const ids = [nuevoId("rafaga"), nuevoId("rafaga"), nuevoId("rafaga"), nuevoId("rafaga")];
@@ -482,12 +517,79 @@ async function correr() {
       console.log(`    ronda ${ronda + 1}: ventas ${estados.slice(0, 4).join(" ")} · retiro ${estados[4]} · ${ronda % 3 === 2 ? "cierre" : "corte"} ${estados[5]}`);
       quintos += resultados.filter((r) => r.status >= 500 || r.status === 0).length;
       ventasOk += resultados.slice(0, 4).filter((r) => r.ok).length;
-      cortesOk += resultados[5].ok ? 1 : 0;
+      // El retiro y el corte (o el cierre) se excluyen a propósito: los dos
+      // congelan el esperado del mismo turno. Antes se exigía que el corte
+      // ganara siempre, y cuando el retiro llegaba primero el corte recibía su
+      // 409 de diseño y la prueba daba rojo con la caja bien. Lo que vale para
+      // los dos órdenes: gana exactamente uno, el otro sale con 409, y la caja
+      // queda con un solo proceso tomado y su esperado cerrando.
+      const conRetiro = ronda % 2 === 0;
+      const [rRetiro, rCorte] = [resultados[4], resultados[5]];
+      if (conRetiro) {
+        const ganadores = [rRetiro, rCorte].filter((r) => r.ok).length;
+        const perdedor = rRetiro.ok ? rCorte : rRetiro;
+        if (ganadores !== 1 || perdedor.status !== 409) malas.push(`ronda ${ronda + 1}: retiro ${estados[4]}, corte o cierre ${estados[5]}`);
+      } else {
+        cortesSinRetiro += rCorte.ok ? 1 : 0;
+      }
+      for (const p of await problemasDeLaCaja(caja)) malas.push(`ronda ${ronda + 1}: ${p}`);
     }
     igual("ningún 5xx ni excepción", quintos, 0);
-    ok("hubo ventas que entraron y cortes o cierres que se tomaron (la carrera ocurrió)", ventasOk > 0 && cortesOk === 6, `${ventasOk} ventas, ${cortesOk} cortes`);
+    ok("hubo ventas que entraron (la carrera ocurrió)", ventasOk > 0, `${ventasOk} ventas`);
+    igual("sin retiro de por medio, el corte o el cierre se toma siempre", cortesSinRetiro, 3);
+    igual("con retiro, gana uno solo, el otro sale con 409, y la caja cierra en las seis rondas", malas, []);
     igual("ningún deadlock ni transacción vencida en seis rondas", deadlocks, 0);
     igual("ninguna venta fuera de la frontera de su corte", fuera, 0);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("8. El retiro le gana al corte y al cierre: el que llega segundo se rechaza y la caja cierra");
+
+  // El orden se fuerza en serie: es la única forma de que no dependa del
+  // planificador. La sección 7 lo deja al azar y por eso este orden aparecía una
+  // vez cada muchas corridas.
+  {
+    // 8a. Retiro primero, corte después.
+    const caja = await nuevaCaja();
+    const a = await crear(caja, ventaOnline(caja, nuevoId("antes-del-retiro")));
+    requerir("la venta de antes entra", a.ok === true, `${a.status} ${a.error ?? ""}`);
+    const r = await retiro(caja);
+    requerir("el retiro se toma", r.ok === true && r.repetido === false, `${r.status} ${r.error ?? ""}`);
+    const b = await crear(caja, ventaOnline(caja, nuevoId("despues-del-retiro")));
+    ok("con el retiro en preparación la caja sigue vendiendo", b.ok === true, `${b.status} ${b.code ?? ""}`);
+    const antes = await huella();
+    const c = await iniciar(caja);
+    ok("el corte que llega segundo se rechaza con 409", c.status === 409, `${c.status} ${c.error ?? ""}`);
+    ok("y el rechazo lleva al retiro que lo bloquea", c.retiroToken === r.retiro.token && c.procesoPendiente != null,
+      `${c.retiroToken} ${JSON.stringify(c.procesoPendiente)}`);
+    igual("el corte rechazado no escribió nada", await huella(), antes);
+    igual("ningún problema en la caja", await problemasDeLaCaja(caja), []);
+  }
+  {
+    // 8b. Al revés: corte primero, retiro después. El retiro se rechaza.
+    const caja = await nuevaCaja();
+    requerir("la venta entra", (await crear(caja, ventaOnline(caja, nuevoId("antes-del-corte")))).ok === true);
+    requerir("el corte se toma", (await iniciar(caja)).ok === true);
+    const r = await retiro(caja);
+    ok("el retiro que llega segundo se rechaza con 409", r.status === 409 && r.enPreparacionDeCierre === true,
+      `${r.status} ${r.enPreparacionDeCierre} ${r.error ?? ""}`);
+    igual("ningún problema en la caja", await problemasDeLaCaja(caja), []);
+  }
+  {
+    // 8c. Retiro primero, cierre directo después. AUD-55: el cierre no miraba
+    // el retiro en preparación, cerraba la caja y el retiro quedaba sin poder
+    // confirmarse, con la plata ya separada del cajón.
+    const caja = await nuevaCaja();
+    requerir("la venta entra", (await crear(caja, ventaOnline(caja, nuevoId("antes-del-retiro-cierre")))).ok === true);
+    const r = await retiro(caja);
+    requerir("el retiro se toma", r.ok === true, `${r.status} ${r.error ?? ""}`);
+    const antes = await huella();
+    const c = await cerrar(caja);
+    ok("el cierre que llega segundo se rechaza con 409", c.status === 409, `${c.status} ${c.error ?? ""}`);
+    ok("y el rechazo lleva al retiro que lo bloquea", c.retiroToken === r.retiro.token && c.procesoPendiente != null,
+      `${c.retiroToken} ${JSON.stringify(c.procesoPendiente)}`);
+    igual("el cierre rechazado no escribió nada", await huella(), antes);
+    igual("ningún problema en la caja", await problemasDeLaCaja(caja), []);
   }
 }
 
