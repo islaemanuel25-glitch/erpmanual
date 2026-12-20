@@ -34,6 +34,7 @@ import {
   mensajeBloqueoTurno,
 } from "@/lib/pos-ventas/correccionCompletaServer";
 import { reconstruirConsumoOriginal } from "@/lib/pos-ventas/motorCorreccion";
+import { acreditarPuntosDeLaVenta } from "@/lib/pos-ventas/puntosPendientes";
 import { bloquearStockDeLosProductos } from "@/lib/combos/ventaConsumo";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
@@ -232,6 +233,11 @@ export async function POST(req, { params }) {
       const snapDespues = snapshotVenta(venta, { detalles: lineasComerciales.map((l) => ({ productoBaseId: l.productoBaseId, nombre: l.nombre, cantidad: l.cantidad, precio: l.precio, subtotal: l.subtotal })), pagos: pagosConComision.map((p) => ({ medio: p.medio, monto: p.monto })), cliente: clienteDespues, total: totalNuevo });
       const totalAnterior = round2(Number(venta.total));
       const diferencia = round2(totalNuevo - totalAnterior);
+
+      // La acreditación del alta que haya quedado pendiente (AUD-42) se
+      // escribe ANTES de tocar la venta, con el cliente original: así el ajuste
+      // de puntos de abajo corrige contra lo que la venta ganó y no contra cero.
+      if (venta.clienteId) await acreditarPuntosDeLaVenta(tx, { ventaId, grupoId });
 
       const correccion = await tx.ventaCorreccion.create({
         data: {

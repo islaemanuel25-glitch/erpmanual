@@ -16,11 +16,15 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-**Ninguna: la lista está vacía y el despliegue es solo de código.**
+- `20261220120000_puntos_acreditables_de_la_venta` — de ESQUEMA y aditiva: la
+  columna nula `puntosAcreditables` en `Venta`, del arreglo de AUD-42. No toca
+  filas: la historia queda en NULL, que no es pendiente, así que nada se
+  acredita solo hacia atrás. El código nuevo la escribe en cada venta con
+  cliente: **la migración tiene que estar aplicada antes de que arranque la
+  imagen nueva**, como en cualquier despliegue con migración.
 
 Producción está en **142 migraciones**, la última
-`20261219010000_idempotencia_ajuste_stock` (dato de Emanuel, 2026-12-19), las
-mismas que el árbol.
+`20261219010000_idempotencia_ajuste_stock` (dato de Emanuel, 2026-12-19).
 
 ---
 

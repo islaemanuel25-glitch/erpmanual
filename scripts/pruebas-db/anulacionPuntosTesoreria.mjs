@@ -387,26 +387,27 @@ try {
     ok("sin marca en la Bitácora", !campos((await filasBitacora(v2.id))[0]).some((x) => x.label === "Caja verificada por Tesorería"));
   }
 
+  const corregir = async (v, cl, unidades) => {
+    const { version } = await c.venta.findUnique({ where: { id: v.id }, select: { version: true } });
+    const r = await leer(await R.corregir.POST(
+      pedido(`${ORIGEN}/api/pos-ventas/venta/${v.id}/corregir`, caja.cookie, {
+        motivo: `llevó ${unidades}`, idempotencyKey: clave("corr"), version, clienteId: cl.id,
+        lineas: [{ productoBaseId: producto.baseId, cantidad: unidades, precio: 1000 }],
+        pagos: [{ medio: "EFECTIVO", monto: unidades * 1000 }],
+      }),
+      { params: Promise.resolve({ id: String(v.id) }) }
+    ));
+    requerir(`corrige a ${unidades} u.`, r.ok === true, `${r.status} ${r.error ?? ""} ${r.code ?? ""}`);
+  };
+  const vigentes = async (v, cl) => {
+    const movs = await c.clientePuntoMovimiento.findMany({ where: { ventaId: v.id, clienteId: cl.id, tipo: { not: "CANJE" } }, select: { direccion: true, puntos: true } });
+    return movs.reduce((s, m) => s + (m.direccion === "CREDITO" ? m.puntos : -m.puntos), 0);
+  };
+
   // ═════════════════════════════════════════════════════════════════════════
   seccion("6 · dos correcciones seguidas, y anular después");
   // ═════════════════════════════════════════════════════════════════════════
   {
-    const corregir = async (v, cl, unidades) => {
-      const { version } = await c.venta.findUnique({ where: { id: v.id }, select: { version: true } });
-      const r = await leer(await R.corregir.POST(
-        pedido(`${ORIGEN}/api/pos-ventas/venta/${v.id}/corregir`, caja.cookie, {
-          motivo: `llevó ${unidades}`, idempotencyKey: clave("corr"), version, clienteId: cl.id,
-          lineas: [{ productoBaseId: producto.baseId, cantidad: unidades, precio: 1000 }],
-          pagos: [{ medio: "EFECTIVO", monto: unidades * 1000 }],
-        }),
-        { params: Promise.resolve({ id: String(v.id) }) }
-      ));
-      requerir(`corrige a ${unidades} u.`, r.ok === true, `${r.status} ${r.error ?? ""} ${r.code ?? ""}`);
-    };
-    const vigentes = async (v, cl) => {
-      const movs = await c.clientePuntoMovimiento.findMany({ where: { ventaId: v.id, clienteId: cl.id, tipo: { not: "CANJE" } }, select: { direccion: true, puntos: true } });
-      return movs.reduce((s, m) => s + (m.direccion === "CREDITO" ? m.puntos : -m.puntos), 0);
-    };
     // Fede (anula anular_venta) y Gabi (anula el botón): 10 u. → 8 → 6.
     const vF = await vender(caja, { unidades: 10, clienteId: fede.id });
     const vG = await vender(caja, { unidades: 10, clienteId: gabi.id });
@@ -434,6 +435,42 @@ try {
     igual("el botón anula la otra", [b.status, b.ok], [200, true]);
     igual("los dos quedan en 0 y la venta no deja puntos vigentes", [await saldo(fede.id), await vigentes(vF, fede), await saldo(gabi.id), await vigentes(vG, gabi)], [0, 0, 0, 0]);
     igual("cada anulación, un débito por lo vigente", [(await movsDeLaAnulacion(vF.id)).at(-1)?.puntos, (await movsDeLaAnulacion(vG.id)).at(-1)?.puntos], [60, 90]);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("7 · AUD-42: con los puntos del alta pendientes, anular y corregir no los pierden");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    // La acreditación falla a propósito: la base rechaza el movimiento de
+    // puntos mientras se cobra. La venta entra y sus puntos quedan pendientes.
+    const conPuntosRotos = async (fn) => {
+      await c.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION aud42_falla() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'aud42: falla forzada'; END $$ LANGUAGE plpgsql`);
+      await c.$executeRawUnsafe(`CREATE TRIGGER aud42_falla BEFORE INSERT ON "ClientePuntoMovimiento" FOR EACH ROW EXECUTE FUNCTION aud42_falla()`);
+      try { return await fn(); } finally { await c.$executeRawUnsafe(`DROP TRIGGER aud42_falla ON "ClientePuntoMovimiento"`); }
+    };
+    const alta = async (v) => (await c.clientePuntoMovimiento.findMany({ where: { ventaId: v.id, tipo: "ACREDITACION", correccionId: 0 }, select: { puntos: true } })).map((m) => m.puntos);
+    const [hugo, ines] = [await cliente("Hugo"), await cliente("Ines")];
+    const vH = await conPuntosRotos(() => vender(caja, { unidades: 5, clienteId: hugo.id }));
+    const vI = await conPuntosRotos(() => vender(caja, { unidades: 10, clienteId: ines.id }));
+    const congelados = await c.venta.findMany({ where: { id: { in: [vH.id, vI.id] } }, orderBy: { id: "asc" }, select: { puntosAcreditables: true } });
+    requerir("las dos se cobraron con sus puntos pendientes: congelados 50 y 100, nada acreditado",
+      JSON.stringify([congelados.map((x) => x.puntosAcreditables), await alta(vH), await alta(vI)]) === JSON.stringify([[50, 100], [], []]),
+      JSON.stringify([congelados, await alta(vH), await alta(vI)]));
+
+    // Anular la de Hugo con el botón: la acreditación pendiente se escribe y se descuenta.
+    const b = await comoPantalla(uA, "POST", vH.id, { motivo: "con puntos pendientes", version: vH.version });
+    igual("se anula", [b.status, b.ok], [200, true]);
+    igual("la anulación vio los 50 pendientes: alta de 50, débito de 50, saldo 0",
+      [await alta(vH), (await movsDeLaAnulacion(vH.id)).map((m) => [m.direccion, m.puntos]), await saldo(hugo.id)],
+      [[50], [["DEBITO", 50]], 0]);
+
+    // Corregir la de Inés a 6 u.: ajusta contra los 100 que ganó, no contra cero.
+    await corregir(vI, ines, 6);
+    igual("la corrección ve los 100 pendientes: queda en 60", [await alta(vI), await saldo(ines.id), await vigentes(vI, ines)], [[100], 60, 60]);
+
+    // Y lo que ya se resolvió no se acredita otra vez: la venta siguiente barre el local.
+    await vender(caja, { unidades: 1 });
+    igual("el barrido de la venta siguiente no vuelve a acreditar", [await alta(vH), await alta(vI), await saldo(hugo.id), await saldo(ines.id)], [[50], [100], 0, 60]);
   }
 } catch (e) {
   fallas.push(`[${seccionActual}] excepción: ${e.message}`);

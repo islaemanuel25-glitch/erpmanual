@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { acreditarPuntosPendientes } from "@/lib/pos-ventas/puntosPendientes";
 
 // GET /api/clientes/[id]/puntos?localId=...
 export async function GET(req, context) {
@@ -68,6 +69,10 @@ export async function GET(req, context) {
         config: null,
       });
     }
+
+    // Lo que el cliente tenga pendiente de acreditar (AUD-42) entra antes de
+    // mostrar el saldo: son puntos que ya ganó. Un fallo no frena la lectura.
+    await acreditarPuntosPendientes({ clienteId });
 
     // Saldo global (no paginado)
     const agg = await prisma.clientePuntoMovimiento.groupBy({

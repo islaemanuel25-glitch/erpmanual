@@ -20,7 +20,10 @@
 //   escritura falla, la venta queda cobrada y sin sus puntos, y el reintento
 //   del mismo cobro (mismo clientTxnId) contesta "ya registrada" sin volver a
 //   acreditar: la escritura parcial queda para siempre. La falla se fuerza con
-//   un trigger en la copia descartable.
+//   un trigger en la copia descartable. Ahora (2026-12-20) los puntos quedan
+//   congelados en la venta y se acreditan en su transacción, en un savepoint;
+//   si fallan, quedan pendientes y el reintento, la venta siguiente o la
+//   lectura del cliente los acreditan una sola vez.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -28,6 +31,7 @@ import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
 const c = await crearClientePrisma({ nivel: ESCRITURA });
 const { sembrarDepositoYMini } = await import("./lib/ventaInternaConRecepcion.mjs");
+const { acreditarPuntosPendientes } = await import("../../lib/pos-ventas/puntosPendientes.js");
 
 const n = (x) => (x === null || x === undefined ? null : Number(x));
 // Un requisito roto NO es el defecto: llega rojo a la corrida aunque el test
@@ -156,24 +160,49 @@ test("AUD-41 · una recepción confirmada no se anula: ni cancelando el remito n
   assert.equal(await deudaDeLaVenta(venta.id), total, "y la cuenta corriente igual a la venta");
 });
 
-test("AUD-42 · si acreditar los puntos falla, la venta no queda cobrada sin ellos", { todo: "AUD-42: los puntos se acreditan fuera de la transacción de pos-ventas/crear; si fallan, la venta queda sin puntos para siempre" }, async () => {
-  const comun = await c.cliente.create({ data: { grupoId: S.grupo.id, localId: dep.id, nombre: `${marca}-cliente-comun` } });
-  await c.puntosConfigLocal.create({ data: { grupoId: S.grupo.id, localId: dep.id, activo: true, reglasJson: { puntosPorPeso: 0.01 }, redencionJson: { pesoPorPunto: 10 } } });
-  const items = [linea(cif, "CIF LIMA 300ml", 1832.67, 10, 1832.67, "NORMAL", null)];
-
-  // La falla, a mitad de camino: la base rechaza el movimiento de puntos.
+// La falla, a mitad de camino: la base rechaza el movimiento de puntos.
+const conPuntosRotos = async (fn) => {
   await c.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION aud42_falla() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'aud42: falla forzada'; END $$ LANGUAGE plpgsql`);
   await c.$executeRawUnsafe(`CREATE TRIGGER aud42_falla BEFORE INSERT ON "ClientePuntoMovimiento" FOR EACH ROW EXECUTE FUNCTION aud42_falla()`);
-  const r1 = await vender("puntos", items, comun.id);
-  await c.$executeRawUnsafe(`DROP TRIGGER aud42_falla ON "ClientePuntoMovimiento"`);
-  // El reintento del mismo cobro, ya sin falla.
-  const r2 = await vender("puntos", items, comun.id);
+  try { return await fn(); } finally { await c.$executeRawUnsafe(`DROP TRIGGER aud42_falla ON "ClientePuntoMovimiento"`); }
+};
+const CIF10 = () => [linea(cif, "CIF LIMA 300ml", 1832.67, 10, 1832.67, "NORMAL", null)];
+const puntosConfig = c.puntosConfigLocal.create({ data: { grupoId: S.grupo.id, localId: dep.id, activo: true, reglasJson: { puntosPorPeso: 0.01 }, redencionJson: { pesoPorPunto: 10 } } });
+const clienteComun = async (nombre) => {
+  await puntosConfig;
+  return c.cliente.create({ data: { grupoId: S.grupo.id, localId: dep.id, nombre: `${marca}-${nombre}` } });
+};
+const acreditaciones = (clienteId) => c.clientePuntoMovimiento.findMany({ where: { clienteId, tipo: "ACREDITACION" }, select: { ventaId: true, puntos: true } });
 
-  const ventas = await c.venta.findMany({ where: { clienteId: comun.id }, select: { id: true, total: true, anuladaEn: true } });
-  const puntos = await c.clientePuntoMovimiento.count({ where: { clienteId: comun.id } });
-  console.log(`# AUD-42 · primer cobro ${r1.status} ok=${r1.ok}; reintento ${r2.status}; ventas ${ventas.length}; movimientos de puntos ${puntos}`);
+test("AUD-42 · si acreditar los puntos falla, la venta no queda cobrada sin ellos", async () => {
+  const comun = await clienteComun("cliente-comun");
+  const r1 = await conPuntosRotos(() => vender("puntos", CIF10(), comun.id));
+  const ventas = await c.venta.findMany({ where: { clienteId: comun.id }, select: { id: true, total: true, anuladaEn: true, puntosAcreditables: true } });
   requerir("la venta quedó escrita y el cobro contestó ok", r1.status === 200 && r1.ok === true && ventas.length === 1, JSON.stringify(r1).slice(0, 300));
-  assert.ok(puntos > 0, "una venta viva a un cliente con puntos tiene su acreditación (o la venta no existe)");
+  // 10 × $1.832,67 a 1 punto cada $100.
+  assert.equal(ventas[0].puntosAcreditables, 183, "lo que le corresponde queda congelado en la venta");
+  assert.deepEqual(await acreditaciones(comun.id), [], "con la falla forzada no se acreditó: queda pendiente, no perdido");
+
+  // El reintento del mismo cobro, ya sin falla, acredita el pendiente.
+  const r2 = await vender("puntos", CIF10(), comun.id);
+  console.log(`# AUD-42 · primer cobro ${r1.status} ok=${r1.ok}; reintento ${r2.status} duplicada=${r2.isDuplicate}`);
+  assert.equal(r2.isDuplicate, true, "el reintento reconoce la venta");
+  assert.deepEqual(await acreditaciones(comun.id), [{ ventaId: ventas[0].id, puntos: 183 }], "una venta viva a un cliente con puntos tiene su acreditación");
+  assert.equal(await c.venta.count({ where: { clienteId: comun.id } }), 1, "y sigue habiendo una sola venta");
+});
+
+test("AUD-42 · los puntos pendientes se acreditan una sola vez aunque el reintento corra dos veces a la vez", async () => {
+  const otro = await clienteComun("cliente-doble");
+  const r1 = await conPuntosRotos(() => vender("puntos-doble", CIF10(), otro.id));
+  requerir("la venta entra con los puntos pendientes", r1.ok === true && (await acreditaciones(otro.id)).length === 0, JSON.stringify(r1).slice(0, 300));
+  // Dos reintentos del mismo cobro y el barrido del cliente, los tres a la vez.
+  const [a, b] = await Promise.all([
+    vender("puntos-doble", CIF10(), otro.id),
+    vender("puntos-doble", CIF10(), otro.id),
+    acreditarPuntosPendientes({ clienteId: otro.id }),
+  ]);
+  assert.deepEqual([a.status, b.status], [200, 200], "los dos reintentos contestan bien");
+  assert.deepEqual(await acreditaciones(otro.id), [{ ventaId: r1.ventaId, puntos: 183 }], "una sola acreditación, por lo congelado");
 });
 
 test.after(() => c.$disconnect());

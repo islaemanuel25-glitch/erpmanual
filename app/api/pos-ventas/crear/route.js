@@ -48,7 +48,6 @@ import {
   esProductoPorPeso,
   pesoDesdeImporte,
   validarSubtotalFijado,
-  subtotalLinea,
   // `sumarSubtotales` salió de acá: el subtotal ahora lo devuelve el motor
   // comercial, que suma lo MISMO pero después de aplicar las ofertas. Dejarlo
   // importado invitaría a volver a sumar por su cuenta y a que el total y las
@@ -58,6 +57,11 @@ import { resolverListaCliente } from "@/lib/precios/resolverListaCliente";
 import { fechaArgentinaISO, hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import { construirLineasComerciales, aplicarConsumoStock, bloquearStockDeLosProductos } from "@/lib/combos/ventaConsumo";
 import { cargarMapasDeProductos } from "@/lib/pos-ventas/mapasDeProductos";
+import {
+  puntosQueGanaLaVenta,
+  acreditarSinArriesgarLaVenta,
+  acreditarPuntosPendientes,
+} from "@/lib/pos-ventas/puntosPendientes";
 import { getConfigLocalEfectiva } from "@/lib/config/local";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 import { MODO_SUELTO, resolverLineaSuelta } from "@/lib/pos-ventas/lineaSuelta";
@@ -158,6 +162,9 @@ async function responderDuplicada(ventaExistente, clientTxnId) {
   } catch (errCobro) {
     console.error("No se pudo reconciliar el cobro offline del reintento:", errCobro);
   }
+  // Si los puntos de esa venta quedaron pendientes, el reintento los acredita
+  // (AUD-42). Antes contestaba "ya registrada" y no volvía a mirar.
+  await acreditarPuntosPendientes({ ventaId: ventaExistente.id });
 
   // Segunda barrera de idempotencia: Transferencia.ventaId @unique. Si la
   // venta interna ya tiene su transferencia, este reintento no crea nada.
@@ -1099,7 +1106,9 @@ async function procesarCrear(req, intento) {
       );
     }
 
-    // Validar saldo de puntos antes de continuar
+    // Validar saldo de puntos antes de continuar. Primero se acredita lo que el
+    // cliente tenga pendiente (AUD-42): son puntos suyos y los puede usar.
+    if (clienteId && puntosCanje > 0) await acreditarPuntosPendientes({ clienteId });
     if (clienteId && puntosCanje > 0) {
       const aggPuntos = await prisma.clientePuntoMovimiento.groupBy({
         by: ["direccion"],
@@ -1175,10 +1184,8 @@ async function procesarCrear(req, intento) {
     const formaPagoVenta = derivado.formaPago; // medio si 1 tender, "mixto" si ≥2
 
     // Los productos de la venta. Sus mapas (costo, escala, combo) se leen
-    // ADENTRO de la transacción, después de tomar el stock (AUD-22). La
-    // categoría de cada producto (`pbMap`) se usa también afuera, en los puntos.
+    // ADENTRO de la transacción, después de tomar el stock (AUD-22).
     const productoBaseIds = items.map((i) => i.productoBaseId);
-    let pbMap = {};
 
     // === VENTA INTERNA: ¿esta venta despacha mercadería a un local propio? ===
     //
@@ -1324,9 +1331,7 @@ async function procesarCrear(req, intento) {
         tx,
         productoBaseIds
       );
-      const { costosMap, baseStockMap, productosBaseMap } = mapas;
-      // Las categorías las leen los puntos, DESPUÉS de la transacción.
-      pbMap = mapas.pbMap;
+      const { costosMap, baseStockMap, productosBaseMap, pbMap } = mapas;
       const { lineasComerciales, consumoFisicoConsolidado } = await construirLineasComerciales(tx, {
         items,
         productosBaseMap,
@@ -1368,6 +1373,16 @@ async function procesarCrear(req, intento) {
       // importa a nada más —el consumo no le pasa ningún dato a la cabecera—, y
       // los dos siguen en la misma transacción: un stock insuficiente revierte
       // también la venta, como antes.
+      //
+      // Los puntos que gana se calculan acá y quedan CONGELADOS en la venta
+      // (AUD-42): si su acreditación falla, lo que le corresponde no se pierde.
+      const puntosAcreditables = clienteId
+        ? puntosQueGanaLaVenta({
+            items,
+            config: await tx.puntosConfigLocal.findFirst({ where: { localId, activo: true } }),
+            pbMap,
+          })
+        : null;
       const nuevaVenta = await tx.venta.create({
         data: {
           localId,
@@ -1383,6 +1398,7 @@ async function procesarCrear(req, intento) {
           descuentoAutomatico: descuentoAutomatico || null,
           descuentoManual: descuentoManual || null,
           descuentoPorPuntos: descuentoPorPuntosVal || null,
+          puntosAcreditables,
           total,
           comisionBancaria,
           comisionPct: comisionPctVenta,
@@ -1682,6 +1698,12 @@ async function procesarCrear(req, intento) {
       // lib/pos-ventas/ventaDuplicadaReciente.js (tickets #1880 y #1881).
       await frenarVentaDuplicadaReciente(tx, nuevaVenta);
 
+      // Los puntos del alta, en esta misma transacción pero en un SAVEPOINT
+      // (AUD-42): si su escritura falla, la venta sigue igual y los puntos
+      // quedan pendientes. Antes iban después de la transacción, en un catch
+      // que solo escribía en la consola, y se perdían para siempre.
+      if (clienteId) await acreditarSinArriesgarLaVenta(tx, { ventaId: nuevaVenta.id, grupoId });
+
       return { venta: nuevaVenta, allowNegativeStockUsed, transferenciaVenta, lineasComerciales };
     }, LIMITES_TRANSACCION_DEL_LOCAL);
 
@@ -1701,62 +1723,10 @@ async function procesarCrear(req, intento) {
       );
     }
 
-    // Post-transacción: puntos de fidelidad
-    if (clienteId) {
-      try {
-        const puntosConfig = await prisma.puntosConfigLocal.findFirst({
-          where: { localId, activo: true },
-        });
-
-        if (puntosConfig) {
-          // 1. Acreditar puntos por la compra (idempotente por ventaId+tipo)
-          const puntosPorPeso = puntosConfig.reglasJson?.puntosPorPeso || 0;
-
-          // Filtrar items excluidos de puntos
-          const excl = puntosConfig.exclusionesJson || {};
-          const exclCats = new Set(excl.categoriaIds || []);
-          const exclProds = new Set(excl.productoBaseIds || []);
-
-          let subtotalElegible = 0;
-          for (const item of items) {
-            // Los servicios de importe variable NO acreditan puntos ni entran a la base.
-            if (item.esServicio === true) continue;
-            if (exclProds.has(item.productoBaseId)) continue;
-            const catId = pbMap[item.productoBaseId]?.categoria_id;
-            if (catId != null && exclCats.has(catId)) continue;
-            subtotalElegible += subtotalLinea(item);
-          }
-
-          const puntosAcreditar = Math.floor(subtotalElegible * puntosPorPeso);
-
-          if (puntosAcreditar > 0) {
-            const existeAcreditacion = await prisma.clientePuntoMovimiento.findFirst({
-              where: { ventaId: venta.id, tipo: "ACREDITACION" },
-            });
-            if (!existeAcreditacion) {
-              await prisma.clientePuntoMovimiento.create({
-                data: {
-                  grupoId,
-                  localId,
-                  clienteId,
-                  direccion: "CREDITO",
-                  tipo: "ACREDITACION",
-                  puntos: puntosAcreditar,
-                  ventaId: venta.id,
-                  userId: session.id,
-                  nota: `Venta #${venta.numero}`,
-                },
-              });
-            }
-          }
-
-          // 2. Canje de puntos ya se procesó dentro de la transacción
-          // (removido: ya no se asocia canje previo, se crea directamente en transacción)
-        }
-      } catch (puntosErr) {
-        console.error("Error procesando puntos (venta continúa):", puntosErr.message);
-      }
-    }
+    // Los puntos que quedaron pendientes en ventas anteriores de este local se
+    // acreditan acá, solos (AUD-42). Los de esta venta ya fueron en su
+    // transacción. Un fallo se anota y no toca esta respuesta.
+    await acreditarPuntosPendientes({ localId, hastaNumero: venta.numero });
 
     return NextResponse.json({
       ok: true,

@@ -645,13 +645,54 @@ Ordenados por impacto en plata.
   copia descartable: cobro 200, reintento 200, una venta y 0 movimientos de
   puntos.
 - Impacto: puntos perdidos para siempre; poco en plata.
-- Corrección: pendiente.
-- Prueba: `aud4IntegridadVentaInterna.mjs`, AUD-42, `not ok # TODO`.
-- Producción, solo lectura (cota superior: no descuenta exclusiones ni cambios
-  de configuración): SELECT v.id, v.numero, v."localId", v."clienteId",
+- Corrección: CORREGIDO 2026-12-20, rama `arreglo/aud-42`, con la migración
+  aditiva `20261220120000_puntos_acreditables_de_la_venta`. La regla (Emanuel):
+  una venta cobrada nunca se rechaza ni se pierde por los puntos, y los puntos
+  nunca se pierden en silencio; si no se acreditaron, quedan pendientes y se
+  acreditan solos, una sola vez. Todo en `lib/pos-ventas/puntosPendientes.js`.
+  - Lo que corresponde queda congelado en la venta: `Venta.puntosAcreditables`,
+    calculado dentro de la transacción con el mismo cálculo de antes
+    (`puntosQueGanaLaVenta`). Pendiente es "corresponde algo y no está el
+    movimiento ACREDITACION del alta": dos hechos y un predicado, sin una
+    columna de estado que se desincronice.
+  - La acreditación va en la transacción de la venta, en un SAVEPOINT
+    (`acreditarSinArriesgarLaVenta`): si su escritura falla se vuelve al
+    savepoint, la venta se escribe igual y los puntos quedan pendientes.
+  - Se acreditan solos: el reintento del mismo cobro acredita los de esa venta,
+    cada venta del local barre las 200 anteriores por número, y la lectura de
+    los puntos del cliente (y el canje, antes de validar el saldo) acredita los
+    suyos. Un fallo ahí se anota y no toca la respuesta.
+  - Una sola vez: lo garantiza el índice único que el libro ya tenía,
+    `(ventaId, tipo, correccionId)`, con `skipDuplicates` para que un choque no
+    aborte nada; y la fila de la venta se toma FOR UPDATE antes de mirar. No
+    hizo falta `veredictoDeReintento`: el reintento no trae datos propios, los
+    puntos salen siempre de la venta.
+  - Anulación y corrección (`revertirVenta`, `venta/[id]/corregir`): antes de
+    leer el libro acreditan el pendiente con la venta tomada, así descuentan o
+    ajustan contra lo que la venta ganó y no contra cero. Una acreditación
+    tardía no puede caer sobre una venta ya anulada: ve `anuladaEn` y no escribe.
+  - La historia queda en NULL y no se acredita sola.
+- Prueba: `aud4IntegridadVentaInterna.mjs`, AUD-42 (ya no `todo`), y "los
+  puntos pendientes se acreditan una sola vez aunque el reintento corra dos
+  veces a la vez". `anulacionPuntosTesoreria.mjs`, sección 7: anular y corregir
+  una venta con los puntos pendientes. Contrapruebas a mano: sin la acreditación
+  del reintento, rojo; sin el savepoint, la venta da 500 y rojo.
+- Producción, solo lectura, sin correr. Dos partes, porque la historia no tiene
+  la columna. Desde el despliegue, exacta: las ventas con puntos que les
+  corresponden y sin su acreditación del alta.
+  SELECT v.id, v.numero, v."localId", v."clienteId", v."puntosAcreditables",
+  v.fecha FROM "Venta" v WHERE v."clienteId" IS NOT NULL AND v."anuladaEn" IS
+  NULL AND v."puntosAcreditables" > 0 AND NOT EXISTS (SELECT 1 FROM
+  "ClientePuntoMovimiento" c WHERE c."ventaId" = v.id AND c.tipo =
+  'ACREDITACION' AND c."correccionId" = 0) ORDER BY v.id;
+  Lo anterior al despliegue (`puntosAcreditables` NULL), cota superior: no
+  descuenta exclusiones ni cambios de configuración. Las dos se corrieron en
+  una base local para comprobar que el esquema las acepta.
+  SELECT v.id, v.numero, v."localId", v."clienteId",
   v.total, v."createdAt" FROM "Venta" v JOIN "PuntosConfigLocal" p ON
   p."localId" = v."localId" AND p.activo WHERE v."clienteId" IS NOT NULL AND
-  v."anuladaEn" IS NULL AND FLOOR(v.total * COALESCE((p."reglasJson" ->>
+  v."anuladaEn" IS NULL AND v."puntosAcreditables" IS NULL AND
+  FLOOR(v.total * COALESCE((p."reglasJson" ->>
   'puntosPorPeso')::numeric, 0)) > 0 AND NOT EXISTS (SELECT 1 FROM
   "ClientePuntoMovimiento" c WHERE c."ventaId" = v.id AND c.tipo =
   'ACREDITACION') ORDER BY v.id;
@@ -947,7 +988,8 @@ del mismo pago a proveedor y del mismo gasto con su pago
 saldo negativo (`aud2PuntosAnulacionYCanje.mjs`, nueva); la bolsa de 78 con la
 ficha de hoy, de la venta a Pago a depósito (`aud3BolsaDe78.mjs`, caso A);
 `confirmar-recepcion` y `pos-ventas/crear` escriben stock, plata y fiado en una
-sola transacción (el único escape son los puntos, AUD-42); recepción de compras
+sola transacción (el único escape eran los puntos, AUD-42, corregido el
+2026-12-20); recepción de compras
 con deuda y pago inicial en la misma transacción; pagos a proveedor rechazan otra
 ubicación con 403. Por lectura de código y sin ejecutar: cancelar dos veces la
 misma transferencia (barrera `updateMany` a Cancelando) y anular dos veces la
