@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-20] - Actualización: pos-ventas
+
+### Modificado
+- **pos-ventas**: fix: los puntos de una venta no se pierden si falla su escritura (AUD-42)
+
+
 ## [2026-12-19] - Actualización: stock, transferencias
 
 ### Modificado
