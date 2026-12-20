@@ -912,6 +912,104 @@ Ordenados por impacto en plata.
   'ANULACION_VENTA') AND NOT EXISTS (SELECT 1 FROM "VentaCorreccion" vc WHERE
   vc.id::text = m."origenRef") ORDER BY m.id;
 
+## SIN-ORIGEN-30-09 · Los 646 movimientos sin origen del 2026-09-30
+
+Investigado el 2026-12-20, rama `investigacion/sin-origen-30-09`. **Producción no
+se tocó, ni para leer:** el dato de partida es el que leyó el chat con la
+herramienta de anomalías (90 días, toda la empresa: depo 146, Mini unidas 234,
+Casiano casas 219 y Minimarket ayala 47, todos SIN_ORIGEN y todos del 30/09).
+
+**Qué escribía sin origen, y entre qué commits** (verificado en código y en
+`git log`). No era una ruta: eran **todas**. El libro se instaló con
+`83ecd519` (migración `20260927120000_libro_stock`, desplegada con `8d393aa0`,
+PR #93, punto cero 2026-09-28 00:19:13 UTC) y su trigger anota `SIN_ORIGEN`
+cuando la transacción no declara (`libro_stock_origen()`). Hasta `cec81f13`
+("cada movimiento del Libro de Stock nombra su documento", juntado con
+`d2c8a86e`, PR #114, el 2026-09-30 a las 10:43 de Argentina) **ninguno de los
+27 escritores de StockLocal llamaba a `declararOrigenDeStock`**: el primer
+movimiento real del libro, una venta, ya salió SIN_ORIGEN y así quedó anotado en
+`docs/deploy/MIGRACIONES-SIN-APLICAR.md`. Los que producen el volumen del 30/09
+son la venta del POS —`POST` de `app/api/pos-ventas/crear/route.js`, que
+descuenta con `aplicarConsumoStock` de `lib/combos/ventaConsumo.js`, la venta
+interna incluida—, el envío (`crearTransferencia` de
+`lib/transferencias/crearTransferencia.js`) y la recepción
+(`app/api/transferencias/confirmar-recepcion/route.js`) de transferencias, la
+anulación y la corrección de venta (`aplicarDeltaStock` desde
+`lib/pos-ventas/reversionVenta.js` y `venta/[id]/corregir`), el ajuste manual
+(`app/api/stock_locales/ajustar/route.js`) y la compra
+(`compras-proveedor/recibir/[id]`). La cola offline no existía todavía
+(`20261003120000_cobro_offline`).
+
+**Por qué solo aparece el 30/09** (verificado en código): el 27 a la noche, el
+28 y el 29 también son SIN_ORIGEN —desde el movimiento 12279—, pero el
+detector mira solo días VALORIZADOS (`contexto.movimientos` lee desde
+`alcance.desdeValorizado`), y el primero es el día siguiente a la activación
+del Libro de Costos (`primerDiaValorizable`, el 29/09): el 30/09. Lo de antes
+no entra en ninguna anomalía. **Cuándo se desplegó `cec81f13` no está escrito**
+(la nota de esa migración dice que no se sabe en qué despliegue entró); el
+último movimiento SIN_ORIGEN del 30/09 en producción lo fecha.
+
+**Hoy no hay ninguna ruta viva sin origen** (verificado en código, enumerado con
+`git ls-files --cached --others --exclude-standard` sobre `app`, `lib` y
+`components`). Lo vigila `lib/stock/libro/origenDeStock.test.mjs`: el censo
+de los escritores con la cantidad exacta de escrituras de cada uno, que cada uno
+declare con el `tx` y ANTES de escribir, y los heredados con sus llamadores. Le
+faltaba la escritura anidada (`stock: { create: … }` desde ProductoLocal o
+Local), que el censo de llamadas `stockLocal.x(` no ve: se agregó a su
+candado del SQL crudo, con contraprueba (un archivo sin commitear con cada
+forma lo pone rojo). No hay escrituras anidadas ni SQL que escriba StockLocal,
+y StockLocal no tiene borrado en cascada.
+
+**La consulta de emparejamiento**, de solo lectura y **no corrida contra
+producción**: `scripts/deploy/sin-origen-30-09/emparejamiento.sql`, una sola
+sentencia (una transacción READ ONLY no deja crear ni una vista temporal:
+medido), que se corre así:
+
+- `psql "$URL" -X -v ON_ERROR_STOP=1 -c 'BEGIN TRANSACTION READ ONLY' -f
+  emparejamiento.sql -c 'ROLLBACK'`
+
+Empareja cada movimiento SIN_ORIGEN del día que cambió la cantidad con los
+documentos del día por ubicación, ficha, cantidad e instante (15 s para los
+dos lados). **El libro no guarda el txid**: por eso la ventana y la
+unicidad. Devuelve por ubicación cuántos son UNO_A_UNO (un solo candidato, que
+no es candidato de otro), AMBIGUO y SIN_PAREJA, y con qué origen. Lo que no es
+obvio y está escrito en el archivo: la venta interna descuenta por la VENTA y
+su remito solo mueve el tránsito; lo que consumió una venta al crearse no es
+lo que dicen hoy sus líneas cuando la recepción o una corrección las
+reescribieron (se toma lo enviado en el remito, o las líneas más lo que
+devolvió cada corrección); la recepción se empareja sin cantidad, porque la que
+entra sale de un plan de conversión que no se guarda; y el ajuste manual por la
+cantidad final, porque el viejo escribía un valor absoluto.
+
+**Validada en una base de prueba** (verificado ejecutando,
+`scripts/pruebas-db/sinOrigen3009Emparejamiento.mjs`): el mismo caso armado con
+las rutas de la app —venta común, dos ventas iguales seguidas, venta interna
+con su recepción y un faltante dañado, remito común, venta corregida,
+anulación, ajuste manual y una escritura suelta sin documento—, con el origen
+verdadero guardado y después borrado. De 16 movimientos, **13 uno a uno, todos
+con el origen y el documento verdaderos**; las 2 ventas iguales quedan
+AMBIGUO y la escritura suelta SIN_PAREJA. Las dos primeras corridas dieron
+rojo con parejas falsas (la venta interna atribuida al remito, y la venta con
+la línea reescrita sin pareja), y por eso la consulta las contempla.
+**SIN VERIFICAR:** la rama de la compra a proveedor (no se armó una recepción
+de compra en el caso), y cuánto empareja de los 646 reales, que solo lo dice
+correrla en producción.
+
+**La reparación, escrita y SIN APLICAR**: `reparacion.sql` y su reposición
+`reposicion.sql`, en la misma carpeta. Es una migración de datos para cuando
+Emanuel la autorice (se copia a `prisma/migrations/` con la fecha del momento).
+Les pone origen y referencia a los UNO_A_UNO y a nada más: no toca cantidades
+—guarda una huella de cada fila y la compara antes de confirmar—, deja
+SIN_ORIGEN a los ambiguos y a los sin pareja (el detector los sigue mostrando),
+y anota lo que había en `"reparaciones"."origen_stock_2026_09_30"`, que es lo
+que usa la reposición. El libro es inmutable por trigger: la reparación lo
+apaga y lo prende dentro de su transacción, con tope de espera de 3 s. Usa el
+MISMO núcleo que la consulta, y la prueba lo exige con contraprueba. Que sea una
+deducción por cercanía contradice lo que dice `lib/stock/libro/libroStock.js`
+("no se les deduce una causa por cercanía en el tiempo"): por eso es decisión
+de Emanuel y no de la migración. Si se aplica, se aplica por día: para el 27 al
+29 (fuera de las anomalías) sería cambiar la fecha.
+
 ## SOSPECHAS
 
 ### S-01 · Lo que dejó la corrección a mano del 2210 en los remitos (plata posible)
