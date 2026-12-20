@@ -67,13 +67,18 @@ export function aplicarMigraciones(url, { hasta = null, solo = null } = {}) {
   const guion = [`${SQL_TABLA_MIGRACIONES};`];
   for (const m of lista) {
     const archivo = path.join(DIR_MIGRACIONES, m, "migration.sql");
-    const checksum = createHash("sha256").update(fs.readFileSync(archivo)).digest("hex");
+    const texto = fs.readFileSync(archivo);
+    const checksum = createHash("sha256").update(texto).digest("hex");
+    // Un `CREATE INDEX CONCURRENTLY` no se admite dentro de BEGIN/COMMIT, y
+    // Prisma tampoco lo envuelve: va solo en su archivo y se aplica así, sin
+    // transacción (desde `20261220041946_venta_local_fecha_indice`, AUD-52).
+    const sinTransaccion = /\bCONCURRENTLY\b/i.test(String(texto).replace(/--[^\n]*/g, ""));
     guion.push(
-      "BEGIN;",
+      ...(sinTransaccion ? [] : ["BEGIN;"]),
       `\\i '${archivo}'`,
       `INSERT INTO "_prisma_migrations" (id, checksum, finished_at, migration_name, applied_steps_count)
         VALUES ('${randomUUID()}', '${checksum}', clock_timestamp(), '${m}', 1);`,
-      "COMMIT;"
+      ...(sinTransaccion ? [] : ["COMMIT;"])
     );
   }
   try {
