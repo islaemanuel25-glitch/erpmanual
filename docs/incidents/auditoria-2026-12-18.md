@@ -21,6 +21,14 @@ precondiciones (que el caso se armó, que la carrera quedó forzada) NO son
 
 Ordenados por impacto en plata.
 
+**Medir el daño histórico (2026-12-20):** las consultas de medición de abajo
+están juntas en `scripts/medir-danos-auditoria.mjs`, de solo lectura, que viaja
+en la imagen. Cómo se corre en el VPS: `docs/deploy/MEDIR-DANOS-AUDITORIA.md`.
+Dos cambios respecto de lo escrito acá: AUD-21 toma la escala de la
+reinterpretación de origen `CAMBIO_DE_ESCALA` de la misma ficha (la que escribe
+el mismo cambio), y AUD-22 y AUD-22b convierten `origenRef` a número solo si lo
+es, para que un origen no numérico no corte la consulta.
+
 ## CONFIRMADOS
 
 ### AUD-31 · POS del depósito: una bolsa "por pieza" descuenta 1 en vez de 78

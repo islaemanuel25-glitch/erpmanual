@@ -1,0 +1,33 @@
+# Medir los daños de la auditoría del 2026-12-18 en producción
+
+Una sola corrida, de **solo lectura**: `scripts/medir-danos-auditoria.mjs`
+cuenta lo que dejaron en la base los defectos ya arreglados (AUD-31, 41, 23
+pago, 23 ajuste, 24, 26, 21, 22, 22b, 55 y 42) y los valoriza. Corre en una
+transacción `READ ONLY` con tope de 60 s por consulta: no escribe ni puede
+escribir (lo prueba `scripts/pruebas-db/medirDanosAuditoria.mjs`).
+
+**Requisito:** que producción esté en una imagen que ya traiga el script, o sea
+desplegada desde el commit que agregó este archivo o uno posterior. El script
+viaja en la imagen en `/app/medicion`; el repo del VPS no se usa.
+
+## El comando
+
+En el VPS, desde `/srv/produccion/erpazul`:
+
+    docker compose -f docker-compose.prod.yml run --rm --no-deps -v /tmp:/salida app node medicion/scripts/medir-danos-auditoria.mjs --json /salida/danos-auditoria-2026-12-18.json
+
+Corre con la imagen que está atendiendo (`APP_IMAGE` del `.env`), con su misma
+`DATABASE_URL`, pero en un contenedor **descartable** al lado, no adentro del
+`erpazul_app`: es la regla de `/deploy` ("ninguna medición corre dentro del
+contenedor que atiende"). `--rm` lo borra al terminar y `--no-deps` no levanta
+nada más.
+
+## Qué deja
+
+- **En pantalla:** cada defecto con casos, pesos, unidades o puntos, por
+  ubicación, los primeros 50 casos y sus límites; al final, el resumen
+  ordenado por pesos.
+- **El JSON completo**, con todos los casos: `/tmp/danos-auditoria-2026-12-18.json`
+  en el VPS (el `/salida` del contenedor es el `/tmp` del host).
+- **Código de salida:** 0 si midió todo; 1 si alguna consulta se cortó por el
+  tope de tiempo (sale como NO MEDIDO y las demás siguen).

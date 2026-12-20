@@ -1,0 +1,311 @@
+// LA MEDICIÓN DE DAÑOS DE LA AUDITORÍA DEL 2026-12-18, CONTRA POSTGRES.
+//
+//   DATABASE_URL=… npm run test:db -- medirDanosAuditoria
+//
+// `scripts/medir-danos-auditoria.mjs` se corre UNA vez contra producción, así
+// que lo que encuentre tiene que ser exactamente lo que hay. Acá se arma, en una
+// base descartable, UN caso de cada defecto y al lado uno PARECIDO que no lo es
+// —la misma firma con la clave de idempotencia, a más de dos minutos, con la
+// escala correcta…—, se corre el script como se va a correr (proceso aparte,
+// por la fábrica en LECTURA, escribiendo el JSON) y se exige que encuentre esos
+// casos y ninguno más.
+//
+// Los casos se escriben a mano porque el código de hoy ya no los produce: ESE
+// es el arreglo. Lo que sí pasa por el camino de la app es el libro: los
+// movimientos de stock los escribe el trigger de StockLocal con el origen que
+// declara `declararOrigenDeStock`, y las reinterpretaciones el de la ficha.
+// Ninguna escritura directa al libro.
+//
+// Y la otra mitad: que el script NO PUEDE escribir. Se intenta un INSERT dentro
+// de `enLecturaSola` y PostgreSQL lo rechaza (25006); la contraprueba hace el
+// mismo INSERT en una transacción común y pasa.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFileSync, mkdtempSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
+
+const c = await crearClientePrisma({ nivel: ESCRITURA });
+const { crearProductoVendible, abrirTurnoDePrueba } = await import("./fixturePos.mjs");
+const { declararOrigenDeStock } = await import("../../lib/stock/libro/libroStock.js");
+const { costoPorUnidadFisica } = await import("../../lib/conversiones/costoPorUnidadFisica.js");
+const { enLecturaSola, MEDICIONES } = await import("../medir-danos-auditoria.mjs");
+
+const RAIZ = path.resolve(import.meta.dirname, "../..");
+const [{ base }] = await c.$queryRaw`SELECT current_database() AS "base"`;
+assert.match(base, /_t_|_contra_/, `corre sobre una copia descartable del runner, no sobre ${base}`);
+
+// ── LO COMÚN ───────────────────────────────────────────────────────────────
+
+const marca = `ci-danos-${Date.now()}`;
+const grupo = await c.grupo.create({ data: { nombre: `${marca}-grupo` } });
+const dep = await c.local.create({ data: { nombre: `${marca}-deposito`, es_deposito: true } });
+const mini = await c.local.create({ data: { nombre: `${marca}-mini` } });
+const rol = await c.rol.create({ data: { nombre: `${marca}-admin`, permisos: ["*"] } });
+const usuario = await c.usuario.create({ data: { nombre: `${marca}-u`, email: `${marca}@ci.local`, passwordHash: "x", rolId: rol.id, localId: dep.id, activo: true } });
+const interno = await c.cliente.create({ data: { grupoId: grupo.id, localId: dep.id, nombre: `${marca}-mini (interno)`, localVinculadoId: mini.id } });
+const cliente = await c.cliente.create({ data: { grupoId: grupo.id, localId: mini.id, nombre: `${marca}-cliente` } });
+const ahora = Date.now();
+const hace = (seg) => new Date(ahora - seg * 1000);
+
+let numero = 0;
+const venta = (localId, total, extra = {}) =>
+  c.venta.create({ data: { localId, vendedorId: usuario.id, numero: ++numero, subtotal: total, total, formaPago: "EFECTIVO", ...extra } });
+const detalle = (ventaId, p, nombre, datos) =>
+  c.ventaDetalle.create({ data: { ventaId, productoBaseId: p.baseId, productoLocalId: p.productoLocalId, nombre, precio: 1000, subtotal: 1000, ...datos } });
+const producto = async (localId, nombre, ficha, stock = 1000) => {
+  const p = await crearProductoVendible(c, { grupoId: grupo.id, localId, nombre: `${marca}-${nombre}`, stock });
+  if (ficha) await c.productoBase.update({ where: { id: p.baseId }, data: ficha });
+  return p;
+};
+const stockLocal = (p) => c.stockLocal.findFirst({ where: { productoId: p.productoLocalId } });
+/** Mueve el stock como la app: el origen declarado en la transacción y el trigger escribe el libro. */
+const moverStock = (p, cantidad, origen, referencia) =>
+  c.$transaction(async (tx) => {
+    await declararOrigenDeStock(tx, { origen, referencia: String(referencia) });
+    const s = await tx.stockLocal.findFirst({ where: { productoId: p.productoLocalId } });
+    await tx.stockLocal.update({ where: { id: s.id }, data: { cantidad } });
+  });
+/** Cambia la escala de la ficha como `cambioDeEscala`: la ficha primero, después el stock, en una transacción. */
+const cambiarEscala = (p, nuevo, cantidad) =>
+  c.$transaction(async (tx) => {
+    await declararOrigenDeStock(tx, { origen: "CAMBIO_DE_ESCALA", referencia: String(p.baseId) });
+    await tx.productoBase.update({ where: { id: p.baseId }, data: { sueltos_por_unidad: nuevo } });
+    const s = await tx.stockLocal.findFirst({ where: { productoId: p.productoLocalId } });
+    await tx.stockLocal.update({ where: { id: s.id }, data: { cantidad } });
+  });
+
+/** Lo que el script tiene que encontrar: clave → casos. Lo que no esté acá, no lo tiene que encontrar. */
+const esperado = new Map(MEDICIONES.map((m) => [m.clave, []]));
+const espera = (clave, ...casos) => esperado.get(clave).push(...casos);
+
+// ── AUD-31: bolsa por pieza vendida en el depósito y descontada de a una ─────
+
+const bolsa = await producto(dep.id, "BOLSA X6", { unidad_medida: "pack", factor_pack: 6, modoVentaDeposito: "PIEZA", pesoReferenciaKg: 1 });
+const bolsaMini = await c.productoLocal.create({ data: { localId: mini.id, baseId: bolsa.baseId, nombre: `${marca}-BOLSA X6`, activo: true } });
+{
+  const v = await venta(dep.id, 2000);
+  await detalle(v.id, bolsa, "BOLSA X6", { cantidad: 2, cantidadStock: 2 }); // debía descontar 12
+  await c.transferencia.create({ data: { origenId: dep.id, destinoId: mini.id, ventaId: v.id } });
+  espera("AUD-31", `venta ${v.id} · ficha ${bolsa.baseId}`);
+  // Parecido: la misma ficha descontada bien.
+  const bien = await venta(dep.id, 2000);
+  await detalle(bien.id, bolsa, "BOLSA X6", { cantidad: 2, cantidadStock: 12 });
+}
+
+// ── AUD-41: venta interna fiada cuya cuenta corriente no bajó con el faltante ──
+
+{
+  const v = await venta(dep.id, 900, { clienteId: interno.id, esFiado: true, formaPago: "FIADO" });
+  await c.movimientoCuenta.create({ data: { grupoId: grupo.id, localId: dep.id, clienteId: interno.id, tipo: "VENTA", direccion: "DEBITO", monto: 1000, ventaId: v.id } });
+  espera("AUD-41", `venta ${v.id}`);
+  const bien = await venta(dep.id, 500, { clienteId: interno.id, esFiado: true, formaPago: "FIADO" });
+  await c.movimientoCuenta.create({ data: { grupoId: grupo.id, localId: dep.id, clienteId: interno.id, tipo: "VENTA", direccion: "DEBITO", monto: 500, ventaId: bien.id } });
+}
+
+// ── AUD-23: pago y ajuste de cuenta corriente repetidos ─────────────────────
+
+const mov = (tipo, direccion, monto, nota, segundos, extra = {}) =>
+  c.movimientoCuenta.create({ data: { grupoId: grupo.id, localId: mini.id, clienteId: cliente.id, tipo, direccion, monto, nota, userId: usuario.id, createdAt: hace(segundos), ...extra } });
+{
+  const a = await mov("PAGO", "CREDITO", 300, "pago", 600);
+  const b = await mov("PAGO", "CREDITO", 300, "pago", 570);
+  espera("AUD-23 pago", `pago ${a.id} repetido en ${b.id}`);
+  // Parecido: el mismo pago a tres minutos, que es otro pago.
+  await mov("PAGO", "CREDITO", 400, "pago", 900);
+  await mov("PAGO", "CREDITO", 400, "pago", 720);
+
+  const x = await mov("AJUSTE", "DEBITO", 200, "ajuste", 500);
+  const y = await mov("AJUSTE", "DEBITO", 200, "ajuste", 490);
+  espera("AUD-23 ajuste", `ajuste ${x.id} repetido en ${y.id}`);
+  // Parecido: el segundo trae clave de idempotencia, o sea que es de después del arreglo.
+  await mov("AJUSTE", "DEBITO", 250, "ajuste", 400);
+  await mov("AJUSTE", "DEBITO", 250, "ajuste", 390, { idempotencyKey: `${marca}-k1` });
+}
+
+// ── AUD-24: Caja +/− repetido ───────────────────────────────────────────────
+
+const turnoMini = await abrirTurnoDePrueba(c, { localId: mini.id, vendedorId: usuario.id });
+{
+  const caja = (tipo, monto, motivo, segundos) => c.cajaMovimiento.create({ data: { turnoId: turnoMini.id, usuarioId: usuario.id, tipo, monto, motivo, createdAt: hace(segundos) } });
+  const a = await caja("EGRESO", 150, "Flete", 300);
+  const b = await caja("EGRESO", 150, "Flete", 280);
+  espera("AUD-24", `movimiento ${a.id} repetido en ${b.id}`);
+  // Parecido: dos retiros de recaudación iguales, que tienen su propio circuito.
+  await caja("EGRESO", 5000, "Retiro de recaudación", 250);
+  await caja("EGRESO", 5000, "Retiro de recaudación", 240);
+}
+
+// ── AUD-26: ajuste manual de stock repetido ─────────────────────────────────
+
+const yerba = await producto(mini.id, "YERBA");
+{
+  const ajuste = (anterior, nueva, segundos) =>
+    c.auditoriaStock.create({ data: { grupoId: grupo.id, localId: mini.id, productoLocalId: yerba.productoLocalId, userId: usuario.id, accion: "AJUSTE_SUMAR", cantidadAnterior: anterior, cantidadNueva: nueva, motivoPrincipal: "Sobrante", motivo: "conteo", createdAt: hace(segundos) } });
+  const a = await ajuste(10, 15, 200);
+  const b = await ajuste(15, 20, 180);
+  espera("AUD-26", `ajuste ${a.id} repetido en ${b.id}`);
+  // Parecido: el segundo no arranca donde terminó el primero.
+  await ajuste(30, 35, 170);
+  await ajuste(36, 41, 160);
+}
+
+// ── AUD-21: cambio de escala que pisó una venta del medio ───────────────────
+
+// Sin `sueltos_por_unidad` la escala es 1 (la base no acepta un 1 escrito).
+const pila = await producto(mini.id, "PILA", null, 8);
+const pila2 = await producto(mini.id, "PILA OTRA", null, 8);
+{
+  await moverStock(pila, 7, "VENTA", 999999);
+  await cambiarEscala(pila, 6, 41); // 8 × 6 = 48 leído antes de la venta, menos uno: 41. Debía ser 42.
+  const [{ id }] = await c.$queryRaw`SELECT max(id) AS id FROM "MovimientoStock" WHERE "productoLocalId" = ${pila.productoLocalId}`;
+  espera("AUD-21", `movimiento ${id} (venta 999999)`);
+  // Parecido: los mismos números, pero lo del medio fue una compra, que no es una venta confirmada.
+  await moverStock(pila2, 7, "COMPRA_PROVEEDOR", 1);
+  await cambiarEscala(pila2, 6, 41);
+}
+
+// ── AUD-22: venta que descontó con la escala vieja ──────────────────────────
+
+const vela = await producto(mini.id, "VELA");
+await cambiarEscala(vela, 6, 6000);
+{
+  const v = await venta(mini.id, 1000);
+  await detalle(v.id, vela, "VELA", { cantidad: 2, cantidadStock: 2, sueltosPorUnidadCongelado: null }); // debía descontar 12
+  await moverStock(vela, 5998, "VENTA", v.id);
+  const [{ id }] = await c.$queryRaw`SELECT max(id) AS id FROM "MovimientoStock" WHERE "productoLocalId" = ${vela.productoLocalId}`;
+  espera("AUD-22", `venta ${v.id} · ficha ${vela.baseId} · movimiento ${id}`);
+  // Parecido: la venta siguiente, ya con la escala nueva.
+  const bien = await venta(mini.id, 1000);
+  await detalle(bien.id, vela, "VELA", { cantidad: 2, cantidadStock: 12, sueltosPorUnidadCongelado: 6 });
+  await moverStock(vela, 5986, "VENTA", bien.id);
+}
+
+// ── AUD-22b: anulación que devolvió con la escala vieja ─────────────────────
+
+const fosforo = await producto(mini.id, "FOSFORO");
+await cambiarEscala(fosforo, 6, 6000);
+{
+  const anular = async (v, devuelto, cantidad) => {
+    const vc = await c.ventaCorreccion.create({ data: { ventaId: v.id, tipo: "ANULACION", motivo: "prueba", versionAntes: 1, versionDespues: 2, totalAnterior: 1000, totalNuevo: 0, diferencia: -1000, snapshotAntes: {}, snapshotDespues: {} } });
+    await moverStock(fosforo, cantidad, "ANULACION_VENTA", vc.id);
+    const [{ id }] = await c.$queryRaw`SELECT max(id) AS id FROM "MovimientoStock" WHERE "productoLocalId" = ${fosforo.productoLocalId}`;
+    return id;
+  };
+  const v = await venta(mini.id, 1000);
+  await detalle(v.id, fosforo, "FOSFORO", { cantidad: 2, cantidadStock: 2, sueltosPorUnidadCongelado: null });
+  const id = await anular(v, 2, 6002); // debía devolver 12
+  espera("AUD-22b", `movimiento ${id} (venta ${v.id})`);
+  const bien = await venta(mini.id, 1000);
+  await detalle(bien.id, fosforo, "FOSFORO", { cantidad: 2, cantidadStock: 2, sueltosPorUnidadCongelado: null });
+  await anular(bien, 12, 6014);
+}
+
+// ── AUD-55: caja cerrada con un retiro a medio contar ───────────────────────
+
+{
+  const turno = async () => c.turno.create({ data: { localId: dep.id, vendedorId: usuario.id, montoInicial: 0, apertura: hace(7200), cierre: hace(600) } });
+  const retiro = (t, datos) =>
+    c.retiroPreparacion.create({ data: { token: `${marca}-${t.id}`, turnoId: t.id, localId: dep.id, iniciadoPorUsuarioId: usuario.id, corteEn: hace(1200), efectivoEsperadoCorte: 8000, desgloseCambio: {}, totalCambio: 0, efectivoRetiradoEsperado: 5000, idempotencyKey: `${marca}-r${t.id}`, ...datos } });
+  const t1 = await turno();
+  const r = await retiro(t1, {});
+  espera("AUD-55", `retiro ${r.id} (turno ${t1.id})`);
+  // Parecido: el retiro se confirmó antes del cierre.
+  await retiro(await turno(), { estado: "CONFIRMADO", confirmadoEn: hace(900) });
+}
+
+// ── AUD-42: puntos que no se acreditaron ────────────────────────────────────
+
+await c.puntosConfigLocal.create({ data: { grupoId: grupo.id, localId: mini.id, activo: true, reglasJson: { puntosPorPeso: 0.01 } } });
+{
+  const v = await venta(mini.id, 1000, { clienteId: cliente.id, puntosAcreditables: 50 });
+  espera("AUD-42 desde el arreglo", `venta ${v.id}`);
+  const bien = await venta(mini.id, 1000, { clienteId: cliente.id, puntosAcreditables: 30 });
+  await c.clientePuntoMovimiento.create({ data: { grupoId: grupo.id, localId: mini.id, clienteId: cliente.id, direccion: "CREDITO", tipo: "ACREDITACION", puntos: 30, ventaId: bien.id } });
+
+  const vieja = await venta(mini.id, 2000, { clienteId: cliente.id });
+  espera("AUD-42 historia", `venta ${vieja.id}`);
+  // Parecido: una venta vieja que no llegaba a un punto.
+  await venta(mini.id, 50, { clienteId: cliente.id });
+}
+
+// ── LA CORRIDA, COMO SE VA A CORRER ─────────────────────────────────────────
+
+const salida = path.join(mkdtempSync(path.join(os.tmpdir(), "danos-")), "danos.json");
+const corrida = spawnSync(process.execPath, [path.join(RAIZ, "scripts/medir-danos-auditoria.mjs"), "--json", salida], {
+  cwd: RAIZ, env: { ...process.env }, encoding: "utf8", timeout: 120_000,
+});
+const { resultados } = JSON.parse(readFileSync(salida, "utf8"));
+const de = (clave) => resultados.find((r) => r.clave === clave);
+const costoDe = async (productoLocalId) => {
+  const pl = await c.productoLocal.findUnique({ where: { id: productoLocalId }, include: { base: true, local: true } });
+  const r = costoPorUnidadFisica({ costoBase: pl.base.precio_costo, costoLocal: pl.precio_costo, producto: pl.base, esDeposito: pl.local.es_deposito });
+  return r.estado === "CONOCIDO" ? r.costoPorUnidadFisica : null;
+};
+
+test("el script corre de punta a punta, en LECTURA, y escribe el JSON", () => {
+  assert.equal(corrida.status, 0, corrida.stderr.slice(-1500));
+  assert.match(corrida.stdout, /RESUMEN \(ordenado por pesos\)/);
+  assert.equal(resultados.length, MEDICIONES.length);
+  assert.deepEqual(resultados.filter((r) => r.error).map((r) => `${r.clave}: ${r.error}`), []);
+});
+
+test("encuentra exactamente los casos armados: uno por defecto, ninguno de los parecidos", () => {
+  const encontrado = Object.fromEntries(resultados.map((r) => [r.clave, [...new Set(r.filas.map((f) => f.caso))].sort()]));
+  const pedido = Object.fromEntries([...esperado].map(([k, v]) => [k, [...v].sort()]));
+  assert.deepEqual(encontrado, pedido);
+  for (const [clave, casos] of esperado) assert.equal(casos.length, 1, `${clave} tiene su caso armado`);
+});
+
+test("cada caso queda en su ubicación, con sus unidades y su plata", async () => {
+  const filas = (clave) => de(clave).filas.map((f) => ({ ubicacion: f.ubicacion, unidades: f.unidades, pesos: f.pesos }));
+  // AUD-31: dos lados, el depósito con diez de más y el mini con diez de menos.
+  assert.deepEqual(de("AUD-31").filas.map((f) => [f.ubicacion, f.productoLocal, f.unidades]).sort(), [[dep.id, bolsa.productoLocalId, 10], [mini.id, bolsaMini.id, -10]].sort());
+  assert.deepEqual(filas("AUD-41"), [{ ubicacion: mini.id, unidades: null, pesos: 100 }]);
+  assert.deepEqual(filas("AUD-23 pago"), [{ ubicacion: mini.id, unidades: null, pesos: 300 }]);
+  assert.deepEqual(filas("AUD-23 ajuste"), [{ ubicacion: mini.id, unidades: null, pesos: 200 }]);
+  assert.deepEqual(filas("AUD-24"), [{ ubicacion: mini.id, unidades: null, pesos: 150 }]);
+  assert.deepEqual(filas("AUD-55"), [{ ubicacion: dep.id, unidades: null, pesos: 5000 }]);
+  // El stock, valorizado con el costo de hoy de esa fila.
+  for (const [clave, p, unidades] of [["AUD-26", yerba, 5], ["AUD-21", pila, -1], ["AUD-22", vela, 10], ["AUD-22b", fosforo, -10]]) {
+    const costo = await costoDe(p.productoLocalId);
+    assert.notEqual(costo, null, `${clave}: la fila tiene costo`);
+    assert.deepEqual(filas(clave), [{ ubicacion: mini.id, unidades, pesos: Math.round(unidades * costo * 100) / 100 }], clave);
+    assert.equal(de(clave).pesos, Math.round(Math.abs(unidades * costo) * 100) / 100, `${clave}: el total suma valores absolutos`);
+  }
+  assert.equal(de("AUD-42 desde el arreglo").puntos, 50);
+  assert.equal(de("AUD-42 historia").puntos, 20);
+  assert.equal(de("AUD-42 historia").pesos, null);
+});
+
+test("el resumen ordena por pesos, con los que no tienen plata al final", () => {
+  const resumen = corrida.stdout.slice(corrida.stdout.indexOf("RESUMEN"));
+  const orden = resumen.split("\n").slice(2).filter(Boolean).map((l) => l.split(/\s{2,}/)[0]).filter((k) => esperado.has(k));
+  const conPlata = resultados.filter((r) => r.pesos !== null).sort((a, b) => b.pesos - a.pesos).map((r) => r.pesos);
+  assert.deepEqual(orden.slice(0, conPlata.length).map((k) => de(k).pesos), conPlata);
+  assert.ok(orden.slice(conPlata.length).every((k) => de(k).pesos === null));
+});
+
+// ── QUE NO PUEDE ESCRIBIR ───────────────────────────────────────────────────
+
+// Un INSERT válido: si fallara por otra cosa, el rechazo de abajo no probaría nada.
+const escribir = (tx) => tx.$executeRawUnsafe(`INSERT INTO "Grupo" ("nombre", "updatedAt") VALUES ('${marca}-no-deberia', now())`);
+
+test("dentro de la transacción de lectura, una escritura falla con 25006 y no deja nada", async () => {
+  await assert.rejects(() => enLecturaSola(c, escribir), (e) => /read-only transaction|25006/.test(`${e.code} ${e.meta?.code} ${e.message}`));
+  assert.equal(await c.grupo.count({ where: { nombre: `${marca}-no-deberia` } }), 0);
+});
+
+test("contraprueba: la misma escritura en una transacción común sí entra (y se deshace)", async () => {
+  const DESHACER = new Error("deshacer");
+  await assert.rejects(() => c.$transaction(async (tx) => {
+    assert.equal(await escribir(tx), 1);
+    throw DESHACER;
+  }), (e) => e === DESHACER);
+  assert.equal(await c.grupo.count({ where: { nombre: `${marca}-no-deberia` } }), 0);
+});
+
+test.after(() => c.$disconnect());

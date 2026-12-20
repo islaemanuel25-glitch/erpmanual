@@ -66,6 +66,20 @@ COPY --from=builder /opt/prisma-cli /opt/prisma-cli
 RUN printf '#!/bin/sh\nexec node /opt/prisma-cli/node_modules/prisma/build/index.js "$@"\n' > /usr/local/bin/prisma \
     && chmod +x /usr/local/bin/prisma
 
+# La medición de daños de la auditoría del 2026-12-18 (solo lectura), con todo
+# lo que importa, en /app/medicion con las mismas rutas relativas que en el
+# repo. `scripts/` y `lib/` no viajan en la imagen: va esto solo. La lista la
+# vigila `scripts/medicionEnLaImagen.test.mjs` contra los imports del script.
+# El package.json de un renglón dice que son módulos ES: el de la raíz no lo
+# dice y Node 20 no lo adivina. Cómo se corre: docs/deploy/MEDIR-DANOS-AUDITORIA.md.
+COPY --from=builder /app/scripts/medir-danos-auditoria.mjs /app/scripts/guardaSeedDestructivo.mjs ./medicion/scripts/
+COPY --from=builder /app/scripts/lib/clientePrisma.mjs ./medicion/scripts/lib/
+COPY --from=builder /app/lib/conversiones/costoPorUnidadFisica.js /app/lib/conversiones/stock.js ./medicion/lib/conversiones/
+COPY --from=builder /app/lib/compras-proveedor/stockIngresado.js ./medicion/lib/compras-proveedor/
+COPY --from=builder /app/lib/pos-ventas/comisionPendiente.js /app/lib/pos-ventas/lineaPorImporte.js /app/lib/pos-ventas/pagos.js /app/lib/pos-ventas/servicios.js ./medicion/lib/pos-ventas/
+COPY --from=builder /app/lib/precios/escalaDeVenta.js /app/lib/precios/precioDeLaUbicacion.js /app/lib/precios/redondeo.js ./medicion/lib/precios/
+RUN echo '{"type":"module"}' > ./medicion/package.json
+
 USER node
 
 EXPOSE 3000
