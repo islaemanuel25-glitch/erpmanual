@@ -2,7 +2,12 @@
 
 Una sola corrida, de **solo lectura**: `scripts/medir-danos-auditoria.mjs`
 cuenta lo que dejaron en la base los defectos ya arreglados (AUD-31, 41, 23
-pago, 23 ajuste, 24, 26, 21, 22, 22b, 55 y 42) y los valoriza. Corre en una
+pago, 23 ajuste, 24, 26, 21, 22, 22b, 55 y 42) y los valoriza. Desde el
+2026-12-20 mide también lo que hace falta para cerrar tres sospechas: `AUD-56`
+(renglones de venta congelados con costo 0, en pesos al costo de hoy),
+`S-01 remitos del 2210` y `S-01 tránsito del 2210 sin documento` (lo que pudo
+dejar la corrección a mano del 2210, en unidades), y `S-03` (lo que está en
+tránsito hacia los locales que no confirman la recepción, en unidades). Corre en una
 transacción `READ ONLY` con tope de 60 s por consulta: no escribe ni puede
 escribir (lo prueba `scripts/pruebas-db/medirDanosAuditoria.mjs`).
 

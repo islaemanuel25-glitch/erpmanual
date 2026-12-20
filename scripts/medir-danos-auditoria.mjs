@@ -283,6 +283,92 @@ export const MEDICIONES = [
         AND FLOOR(v.total * COALESCE((p."reglasJson" ->> 'puntosPorPeso')::numeric, 0)) > 0
         AND NOT EXISTS (SELECT 1 FROM "ClientePuntoMovimiento" c WHERE c."ventaId" = v.id AND c.tipo = 'ACREDITACION')`,
   },
+  // ── Las sospechas, investigadas el 2026-12-20 ──────────────────────────────
+  {
+    clave: "AUD-56",
+    titulo: "Renglones de venta congelados con costo 0 (el POS manda el costo y sin él manda 0)",
+    limites: [
+      "Solo el costo 0: un costo viejo o falso distinto de 0 no se distingue desde la base.",
+      "Las unidades son las vendidas a costo 0, no stock de más; los pesos, el costo que la ganancia no restó, al costo de HOY de la ficha.",
+      "Un producto que hoy tampoco tiene costo queda como caso sin pesos: puede estar bien.",
+    ],
+    sql: `
+      SELECT 'renglón ' || d.id || ' de la venta ' || v.id AS caso, v."localId" AS ubicacion, d."productoLocalId" AS producto_local,
+             d."cantidadStock" AS unidades, NULL::numeric AS pesos, NULL::int AS puntos,
+             jsonb_build_object('venta', v.id, 'numero', v.numero, 'fecha', v.fecha, 'nombre', d.nombre, 'cantidad', d.cantidad, 'precio', d.precio) AS detalle
+      FROM "VentaDetalle" d JOIN "Venta" v ON v.id = d."ventaId"
+      WHERE d."precioCosto" = 0 AND NOT d."esServicio" AND d."sueltosPorUnidadCongelado" IS NULL
+        AND d."productoLocalId" IS NOT NULL AND d."cantidadStock" > 0 AND v."anuladaEn" IS NULL
+        AND NOT EXISTS (SELECT 1 FROM "VentaDetalleComponente" k WHERE k."ventaDetalleId" = d.id)`,
+  },
+  {
+    clave: "S-01 remitos del 2210",
+    titulo: "Los remitos cerrados de la bolsa de 78 (ficha 2210), renglón por renglón: lo que salió y lo que se leyó que llegó",
+    limites: [
+      "Un listado para leer, no un daño: cada renglón es un caso, sin pesos.",
+      "Solo los remitos ya cerrados: los abiertos los cuenta la consulta del tránsito.",
+      "Las unidades son lo que el renglón da por faltante (enviado − recibido, en unidades físicas).",
+      "Un remito sin presentación congelada se cuenta en su cantidad, como lo cuenta el informe.",
+    ],
+    sql: `
+      SELECT 'remito ' || t.id || ' renglón ' || d.id AS caso, t."destinoId" AS ubicacion, NULL::int AS producto_local,
+             (CASE WHEN d."presentacionEnvio" IN ('PACK', 'CAJON') AND d."factorPresentacion" > 1
+                   THEN d."cantidadPresentada" * d."factorPresentacion" + COALESCE(d."sueltasEnviadas", 0)
+                   WHEN d."presentacionEnvio" IS NULL THEN d.cantidad ELSE COALESCE(d."cantidadPresentada", d.cantidad) END)
+             - COALESCE(CASE WHEN d."presentacionEnvio" IN ('PACK', 'CAJON') AND d."factorPresentacion" > 1
+                   THEN d.recibido * d."factorPresentacion" + COALESCE(d."recibidoUnidadesSueltas", 0) ELSE d.recibido END, 0) AS unidades,
+             NULL::numeric AS pesos, NULL::int AS puntos,
+             jsonb_build_object('estado', t.estado, 'fechaEnvio', t."fechaEnvio", 'fechaRecepcion', t."fechaRecepcion", 'venta', t."ventaId",
+               'destino', l.nombre, 'noConfirmaRecepcion', l."noConfirmaRecepcion", 'cantidad', d.cantidad, 'unidadEnviada', d."unidadEnviada",
+               'presentacionEnvio', d."presentacionEnvio", 'cantidadPresentada', d."cantidadPresentada", 'sueltasEnviadas', d."sueltasEnviadas",
+               'factorPresentacion', d."factorPresentacion", 'recibido', d.recibido, 'recibidoUnidadesSueltas', d."recibidoUnidadesSueltas",
+               'precioCosto', d."precioCosto") AS detalle
+      FROM "TransferenciaDetalle" d JOIN "Transferencia" t ON t.id = d."transferenciaId"
+      JOIN "ProductoLocal" pl ON pl.id = d."productoId" JOIN "Local" l ON l.id = t."destinoId"
+      WHERE pl."baseId" = 2210 AND t.estado NOT IN ('Enviada', 'Recibiendo', 'Confirmando')`,
+  },
+  {
+    clave: "S-01 tránsito del 2210 sin documento",
+    titulo: "Tránsito de la bolsa de 78 (ficha 2210) que no sale de ningún remito abierto",
+    limites: [
+      "Unidades: el tránsito del stock menos el de los remitos abiertos de esa ubicación (+ de más en el stock).",
+      "Pesos al costo de hoy de la fila de stock.",
+    ],
+    sql: `
+      WITH documentos AS (
+        SELECT t."origenId" AS local, SUM(CASE WHEN d."presentacionEnvio" IN ('PACK', 'CAJON') AND d."factorPresentacion" > 1
+                 THEN d."cantidadPresentada" * d."factorPresentacion" + COALESCE(d."sueltasEnviadas", 0)
+                 WHEN d."presentacionEnvio" IS NULL THEN d.cantidad ELSE COALESCE(d."cantidadPresentada", d.cantidad) END) AS unidades
+        FROM "TransferenciaDetalle" d JOIN "Transferencia" t ON t.id = d."transferenciaId"
+        JOIN "ProductoLocal" p2 ON p2.id = d."productoId"
+        WHERE p2."baseId" = 2210 AND t.estado IN ('Enviada', 'Recibiendo', 'Confirmando') AND NOT d."agregadoEnRecepcion"
+        GROUP BY 1
+      )
+      SELECT 'stock ' || s.id AS caso, s."localId" AS ubicacion, s."productoId" AS producto_local,
+             s."enTransito" - COALESCE(doc.unidades, 0) AS unidades, NULL::numeric AS pesos, NULL::int AS puntos,
+             jsonb_build_object('enTransito', s."enTransito", 'deLosRemitos', COALESCE(doc.unidades, 0), 'cantidad', s.cantidad) AS detalle
+      FROM "StockLocal" s JOIN "ProductoLocal" pl ON pl.id = s."productoId"
+      LEFT JOIN documentos doc ON doc.local = s."localId"
+      WHERE pl."baseId" = 2210 AND s."enTransito" <> COALESCE(doc.unidades, 0)`,
+  },
+  {
+    clave: "S-03",
+    titulo: "Lo que viaja hacia los locales que no confirman la recepción (decidido: quedan Enviadas)",
+    limites: [
+      "No es un daño: es el tamaño de lo que el Valor del Stock muestra como no conciliado.",
+      "Las unidades son las del remito, en unidades físicas; los pesos, al costo de hoy de la fila del local.",
+    ],
+    sql: `
+      SELECT 'transferencia ' || t.id AS caso, t."destinoId" AS ubicacion, d."productoId" AS producto_local,
+             CASE WHEN d."presentacionEnvio" IN ('PACK', 'CAJON') AND d."factorPresentacion" > 1
+                  THEN d."cantidadPresentada" * d."factorPresentacion" + COALESCE(d."sueltasEnviadas", 0)
+                  WHEN d."presentacionEnvio" IS NULL THEN d.cantidad ELSE COALESCE(d."cantidadPresentada", d.cantidad) END AS unidades,
+             NULL::numeric AS pesos, NULL::int AS puntos,
+             jsonb_build_object('estado', t.estado, 'fechaEnvio', t."fechaEnvio", 'origen', t."origenId", 'renglon', d.id) AS detalle
+      FROM "Transferencia" t JOIN "Local" l ON l.id = t."destinoId" AND l."noConfirmaRecepcion"
+      JOIN "TransferenciaDetalle" d ON d."transferenciaId" = t.id AND NOT d."agregadoEnRecepcion"
+      WHERE t.estado IN ('Enviada', 'Recibiendo')`,
+  },
 ];
 
 /**

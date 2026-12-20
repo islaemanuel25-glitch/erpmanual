@@ -54,8 +54,9 @@ const hace = (seg) => new Date(ahora - seg * 1000);
 let numero = 0;
 const venta = (localId, total, extra = {}) =>
   c.venta.create({ data: { localId, vendedorId: usuario.id, numero: ++numero, subtotal: total, total, formaPago: "EFECTIVO", ...extra } });
+// Con costo, como lo congela la venta: un renglón a costo 0 es el caso de AUD-56.
 const detalle = (ventaId, p, nombre, datos) =>
-  c.ventaDetalle.create({ data: { ventaId, productoBaseId: p.baseId, productoLocalId: p.productoLocalId, nombre, precio: 1000, subtotal: 1000, ...datos } });
+  c.ventaDetalle.create({ data: { ventaId, productoBaseId: p.baseId, productoLocalId: p.productoLocalId, nombre, precio: 1000, subtotal: 1000, precioCosto: 600, ...datos } });
 const producto = async (localId, nombre, ficha, stock = 1000) => {
   const p = await crearProductoVendible(c, { grupoId: grupo.id, localId, nombre: `${marca}-${nombre}`, stock });
   if (ficha) await c.productoBase.update({ where: { id: p.baseId }, data: ficha });
@@ -232,6 +233,60 @@ await c.puntosConfigLocal.create({ data: { grupoId: grupo.id, localId: mini.id, 
   await venta(mini.id, 50, { clienteId: cliente.id });
 }
 
+// ── AUD-56: renglón congelado con costo 0 ───────────────────────────────────
+
+const lata = await producto(mini.id, "LATA");
+{
+  const v = await venta(mini.id, 3000);
+  const d = await detalle(v.id, lata, "LATA", { cantidad: 3, cantidadStock: 3, precioCosto: 0 });
+  espera("AUD-56", `renglón ${d.id} de la venta ${v.id}`);
+  // Parecidos: la misma venta anulada, y un servicio (que no tiene costo de stock).
+  const anulada = await venta(mini.id, 3000, { anuladaEn: hace(60) });
+  await detalle(anulada.id, lata, "LATA", { cantidad: 3, cantidadStock: 3, precioCosto: 0 });
+  const servicio = await venta(mini.id, 1000);
+  await detalle(servicio.id, lata, "CARGA SUBE", { cantidad: 1, cantidadStock: 1, precioCosto: 0, esServicio: true });
+}
+
+// ── S-01: la bolsa de 78 (ficha 2210) y su tránsito ─────────────────────────
+
+// La ficha con el número de la de producción: las dos consultas la buscan así.
+const b2210 = await c.productoBase.create({ data: { id: 2210, grupoId: grupo.id, nombre: `${marca}-BOLSA X78`, precio_costo: 7800, precio_venta: 9000, unidad_medida: "pack", factor_pack: 78 } });
+const pl2210Dep = await c.productoLocal.create({ data: { localId: dep.id, baseId: b2210.id, nombre: `${marca}-BOLSA X78`, activo: true } });
+const pl2210Mini = await c.productoLocal.create({ data: { localId: mini.id, baseId: b2210.id, nombre: `${marca}-BOLSA X78`, activo: true } });
+const lomo = await producto(mini.id, "LOMO");
+{
+  // El renglón de la #588 como lo teme el informe: salió 1 bolsa de 78 y se leyó "0 + 1 suelta".
+  const t = await c.transferencia.create({ data: { origenId: dep.id, destinoId: mini.id, estado: "Recibida", fechaEnvio: hace(7200), fechaRecepcion: hace(3600) } });
+  const d = await c.transferenciaDetalle.create({ data: { transferenciaId: t.id, productoId: pl2210Mini.id, cantidad: 1, presentacionEnvio: "PACK", cantidadPresentada: 1, sueltasEnviadas: 0, factorPresentacion: 78, recibido: 0, recibidoUnidadesSueltas: 1 } });
+  espera("S-01 remitos del 2210", `remito ${t.id} renglón ${d.id}`);
+  // Parecido: un remito igual de otro producto.
+  const otro = await c.transferencia.create({ data: { origenId: dep.id, destinoId: mini.id, estado: "Recibida" } });
+  await c.transferenciaDetalle.create({ data: { transferenciaId: otro.id, productoId: lomo.productoLocalId, cantidad: 1, recibido: 0 } });
+
+  // Tránsito: el depósito tiene 2 bolsas en camino y un solo remito abierto de 1.
+  const abierto = await c.transferencia.create({ data: { origenId: dep.id, destinoId: mini.id, estado: "Enviada", fechaEnvio: hace(600) } });
+  await c.transferenciaDetalle.create({ data: { transferenciaId: abierto.id, productoId: pl2210Mini.id, cantidad: 1, presentacionEnvio: "PACK", cantidadPresentada: 1, sueltasEnviadas: 0, factorPresentacion: 78 } });
+  const s = await c.stockLocal.create({ data: { localId: dep.id, productoId: pl2210Dep.id, cantidad: 0, enTransito: 156 } });
+  espera("S-01 tránsito del 2210 sin documento", `stock ${s.id}`);
+  // Parecido: el mini, sin tránsito ni remitos que salgan de él.
+  await c.stockLocal.create({ data: { localId: mini.id, productoId: pl2210Mini.id, cantidad: 0, enTransito: 0 } });
+}
+
+// ── S-03: lo que viaja hacia un local que no confirma la recepción ─────────
+
+const kiosco = await c.local.create({ data: { nombre: `${marca}-kiosco`, noConfirmaRecepcion: true } });
+const lomoKiosco = await c.productoLocal.create({ data: { localId: kiosco.id, baseId: lomo.baseId, nombre: `${marca}-LOMO`, activo: true } });
+{
+  const t = await c.transferencia.create({ data: { origenId: dep.id, destinoId: kiosco.id, estado: "Enviada", fechaEnvio: hace(86400) } });
+  await c.transferenciaDetalle.create({ data: { transferenciaId: t.id, productoId: lomoKiosco.id, cantidad: 4 } });
+  espera("S-03", `transferencia ${t.id}`);
+  // Parecidos: la misma al mini (que confirma) y una al kiosco ya recibida.
+  const alMini = await c.transferencia.create({ data: { origenId: dep.id, destinoId: mini.id, estado: "Enviada" } });
+  await c.transferenciaDetalle.create({ data: { transferenciaId: alMini.id, productoId: lomo.productoLocalId, cantidad: 4 } });
+  const recibida = await c.transferencia.create({ data: { origenId: dep.id, destinoId: kiosco.id, estado: "Recibida" } });
+  await c.transferenciaDetalle.create({ data: { transferenciaId: recibida.id, productoId: lomoKiosco.id, cantidad: 4, recibido: 4 } });
+}
+
 // ── LA CORRIDA, COMO SE VA A CORRER ─────────────────────────────────────────
 
 const salida = path.join(mkdtempSync(path.join(os.tmpdir(), "danos-")), "danos.json");
@@ -280,6 +335,14 @@ test("cada caso queda en su ubicación, con sus unidades y su plata", async () =
     assert.deepEqual(filas(clave), [{ ubicacion: mini.id, unidades, pesos: Math.round(unidades * costo * 100) / 100 }], clave);
     assert.equal(de(clave).pesos, Math.round(Math.abs(unidades * costo) * 100) / 100, `${clave}: el total suma valores absolutos`);
   }
+  // Las de las sospechas (2026-12-20): unidades físicas, valorizadas igual.
+  for (const [clave, ubicacion, pl, unidades] of [["AUD-56", mini.id, lata.productoLocalId, 3], ["S-01 tránsito del 2210 sin documento", dep.id, pl2210Dep.id, 78], ["S-03", kiosco.id, lomoKiosco.id, 4]]) {
+    const costo = await costoDe(pl);
+    assert.notEqual(costo, null, `${clave}: la fila tiene costo`);
+    assert.deepEqual(filas(clave), [{ ubicacion, unidades, pesos: Math.round(unidades * costo * 100) / 100 }], clave);
+  }
+  // El renglón de la #588 temido: salió 1 bolsa de 78, se leyó 1 suelta: 77 de faltante, sin pesos.
+  assert.deepEqual(filas("S-01 remitos del 2210"), [{ ubicacion: mini.id, unidades: 77, pesos: null }]);
   assert.equal(de("AUD-42 desde el arreglo").puntos, 50);
   assert.equal(de("AUD-42 historia").puntos, 20);
   assert.equal(de("AUD-42 historia").pesos, null);
