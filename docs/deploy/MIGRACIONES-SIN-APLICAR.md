@@ -16,8 +16,26 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Ninguna. Producción está en **143 migraciones**, la última
+Producción está en **143 migraciones**, la última
 `20261220120000_puntos_acreditables_de_la_venta` (dato de Emanuel, 2026-12-20).
+Falta una:
+
+- `20261220041946_venta_local_fecha_indice` — de ESQUEMA y estrictamente
+  aditiva: el índice `Venta(localId, fecha)`, del arreglo de AUD-52 y AUD-53
+  (las ventas de un local en un rango de fechas). Va con `CREATE INDEX
+  CONCURRENTLY`, sola en su archivo: el índice se arma sin frenar las ventas
+  del POS. Probada con `prisma migrate dev` sobre una base de prueba: aplicó y
+  el índice quedó válido. El clasificador no le encuentra nada riesgoso.
+  - **Su nombre es ANTERIOR al de la última aplicada** (`…041946` contra
+    `…120000`): la de AUD-42 se fechó a las 12:00 de un día que todavía no
+    había llegado, y ésta lleva la hora real. `migrate deploy` aplica toda
+    migración que falte, sin mirar si su nombre es menor que la última; si el
+    despliegue avisara otra cosa, es por esto y no por la migración.
+  - Si se corta a la mitad deja un índice INVÁLIDO con ese nombre (CONCURRENTLY
+    no se deshace solo): se borra con `DROP INDEX CONCURRENTLY
+    "Venta_localId_fecha_idx"` y se vuelve a aplicar. Comprobar al terminar:
+    `SELECT indisvalid FROM pg_index WHERE indexrelid =
+    '"Venta_localId_fecha_idx"'::regclass;` tiene que dar `t`.
 
 ---
 

@@ -6,7 +6,9 @@
 // del chat. Esta prueba siembra un volumen PARECIDO AL REAL —no datos de
 // producción— y mide la misma función que llama la herramienta
 // (`consultarAnomalias`), con las mismas cinco ubicaciones y el período de 90
-// días. No optimiza nada: deja el número del "antes" y afirma el tope.
+// días. No optimiza nada: deja el número y afirma el tope. El arreglo de AUD-52
+// y AUD-53 (2026-12-20) está en `lib/anomalias`; su antes y su después, con la
+// misma base sembrada, en el informe de la auditoría.
 //
 // ── EL VOLUMEN, Y QUÉ SE SUPUSO ─────────────────────────────────────────────
 //
@@ -77,10 +79,24 @@ const CAMBIOS_DE_COSTO_POR_DIA = 20;
 const DIAS_DE_VENTAS_ANTERIORES = Number.isInteger(Number(process.env.AUD5_DIAS_VENTAS_ANTERIORES)) && process.env.AUD5_DIAS_VENTAS_ANTERIORES !== undefined ? Number(process.env.AUD5_DIAS_VENTAS_ANTERIORES) : 180;
 
 // ── La base: la copia del corredor, o una propia si se la pidió sola ─────────
+//
+// `AUD5_BASE=<nombre>`: una base ya sembrada por una corrida anterior con
+// `AUD5_CONSERVAR=1`. No siembra: mide sobre los MISMOS datos. Es como se
+// comparan dos versiones del código —el antes y el después de AUD-52/53— sin
+// que la siembra al azar cambie lo que se compara. `AUD5_RESULTADO=<archivo>`
+// guarda el resultado completo de la llamada (todas las anomalías, sin
+// paginar, sin la hora del cálculo) para compararlo byte a byte.
 let c = await crearClientePrisma({ nivel: ESCRITURA });
 let baseDescartable = null;
+const REUSADA = process.env.AUD5_BASE || null;
 const [{ base: nombreBase }] = await c.$queryRaw`SELECT current_database() AS "base"`;
-if (!/_t_|_contra_/.test(nombreBase)) {
+if (REUSADA) {
+  if (!/_t_/.test(REUSADA)) throw new Error(`AUD5_BASE tiene que ser una base descartable (_t_): ${REUSADA}`);
+  const url = new URL(process.env.DATABASE_URL);
+  url.pathname = `/${REUSADA}`;
+  await c.$disconnect();
+  c = await crearClientePrisma({ nivel: ESCRITURA, url: url.toString() });
+} else if (!/_t_|_contra_/.test(nombreBase)) {
   // Corrida sola (`npm run test:db -- aud5RendimientoAnomalias`): el corredor
   // no arma plantilla y pasa la base de la corrida. Esta prueba reescribe el
   // reloj del libro y apaga su inmutabilidad: eso no se hace sobre esa base.
@@ -97,6 +113,7 @@ if (!/_t_|_contra_/.test(nombreBase)) {
   await c.$disconnect();
   c = await crearClientePrisma({ nivel: ESCRITURA, url: urlDe(baseDescartable) });
   process.on("exit", () => {
+    if (process.env.AUD5_CONSERVAR === "1") return;
     try {
       execFileSync("psql", [urlDe("postgres"), "-X", "-q", "-c", `DROP DATABASE IF EXISTS "${baseDescartable}" WITH (FORCE)`], { stdio: "ignore" });
     } catch {
@@ -428,7 +445,16 @@ async function explicar(q) {
 // ════════════════════════════════════════════════════════════════════════════
 
 const HOY = await hoyDelLibro(c);
-const { dep, locales, ms: msSiembra } = await sembrar(HOY);
+/** Las ubicaciones de una siembra anterior, por el nombre que les puso `sembrar`. */
+async function ubicacionesSembradas() {
+  const dep = await c.local.findFirst({ where: { nombre: { startsWith: "DEPOSITO aud5-" } }, orderBy: { id: "desc" } });
+  if (!dep) throw new Error(`AUD5_BASE=${REUSADA}: no tiene una siembra de esta prueba`);
+  const marca = dep.nombre.slice("DEPOSITO ".length);
+  const locales = await c.local.findMany({ where: { nombre: { endsWith: ` ${marca}` }, es_deposito: false }, orderBy: { id: "asc" } });
+  return { dep, locales, ms: 0 };
+}
+const { dep, locales, ms: msSiembra } = REUSADA ? await ubicacionesSembradas() : await sembrar(HOY);
+if (baseDescartable && process.env.AUD5_CONSERVAR === "1") console.log(`Base sembrada y conservada: ${baseDescartable}`);
 const ubicaciones = [dep, ...locales].map((l) => ({ id: l.id, nombre: l.nombre, esDeposito: l.es_deposito }));
 const desde = sumarDias(HOY, -(DIAS_PERIODO - 1));
 
@@ -442,7 +468,11 @@ const volumen = (
          (SELECT count(*) FROM "CostoBaseVersion")::int AS "versionesDeCosto", (SELECT count(*) FROM "PrecioVentaVersion")::int AS "versionesDePrecio",
          pg_size_pretty(pg_total_relation_size('"MovimientoStock"')) AS "tamanioLibro"`
 )[0];
-await c.$executeRawUnsafe(`ANALYZE`);
+// VACUUM y no solo ANALYZE: recién sembradas, las tablas no tienen el mapa de
+// visibilidad que en producción les deja el autovacuum, y sin él una pregunta
+// por la clave primaria (¿existe esta venta?) igual va a buscar la fila. Se
+// mide la base como está en régimen, no como queda en el segundo de la carga.
+await c.$executeRawUnsafe(`VACUUM ANALYZE`);
 console.log(`Siembra (${seg(msSiembra)}, escala ${ESCALA}): ${JSON.stringify(volumen)}`);
 const porUbicacion = await c.$queryRaw`
   SELECT "localId", count(*)::int AS "n" FROM "MovimientoStock" WHERE "dia" >= ${desde}::date GROUP BY 1 ORDER BY 1`;
@@ -479,6 +509,17 @@ const msTotal = fin - inicio;
 reloj.restaurar();
 const statsDespues = await filasLeidas();
 const leidas = Object.fromEntries(TABLAS_LEIDAS.map((t) => [t, (statsDespues.get(t)?.leidas ?? 0) - (statsAntes.get(t)?.leidas ?? 0)]));
+// El resultado completo, sin paginar: sale de la cuenta que se acaba de
+// guardar (mismos parámetros), así que no vuelve a calcular. Sin la hora del
+// cálculo, que cambia en cada corrida, y sin la marca de la siembra.
+if (process.env.AUD5_RESULTADO && resultado) {
+  const todo = await consultarAnomalias(c, { ubicaciones, fechaDesde: desde, fechaHasta: HOY, umbrales: UMBRALES, filtros: {}, tamanioPagina: 1_000_000 });
+  const { calculo: _hora, ...sinHora } = todo;
+  const marca = dep.nombre.slice("DEPOSITO ".length);
+  const texto = JSON.stringify(sinHora, (_, v) => (typeof v === "bigint" ? String(v) : v), 1).split(marca).join("MARCA");
+  (await import("node:fs")).writeFileSync(process.env.AUD5_RESULTADO, texto);
+  console.log(`Resultado completo (${todo.anomalias.length} anomalías) guardado en ${process.env.AUD5_RESULTADO}`);
+}
 const [enElPeriodo] = await c.$queryRaw`
   SELECT (SELECT count(*) FROM "Venta" WHERE "fecha" >= (${desde}::date - 1)::timestamp)::int AS "ventas",
          (SELECT count(*) FROM "VentaDetalle" d JOIN "Venta" v ON v."id" = d."ventaId" WHERE v."fecha" >= (${desde}::date - 1)::timestamp)::int AS "renglones",
@@ -507,7 +548,8 @@ console.log(`Del período hay: ${JSON.stringify(enElPeriodo)} → Venta leída $
 // Postgres para dar las de UN local en el período? El plan, no el reloj.
 // La de un local con ventas (la del depósito no tiene ninguna): la más lenta.
 const ventasDelPeriodoSql = consultas
-  .filter((q) => q.sql && q.etiqueta.startsWith(`SELECT d."productoLocalId", d."productoBaseId", to_char("libro_stock_dia"(v."fecha")`))
+  // Desde AUD-52 es UNA consulta por ubicación, que empieza por los renglones.
+  .filter((q) => q.sql && q.etiqueta.startsWith(`WITH "renglones" AS MATERIALIZED`))
   .sort((a, b) => b.ms - a.ms)[0];
 let ventasExaminadas = null;
 let ventasDelLocal = null;
@@ -557,23 +599,23 @@ test(`AUD-51: consultar_anomalias_operativas a ${DIAS_PERIODO} días contesta en
   // lineal—. En producción, 72,5 s. Acá no se cruza el tope con el volumen
   // supuesto: queda como `todo` hasta medir el volumen real (las consultas de
   // solo lectura están en el informe de la auditoría).
-  todo: "AUD-51: en producción tardó 72,5 s y venció el conector; en desarrollo, con el volumen supuesto, ~13 s y lineal con el volumen. La optimización va en otra tanda.",
+  todo: "AUD-51: en producción tardó 72,5 s y venció el conector; en desarrollo nunca cruzó el tope. AUD-52 y AUD-53 (lo que crecía con la historia de Venta) se corrigieron el 2026-12-20; falta medir producción con la consulta de solo lectura del informe de la auditoría.",
 }, () => {
   assert.equal(error, null, `la consulta falló: ${error?.message}`);
   assert.ok(msTotal < TOPE_MS, `tardó ${seg(msTotal)}, el tope es ${seg(TOPE_MS)}`);
 });
 
 // Las dos que siguen no dependen de la máquina: cuentan filas, no segundos.
-test("AUD-52: las ventas del período de un local se leen sin recorrer las ventas de antes del período", {
-  todo: "AUD-52: ventasDelPeriodo (detectoresCostos.js) filtra por libro_stock_dia(v.fecha), que no usa el índice de fecha: recorre TODAS las ventas del local desde el principio.",
-}, () => {
+// Dejaron de ser `todo` el 2026-12-20, con el arreglo. Contraprueba: el código
+// de antes (main en 230dac53) sobre la misma base sembrada examina 44.800
+// ventas para dar 14.240 y lee Venta 1.669.791 veces con 57.601 en el período
+// (29 veces): las dos en rojo.
+test("AUD-52: las ventas del período de un local se leen sin recorrer las ventas de antes del período", () => {
   assert.ok(ventasExaminadas !== null, "no se encontró la consulta de las ventas del período");
   assert.ok(ventasExaminadas <= Math.ceil(ventasDelLocal * 1.1) + 100, `examina ${ventasExaminadas} ventas para dar ${ventasDelLocal}`);
 });
 
-test(`AUD-53: la llamada lee cada venta del período a lo sumo ${VECES_MAXIMAS_VENTA} veces`, {
-  todo: "AUD-53: varios detectores vuelven a leer las mismas ventas: 3 consultas por ubicación en ventasDelPeriodo (que además recorren toda la historia, AUD-52), más Turnos y cierres, Tesorería y cobros.",
-}, () => {
+test(`AUD-53: la llamada lee cada venta del período a lo sumo ${VECES_MAXIMAS_VENTA} veces`, () => {
   assert.ok(leidas.Venta <= VECES_MAXIMAS_VENTA * enElPeriodo.ventas, `leyó ${leidas.Venta} filas de Venta con ${enElPeriodo.ventas} ventas en el período (${(leidas.Venta / enElPeriodo.ventas).toFixed(1)} veces)`);
 });
 

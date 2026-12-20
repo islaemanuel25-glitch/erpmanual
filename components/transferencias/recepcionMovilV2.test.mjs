@@ -802,7 +802,10 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // transferencias.
   // Sube a 143 el 2026-12-20: `20261220120000_puntos_acreditables_de_la_venta`
   // (AUD-42), una columna nula en `Venta`. No toca transferencias.
-  assert.equal(migraciones.length, 143,"aparecio una migracion que nadie declaro aca");
+  // Sube a 144 el 2026-12-20: `20261220041946_venta_local_fecha_indice`
+  // (AUD-52), un índice (localId, fecha) en `Venta`. No toca transferencias.
+  assert.equal(migraciones.length, 144,"aparecio una migracion que nadie declaro aca");
+  assert.ok(migraciones.includes("20261220041946_venta_local_fecha_indice"));
   assert.ok(migraciones.includes("20261220120000_puntos_acreditables_de_la_venta"));
   assert.ok(migraciones.includes("20261219010000_idempotencia_ajuste_stock"));
   assert.ok(migraciones.includes("20261218233000_idempotencia_caja_movimiento"));

@@ -2372,6 +2372,10 @@ model Venta {
   @@unique([localId, numero])
   @@index([localId])
   @@index([fecha])
+  // Las ventas de UN local en un rango de fechas (AUD-52, 2026-12-20): con los
+  // dos índices sueltos Postgres recorría todas las del local o todas las del
+  // rango. Migración 20261220041946_venta_local_fecha_indice, CONCURRENTLY.
+  @@index([localId, fecha])
   @@index([clienteId])
   @@index([turnoId])
   @@index([clientTxnId])

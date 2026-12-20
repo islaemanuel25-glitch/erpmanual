@@ -788,7 +788,18 @@ Ordenados por impacto en plata.
 - Reproducir: `aud5RendimientoAnomalias.mjs` toma el plan real: con 180 días de
   ventas previas examina 22.400 ventas para devolver 7.120.
 - Impacto: operativo; crece con la historia de la tabla, no con el período.
-- Corrección: pendiente. Prueba: `aud5RendimientoAnomalias.mjs`, `todo`.
+- Corrección: CORREGIDO 2026-12-20, rama `arreglo/aud-52-53`, con migración
+  (`20261220041946_venta_local_fecha_indice`, solo el índice `Venta(localId,
+  fecha)`, CONCURRENTLY). `ventasDelPeriodo` lee los renglones del período UNA
+  vez por ubicación (un CTE materializado) y saca de ahí las tres agrupaciones
+  de antes, con las mismas columnas y el mismo orden. El filtro por
+  `libro_stock_dia` sigue decidiendo; se le agregó un rango por `v.fecha` de un
+  día de margen a cada lado, que sí usa el índice nuevo. La misma forma en
+  `costoDivididoPorElPack.js` NO se tocó: no la llama la herramienta, solo
+  scripts de auditoría.
+- Medido sobre la misma base sembrada (ver AUD-53): para las 14.240 ventas del
+  período de un local, antes examinaba 44.800; ahora 14.401. Prueba:
+  `aud5RendimientoAnomalias.mjs`, ya no `todo`; con `main` en `230dac53` da rojo.
 - Producción, solo lectura: SELECT "localId", count(*) AS examinadas, count(*)
   FILTER (WHERE "libro_stock_dia"("fecha") >= current_date - 89) AS del_periodo,
   min("fecha") FROM "Venta" WHERE "anuladaEn" IS NULL GROUP BY 1;
@@ -801,8 +812,48 @@ Ordenados por impacto en plata.
 - Medido: 834.911 filas de Venta leídas para 28.801 ventas del período (29
   veces); MovimientoStock 8,9 veces los del período; ProductoLocal 8 veces el
   catálogo; las fichas se piden 6 veces.
-- Impacto: operativo. Prueba: `aud5RendimientoAnomalias.mjs`, `todo` (afirma 2
-  lecturas o menos).
+- Impacto: operativo. Prueba: `aud5RendimientoAnomalias.mjs` (afirma 2
+  lecturas o menos), ya no `todo`; con `main` en `230dac53` da rojo.
+- Corrección: CORREGIDO 2026-12-20, rama `arreglo/aud-52-53`, junto con AUD-52
+  y con su migración. Cada lectura de más, por dónde se iba:
+  - `ventasDelPeriodo`: 3 consultas por ubicación sobre toda la historia → 1
+    sobre el período (AUD-52).
+  - Tesorería (`detectarTesoreria`) leía las ventas del período de cada local
+    con `leerTesoreria` y solo usa las entregas de efectivo: `leerTesoreria`
+    acepta `conVentas: false` y el detector la pide así. La pantalla no cambia.
+  - Diferencias de caja leía con `filasDeTurnosYCierres` todas las ventas sin
+    caja de cada local y no las usa: `conVentasSinCaja: false`. La pantalla
+    tampoco cambia.
+  - `documentosQueExisten` (movimientos sin comprobante) preguntaba con
+    `findMany({ id: { in } })` por miles de ventas y Postgres recorría la tabla
+    entera, una vez por ubicación: ahora pregunta por la clave primaria
+    (`unnest` + `EXISTS`), que no lee las filas.
+  - Las fichas se leen una vez para todas las ubicaciones, no una por ubicación.
+  - Fuera de la base: los formateadores de fecha y hora (`fechaArgentinaISO`,
+    `horaAR`) se construían en cada llamada; ahora una vez. Y
+    `ventasContraElLibro` buscaba el día siguiente armando la lista de días por
+    cada renglón; ahora por bisección.
+- Medido (verificado ejecutando) sobre UNA base sembrada y conservada —
+  `AUD5_ESCALA=2`: 179.200 ventas (57.601 del período), 716.449 renglones,
+  312.876 movimientos (265.106 del período), 300 transferencias, 100
+  recepciones, 5 ubicaciones con 3.000 productos—, el código de `main`
+  (`230dac53`) contra el de la rama:
+  - Venta leída: antes 1.669.791 filas (29,0 veces); ahora 114.561 (2,0).
+    VentaDetalle: 683.193 (3,0) → 227.726 (1,0).
+  - 90 días: antes 20,8 s (21,2 repetida); ahora 18,5 s (18,2). El detector
+    más lento sigue siendo `stock_movimiento_desproporcionado`, 9,3 → 8,6 s,
+    porque es el primero que pide el motor del Valor del Stock de las cinco
+    ubicaciones. `costo_multiplicado_por_pack` pasó de 3,8 a 4,5 s: ahora paga
+    entera la lectura de ventas que antes se repartía.
+  - Igualdad: el resultado completo de la llamada (las 2.182 anomalías, sin
+    paginar, sin la hora del cálculo) es idéntico byte a byte antes y después.
+  - Lo que queda: MovimientoStock se sigue leyendo 8,7 veces los del período, y
+    es casi todo del motor del Valor del Stock (`valorDelPeriodo`: cadenas,
+    cierres y efectos, cada uno sobre el período) más los movimientos
+    valorizados del contexto. El motor es el de Finanzas y no se tocó acá.
+    Turnos y cierres lee las ventas de las cajas del período: la siembra no
+    tiene cajas, así que en producción —donde casi toda venta es de una caja—
+    esa es una tercera lectura de las ventas que esta medición no ve.
 - Producción, solo lectura: leer SELECT relname, seq_tup_read +
   coalesce(idx_tup_fetch, 0) FROM pg_stat_user_tables WHERE relname IN
   ('Venta', 'VentaDetalle', 'MovimientoStock', 'ProductoLocal') justo antes y
@@ -966,6 +1017,38 @@ GROUP BY 1; y SELECT relname, n_live_tup,
 pg_size_pretty(pg_total_relation_size(relid)) FROM pg_stat_user_tables WHERE
 relname IN ('MovimientoStock', 'Venta', 'VentaDetalle', 'ProductoLocal',
 'PrecioVentaVersion', 'CostoBaseVersion') ORDER BY 2 DESC;
+
+**2026-12-20, después de AUD-52 y AUD-53.** Lo que crecía con la historia de
+`Venta` —las consultas sobre todas las ventas del local y los recorridos de la
+tabla entera— ya no está; en la base de prueba la llamada bajó de 20,8 a 18,5
+s y lee cada venta 2 veces en lugar de 29 (detalle en AUD-53). AUD-51 sigue
+abierto: la prueba de 25 s queda `todo` porque en desarrollo nunca se cruzó, y
+lo que falta es saber dónde se va el tiempo EN PRODUCCIÓN. La consulta, de solo
+lectura y sin correrla todavía: se toma una foto justo antes de una llamada
+real a `consultar_anomalias_operativas` de 90 días, otra justo después, y se
+restan. Las filas leídas dicen qué tabla se recorre; los bloques leídos de
+disco contra los encontrados en memoria dicen si el tiempo es de disco o de
+CPU; y la duración la da la fila de `McpLlamada` de esa llamada.
+
+SELECT now() AS foto, s.relname AS tabla, s.seq_scan + coalesce(s.idx_scan, 0)
+AS lecturas, s.seq_tup_read + coalesce(s.idx_tup_fetch, 0) AS filas_leidas,
+io.heap_blks_read + coalesce(io.idx_blks_read, 0) AS bloques_de_disco,
+io.heap_blks_hit + coalesce(io.idx_blks_hit, 0) AS bloques_en_memoria,
+s.n_live_tup AS filas_vivas FROM pg_stat_user_tables s JOIN
+pg_statio_user_tables io USING (relid) WHERE s.relname IN ('Venta',
+'VentaDetalle', 'VentaPago', 'MovimientoStock', 'ProductoLocal', 'ProductoBase',
+'StockLocal', 'Turno', 'CajaMovimiento', 'Transferencia', 'TransferenciaDetalle',
+'CostoBaseVersion', 'CostoUbicacionVersion', 'PrecioVentaVersion') ORDER BY
+s.relname;
+
+Y la duración de esa llamada: SELECT "creadoEn", "duracionMs", "ok",
+"estado", "argumentos" FROM "McpLlamada" WHERE "herramienta" =
+'consultar_anomalias_operativas' ORDER BY "creadoEn" DESC LIMIT 1;
+
+Las estadísticas se publican al terminar cada transacción con hasta un segundo
+de demora: la segunda foto, un par de segundos después de que conteste. Y la
+resta es de todo el servidor, no solo de la llamada: tomarla en un momento sin
+ventas, o repetirla dos veces y quedarse con lo que coincide.
 
 ### S-06 · Transacciones largas y riesgosas
 
