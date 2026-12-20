@@ -27,6 +27,9 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { sinComentarios, importsDe } from "./lib/importsDeArchivo.mjs";
+
+export { sinComentarios, importsDe };
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -50,24 +53,6 @@ export function esDeServidor(especificador) {
   const paquete = especificador.startsWith("@") ? especificador.split("/").slice(0, 2).join("/") : especificador.split("/")[0];
   if (PAQUETES_DE_SERVIDOR[paquete]) return `paquete de servidor (${paquete}): ${PAQUETES_DE_SERVIDOR[paquete]}`;
   return null;
-}
-
-/** El código sin comentarios: un import nombrado en prosa no es un import. */
-export const sinComentarios = (texto) => texto.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:\\])\/\/[^\n]*/g, "$1");
-
-/** Los especificadores que importa un archivo: estáticos, re-exportados y dinámicos. */
-export function importsDe(texto) {
-  const codigo = sinComentarios(texto);
-  const out = new Set();
-  for (const re of [
-    /\bfrom\s*["']([^"'\n]+)["']/g,
-    /(?:^|[;\s])import\s*["']([^"'\n]+)["']/g,
-    /\bimport\s*\(\s*["']([^"'\n]+)["']\s*\)/g,
-    /\brequire\s*\(\s*["']([^"'\n]+)["']\s*\)/g,
-  ]) {
-    for (const m of codigo.matchAll(re)) out.add(m[1]);
-  }
-  return [...out];
 }
 
 /** ¿Empieza con "use client"? Solo comentarios y espacios pueden ir antes. */
