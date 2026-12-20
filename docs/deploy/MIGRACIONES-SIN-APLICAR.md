@@ -16,15 +16,8 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-- `20261220120000_puntos_acreditables_de_la_venta` — de ESQUEMA y aditiva: la
-  columna nula `puntosAcreditables` en `Venta`, del arreglo de AUD-42. No toca
-  filas: la historia queda en NULL, que no es pendiente, así que nada se
-  acredita solo hacia atrás. El código nuevo la escribe en cada venta con
-  cliente: **la migración tiene que estar aplicada antes de que arranque la
-  imagen nueva**, como en cualquier despliegue con migración.
-
-Producción está en **142 migraciones**, la última
-`20261219010000_idempotencia_ajuste_stock` (dato de Emanuel, 2026-12-19).
+Ninguna. Producción está en **143 migraciones**, la última
+`20261220120000_puntos_acreditables_de_la_venta` (dato de Emanuel, 2026-12-20).
 
 ---
 
@@ -33,6 +26,10 @@ Producción está en **142 migraciones**, la última
 **Todo lo de esta sección YA ESTÁ APLICADO en producción.** No son pendientes:
 es el registro de cuándo se aplicó cada una. Lo único que falta aplicar es lo
 que figure arriba, en "Pendientes".
+
+`20261220120000_puntos_acreditables_de_la_venta` —de ESQUEMA y aditiva: la
+columna nula `puntosAcreditables` en `Venta`, del arreglo de AUD-42— está
+aplicada: producción está en 143 migraciones (dato de Emanuel, 2026-12-20).
 
 `20261219010000_idempotencia_ajuste_stock` —de ESQUEMA y aditiva: la columna
 nula `idempotencyKey` en `AuditoriaStock` y el índice único
