@@ -479,11 +479,37 @@ const porUbicacion = await c.$queryRaw`
 console.log(`Movimientos del período por ubicación: ${porUbicacion.map((f) => `${f.localId}: ${f.n}`).join(", ")}`);
 
 // ── Cuántas filas lee Postgres de cada tabla (pg_stat_user_tables) ──────────
-// Las estadísticas se publican al terminar cada transacción, con hasta un
-// segundo de demora: se espera y se pide una instantánea nueva.
+// El contador es exacto: cada fila que el ejecutor saca de la tabla. Lo que NO
+// es exacto es CUÁNDO se publica. Cada conexión lo junta en memoria y lo
+// publica al terminar una transacción solo si pasó un segundo de la última
+// vez, y si la entrada de la tabla está ocupada lo posterga hasta diez
+// segundos. Hasta el 2026-12-20 se esperaba un segundo y medio y se leía: lo
+// leído justo antes de la foto —el `count(*)` de Venta de la siembra, 32.000
+// filas— podía publicarse DESPUÉS y caer adentro de la llamada. El margen era
+// de 321 filas sobre 57.602 (la llamada lee cada venta exactamente dos veces),
+// así que cualquier corrimiento lo pasaba: en CI, el 2026-12-20, dio rojo una
+// vez y verde al repetir, con el mismo código.
+//
+// Una conexión que se cierra publica TODO lo pendiente antes de irse. Por eso
+// la foto se saca con las conexiones de la prueba cerradas: se cierra el pool,
+// se espera a que Postgres no tenga ninguna otra conexión de cliente en esta
+// base, y recién ahí se lee, desde una conexión nueva que no tocó ninguna
+// tabla. Sin esperas de reloj: el número no depende de la máquina.
 const TABLAS_LEIDAS = ["Venta", "VentaDetalle", "MovimientoStock", "ProductoLocal", "ProductoBase", "StockLocal", "Turno", "PrecioVentaVersion", "CostoBaseVersion"];
 async function filasLeidas() {
-  await new Promise((r) => setTimeout(r, 1500));
+  await c.$disconnect();
+  const tope = Date.now() + 30_000;
+  for (;;) {
+    const [{ n }] = await c.$queryRawUnsafe(
+      `SELECT count(*)::int AS "n" FROM pg_stat_activity
+        WHERE "datname" = current_database() AND "pid" <> pg_backend_pid() AND "backend_type" = 'client backend'`
+    );
+    if (n === 0) break;
+    if (Date.now() > tope) throw new Error(`quedan ${n} conexiones abiertas en la base: las estadísticas no se pueden leer completas`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  // La lectura es una transacción nueva: la instantánea de estadísticas es de
+  // ahora, no de una consulta anterior de esta conexión.
   const filas = await c.$queryRawUnsafe(
     `SELECT relname AS "tabla", (coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0))::bigint::text AS "leidas", (coalesce(seq_scan, 0) + coalesce(idx_scan, 0))::bigint::text AS "lecturas"
      FROM pg_stat_user_tables WHERE relname = ANY($1::text[])`,
@@ -526,11 +552,15 @@ const [enElPeriodo] = await c.$queryRaw`
          (SELECT count(*) FROM "MovimientoStock" WHERE "dia" >= ${desde}::date)::int AS "movimientos"`;
 
 // La misma cuenta otra vez, sin lo guardado y sin cronómetro: si las dos no se
-// parecen, el número tiene ruido y no se le puede atribuir nada.
+// parecen, el número tiene ruido y no se le puede atribuir nada. Y las filas
+// leídas otra vez: si la foto es buena, tienen que dar IGUAL.
 olvidarCalculosDeAnomalias();
+const statsAntes2 = await filasLeidas();
 const inicio2 = performance.now();
 await consultarAnomalias(c, { ubicaciones, fechaDesde: desde, fechaHasta: HOY, umbrales: UMBRALES, filtros: {} }).catch(() => null);
 const msSegunda = performance.now() - inicio2;
+const statsDespues2 = await filasLeidas();
+const leidas2 = Object.fromEntries(TABLAS_LEIDAS.map((t) => [t, (statsDespues2.get(t)?.leidas ?? 0) - (statsAntes2.get(t)?.leidas ?? 0)]));
 olvidarCalculosDeAnomalias();
 
 console.log(`\nconsultarAnomalias, ${DIAS_PERIODO} días, ${ubicaciones.length} ubicaciones: ${seg(msTotal)} (repetida sin medir cada consulta: ${seg(msSegunda)})${error ? ` — FALLÓ: ${String(error.message).slice(0, 300)}` : ""}`);
@@ -542,6 +572,7 @@ const consultas = reloj.consultas;
 const enDb = tiempoEnLaBase(consultas);
 console.log(`Consultas: ${consultas.length}, ${seg(enDb)} esperando a la base; el resto (${seg(msTotal - enDb)}) es JavaScript del proceso.`);
 console.log(`Filas leídas por Postgres durante la llamada (pg_stat_user_tables): ${JSON.stringify(leidas)}`);
+console.log(`Las mismas, en la llamada repetida: ${JSON.stringify(leidas2)}`);
 console.log(`Del período hay: ${JSON.stringify(enElPeriodo)} → Venta leída ${(leidas.Venta / enElPeriodo.ventas).toFixed(1)} veces, VentaDetalle ${(leidas.VentaDetalle / enElPeriodo.renglones).toFixed(1)}, MovimientoStock ${(leidas.MovimientoStock / enElPeriodo.movimientos).toFixed(1)}`);
 
 // AUD-52: las ventas del período de una ubicación, ¿cuántas ventas lee
@@ -609,7 +640,10 @@ test(`AUD-51: consultar_anomalias_operativas a ${DIAS_PERIODO} días contesta en
 // Dejaron de ser `todo` el 2026-12-20, con el arreglo. Contraprueba: el código
 // de antes (main en 230dac53) sobre la misma base sembrada examina 44.800
 // ventas para dar 14.240 y lee Venta 1.669.791 veces con 57.601 en el período
-// (29 veces): las dos en rojo.
+// (29 veces): las dos en rojo. Repetida el 2026-12-20 con la foto nueva (las
+// conexiones cerradas): el código de antes lee 773.760 filas de Venta con
+// 28.801 en el período (26,9 veces) y AUD-53 da rojo; el de hoy, 57.281. Las
+// dos llamadas de cada corrida midieron lo mismo fila por fila.
 test("AUD-52: las ventas del período de un local se leen sin recorrer las ventas de antes del período", () => {
   assert.ok(ventasExaminadas !== null, "no se encontró la consulta de las ventas del período");
   assert.ok(ventasExaminadas <= Math.ceil(ventasDelLocal * 1.1) + 100, `examina ${ventasExaminadas} ventas para dar ${ventasDelLocal}`);
@@ -617,6 +651,13 @@ test("AUD-52: las ventas del período de un local se leen sin recorrer las venta
 
 test(`AUD-53: la llamada lee cada venta del período a lo sumo ${VECES_MAXIMAS_VENTA} veces`, () => {
   assert.ok(leidas.Venta <= VECES_MAXIMAS_VENTA * enElPeriodo.ventas, `leyó ${leidas.Venta} filas de Venta con ${enElPeriodo.ventas} ventas en el período (${(leidas.Venta / enElPeriodo.ventas).toFixed(1)} veces)`);
+});
+
+// Lo que sostiene a AUD-53: la foto mide la llamada y nada más. La misma cuenta
+// dos veces sobre la misma base lee las mismas filas; con la espera de reloj de
+// antes, lo leído antes de la foto podía publicarse adentro y no daban igual.
+test("AUD-53: la medición es exacta: la llamada repetida lee las mismas filas de cada tabla", () => {
+  assert.deepEqual(leidas2, leidas);
 });
 
 test("la medición vale: el volumen sembrado es el supuesto y la consulta miró las cinco ubicaciones", () => {
