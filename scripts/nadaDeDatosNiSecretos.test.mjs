@@ -106,6 +106,13 @@ const PROHIBIDO = [
       // La de `20261015232632_operadores_y_empleados_por_local`: lo mismo,
       // sentencias sobre tablas y columnas, ni una fila de datos adentro.
       (p) => p === "scripts/deploy/reposicion-operadores-por-local.sql",
+      // SIN-ORIGEN-30-09 (2026-12-20): la consulta de SOLO LECTURA que empareja
+      // los movimientos sin origen con su documento, y la reparación y su
+      // reposición, escritas sin aplicar. Sentencias sobre tablas y columnas;
+      // la única constante es la fecha del incidente. Ni una fila de datos.
+      (p) => p === "scripts/deploy/sin-origen-30-09/emparejamiento.sql",
+      (p) => p === "scripts/deploy/sin-origen-30-09/reparacion.sql",
+      (p) => p === "scripts/deploy/sin-origen-30-09/reposicion.sql",
     ],
   },
   {
