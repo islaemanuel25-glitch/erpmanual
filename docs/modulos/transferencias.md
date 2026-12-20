@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-20 02:34
+**Última actualización:** 2026-12-20 13:19
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,7 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-20: fix: consultar_anomalias_operativas lee cada venta una vez (AUD-52, AUD-53)
 - 2026-12-20: test: declarar la migración de AUD-42 en los dos conteos de transferencias
 - 2026-12-19: fix(stock): un ajuste manual reintentado con la misma clave se aplica una sola vez (AUD-26)
 - 2026-12-18: fix(caja): un Caja +/− reintentado con la misma clave es un solo movimiento (AUD-24)
