@@ -1,6 +1,6 @@
 # Modulo: Bitácora de auditoría
 
-**Última actualización:** 2026-12-15 19:34
+**Última actualización:** 2026-12-20 02:34
 
 ## Ubicacion
 - UI: `app/modulos/auditoria/page.jsx`
@@ -38,6 +38,7 @@ paralelo a las islas existentes (AuditoriaStock, PrecioUpdate), que no reemplaza
 - `lib/authorize.js` (`requirePerm`)
 
 ## Cambios recientes
+- 2026-12-20: fix: la Bitácora lee por la conexión de la transacción en curso (AUD-54)
 - 2026-12-15: fix: confirmar una recepción es todo o nada, la previsualización ensaya el cierre y lo por kilo sin peso se recibe en kilos (#1074)
 - 2026-12-10: feat: la operación del MCP pasa su operacionId a las filas que escriben las rutas
 - 2026-12-09: feat: chequeos de salud con resumen y detalle paginado, filtros y costo vigente contra histórico

@@ -1,8 +1,20 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-20 00:26
+**Fecha:** 2026-12-20 02:34
 
 ## Módulos modificados recientemente
+
+### proveedores
+- fix: la Bitácora lee por la conexión de la transacción en curso (AUD-54)
+- Archivos: 1 modificados (1 total)
+
+### auditoria
+- fix: la Bitácora lee por la conexión de la transacción en curso (AUD-54)
+- Archivos: 1 modificados (1 total)
+
+### transferencias
+- test: declarar la migración de AUD-42 en los dos conteos de transferencias
+- Archivos: 1 modificados (1 total)
 
 ### pos-ventas
 - fix: los puntos de una venta no se pierden si falla su escritura (AUD-42)
