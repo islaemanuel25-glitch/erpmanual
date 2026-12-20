@@ -596,8 +596,9 @@ export async function POST(req, context) {
 
       // ── Las escrituras del bucle, en lote, con su auditoría ──────────────
       //
-      // Los "antes" se leen juntos y fuera de la transacción, como los leía la
-      // extensión de auditoría antes de cada `update`; los "después", juntos y
+      // Los "antes" se leen juntos y por la conexión de esta transacción, como
+      // los lee la extensión de auditoría antes de cada `update` (AUD-54: sin
+      // pedir una segunda conexión al pool); los "después", juntos y
       // adentro, que es lo que devolvía cada `update`. Y se registran en el
       // orden del bucle: el buffer queda como quedaba escribiendo de a una.
       const antes = {

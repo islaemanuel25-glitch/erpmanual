@@ -737,8 +737,40 @@ Ordenados por impacto en plata.
   por vuelta. Termina en transacciones vencidas (P2028) y pool agotado (P2024).
   Lo agravan los bucles de `productos/precios/apply/route.js:316` y
   `lib/proveedores/listas/revertirEnLaBase.js:178` y `:184`.
-- Corrección: pendiente (hacia dónde: leer el "antes" con el mismo tx).
-- Prueba: `aud5PoolEnTransaccion.mjs`, `todo`.
+- Corrección: CORREGIDO 2026-12-20, rama `arreglo/aud-54`, sin migración. Las
+  lecturas de la Bitácora (el "antes", el "después" de los masivos, las de la
+  prueba del MCP y `leerAntesParaAuditar`) van por la conexión de la
+  transacción en curso: `lib/prisma.js` envuelve `$transaction` con
+  `conTransaccionALaVista`, que deja el `tx` en un AsyncLocalStorage, y el
+  interceptor lee con `lectorDe`. Sin transacción lee con el base, como antes.
+  La fila de la Bitácora se sigue escribiendo fuera de la transacción, en el
+  flush, y su falla se sigue tragando. No se tocó el tamaño del pool ni
+  ningún tiempo de espera.
+- Medido (verificado en código y ejecutado), con la misma prueba sobre `main`
+  (`0cf89ae5`) y sobre la rama, pool de 5 y `pool_timeout` de 3 s:
+  - Conexiones que abre una transacción con una escritura auditada: antes 2,
+    ahora 1.
+  - 5 transacciones a la vez con 3 escrituras auditadas cada una: antes
+    9.022 a 9.028 ms cada una (3 esperas de 3 s); ahora 30 a 61 ms.
+  - Ventas internas y recepciones completas de sus remitos, a la vez, por sus
+    rutas. Antes: 1 y 5 a la vez bien; con 10 fallaron 5 ventas (5 P2024); con
+    20 fallaron 15 (10 P2024, 5 P2028); con 40, las 40 (20 P2024, 20 P2028). El
+    pool se agotaba al doble de su tamaño. Ahora: 1, 5, 10, 20 y 40 a la vez,
+    todas bien, sin P2024 ni P2028; la peor tardó 2.373 ms con 40.
+  - Bitácora: ninguna entrada perdió su "antes" y el flush no se tragó ninguna
+    fila, ni antes ni ahora. Lo que se perdía antes eran las operaciones
+    mismas, que fallaban con 500.
+- Prueba: `aud5PoolEnTransaccion.mjs`, normal (ya no `todo`). Afirma 1 conexión
+  por transacción, que el pool lleno no espera, la carga hasta cuatro veces el
+  pool sin fallas ni Bitácora perdida (la de ocho se mide e imprime), y que con
+  la Bitácora rota (un trigger rechaza todo INSERT en `AuditoriaBitacora`) la
+  venta y la recepción quedan grabadas. Con `INFORME_DE_CARGA=<archivo>` deja
+  las medidas en ese archivo. Contrapruebas: sobre el código de `main`, 3 en
+  rojo; con el flush relanzando su error, rojo en la de Bitácora rota.
+- Lo que no cubre: las operaciones que escriben su fila de Bitácora ADENTRO de
+  la transacción (`registrarEnBitacora`, decidido el 2026-12-05 para las que
+  se deshacen) siguen cayéndose si esa fila no se puede escribir; es el
+  contrato de esas filas, no el del flush.
 - Producción, solo lectura: SELECT state, wait_event_type, wait_event, count(*)
   FROM pg_stat_activity WHERE datname = current_database() GROUP BY 1, 2, 3; y
   SELECT "creadoEn", "ruta", "herramienta", "mensaje" FROM "ErrorDelSistema"
