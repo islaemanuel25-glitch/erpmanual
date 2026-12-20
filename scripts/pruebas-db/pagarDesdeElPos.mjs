@@ -44,6 +44,9 @@ const { PERMISO_CLASIFICAR_PAGOS, PERMISO_VER_TURNOS_Y_CIERRES } = await import(
 const { pagadoAlDepositoDesdeCaja } = await import("../../lib/finanzas/pagoADepositoDesdeCajaServer.js");
 const { NOMBRE_CENTINELA } = await import("../../lib/compras-proveedor/comprobante/almacenImagenes.js");
 const { VARIABLE_RUTA } = await import("../../lib/compras-proveedor/comprobante/almacenDisco.js");
+const { registrarPagoProveedor } = await import("../../lib/finanzas/pagosProveedoresServer.js");
+const { retenerFila } = await import("./lib/aud2Fixture.mjs");
+const { esperarEnFila } = await import("./carreraForzada.mjs");
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ARNÉS
@@ -369,6 +372,71 @@ async function casos(f) {
   igual("se recibe pendiente, confirmando el saldo", [pend.status, pend.ok], [200, true]);
   igual("queda con saldo de lo que falta", [pend.cuentaPorPagar?.pagado, pend.cuentaPorPagar?.saldo], [1000, 500]);
   igual("sin otro retiro", (await movimientosDelTurno(f)).length, movs2);
+
+  seccion("10.ter · S-09 (auditoría 2026-12-18): dos recepciones de la misma compra a la vez");
+  // `recibir` lee lo ya pagado ANTES de abrir su transacción y decide con eso
+  // cuánto pagar. ¿Quién puede pagar esa cuenta en el medio? Finanzas no: la
+  // cuenta de una compra por cargar nace con el total de lo pagado desde la
+  // caja y queda saldada hasta que se recibe ("Esta cuenta ya está pagada",
+  // probado al escribir esta sección); y "Pagar" del POS crea otra compra, no
+  // paga ésta. Queda una sola escritura que paga esa cuenta: otra recepción
+  // del mismo pedido —el doble toque, o dos personas—. Se fuerza el cruce:
+  // otra sesión retiene la fila del pedido —recibir la toma con FOR UPDATE al
+  // empezar su transacción—, las dos recepciones leen lo pagado viejo y quedan
+  // esperando, y recién ahí se suelta. Lo que tiene que pasar: una recibe y
+  // paga lo que faltaba, la otra no escribe nada, y la caja se descuenta una
+  // vez. Contraprueba (2026-12-20): sin el chequeo de estado que recibir hace
+  // con la fila tomada, el stock entra dos veces (13 en vez de 12) y esta
+  // sección da rojo; la plata la sigue frenando la clave del pago inicial.
+  const prov3 = await pagar(f, { tipo: "PROVEEDOR", monto: "1000", proveedorId: f.proveedor.id, idempotencyKey: clave() });
+  const det3 = await prisma.pedidoProveedorDetalle.create({
+    data: { pedidoId: prov3.pedidoProveedorId, productoLocalId: f.pl.id, cantidad: 1, unidad: "UNIDAD", precioCosto: 1500 },
+  });
+  const cuenta3 = await prisma.cuentaPorPagarProveedor.findUnique({ where: { pedidoProveedorId: prov3.pedidoProveedorId }, select: { id: true } });
+  const movs3 = (await movimientosDelTurno(f)).length;
+  const stockAntes3 = Number((await prisma.stockLocal.findUnique({ where: { localId_productoId: { localId: f.local.id, productoId: f.pl.id } }, select: { cantidad: true } }))?.cantidad ?? 0);
+  // Con lo pagado viejo, recibir cree que sale plata: pide el permiso de pagos.
+  const PERMISOS_RECIBIR_Y_PAGAR = ["compras.ver", "compras.crear", "compras.recibir", "finanzas.pagos_proveedores.registrar"];
+  const quienRecibeYPaga = {
+    sesion: jwt.sign({ id: f.compras.u.id, nombre: f.compras.u.nombre, email: f.compras.u.email, localId: f.local.id, permisos: PERMISOS_RECIBIR_Y_PAGAR }, SECRETO, { expiresIn: "1h" }),
+  };
+  const fila3 = await retenerFila(prisma, (tx) => tx.$queryRaw`SELECT id FROM "PedidoProveedor" WHERE id = ${prov3.pedidoProveedorId} FOR UPDATE`);
+  const finanzasAntes = await prisma.$transaction((tx) =>
+    registrarPagoProveedor(tx, {
+      cuentaId: cuenta3.id, monto: "500", medio: "TRANSFERENCIA", fecha: hoyArgentinaISO(),
+      localOrigenId: f.local.id, localOperativoId: f.local.id, usuarioId: f.compras.u.id, idempotencyKey: clave(),
+    })
+  ).then(() => "pagó", (e) => e.message);
+  igual("antes de recibirla, Finanzas no puede pagarla: está saldada", finanzasAntes, "Esta cuenta ya está pagada.");
+  const recibirLa = () =>
+    rutaRecibir.POST(
+      pedido(`${BASE}/compras-proveedor/recibir/${prov3.pedidoProveedorId}`, quienRecibeYPaga, {
+        cuerpo: {
+          costosExcluidos: [det3.id], recibidos: { [det3.id]: 1 },
+          pagoAlProveedor: { estado: "PAGADA", totalAPagar: "1500", totalConfirmado: true, pago: { medio: "EFECTIVO", turnoId: f.turno.id } },
+        },
+      }),
+      { params: Promise.resolve({ id: String(prov3.pedidoProveedorId) }) }
+    ).then(leer);
+  let dos;
+  try {
+    dos = [recibirLa(), recibirLa()];
+    igual("las dos leyeron lo pagado ($ 1.000) y esperan la fila del pedido", await esperarEnFila(prisma, 2), 2);
+  } finally {
+    await fila3.soltar();
+  }
+  const r3 = await Promise.all(dos);
+  const pagos3 = await prisma.pagoProveedor.findMany({ where: { cuentaId: cuenta3.id, anuladoEn: null }, select: { monto: true, medio: true } });
+  const pagado3 = pagos3.reduce((s, p) => s + Number(p.monto), 0);
+  console.log(`  · las recepciones contestaron ${r3.map((r) => `${r.status} ${r.error ?? ""}`).join(" / ")}; pagos de la cuenta: ${JSON.stringify(pagos3.map((p) => `${p.medio} ${Number(p.monto)}`))}`);
+  // Las dos contestan 200 (medido): la segunda encuentra el pedido ya recibido
+  // con la fila tomada y devuelve lo hecho, sin volver a escribir. Lo que se
+  // afirma es lo que cuesta plata o stock, no el código de respuesta.
+  igual("las dos contestan bien", r3.map((r) => r.status), [200, 200]);
+  igual("la cuenta queda pagada exactamente una vez: 1.000 desde la caja antes y 500 al recibir", pagado3, 1500);
+  igual("y la caja se descuenta una sola vez por los 500", (await movimientosDelTurno(f)).length, movs3 + 1);
+  const stock3 = await prisma.stockLocal.findUnique({ where: { localId_productoId: { localId: f.local.id, productoId: f.pl.id } }, select: { cantidad: true } });
+  igual("el stock entra una sola vez", Number(stock3?.cantidad ?? 0), stockAntes3 + 1);
 
   seccion("10.bis · Lo pagado desde el POS se ve en Finanzas → Gastos sin elegir filtro");
   // Producción, 2026-10-19: un insumo pagado en la caja nacía saldado y la

@@ -12,6 +12,10 @@ del mismo día (sin leer producción). Cada otro confirmado tiene
 su prueba, que falla hoy y está marcada `todo` con su id, así la suite queda en
 verde. Las correcciones van en tandas siguientes, una por defecto.
 
+Las sospechas se investigaron el 2026-12-20 (rama `investigacion/sospechas`):
+cada una terminó CONFIRMADA o DESCARTADA en su sección. Las confirmadas son
+AUD-56 a AUD-61, y sus pruebas están en `aud6Sospechas.mjs`.
+
 Las pruebas nuevas: `scripts/pruebas-db/aud2*.mjs`, `aud3BolsaDe78.mjs`,
 `aud4IntegridadVentaInterna.mjs`, `aud5RendimientoAnomalias.mjs` (va en
 CORREN_SOLAS: cronometra), `aud5PoolEnTransaccion.mjs`, y el candado puro
@@ -866,6 +870,149 @@ es, para que un origen no numérico no corte la consulta.
   coalesce(idx_tup_fetch, 0) FROM pg_stat_user_tables WHERE relname IN
   ('Venta', 'VentaDetalle', 'MovimientoStock', 'ProductoLocal') justo antes y
   justo después de una llamada real a la herramienta, y restar.
+- **La prueba intermitente (2026-12-20).** El candado de AUD-53 dio rojo una
+  vez en CI después de juntar. Era error DE LA PRUEBA, no del código. La foto
+  de `pg_stat_user_tables` la publica cada conexión al terminar una
+  transacción, pero solo si pasó un segundo desde la última vez, y si la
+  entrada está ocupada la difiere hasta 10 s. La prueba esperaba 1,5 s fijos,
+  así que lo leído por la SIEMBRA (el `count(*)` de 32.000 ventas, de otra
+  conexión) a veces caía adentro de la ventana medida. El margen era chico: 2
+  lecturas son 57.602 filas y la llamada lee 57.281. Atrapado en un bucle
+  sobre la medición vieja: 3 rojos en 10 vueltas (59.200, 61.553 y 64.959
+  filas de Venta), las tres con otras corridas en la misma máquina.
+  Arreglo, igual de estricto: antes de cada foto la prueba cierra sus
+  conexiones y espera a que no quede ningún otro cliente conectado a la base.
+  Una conexión que se cierra publica todo lo pendiente, sin esperas. Así la
+  foto no depende del reloj ni de la máquina. Se agregó además que la llamada
+  repetida lea EXACTAMENTE las mismas filas de cada tabla. Contraprueba: con
+  el código de `230dac53`, rojo a 773.760 filas de Venta (26,9 veces). Con el
+  de hoy, 57.281 en las dos llamadas. El tope (2 lecturas) no cambió.
+
+### Confirmados de las sospechas (investigación del 2026-12-20)
+
+Salieron de reproducir S-01 a S-09 en base de prueba (rama
+`investigacion/sospechas`, sin tocar código de la aplicación). Van ordenados
+entre sí por plata. Las pruebas están todas en
+`scripts/pruebas-db/aud6Sospechas.mjs`, marcadas `todo` con su id: fallan hoy y
+la suite queda en verde. Las precondiciones (que la carrera quedó forzada, que
+el caso se armó) no son `todo`.
+
+### AUD-56 · Un renglón de venta sin costo del cliente se congela con costo 0
+
+- Viene de S-02. Módulo: POS / ventas. Archivo y función:
+  `lib/combos/ventaConsumo.js`, el armado del consumo del renglón normal
+  (líneas 163 a 179): si `Number(item.precioCosto)` es finito y mayor o igual a
+  0, se usa ese; si no, el costo del bulto ÷ factor de la ficha.
+- Causa raíz: el costo que se congela en `VentaDetalle.precioCosto` lo decide
+  el cliente. `Number(null)` es 0, que pasa el filtro, así que un `null` NO cae
+  en la ficha: se congela 0. Y el POS manda 0 cuando el producto del carrito no
+  trae costo: `app/modulos/pos-ventas/reducer/posVentaReducer.js:152`,
+  `precioCosto: producto.precioCosto ?? 0`. Peor de lo que decía la sospecha:
+  no hace falta un cliente viejo, alcanza con un producto que llegó al carrito
+  sin el campo.
+- Reproducir: ficha con costo $ 600. Una venta que manda `precioCosto: 1`
+  congela 1; una que manda `null` congela 0. Lo correcto: 600 en los dos. La
+  contracara, sin el campo, sí toma la ficha (S-02, prueba normal en verde).
+- Impacto: plata en los informes. Cada renglón así infla la ganancia en el
+  costo entero del producto y baja el CMV; no mueve stock ni caja. Es el único
+  confirmado nuevo que toca números que se usan para decidir precios.
+- Corrección: pendiente. Prueba: `aud6Sospechas.mjs`, AUD-56.
+- Producción, solo lectura: la clave `AUD-56` de
+  `scripts/medir-danos-auditoria.mjs` (renglones no anulados, no servicio, sin
+  componentes de combo, con costo 0; valoriza las unidades al costo de hoy).
+
+### AUD-60 · Anular una venta con un canje que confirma en el medio deja puntos negativos
+
+- Viene de S-07 (b). Módulo: clientes / puntos. Archivo y función:
+  `lib/pos-ventas/reversionVenta.js`, la reversión: el plan de puntos se lee en
+  el paso 0 (`leerPuntosDeLaAnulacion`, línea 638) y se escribe en el paso 4 con
+  `ajustarPuntosCorreccion` (`lib/pos-ventas/correccionCompletaServer.js:370`),
+  que vuelve a leer el saldo con `saldoPuntos` sin bloquear al cliente. El canje
+  de `app/api/pos-ventas/crear/route.js` (1652 a 1682) tampoco bloquea al
+  cliente: lee el saldo, compara y escribe el DEBITO.
+- Causa raíz: dos lecturas del mismo saldo sin un candado común. Si el canje
+  confirma entre la relectura del saldo y el INSERT del débito de la anulación,
+  los dos descuentan sobre el mismo saldo.
+- Reproducir: cliente con 100 puntos de una venta; un trigger de la prueba
+  frena el INSERT "Anulación de venta…" con un candado que la prueba retiene;
+  mientras, un canje de 90 confirma; se suelta. La anulación responde 200 y el
+  saldo queda en −90.
+- Impacto: plata, chica. Un saldo negativo son puntos que ya se canjearon como
+  descuento y que la anulación debía sacar; el cliente se llevó ese descuento
+  de más. Necesita un canje y una anulación del mismo cliente en la misma
+  fracción de segundo.
+- Corrección: pendiente. Prueba: `aud6Sospechas.mjs`, AUD-60.
+- Producción, solo lectura: la de AUD-25 ya lista los saldos negativos por
+  cliente y local.
+
+### AUD-61 · Anular con un canje simultáneo se rechaza en vez de descontar hasta 0
+
+- Viene de S-07 (c). Módulo: clientes / puntos. Mismo camino que AUD-60:
+  `ajustarPuntosCorreccion`, que tira 409 `puntos_insuficientes_para_corregir`
+  si el saldo no alcanza.
+- Causa raíz: la anulación calcula cuánto descontar (recortado al saldo, regla
+  del 2026-12-06) con el saldo del paso 0; si un canje lo baja antes del paso
+  4, la relectura ya no alcanza y en vez de recortar otra vez, rechaza.
+- Reproducir: se retiene la fila de stock de un producto de la venta, así la
+  anulación queda esperando después de leer el saldo; un canje confirma; se
+  suelta. Responde 409 y el saldo queda en 10, con la venta sin anular.
+- Impacto: operativo. La anulación no se hace y hay que reintentarla. Que el
+  reintento recorte con el saldo nuevo lo dijo la auditoría del 18; acá no se
+  volvió a ejercer. No se pierde plata.
+- Corrección: pendiente. Prueba: `aud6Sospechas.mjs`, AUD-61.
+
+### AUD-57 · Crear un pedido a proveedor dos veces crea dos pedidos
+
+- Viene de S-04. Módulo: compras a proveedor. Archivo y función:
+  `app/api/compras-proveedor/crear/route.js`, POST: no tiene clave de
+  idempotencia ni nada que reconozca el reintento.
+- Causa raíz: un doble toque o un reintento por red crea otro pedido. El común
+  nace BORRADOR; el que nace de una factura (`nacidoDeFactura`, con
+  `datosDePedidoNacidoDeFactura` de `lib/compras-proveedor/compraPorCargar.js`)
+  nace ENVIADO, es decir listo para recibir.
+- Reproducir: los dos cuerpos mandados dos veces: 4 pedidos (2 BORRADOR y 2
+  ENVIADO). Lo correcto: 2.
+- Impacto: operativo, con riesgo de plata indirecto. Dos ENVIADO de la misma
+  factura pueden recibirse los dos, y cada recepción suma stock y deuda con el
+  proveedor; eso no se ejerció acá (lo que sí se probó es que UN pedido
+  recibido dos veces a la vez no duplica nada, ver S-09).
+- Corrección: pendiente. Prueba: `aud6Sospechas.mjs`, AUD-57.
+
+### AUD-58 · Pedidos al depósito duplicados, y dos solicitados del mismo par a la vez
+
+- Viene de S-04. Módulo: pedidos al depósito. Archivos y funciones:
+  `app/api/pos-transferencias/crear/route.js`, POST, sin clave de idempotencia;
+  y `app/api/pos-transferencias/solicitar/route.js`, POST: la barrera "un solo
+  Solicitado por par" (línea 98) es un `findFirst` y después un `update`, sin
+  transacción ni candado. El candado del par ya existe
+  (`lib/pedidos/bloqueoDelPedido.js`) y esta ruta no lo toma.
+- Causa raíz: crear dos veces da dos borradores; y dos borradores del mismo par
+  solicitados a la vez pasan los dos el `findFirst` antes de que el otro
+  escriba.
+- Reproducir: crear dos veces → 2 borradores. Dos borradores del mismo par
+  solicitados a la vez → los dos 200 y 2 Solicitado. Lo que sí está protegido
+  (S-04, prueba normal en verde): solicitar el MISMO pedido dos veces lo deja
+  solicitado una vez (el segundo, 400).
+- Impacto: operativo. El depósito ve dos pedidos del mismo local y puede
+  preparar dos veces. Inferido y sin ejercer: cada preparación termina en una
+  transferencia real, con su stock y su Pago a depósito.
+- Corrección: pendiente. Prueba: `aud6Sospechas.mjs`, AUD-58 (las dos).
+
+### AUD-59 · Anular la venta #N frena las ventas del local N
+
+- Viene de S-08. Archivo: `app/api/pos-ventas/venta/[id]/anular/route.js:227`
+  y `corregir/route.js:105`, `pg_advisory_xact_lock(ventaId)` de un solo
+  entero; el candado del local es `pg_advisory_xact_lock(localId)`
+  (`lib/pos-ventas/candadoDelLocal.js:30`). Mismo espacio de llaves.
+- Reproducir: se retiene `pg_advisory_xact_lock(<id del local>)`, que es
+  exactamente lo que hace anular la venta con ese id; una venta del local queda
+  esperando hasta que se suelta.
+- Impacto: operativo y casi nulo: solo las ventas con id menor o igual al id de
+  local más alto, y solo mientras dura esa anulación. No hay daño de datos: es
+  una espera.
+- Corrección: pendiente (la forma ya usada en el repo es la de dos claves,
+  como `bloqueoDelPedido` y `validarCodigosBarra`). Prueba:
+  `aud6Sospechas.mjs`, AUD-59.
 
 ### AUD-01 · Falsos "sin comprobante" en CORRECCION_VENTA — CORREGIDO
 
@@ -1091,12 +1238,31 @@ se recibió a las 18:11 contando "1".
   pl."baseId" = 2210 AND s."enTransito" <> 0; Si da 1014, son remitos abiertos;
   si da menos, la diferencia es tránsito huérfano.
 
+**Veredicto (2026-12-20): DESCARTADA como defecto del código.** El código lee
+cada estado del remito de una sola manera y bien: `aud3BolsaDe78.mjs` casos A,
+B y C en verde. Y la medición nueva (`scripts/pruebas-db/medirDanosAuditoria.mjs`)
+siembra el estado dudoso de la #588 y comprueba que el sistema lo lee como dice
+arriba: "1 PACK x78, recibido 0 + 1 suelta" da un faltante de 77. Parecía un
+error porque la corrección a mano tocó remitos ya recibidos, pero lo que puede
+estar mal son DATOS de producción que dejó esa corrección, no la lógica. Eso se
+mide sin correr nada a mano: las dos consultas de arriba están en
+`scripts/medir-danos-auditoria.mjs`, claves `S-01 remitos del 2210` (remitos
+cerrados cuyo recibido no cierra con lo enviado, en unidades físicas) y
+`S-01 tránsito del 2210 sin documento` (tránsito que ningún remito abierto
+explica). Si dan cero casos, no quedó daño. Sin correr todavía.
+
 ### S-02 · El costo de la línea de venta lo pone el cliente
 
 `lib/combos/ventaConsumo.js` congela `precioCosto` del renglón normal con lo que
 manda el cliente; solo si no manda nada usa el costo del bulto ÷ factor. Un POS
 viejo o la cola offline pueden escribir costos falsos, que llegan a ganancia y
 CMV. Se mide con el detector que ya existe, `costo_multiplicado_por_pack`.
+
+**Veredicto (2026-12-20): CONFIRMADA → AUD-56**, y peor de lo sospechado: un
+`null`, o un producto que llega al carrito sin costo, congela 0 y no el de la
+ficha. Que sin el campo sí use la ficha es una prueba normal en verde. El
+detector citado no lo mide (busca costos MULTIPLICADOS); la medición es la
+clave `AUD-56` del script.
 
 ### S-03 · Tránsito eterno hacia los locales que no confirman la recepción
 
@@ -1110,6 +1276,18 @@ JOIN "TransferenciaDetalle" d ON d."transferenciaId" = t.id JOIN "Local" l ON
 l.id = t."destinoId" WHERE t.estado IN ('Enviada', 'Recibiendo') GROUP BY l.id,
 l.nombre, l."noConfirmaRecepcion" ORDER BY unidades DESC;
 
+**Veredicto (2026-12-20): DESCARTADA.** Es el comportamiento decidido el
+2026-12-17 y el sistema lo hace como se decidió: no hay un estado que el código
+deje mal. Parecía un error porque el tránsito no baja nunca, pero eso es lo que
+el local pidió al no confirmar, y el Valor del Stock lo muestra como no
+conciliado. Lo que queda es saber CUÁNTO hay, y no se decide leyendo código: va
+en la clave `S-03` de `scripts/medir-danos-auditoria.mjs`, renglón por renglón
+y en unidades físicas, con su caso y sus casi-casos sembrados en
+`medirDanosAuditoria.mjs` (hacia un local que confirma no cuenta; una ya
+recibida no cuenta). La consulta de arriba sumaba `cantidad` sin la escala del
+envío; la del script usa unidades físicas. Si el número es grande, es una
+pregunta de negocio (cerrarlas a mano o cambiar la decisión), no un arreglo.
+
 ### S-04 · Más escrituras sin clave de idempotencia
 
 Relevamiento: 248 rutas que escriben (`git ls-files --cached --others
@@ -1119,6 +1297,14 @@ POST/PUT/PATCH/DELETE); 17 con clave (`git grep -l --untracked -iE
 por estado y sin prueba: `clientes/[id]/cuenta-corriente/ajustes` (misma forma
 que AUD-23), y `compras-proveedor/crear`, `pos-transferencias/crear` y
 `solicitar`, que crean documentos duplicados sin mover plata hasta otro paso.
+
+**Veredicto (2026-12-20): CONFIRMADA → AUD-57 y AUD-58.** `compras-proveedor/crear`
+duplica, y el que nace de una factura nace ENVIADO (AUD-57).
+`pos-transferencias/crear` duplica, y dos borradores del mismo par solicitados
+a la vez quedan los dos Solicitado (AUD-58). Descartado dentro de la misma
+sospecha: solicitar el MISMO pedido dos veces (prueba normal en verde, el
+segundo da 400) y `cuenta-corriente/ajustes`, que ya se cerró con AUD-23
+(ajustes) y tiene su prueba.
 
 ### S-05 · consultar_anomalias_operativas a 90 días (AUD-51, sin reproducir)
 
@@ -1173,10 +1359,34 @@ Y la duración de esa llamada: SELECT "creadoEn", "duracionMs", "ok",
 "estado", "argumentos" FROM "McpLlamada" WHERE "herramienta" =
 'consultar_anomalias_operativas' ORDER BY "creadoEn" DESC LIMIT 1;
 
-Las estadísticas se publican al terminar cada transacción con hasta un segundo
-de demora: la segunda foto, un par de segundos después de que conteste. Y la
-resta es de todo el servidor, no solo de la llamada: tomarla en un momento sin
-ventas, o repetirla dos veces y quedarse con lo que coincide.
+Las estadísticas se publican al terminar una transacción, pero cada conexión lo
+hace como mucho una vez por segundo y, si la entrada está ocupada, lo difiere
+hasta 10 s (corregido el 2026-12-20: antes decía "hasta un segundo", y por
+eso falló el candado de AUD-53, ver allí). La segunda foto va por lo menos 15 s
+después de que conteste. Y la resta es de todo el servidor, no solo de la
+llamada: tomarla en un momento sin ventas, o repetirla dos veces y quedarse con
+lo que coincide.
+
+**Veredicto (2026-12-20): CONFIRMADA en su forma medible, y ya es AUD-51 (no
+lleva id nuevo).** La duración está medida en producción después de AUD-52 y
+AUD-53: unos 45 s para 90 días de toda la empresa. Qué parte es del motor del
+Valor del Stock, con números de la base sembrada de AUD-53 (`AUD5_ESCALA=2`, 5
+ubicaciones, 57.601 ventas y 265.106 movimientos del período), cronometrado
+detector por detector y consulta por consulta:
+- La llamada entera: 14,7 a 17,8 s.
+- El motor solo (`valorDelPeriodo` de las cinco ubicaciones): 0,9 a 1,0 s cada
+  una, 4,6 s en total, el 26 al 31 % de la llamada.
+- El detector que lo dispara, `stock_movimiento_desproporcionado` (el motor,
+  los movimientos valorizados y la comparación): 9,5 s de 17,8, el 53 %. Lo más
+  caro adentro: el WITH RECURSIVE de las cadenas, 1,9 s por ubicación; los
+  movimientos, 1,4 s; y otra lectura del período, 0,9 s.
+- Lo que sigue: `costo_multiplicado_por_pack` 3,6 s, `stock_negativo` 1,5 s,
+  los cobros de ventas 0,9 s, `transferencia_duplicada` 0,8 s, y el resto de
+  los 30 detectores debajo de 0,5 s cada uno.
+- Llevado en proporción a los 45 s de producción: el motor solo explica 12 a
+  14 s, y el detector que lo usa, unos 24 s. Es proporción, no medición: en
+  producción puede pesar distinto si sus datos tienen otra forma (más versiones
+  de costo, más negativos heredados). La foto de arriba lo diría.
 
 ### S-06 · Transacciones largas y riesgosas
 
@@ -1191,6 +1401,18 @@ AUD-54) y en `lib/stock/control/controlStockServer.js:118`, `:1157` y `:1302`;
 `productos/import/apply`, `recepcion/anular/[id]`, cambio de presentación,
 unificación, edición de renglón, reprocesar macheo y persistencia de listas.
 
+**Veredicto (2026-12-20): DESCARTADA.** Un tope es un techo, no una duración:
+lo que importa es qué bloquean mientras corren. Prueba normal en verde
+(`aud6Sospechas.mjs`, S-06): una transacción abierta que actualiza costo y
+precio de la ficha y del producto del local, que es lo que hacen las listas y
+los precios masivos, NO frena una venta de ese mismo producto (termina en
+menos de 10 s con la transacción todavía abierta). La misma prueba trae su
+contraprueba: retener la fila de `StockLocal` sí la frena. Las que tocan
+`StockLocal` (el control de stock) tienen duraciones medidas cortas
+(`docs/architecture/topes-de-transaccion.md`: finalizar 0,7 s contra un tope
+de 120 s). Parecía un riesgo porque los topes son largos, pero lo que el POS
+necesita no lo retienen.
+
 ### S-07 · Puntos: carreras chicas
 
 La acreditación posterior a la venta no mira `anuladaEn`: si la venta se anula
@@ -1200,12 +1422,30 @@ una sentencia contra un canje simultáneo (no se pudo forzar). Y anular con un
 canje simultáneo se rechaza con 409 `puntos_insuficientes_para_corregir` en vez
 de descontar hasta 0 como dice la regla del 2026-12-06 (reintentar funciona).
 
+**Veredicto (2026-12-20), en tres partes:**
+- (a) Los puntos de una venta anulada antes de acreditarse: **DESCARTADA.** Desde
+  AUD-42 hay tres capas: la anulación acredita lo pendiente en su paso 0 (y
+  después lo revierte), el barrido de pendientes filtra `anuladaEn`, y
+  `acreditarPuntosDeLaVenta` vuelve a mirarlo. Prueba normal en verde
+  (`aud6Sospechas.mjs`, S-07): una venta con los puntos pendientes (un trigger
+  hace fallar la acreditación), se anula, se corre el barrido, y el saldo queda
+  en 0. Contraprueba: da rojo solo apagando las tres capas, así que cada una
+  sola alcanza. Parecía un error porque la sospecha se escribió mirando el
+  código de antes de AUD-42.
+- (b) La ventana de una sentencia contra un canje: **CONFIRMADA → AUD-60.**
+  Forzada con un trigger que frena el débito de la anulación: saldo −90.
+- (c) El 409 en vez de recortar: **CONFIRMADA → AUD-61.**
+
 ### S-08 · El candado de anular comparte espacio de llaves con el del local
 
 `pg_advisory_xact_lock(ventaId)` en anular y corregir usa el mismo espacio que
 el candado del local: anular la venta #N frena las ventas del local N mientras
 dura. Solo afecta ventas con id menor o igual al id de local más alto. Ya
 anotado en `lib/semanaOperativa/semanaOperativaServer.js`.
+
+**Veredicto (2026-12-20): CONFIRMADA → AUD-59.** Reproducida: retener la llave
+con el id del local, que es lo que hace anular la venta de ese número, deja
+esperando una venta del local.
 
 ### S-09 · Otras
 
@@ -1216,6 +1456,29 @@ transacción; por código, un pago que se cruce choca contra el UNIQUE y falla, 
 duplica (sin ejecutar). `carreraVentaCorte.mjs`, sección 7 (prueba existente),
 dio rojo una vez corriendo junto con otras 14 (5 de 6 cortes) y verde 3 de 3
 sola: posible inestabilidad por tiempos.
+
+**Veredicto (2026-12-20), las tres DESCARTADAS:**
+- `preciosBajoCosto`: es N+1, pero no es un problema de rendimiento. Cronometrado
+  sobre la base sembrada de AUD-53, el detector entero tarda 0,3 s en 5
+  consultas: no figura entre los que pesan (ver S-05).
+- Recibir una compra pagada desde el POS: el sistema hace lo correcto. Prueba
+  normal en verde, `scripts/pruebas-db/pagarDesdeElPos.mjs`, sección 10.ter. El
+  diseño de la sospecha (que Finanzas pague en el medio) no puede ocurrir: la
+  cuenta de una compra por cargar ya está saldada y Finanzas lo rechaza ("Esta
+  cuenta ya está pagada."), y eso también lo afirma la prueba. La carrera que sí
+  existe es recibir dos veces a la vez: los dos responden 200, pero el dinero
+  pagado es exactamente el total, la caja tiene un solo movimiento y el stock
+  sube una sola vez. Parecía un error porque lo ya pagado se lee fuera de la
+  transacción. Pero adentro, el pedido se relee bloqueado con su estado
+  (`app/api/compras-proveedor/recibir/[id]/route.js`, 927 a 932), la deuda se
+  relee al crearse, y el pago inicial tiene su clave. Contraprueba: sin la
+  relectura del estado, el stock sube dos veces (13 contra 12), y la plata la
+  sigue frenando la clave del pago inicial.
+- `carreraVentaCorte.mjs`, sección 7: el rojo era de la prueba, que exigía que
+  el corte ganara siempre. Detrás había además un error real del cierre. Las dos
+  cosas las cerró AUD-55 el 2026-12-19 (`d93489a3`, medido sobre 200 corridas).
+  Recorrida otra vez el 2026-12-20: 10 de 10 en verde, de a dos en paralelo, 95
+  afirmaciones cada una.
 
 ## Lo verificado que está bien defendido
 
