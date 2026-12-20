@@ -16,9 +16,22 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **143 migraciones**, la última
-`20261220120000_puntos_acreditables_de_la_venta` (dato de Emanuel, 2026-12-20).
-Faltan tres:
+Producción está en **146 migraciones**, la última
+`20261220152536_sin_origen_30_09_anotacion` (dato de Emanuel, 2026-12-20).
+
+Ninguna.
+
+---
+
+## Historial reciente
+
+**Todo lo de esta sección YA ESTÁ APLICADO en producción.** No son pendientes:
+es el registro de cuándo se aplicó cada una. Lo único que falta aplicar es lo
+que figure arriba, en "Pendientes".
+
+Las tres del 2026-12-20 están aplicadas: producción está en 146 migraciones
+(dato de Emanuel, 2026-12-20). Lo que se anotó de cada una antes de aplicarla
+queda abajo, porque sirve si alguna vez hay que volver atrás.
 
 - `20261220041946_venta_local_fecha_indice` — de ESQUEMA y estrictamente
   aditiva: el índice `Venta(localId, fecha)`, del arreglo de AUD-52 y AUD-53
@@ -73,14 +86,6 @@ Faltan tres:
     documento): anotó 14, dejó 2 ambiguos y 1 sin pareja; la segunda corrida
     no cambió nada; la reposición dejó la tabla como estaba; el libro, igual
     byte a byte en las tres.
-
----
-
-## Historial reciente
-
-**Todo lo de esta sección YA ESTÁ APLICADO en producción.** No son pendientes:
-es el registro de cuándo se aplicó cada una. Lo único que falta aplicar es lo
-que figure arriba, en "Pendientes".
 
 `20261220120000_puntos_acreditables_de_la_venta` —de ESQUEMA y aditiva: la
 columna nula `puntosAcreditables` en `Venta`, del arreglo de AUD-42— está
