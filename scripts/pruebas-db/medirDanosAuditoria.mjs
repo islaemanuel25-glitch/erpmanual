@@ -238,6 +238,10 @@ const salida = path.join(mkdtempSync(path.join(os.tmpdir(), "danos-")), "danos.j
 const corrida = spawnSync(process.execPath, [path.join(RAIZ, "scripts/medir-danos-auditoria.mjs"), "--json", salida], {
   cwd: RAIZ, env: { ...process.env }, encoding: "utf8", timeout: 120_000,
 });
+// Si el script no corrió, no hay JSON que leer: se corta acá diciendo por qué,
+// con la salida en error para que el rojo llegue a la corrida.
+const requerir = (t, cond, d = "") => { if (!cond) { process.exitCode = 1; throw new Error(`requisito: ${t} — ${d}`); } };
+requerir("el script de medición termina bien", corrida.status === 0, `${corrida.status} ${corrida.stderr.slice(-1500)}`);
 const { resultados } = JSON.parse(readFileSync(salida, "utf8"));
 const de = (clave) => resultados.find((r) => r.clave === clave);
 const costoDe = async (productoLocalId) => {
