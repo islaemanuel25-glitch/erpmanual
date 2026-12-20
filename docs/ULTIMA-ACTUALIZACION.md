@@ -1,11 +1,11 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-20 13:19
+**Fecha:** 2026-12-20 15:35
 
 ## Módulos modificados recientemente
 
 ### transferencias
-- fix: consultar_anomalias_operativas lee cada venta una vez (AUD-52, AUD-53), test: declarar la migración de AUD-42 en los dos conteos de transferencias
+- fix: SIN-ORIGEN-30-09, el origen anotado en una tabla aparte, sin tocar el libro, fix: consultar_anomalias_operativas lee cada venta una vez (AUD-52, AUD-53), test: declarar la migración de AUD-42 en los dos conteos de transferencias
 - Archivos: 1 modificados (1 total)
 
 ### proveedores
