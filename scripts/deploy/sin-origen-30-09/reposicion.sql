@@ -1,42 +1,31 @@
--- SIN-ORIGEN-30-09 · REPOSICIÓN DE LA REPARACIÓN (BORRADOR, NO APLICADA)
+-- REPOSICIÓN DE SIN-ORIGEN-30-09: DESHACE LA ANOTACIÓN.
 --
--- Deshace `reparacion.sql`: los movimientos vuelven a SIN_ORIGEN y sin
--- referencia, exactamente como estaban, leyendo lo que la reparación guardó en
--- "reparaciones"."origen_stock_2026_09_30". Va también como migración de Prisma,
--- con la fecha y hora del momento, si alguna vez hace falta.
+-- Borra de "OrigenAnotadoDeStock" las filas que anotó la tanda SIN-ORIGEN-30-09
+-- (`prisma/migrations/20261220152536_sin_origen_30_09_anotacion`) y el resumen
+-- que dejó como comentario de la tabla. Nada más: no toca el Libro de Stock
+-- —que la anotación tampoco tocó— ni filas de otra tanda. Después de correrla,
+-- el detector y el Valor del Stock vuelven a ver esos movimientos SIN_ORIGEN,
+-- como antes de la anotación.
 --
--- Solo repone las filas que siguen con el origen que les puso la reparación: si
--- otra cosa las cambió después, no las pisa y la verificación falla.
+-- Idempotente: correrla dos veces borra cero la segunda.
+--
+-- PROBADA con `scripts/pruebas-db/sinOrigen3009Anotacion.mjs`: después de
+-- correrla, la tabla queda como antes de la migración de datos.
+--
+-- EN PRODUCCIÓN NO SE CORRE COMO SCRIPT SUELTO: un paso de datos que corre en
+-- producción es una migración. Si hiciera falta, este archivo se copia tal cual
+-- como una migración nueva, con la fecha del día. La migración de datos queda
+-- registrada como aplicada y no se vuelve a correr sola.
 
-BEGIN;
-SET LOCAL lock_timeout = '3s';
-
-ALTER TABLE "MovimientoStock" DISABLE TRIGGER "MovimientoStock_inmutable";
-
-UPDATE "MovimientoStock" m
-SET "origen" = r."origenAnterior", "origenRef" = r."origenRefAnterior"
-FROM "reparaciones"."origen_stock_2026_09_30" r
-WHERE m."id" = r."movimientoId" AND m."origen" = r."origen" AND m."origenRef" = r."origenRef";
-
-ALTER TABLE "MovimientoStock" ENABLE TRIGGER "MovimientoStock_inmutable";
-
-DO $$
+DO $reposicion$
 DECLARE
-  v_anotadas integer;
-  v_repuestas integer;
+  borrados int;
 BEGIN
-  SELECT count(*) INTO v_anotadas FROM "reparaciones"."origen_stock_2026_09_30";
-  SELECT count(*) INTO v_repuestas
-  FROM "reparaciones"."origen_stock_2026_09_30" r
-  JOIN "MovimientoStock" m ON m."id" = r."movimientoId"
-  WHERE m."origen" = r."origenAnterior" AND m."origenRef" IS NOT DISTINCT FROM r."origenRefAnterior";
-  IF v_repuestas <> v_anotadas THEN
-    RAISE EXCEPTION 'reposición del origen 2026-09-30: % anotadas, % repuestas', v_anotadas, v_repuestas;
+  DELETE FROM "OrigenAnotadoDeStock" WHERE "tanda" = 'SIN-ORIGEN-30-09';
+  GET DIAGNOSTICS borrados = ROW_COUNT;
+  RAISE NOTICE 'SIN-ORIGEN-30-09: % anotaciones borradas', borrados;
+  IF obj_description('"OrigenAnotadoDeStock"'::regclass, 'pg_class') LIKE 'SIN-ORIGEN-30-09%' THEN
+    COMMENT ON TABLE "OrigenAnotadoDeStock" IS NULL;
   END IF;
-  RAISE NOTICE 'reposición del origen 2026-09-30: % movimientos vuelven a SIN_ORIGEN', v_repuestas;
 END
-$$;
-
-DROP TABLE "reparaciones"."origen_stock_2026_09_30";
-
-COMMIT;
+$reposicion$;

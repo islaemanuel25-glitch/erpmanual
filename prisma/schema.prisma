@@ -1177,6 +1177,29 @@ model MovimientoStock {
   @@index([localId, productoLocalId, dia, id])
 }
 
+// EL ORIGEN QUE EL LIBRO NO TIENE, ANOTADO AL LADO (SIN-ORIGEN-30-09).
+//
+// El Libro de Stock no se edita: su trigger `MovimientoStock_inmutable` frena
+// todo UPDATE y DELETE, y eso no se apaga para nada. Los movimientos que se
+// escribieron SIN_ORIGEN antes de que la aplicación lo declarara (hasta el
+// 2026-09-30 10:43 hora argentina) siguen así en el libro; acá se anota, para
+// los que se pudieron emparejar UNO A UNO con su documento, cuál era.
+//
+// La lee UNA sola función, `lib/stock/libro/origenResuelto.js`: el origen del
+// libro, y si es SIN_ORIGEN, el anotado. Nadie más la lee (candado en
+// `origenResuelto.test.mjs`). Sin clave foránea a propósito: una FK agrega
+// triggers internos a "MovimientoStock", y el libro queda sin tocar.
+model OrigenAnotadoDeStock {
+  movimientoId Int      @id
+  origen       String
+  origenRef    String?
+  // Quién lo anotó: la tanda, para que la reposición borre solo lo suyo.
+  tanda        String
+  anotadoEn    DateTime @default(now()) @db.Timestamp(3)
+
+  @@index([tanda])
+}
+
 // Lo que el trigger de StockLocal NO puede ver: un campo del producto o de la
 // ubicación que cambia QUÉ SIGNIFICA la cantidad sin cambiar el número. Ayer
 // `cantidad = 10` eran piezas y hoy son kilos.

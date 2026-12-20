@@ -18,7 +18,7 @@ Si la lista está vacía, el despliegue es solo de código.
 
 Producción está en **143 migraciones**, la última
 `20261220120000_puntos_acreditables_de_la_venta` (dato de Emanuel, 2026-12-20).
-Falta una:
+Faltan tres:
 
 - `20261220041946_venta_local_fecha_indice` — de ESQUEMA y estrictamente
   aditiva: el índice `Venta(localId, fecha)`, del arreglo de AUD-52 y AUD-53
@@ -36,6 +36,43 @@ Falta una:
     "Venta_localId_fecha_idx"` y se vuelve a aplicar. Comprobar al terminar:
     `SELECT indisvalid FROM pg_index WHERE indexrelid =
     '"Venta_localId_fecha_idx"'::regclass;` tiene que dar `t`.
+- `20261220152452_origen_anotado_de_stock` — de ESQUEMA y estrictamente
+  aditiva: la tabla nueva `OrigenAnotadoDeStock` (movimiento → origen y
+  referencia, con la tanda y la fecha que lo anotó) y su índice por tanda. Sin
+  clave foránea a `MovimientoStock` a propósito: el libro no recibe ni un
+  trigger interno. El clasificador la da aditiva. De SIN-ORIGEN-30-09
+  (`docs/incidents/auditoria-2026-12-18.md`).
+- `20261220152536_sin_origen_30_09_anotacion` — **MIGRACIÓN DE DATOS.** Llena
+  esa tabla con los movimientos SIN_ORIGEN del libro entre el 2026-09-28 00:19
+  UTC y el 2026-09-30 13:43 UTC (10:43 hora argentina) que se emparejan UNO A
+  UNO con su documento; los ambiguos y los sin pareja no se anotan. **No toca
+  `MovimientoStock`**: el libro queda igual byte a byte y su trigger de
+  inmutabilidad no se apaga. Idempotente (ON CONFLICT DO NOTHING).
+  - **El clasificador la marca NO ADITIVA por el bloque `DO`**: es de datos y
+    el clasificador no lee adentro de un `DO`. Lo único que escribe es la tabla
+    nueva de la migración anterior; la versión vieja no la lee, así que no le
+    rompe nada. Igual va con la confirmación explícita de Emanuel, como toda
+    migración de datos.
+  - **Quinto chequeo del backup.** La migración no modifica ni borra nada, así
+    que lo que el backup tiene que traer es el estado de antes: el movimiento
+    **17887** de `MovimientoStock` (ficha 8, −6, en el depósito; dato de
+    Emanuel, uno de los SIN_ORIGEN del 30/09) con origen `SIN_ORIGEN`, y que
+    el dump NO tenga la tabla `OrigenAnotadoDeStock`.
+  - **Lo que imprime.** Los `NOTICE` (por ubicación: anotados, ambiguos y sin
+    pareja; y cuántos SIN_ORIGEN del 30/09 quedaron después de la ventana) los
+    muestra psql, no Prisma: medido con `prisma migrate dev`, que aplicó sin
+    mostrar nada. Por eso el mismo resumen queda como comentario de la tabla y
+    se lee después de aplicar con `SELECT obj_description('"OrigenAnotadoDeStock"'::regclass, 'pg_class');`.
+    El TOTAL de anotados tiene que dar igual que `SELECT count(*) FROM
+    "OrigenAnotadoDeStock" WHERE "tanda" = 'SIN-ORIGEN-30-09';`.
+  - **Volver atrás**: `scripts/deploy/sin-origen-30-09/reposicion.sql` borra
+    las filas de esa tanda y el comentario. En producción no se corre suelto:
+    se copia como una migración nueva con la fecha del día.
+  - Probada con `scripts/pruebas-db/sinOrigen3009Anotacion.mjs` (ventas,
+    transferencias, compra, ajuste, dos ventas iguales y una escritura sin
+    documento): anotó 14, dejó 2 ambiguos y 1 sin pareja; la segunda corrida
+    no cambió nada; la reposición dejó la tabla como estaba; el libro, igual
+    byte a byte en las tres.
 
 ---
 

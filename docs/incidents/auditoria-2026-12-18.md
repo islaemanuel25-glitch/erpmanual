@@ -960,17 +960,13 @@ candado del SQL crudo, con contraprueba (un archivo sin commitear con cada
 forma lo pone rojo). No hay escrituras anidadas ni SQL que escriba StockLocal,
 y StockLocal no tiene borrado en cascada.
 
-**La consulta de emparejamiento**, de solo lectura y **no corrida contra
-producción**: `scripts/deploy/sin-origen-30-09/emparejamiento.sql`, una sola
-sentencia (una transacción READ ONLY no deja crear ni una vista temporal:
-medido), que se corre así:
-
-- `psql "$URL" -X -v ON_ERROR_STOP=1 -c 'BEGIN TRANSACTION READ ONLY' -f
-  emparejamiento.sql -c 'ROLLBACK'`
-
-Empareja cada movimiento SIN_ORIGEN del día que cambió la cantidad con los
-documentos del día por ubicación, ficha, cantidad e instante (15 s para los
-dos lados). **El libro no guarda el txid**: por eso la ventana y la
+**El emparejamiento** vive hoy en el núcleo de la migración de datos
+`20261220152536_sin_origen_30_09_anotacion` (entre `-- <núcleo>` y
+`-- </núcleo>`); la consulta suelta de solo lectura que lo tuvo primero se
+borró para que no haya dos. Empareja cada movimiento SIN_ORIGEN que cambió la
+cantidad, entre el 2026-09-28 00:19 UTC y el 2026-09-30 13:43 UTC (10:43 de
+Argentina), con los documentos de esa ventana por ubicación, ficha, cantidad e
+instante (15 s para los dos lados). **El libro no guarda el txid**: por eso la ventana y la
 unicidad. Devuelve por ubicación cuántos son UNO_A_UNO (un solo candidato, que
 no es candidato de otro), AMBIGUO y SIN_PAREJA, y con qué origen. Lo que no es
 obvio y está escrito en el archivo: la venta interna descuenta por la VENTA y
@@ -981,34 +977,60 @@ devolvió cada corrección); la recepción se empareja sin cantidad, porque la q
 entra sale de un plan de conversión que no se guarda; y el ajuste manual por la
 cantidad final, porque el viejo escribía un valor absoluto.
 
-**Validada en una base de prueba** (verificado ejecutando,
-`scripts/pruebas-db/sinOrigen3009Emparejamiento.mjs`): el mismo caso armado con
-las rutas de la app —venta común, dos ventas iguales seguidas, venta interna
-con su recepción y un faltante dañado, remito común, venta corregida,
-anulación, ajuste manual y una escritura suelta sin documento—, con el origen
-verdadero guardado y después borrado. De 16 movimientos, **13 uno a uno, todos
-con el origen y el documento verdaderos**; las 2 ventas iguales quedan
-AMBIGUO y la escritura suelta SIN_PAREJA. Las dos primeras corridas dieron
-rojo con parejas falsas (la venta interna atribuida al remito, y la venta con
-la línea reescrita sin pareja), y por eso la consulta las contempla.
-**SIN VERIFICAR:** la rama de la compra a proveedor (no se armó una recepción
-de compra en el caso), y cuánto empareja de los 646 reales, que solo lo dice
-correrla en producción.
+**Descartado: corregir el origen en el libro.** El primer borrador de la
+reparación hacía un `UPDATE` del origen en `MovimientoStock` y, para poder,
+apagaba el trigger `MovimientoStock_inmutable` dentro de su transacción. Se
+borró sin aplicarse, con su reposición. Por qué: el libro es inmutable a
+propósito —su migración lo dice: un movimiento no se edita ni se borra, lo que
+corresponde es otro que lo corrija— y no trae ningún camino previsto para
+cambiar un origen; apagar la traba, aunque sea un instante y dentro de una
+migración, es saltearla, y un libro que se edita "cuando hace falta" deja de
+ser la prueba de lo que pasó. Emanuel decidió (2026-12-20) que **la traba no se
+apaga, ni dentro de una migración ni de ninguna forma**, y que el origen va en
+una tabla aparte.
 
-**La reparación, escrita y SIN APLICAR**: `reparacion.sql` y su reposición
-`reposicion.sql`, en la misma carpeta. Es una migración de datos para cuando
-Emanuel la autorice (se copia a `prisma/migrations/` con la fecha del momento).
-Les pone origen y referencia a los UNO_A_UNO y a nada más: no toca cantidades
-—guarda una huella de cada fila y la compara antes de confirmar—, deja
-SIN_ORIGEN a los ambiguos y a los sin pareja (el detector los sigue mostrando),
-y anota lo que había en `"reparaciones"."origen_stock_2026_09_30"`, que es lo
-que usa la reposición. El libro es inmutable por trigger: la reparación lo
-apaga y lo prende dentro de su transacción, con tope de espera de 3 s. Usa el
-MISMO núcleo que la consulta, y la prueba lo exige con contraprueba. Que sea una
-deducción por cercanía contradice lo que dice `lib/stock/libro/libroStock.js`
-("no se les deduce una causa por cercanía en el tiempo"): por eso es decisión
-de Emanuel y no de la migración. Si se aplica, se aplica por día: para el 27 al
-29 (fuera de las anomalías) sería cambiar la fecha.
+**La anotación aparte** (decidida por Emanuel el 2026-12-20, SIN APLICAR en
+producción):
+
+- `20261220152452_origen_anotado_de_stock` crea `OrigenAnotadoDeStock`:
+  movimiento → origen y referencia, con la tanda y la fecha que lo anotó. Sin
+  clave foránea, para que el libro no reciba ni un trigger interno.
+- `20261220152536_sin_origen_30_09_anotacion` es la MIGRACIÓN DE DATOS que la
+  llena con los UNO_A_UNO de la ventana y con nada más; los ambiguos y los sin
+  pareja no se anotan. Idempotente, y deja el resumen por ubicación en NOTICE
+  y en el comentario de la tabla (Prisma no muestra los NOTICE: medido).
+- **Una sola función resuelve el origen** de un movimiento:
+  `movimientosConOrigenResuelto()` de `lib/stock/libro/origenResuelto.js` —el
+  del libro, y si es SIN_ORIGEN, el anotado—. Por ella pasan el detector
+  (`stock_movimiento_sin_comprobante`, vía `lib/anomalias/contexto.js`) y el
+  Valor del Stock (la clasificación de "¿Por qué cambió?"). Nadie más lee la
+  tabla: lo vigila `lib/stock/libro/origenResuelto.test.mjs`, con contraprueba.
+  Las demás lecturas del libro —el historial de un producto, los otros
+  detectores— siguen viendo SIN_ORIGEN.
+- La reposición, `scripts/deploy/sin-origen-30-09/reposicion.sql`, borra las
+  filas de la tanda y el comentario.
+
+Sigue siendo una deducción por cercanía, lo que `lib/stock/libro/libroStock.js`
+dice que el libro no hace ("no se les deduce una causa por cercanía en el
+tiempo"): por eso va AL LADO del libro, con su tanda, y no adentro.
+
+**Probada en una base de prueba** (verificado ejecutando,
+`scripts/pruebas-db/sinOrigen3009Anotacion.mjs`): el caso armado con las rutas
+de la app —venta común, dos ventas iguales seguidas, venta interna con su
+recepción y un faltante dañado, remito común, venta corregida, anulación,
+ajuste manual, compra recibida y una escritura suelta sin documento—, con el
+origen verdadero guardado y después borrado. De 17 movimientos, **14
+anotados, todos con el origen y el documento verdaderos**; las 2 ventas
+iguales quedan ambiguas y la escritura suelta sin pareja. La segunda corrida
+no cambia nada, la reposición deja la tabla como estaba, y `MovimientoStock`
+queda **igual byte a byte** (COPY entero antes y después de cada paso) con el
+trigger prendido. El detector deja de mostrar los 14 y sigue mostrando los 3;
+el Valor del Stock clasifica los 14 por su documento y deja los 3 sin
+clasificar. Contraprueba: con la función rota, esas dos afirmaciones dan rojo.
+Una corrida dio rojo con una compra de 12 Cocas a la par de la anulación que
+devolvía 12: las dos quedaron ambiguas, con razón, y el caso se armó con 7.
+**SIN VERIFICAR:** cuánto empareja de los movimientos reales; lo dice la
+migración al aplicarse.
 
 ## SOSPECHAS
 
