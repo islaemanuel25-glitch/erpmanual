@@ -233,6 +233,25 @@ await c.puntosConfigLocal.create({ data: { grupoId: grupo.id, localId: mini.id, 
   await venta(mini.id, 50, { clienteId: cliente.id });
 }
 
+// ── AUD-60: saldo de puntos negativo ────────────────────────────────────────
+//
+// La forma que dejaba el cruce, con los movimientos que escribían la venta, el
+// canje y la anulación: +100 de la venta, −100 del canje y −90 de la anulación
+// (lo que no le quedaba). El parecido es el mismo cliente sin la anulación,
+// en 0, y el `cliente` de arriba, con saldo positivo.
+{
+  const movimiento = (clienteId, direccion, tipo, puntos, nota) =>
+    c.clientePuntoMovimiento.create({ data: { grupoId: grupo.id, localId: mini.id, clienteId, direccion, tipo, puntos, nota } });
+  const negativo = await c.cliente.create({ data: { grupoId: grupo.id, localId: mini.id, nombre: `${marca}-negativo` } });
+  await movimiento(negativo.id, "CREDITO", "ACREDITACION", 100, "Venta #1");
+  await movimiento(negativo.id, "DEBITO", "CANJE", 100, "Venta #2");
+  await movimiento(negativo.id, "DEBITO", "AJUSTE", 90, "Anulación de venta #1");
+  espera("AUD-60", `cliente ${negativo.id}`);
+  const enCero = await c.cliente.create({ data: { grupoId: grupo.id, localId: mini.id, nombre: `${marca}-en-cero` } });
+  await movimiento(enCero.id, "CREDITO", "ACREDITACION", 100, "Venta #3");
+  await movimiento(enCero.id, "DEBITO", "CANJE", 100, "Venta #4");
+}
+
 // ── AUD-56: renglón congelado con costo 0 ───────────────────────────────────
 
 const lata = await producto(mini.id, "LATA");
@@ -364,6 +383,10 @@ test("cada caso queda en su ubicación, con sus unidades y su plata", async () =
   assert.equal(de("AUD-42 desde el arreglo").puntos, 50);
   assert.equal(de("AUD-42 historia").puntos, 20);
   assert.equal(de("AUD-42 historia").pesos, null);
+  // El saldo, con su signo, y de qué movimiento salió.
+  assert.equal(de("AUD-60").puntos, -90);
+  assert.equal(de("AUD-60").pesos, null);
+  assert.equal(de("AUD-60").filas[0].detalle.ultimoDebitoNota, "Anulación de venta #1");
 });
 
 test("el resumen ordena por pesos, con los que no tienen plata al final", () => {

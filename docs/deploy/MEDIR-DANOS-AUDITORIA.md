@@ -11,7 +11,9 @@ al costo y la escala del momento de la venta; una venta anterior a todo el libro
 de su producto va al costo de hoy y se cuenta aparte, en `alCostoDeHoy`),
 `S-01 remitos del 2210` y `S-01 tránsito del 2210 sin documento` (lo que pudo
 dejar la corrección a mano del 2210, en unidades), y `S-03` (lo que está en
-tránsito hacia los locales que no confirman la recepción, en unidades). Corre en una
+tránsito hacia los locales que no confirman la recepción, en unidades). Desde el
+2026-12-21 mide además `AUD-60`: los clientes con saldo de puntos negativo hoy,
+con el saldo (en puntos, con su signo) y su último débito. Corre en una
 transacción `READ ONLY` con tope de 60 s por consulta: no escribe ni puede
 escribir (lo prueba `scripts/pruebas-db/medirDanosAuditoria.mjs`).
 

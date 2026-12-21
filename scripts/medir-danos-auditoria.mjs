@@ -287,6 +287,31 @@ export const MEDICIONES = [
         AND FLOOR(v.total * COALESCE((p."reglasJson" ->> 'puntosPorPeso')::numeric, 0)) > 0
         AND NOT EXISTS (SELECT 1 FROM "ClientePuntoMovimiento" c WHERE c."ventaId" = v.id AND c.tipo = 'ACREDITACION')`,
   },
+  {
+    clave: "AUD-60",
+    titulo: "Clientes con saldo de puntos negativo hoy (canje cruzado con una anulación)",
+    limites: [
+      "Puntos, no pesos: `puntos` es el saldo de hoy, negativo, con signo.",
+      "El saldo es el de la app: por cliente, local y grupo, sumando el libro de puntos (créditos menos débitos).",
+      "No dice qué venta lo dejó así: es el saldo, no el cruce. El detalle trae el último débito del cliente para empezar a mirar.",
+      "No lee `puntosNoDescontados` (la columna del arreglo): mide lo que quedó de antes, que no la tiene.",
+    ],
+    sql: `
+      WITH saldos AS (
+        SELECT c."grupoId", c."localId", c."clienteId",
+               SUM(CASE WHEN c.direccion = 'CREDITO' THEN c.puntos ELSE -c.puntos END)::int AS saldo,
+               MAX(CASE WHEN c.direccion = 'DEBITO' THEN c.id END) AS ultimo_debito
+        FROM "ClientePuntoMovimiento" c
+        GROUP BY 1, 2, 3
+      )
+      SELECT 'cliente ' || s."clienteId" AS caso, s."localId" AS ubicacion, NULL::int AS producto_local, NULL::numeric AS unidades,
+             NULL::numeric AS pesos, s.saldo AS puntos,
+             jsonb_build_object('cliente', cl.nombre, 'grupo', s."grupoId", 'ultimoDebito', s.ultimo_debito,
+               'ultimoDebitoNota', m.nota, 'ultimoDebitoFecha', m."createdAt", 'ultimoDebitoVenta', m."ventaId") AS detalle
+      FROM saldos s JOIN "Cliente" cl ON cl.id = s."clienteId"
+      LEFT JOIN "ClientePuntoMovimiento" m ON m.id = s.ultimo_debito
+      WHERE s.saldo < 0`,
+  },
   // ── Las sospechas, investigadas el 2026-12-20 ──────────────────────────────
   {
     clave: "AUD-56",
