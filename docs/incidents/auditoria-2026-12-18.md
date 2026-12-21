@@ -1782,8 +1782,14 @@ con "hubo ventas que entraron", y en la 8c de `pedidosEnviarCancelar`, que
 pedía al menos dos repetidos de la ruta vieja en 25 carreras libres. Las
 rondas libres ahora solo informan cómo cayeron, y lo que se exigía se fuerza:
 
-- Con el turno retenido, una venta entra, el cierre cierra y la de atrás sale
-  con `TURNO_CERRADO`.
+- Con el turno retenido, la venta que pidió la fila antes que el cierre
+  entra, y la que la pidió después sale con `TURNO_CERRADO`. Son dos cajas, y
+  la primera versión, en una sola, también estaba mal forzada. Ahí la venta de
+  después esperaba el candado del local, no la fila. Cuando la de antes
+  terminaba, los dos se liberaban juntos, y Postgres no le hace cola a quien
+  todavía no espera la fila. En la vuelta 35 de 50 la venta tomó la fila
+  antes de que el cierre despertara, y entró (200 200 200). El resultado era
+  coherente: el cierre la contó.
 - Con la tabla de líneas retenida contra escrituras, la ruta vieja repite 24
   de 25 siempre.
 
