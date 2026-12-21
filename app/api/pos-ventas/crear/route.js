@@ -62,6 +62,7 @@ import {
   acreditarSinArriesgarLaVenta,
   acreditarPuntosPendientes,
 } from "@/lib/pos-ventas/puntosPendientes";
+import { saldoDePuntos, saldoDePuntosConElClienteTomado } from "@/lib/pos-ventas/saldoDePuntos";
 import { getConfigLocalEfectiva } from "@/lib/config/local";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 import { MODO_SUELTO, resolverLineaSuelta } from "@/lib/pos-ventas/lineaSuelta";
@@ -1109,20 +1110,7 @@ async function procesarCrear(req, intento) {
     // cliente tenga pendiente (AUD-42): son puntos suyos y los puede usar.
     if (clienteId && puntosCanje > 0) await acreditarPuntosPendientes({ clienteId });
     if (clienteId && puntosCanje > 0) {
-      const aggPuntos = await prisma.clientePuntoMovimiento.groupBy({
-        by: ["direccion"],
-        where: { clienteId, localId, grupoId },
-        _sum: { puntos: true },
-      });
-
-      let creditosPuntos = 0;
-      let debitosPuntos = 0;
-      for (const row of aggPuntos) {
-        const val = Number(row._sum.puntos || 0);
-        if (row.direccion === "CREDITO") creditosPuntos = val;
-        else if (row.direccion === "DEBITO") debitosPuntos = val;
-      }
-      const saldoPuntos = creditosPuntos - debitosPuntos;
+      const saldoPuntos = await saldoDePuntos(prisma, { clienteId, localId, grupoId });
 
       if (puntosCanje > saldoPuntos) {
         return NextResponse.json(
@@ -1652,21 +1640,12 @@ async function procesarCrear(req, intento) {
 
       // Canjear puntos dentro de transacción (si puntosCanje > 0)
       if (clienteId && puntosCanje > 0) {
-        // Validar saldo dentro de transacción
-        const aggPuntos = await tx.clientePuntoMovimiento.groupBy({
-          by: ["direccion"],
-          where: { clienteId, localId, grupoId },
-          _sum: { puntos: true },
-        });
-
-        let creditosPuntos = 0;
-        let debitosPuntos = 0;
-        for (const row of aggPuntos) {
-          const val = Number(row._sum.puntos || 0);
-          if (row.direccion === "CREDITO") creditosPuntos = val;
-          else if (row.direccion === "DEBITO") debitosPuntos = val;
-        }
-        const saldoPuntos = creditosPuntos - debitosPuntos;
+        // Validar saldo dentro de transacción, CON LA FILA DEL CLIENTE TOMADA
+        // (AUD-60): sin eso, una anulación que descontaba estos mismos puntos
+        // a la vez confirmaba después de esta lectura y el saldo quedaba
+        // negativo. Es el último candado de la venta —después del local y del
+        // stock—, el mismo lugar que ocupa en la anulación.
+        const saldoPuntos = await saldoDePuntosConElClienteTomado(tx, { clienteId, localId, grupoId });
 
         if (puntosCanje > saldoPuntos) {
           throw new Error("Saldo de puntos insuficiente durante la transacción");

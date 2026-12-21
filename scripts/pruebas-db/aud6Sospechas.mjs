@@ -34,6 +34,7 @@ const { crearProductoVendible } = await import("./fixturePos.mjs");
 const { esperarEnFila, esperarEnCandadoDelLocal, retenerFilaDeStock } = await import("./carreraForzada.mjs");
 const rutaCrearVenta = await import("../../app/api/pos-ventas/crear/route.js");
 const rutaAnular = await import("../../app/api/pos-ventas/venta/[id]/anular/route.js");
+const rutaPuntosCliente = await import("../../app/api/clientes/[id]/puntos/route.js");
 const rutaCrearPedido = await import("../../app/api/compras-proveedor/crear/route.js");
 const rutaCrearPos = await import("../../app/api/pos-transferencias/crear/route.js");
 const rutaSolicitar = await import("../../app/api/pos-transferencias/solicitar/route.js");
@@ -65,7 +66,7 @@ const terminaAntesDe = (promesa, ms) =>
 
 // ── El armado ───────────────────────────────────────────────────────────────
 const marca = `aud6-${Date.now()}`;
-const PERMISOS = ["pos.usar", "ventas.corregir_completa", "compras.crear", "compras.ver", "pedidos.solicitar"];
+const PERMISOS = ["pos.usar", "ventas.corregir_completa", "compras.crear", "compras.ver", "pedidos.solicitar", "clientes.puntos.canjear"];
 const f = await montarLocalPos(prisma, { marca, permisos: PERMISOS, stock: 1000 });
 const dep = await prisma.local.create({ data: { nombre: `${marca}-deposito`, es_deposito: true } });
 await prisma.grupoDeposito.create({ data: { grupoId: f.grupo.id, localId: dep.id } });
@@ -284,40 +285,113 @@ const ventaConPuntos = async (nombre) => {
   requerir("la venta no tiene el número del local", v.ventaId !== f.local.id, `venta ${v.ventaId}`);
   return { cliente, v };
 };
-const canjear = (cliente) =>
-  vender(f, turnoB, { clientTxnId: txn("canje"), cantidad: 1, clienteId: cliente.id, quien: cajeraB, producto: otro, puntosCanje: 100, descuentoPorPuntos: 100 });
+const canjear = (cliente, puntos = 100) =>
+  vender(f, turnoB, { clientTxnId: txn("canje"), cantidad: 1, clienteId: cliente.id, quien: cajeraB, producto: otro, puntosCanje: puntos, descuentoPorPuntos: puntos });
+// Lo que suma la venta del canje (10 × $ 1.000 menos nada: la regla del local
+// la decide `puntosQueGanaLaVenta`); se lee de la venta, no se supone.
+const ganaLaVenta = async (ventaId) =>
+  Number((await prisma.venta.findUnique({ where: { id: ventaId }, select: { puntosAcreditables: true } })).puntosAcreditables ?? 0);
+// El canje suelto, desde la ficha del cliente: no es una venta, no suma.
+const canjearEnLaFicha = (cliente, puntos) =>
+  rutaPuntosCliente.POST(
+    pedido(`http://ci/api/clientes/${cliente.id}/puntos?localId=${f.local.id}`, f.quien, { puntos }),
+    { params: Promise.resolve({ id: String(cliente.id) }) },
+  ).then(leer);
+// El débito que dejó la anulación de una venta para ese cliente.
+const debitoDeLaAnulacion = (ventaId, clienteId) =>
+  prisma.clientePuntoMovimiento.findFirst({
+    where: { ventaId, clienteId, direccion: "DEBITO", correccionId: { gt: 0 } },
+    select: { puntos: true, puntosNoDescontados: true, nota: true },
+  });
 
-pendiente("AUD-60: un canje que confirma después de que la anulación revisó el saldo no lo deja negativo", "AUD-60: ajustarPuntosCorreccion revisa el saldo sin bloquear al cliente; un canje que confirma entre esa revisión y el fin de la anulación deja el saldo en negativo.", async () => {
-  const { cliente, v } = await ventaConPuntos("s07b");
-  // La anulación se detiene al escribir su movimiento de puntos: después de
-  // revisar el saldo y antes de confirmar. El disparador solo existe acá.
+// La anulación, detenida al escribir su movimiento de puntos: con los clientes
+// ya tomados (paso 1c) y antes de confirmar. El disparador solo existe acá.
+const conLaAnulacionDetenidaEnLosPuntos = async (fn) => {
   await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION aud6_espera() RETURNS trigger AS $$ BEGIN IF NEW."nota" LIKE 'Anulación de venta%' THEN PERFORM pg_advisory_xact_lock(70701); END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
   await prisma.$executeRawUnsafe(`CREATE TRIGGER aud6_espera BEFORE INSERT ON "ClientePuntoMovimiento" FOR EACH ROW EXECUTE FUNCTION aud6_espera()`);
-  let anulacion;
-  let canje;
   try {
     const traba = await retenerFila(prisma, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(70701)`);
-    try {
-      anulacion = anular(v.ventaId);
-      requerir("la anulación revisó el saldo y espera al escribir los puntos", (await esperarEnCandadoDelLocal(prisma, 70701, 1)) === 1);
-      canje = await canjear(cliente);
-    } finally {
-      await traba.soltar();
-    }
+    return await fn(traba);
   } finally {
     await prisma.$executeRawUnsafe(`DROP TRIGGER aud6_espera ON "ClientePuntoMovimiento"`);
   }
+};
+
+// ── AUD-60 / AUD-61, corregidos el 2026-12-21 ───────────────────────────────
+//
+// La regla (Emanuel): el saldo nunca queda negativo y una anulación nunca se
+// rechaza por los puntos; lo que no se pudo descontar queda en el débito de la
+// anulación (`puntosNoDescontados`). Canje, anulación y corrección toman la
+// fila del cliente como ÚLTIMO candado (`lib/pos-ventas/saldoDePuntos.js`).
+//
+// Contraprueba (2026-12-21): sin el FOR UPDATE de `saldoDePuntosConElClienteTomado`,
+// las dos de AUD-60 dan rojo (el canje no espera a la anulación); sin la
+// relectura del paso 1c de `revertirVenta`, AUD-61 da rojo (409
+// puntos_insuficientes_para_corregir). "Ya canjeados" no es una carrera: lo
+// que defiende es el débito de 0 con la falta escrita, y su contraprueba es
+// la del plan (`lib/pos-ventas/avisosDeLaAnulacion.test.mjs`, saldo en cero).
+
+firme("AUD-60: canje y anulación a la vez → el canje espera a la anulación, el saldo no queda negativo y la anulación confirma", async () => {
+  const { cliente, v } = await ventaConPuntos("s07b");
+  let anulacion;
+  let canje;
+  await conLaAnulacionDetenidaEnLosPuntos(async (traba) => {
+    try {
+      anulacion = anular(v.ventaId);
+      requerir("la anulación tomó al cliente y espera al escribir los puntos", (await esperarEnCandadoDelLocal(prisma, 70701, 1)) === 1);
+      canje = canjear(cliente);
+      assert.equal(await esperarEnFila(prisma, 1), 1, "el canje espera la fila del cliente");
+      assert.equal(await terminaAntesDe(canje, 1_000), false, "el canje no entra con la anulación a medio escribir");
+    } finally {
+      await traba.soltar();
+    }
+  });
   const a = await anulacion;
+  const c = await canje;
   const s = await saldo(cliente.id);
-  console.log(`# AUD-60: canje ${canje.status}; anulación ${a.status} ${a.code ?? ""}; saldo final ${s}; ${JSON.stringify(await movimientosDePuntos(cliente.id))}`);
-  requerir("el canje entró mientras la anulación esperaba", canje.ok === true, `${canje.status} ${canje.error ?? ""}`);
-  assert.ok(s >= 0, `saldo final ${s}`);
+  const movs = JSON.stringify(await movimientosDePuntos(cliente.id));
+  assert.equal(a.status, 200, `${a.status} ${a.code ?? ""} ${a.error ?? ""}`);
+  assert.equal(c.ok, false, `el canje leyó el saldo de después de la anulación: ${c.status} ${movs}`);
+  assert.equal(c.status, 409, c.error ?? "");
+  assert.equal(s, 0, movs);
+  assert.deepEqual(await debitoDeLaAnulacion(v.ventaId, cliente.id), { puntos: 100, puntosNoDescontados: null, nota: `Anulación de venta #${v.numero}` });
 });
 
-pendiente("AUD-61: anular con un canje simultáneo descuenta hasta 0 en vez de rechazarse", "AUD-61: la anulación decide los puntos con el saldo leído al empezar; si un canje lo gastó antes de escribir, ajustarPuntosCorreccion rechaza con 409 puntos_insuficientes_para_corregir, contra la regla del 2026-12-06 (anular siempre, descontando hasta 0).", async () => {
+firme("AUD-60: canje DESPUÉS de la anulación → solo puede canjear lo que quedó", async () => {
+  const { cliente, v } = await ventaConPuntos("s07d");
+  // Otro ticket (5 × $ 2.000, los mismos 100 puntos): uno igual al primero lo
+  // frena, con razón, `frenarVentaDuplicadaReciente`.
+  const v2 = await vender(f, turnoA, { clientTxnId: txn("s07d-2"), cantidad: 5, precio: 2000, clienteId: cliente.id });
+  requerir("dos ventas, 200 puntos", v2.ok === true && (await saldo(cliente.id)) === 200, `${v2.status}`);
+  let anulacion;
+  let canje;
+  await conLaAnulacionDetenidaEnLosPuntos(async (traba) => {
+    try {
+      anulacion = anular(v.ventaId);
+      requerir("la anulación espera al escribir los puntos", (await esperarEnCandadoDelLocal(prisma, 70701, 1)) === 1);
+      // Antes de que la anulación confirme el cliente tiene 200: el canje de
+      // 200 pasa la validación de afuera y espera adentro.
+      canje = canjear(cliente, 200);
+      assert.equal(await esperarEnFila(prisma, 1), 1, "el canje espera la fila del cliente");
+    } finally {
+      await traba.soltar();
+    }
+  });
+  assert.equal((await anulacion).status, 200);
+  const c = await canje;
+  assert.equal(c.status, 409, `quedaban 100 y canjeó 200: ${c.status} ${c.error ?? ""}`);
+  assert.equal(await saldo(cliente.id), 100);
+  const c2 = await canjear(cliente, 100);
+  assert.equal(c2.ok, true, `${c2.status} ${c2.error ?? ""}`);
+  assert.equal(await saldo(cliente.id), await ganaLaVenta(c2.ventaId), "canjeó todo lo que quedaba; le queda lo que sumó esa venta");
+  assert.equal((await canjear(cliente, 100)).status, 400, "no hay más para canjear");
+});
+
+firme("AUD-61: anular con un canje que entró en el medio descuenta hasta 0 en vez de rechazarse, y deja escrito cuánto faltó", async () => {
   const { cliente, v } = await ventaConPuntos("s07c");
   // La anulación se detiene al tomar el stock que devuelve (paso 1b): después
-  // de leer el saldo y antes de revisarlo otra vez para escribir los puntos.
+  // de leer el saldo y antes de tomar al cliente. El canje no la espera (otra
+  // caja, otro producto) y se gasta los 100.
   const stock = await retenerFilaDeStock(prisma, { localId: f.local.id, productoLocalId: f.producto.productoLocalId });
   let anulacion;
   let canje;
@@ -330,10 +404,68 @@ pendiente("AUD-61: anular con un canje simultáneo descuenta hasta 0 en vez de r
   }
   const a = await anulacion;
   const s = await saldo(cliente.id);
-  console.log(`# AUD-61: canje ${canje.status}; anulación ${a.status} ${a.code ?? ""}; saldo final ${s}`);
   requerir("el canje entró mientras la anulación esperaba", canje.ok === true, `${canje.status} ${canje.error ?? ""}`);
+  assert.equal(a.status, 200, `${a.status} ${a.code ?? ""} ${a.error ?? ""}`);
+  assert.equal(s, 0, JSON.stringify(await movimientosDePuntos(cliente.id)));
+  // Al anular le quedaban solo los que sumó la venta del canje: se descuentan
+  // ésos y el resto de los 100 queda escrito como no descontado.
+  const g = await ganaLaVenta(canje.ventaId);
+  assert.deepEqual(await debitoDeLaAnulacion(v.ventaId, cliente.id), {
+    puntos: g,
+    puntosNoDescontados: 100 - g,
+    nota: `Anulación de venta #${v.numero} — faltaron ${100 - g} puntos por descontar (ya usados)`,
+  });
+});
+
+firme("ANULACIÓN CON LOS PUNTOS YA CANJEADOS → saldo en 0, la anulación confirma y la diferencia queda registrada", async () => {
+  // Todos canjeados, sin carrera: el saldo ya está en 0 al anular. Se canjean
+  // desde la ficha del cliente, que no es una venta y no suma puntos.
+  const { cliente, v } = await ventaConPuntos("s07e");
+  const c = await canjearEnLaFicha(cliente, 100);
+  requerir("canjeó los 100 en la ficha", c.ok === true && (await saldo(cliente.id)) === 0, `${c.status} ${c.error ?? ""}`);
+  const a = await anular(v.ventaId);
+  assert.equal(a.status, 200, `${a.status} ${a.code ?? ""} ${a.error ?? ""}`);
+  assert.equal(await saldo(cliente.id), 0, JSON.stringify(await movimientosDePuntos(cliente.id)));
+  // El débito se escribe aunque sea de 0: es donde queda que faltaron los 100.
+  assert.deepEqual(await debitoDeLaAnulacion(v.ventaId, cliente.id), {
+    puntos: 0,
+    puntosNoDescontados: 100,
+    nota: `Anulación de venta #${v.numero} — faltaron 100 puntos por descontar (ya usados)`,
+  });
+  // Y la ficha ya no deja canjear nada.
+  assert.equal((await canjearEnLaFicha(cliente, 1)).status, 400);
+});
+
+firme("ANULACIÓN CON PARTE CANJEADA → descuenta lo que hay, nunca más", async () => {
+  const { cliente, v } = await ventaConPuntos("s07f");
+  const c = await canjear(cliente, 30);
+  requerir("canjeó 30", c.ok === true, `${c.status}`);
+  const hay = await saldo(cliente.id);
+  const a = await anular(v.ventaId);
   assert.equal(a.status, 200, `${a.status} ${a.code ?? ""}`);
-  assert.equal(s, 0);
+  const d = await debitoDeLaAnulacion(v.ventaId, cliente.id);
+  assert.equal(d.puntos, Math.min(100, hay));
+  assert.equal(d.puntosNoDescontados ?? 0, 100 - Math.min(100, hay));
+  assert.equal(await saldo(cliente.id), hay - Math.min(100, hay));
+});
+
+firme("CANJE Y ANULACIÓN LANZADOS JUNTOS, sin detener a ninguno → la anulación confirma y el saldo no baja de 0", async () => {
+  const { cliente, v } = await ventaConPuntos("s07g");
+  const [a, c] = await Promise.all([anular(v.ventaId), canjear(cliente)]);
+  const s = await saldo(cliente.id);
+  const movs = JSON.stringify(await movimientosDePuntos(cliente.id));
+  assert.equal(a.status, 200, `${a.status} ${a.code ?? ""} ${a.error ?? ""}`);
+  assert.ok(s >= 0, `saldo ${s}: ${movs}`);
+  const d = await debitoDeLaAnulacion(v.ventaId, cliente.id);
+  if (c.ok) {
+    // Ganó el canje: la anulación descontó lo que quedaba y anotó el resto.
+    const g = await ganaLaVenta(c.ventaId);
+    assert.deepEqual([d.puntos, d.puntosNoDescontados, s], [g, 100 - g, 0], movs);
+  } else {
+    // Ganó la anulación: el canje vio el saldo en 0.
+    assert.equal(c.status, 409, `${c.status} ${c.error ?? ""}`);
+    assert.deepEqual([d.puntos, d.puntosNoDescontados, s], [100, null, 0], movs);
+  }
 });
 
 // ═══ S-08 · El candado de anular la venta N es el del local N ══════════════

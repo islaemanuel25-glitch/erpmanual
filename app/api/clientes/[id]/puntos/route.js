@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { acreditarPuntosPendientes } from "@/lib/pos-ventas/puntosPendientes";
+import { saldoDePuntosConElClienteTomado } from "@/lib/pos-ventas/saldoDePuntos";
 
 // GET /api/clientes/[id]/puntos?localId=...
 export async function GET(req, context) {
@@ -196,29 +197,6 @@ export async function POST(req, context) {
       );
     }
 
-    // Calcular saldo actual
-    const agg = await prisma.clientePuntoMovimiento.groupBy({
-      by: ["direccion"],
-      where: { clienteId, localId, grupoId },
-      _sum: { puntos: true },
-    });
-
-    let creditos = 0;
-    let debitos = 0;
-    for (const row of agg) {
-      const val = Number(row._sum.puntos || 0);
-      if (row.direccion === "CREDITO") creditos = val;
-      else if (row.direccion === "DEBITO") debitos = val;
-    }
-    const saldoActual = creditos - debitos;
-
-    if (puntos > saldoActual) {
-      return NextResponse.json(
-        { ok: false, error: `Saldo insuficiente. Disponible: ${saldoActual} puntos` },
-        { status: 400 }
-      );
-    }
-
     // Calcular descuento
     const pesoPorPunto = config.redencionJson?.pesoPorPunto || 0;
     if (pesoPorPunto <= 0) {
@@ -229,21 +207,36 @@ export async function POST(req, context) {
     }
     const descuento = puntos * pesoPorPunto;
 
-    // Crear movimiento DEBITO tipo CANJE
-    await prisma.clientePuntoMovimiento.create({
-      data: {
-        grupoId,
-        localId,
-        clienteId,
-        direccion: "DEBITO",
-        tipo: "CANJE",
-        puntos,
-        userId: session?.id || null,
-        nota: `Canje ${puntos} pts = -$${descuento.toFixed(2)}`,
-      },
+    // El saldo se lee y el débito se escribe en UNA transacción, con la fila
+    // del cliente tomada (AUD-60, `lib/pos-ventas/saldoDePuntos.js`): dos
+    // canjes a la vez, o un canje y una anulación, no pueden leer el mismo
+    // saldo y dejarlo negativo.
+    const resultado = await prisma.$transaction(async (tx) => {
+      const saldoActual = await saldoDePuntosConElClienteTomado(tx, { clienteId, localId, grupoId });
+      if (puntos > saldoActual) return { saldoActual, insuficiente: true };
+      await tx.clientePuntoMovimiento.create({
+        data: {
+          grupoId,
+          localId,
+          clienteId,
+          direccion: "DEBITO",
+          tipo: "CANJE",
+          puntos,
+          userId: session?.id || null,
+          nota: `Canje ${puntos} pts = -$${descuento.toFixed(2)}`,
+        },
+      });
+      return { saldoActual, insuficiente: false };
     });
 
-    const saldoNuevoEstimado = saldoActual - puntos;
+    if (resultado.insuficiente) {
+      return NextResponse.json(
+        { ok: false, error: `Saldo insuficiente. Disponible: ${resultado.saldoActual} puntos` },
+        { status: 400 }
+      );
+    }
+
+    const saldoNuevoEstimado = resultado.saldoActual - puntos;
 
     return NextResponse.json({
       ok: true,

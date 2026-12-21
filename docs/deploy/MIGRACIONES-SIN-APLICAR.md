@@ -16,8 +16,34 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **146 migraciones**, la última
-`20261220152536_sin_origen_30_09_anotacion` (dato de Emanuel, 2026-12-20).
+Producción está en **147 migraciones**, la última
+`20261221001952_venta_detalle_sin_costo` (dato de Emanuel, 2026-12-21). Antes
+de esta tanda no había ninguna pendiente.
+
+- `20261221034002_puntos_no_descontados_en_la_anulacion` — de ESQUEMA y
+  estrictamente aditiva: la columna `ClientePuntoMovimiento.puntosNoDescontados`
+  (`INTEGER`, admite null, sin default), del arreglo de AUD-60 y AUD-61 (rama
+  `arreglo/aud-60-61`, 2026-12-21). La escribe la anulación de una venta en su
+  débito de puntos cuando el cliente ya usó parte de los puntos de esa venta:
+  el saldo baja hasta 0 y acá queda cuántos faltaron. Sin `UPDATE` ni llenado:
+  los movimientos de antes quedan en null ("no faltó nada"). Agregar una
+  columna sin default en PostgreSQL 16 es un cambio de catálogo, con un bloqueo
+  de un instante. `ClientePuntoMovimiento` no tiene triggers en producción
+  (los de las pruebas de `scripts/pruebas-db/aud6Sospechas.mjs` se crean y se
+  borran en una base de prueba). Probada con el runner de `test:db`, que arma
+  su plantilla aplicando todas las migraciones del repo. Con ella, producción
+  queda en **148**.
+
+---
+
+## Historial reciente
+
+**Todo lo de esta sección YA ESTÁ APLICADO en producción.** No son pendientes:
+es el registro de cuándo se aplicó cada una. Lo único que falta aplicar es lo
+que figure arriba, en "Pendientes".
+
+La del 2026-12-21 está aplicada: producción está en 147 migraciones (dato de
+Emanuel, 2026-12-21).
 
 - `20261221001952_venta_detalle_sin_costo` — de ESQUEMA y estrictamente
   aditiva: la columna `VentaDetalle.sinCosto` (`BOOLEAN NOT NULL DEFAULT
@@ -29,15 +55,7 @@ Producción está en **146 migraciones**, la última
   reescribe la tabla: es un cambio de catálogo, con un bloqueo de un instante.
   `VentaDetalle` no tiene triggers. Probada con el runner de `test:db`, que
   arma su plantilla aplicando todas las migraciones del repo. Con ella,
-  producción queda en **147**.
-
----
-
-## Historial reciente
-
-**Todo lo de esta sección YA ESTÁ APLICADO en producción.** No son pendientes:
-es el registro de cuándo se aplicó cada una. Lo único que falta aplicar es lo
-que figure arriba, en "Pendientes".
+  producción quedó en **147**.
 
 Las tres del 2026-12-20 están aplicadas: producción está en 146 migraciones
 (dato de Emanuel, 2026-12-20). Lo que se anotó de cada una antes de aplicarla

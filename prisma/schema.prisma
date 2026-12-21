@@ -3660,6 +3660,11 @@ model ClientePuntoMovimiento {
   correccionId Int   @default(0)
   userId    Int?
   nota      String?
+  // Solo en el débito de una ANULACIÓN (AUD-61, 2026-12-21): los puntos de la
+  // venta que el cliente ya había usado y no se le pudieron descontar, porque
+  // el saldo no baja de 0. `puntos` es lo descontado de verdad; null = no faltó
+  // nada. Puede venir con `puntos: 0` cuando el saldo ya estaba en 0.
+  puntosNoDescontados Int?
   createdAt DateTime @default(now())
 
   cliente Cliente  @relation(fields: [clienteId], references: [id])

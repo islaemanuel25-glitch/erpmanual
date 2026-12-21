@@ -169,7 +169,7 @@ try {
     return s;
   };
   const movsDeLaAnulacion = async (ventaId) =>
-    (await c.clientePuntoMovimiento.findMany({ where: { ventaId, correccionId: { gt: 0 } }, orderBy: { id: "asc" }, select: { clienteId: true, direccion: true, tipo: true, puntos: true, nota: true } }));
+    (await c.clientePuntoMovimiento.findMany({ where: { ventaId, correccionId: { gt: 0 } }, orderBy: { id: "asc" }, select: { clienteId: true, direccion: true, tipo: true, puntos: true, puntosNoDescontados: true, nota: true } }));
   const filasBitacora = (ventaId) => c.auditoriaBitacora.findMany({ where: { accion: "venta.anular", entidadId: String(ventaId) }, orderBy: { id: "asc" } });
   const campos = (fila) => (fila?.cambios ?? []).flatMap((x) => x.campos ?? []);
   const sinCliente = (s) => s.replaceAll(`${marca}-`, "");
@@ -305,7 +305,12 @@ try {
     igual("los dos quedan en 0, nunca negativo", [await saldo(dani.id), await saldo(eva.id)], [0, 0]);
     const mD = await movsDeLaAnulacion(vDani.id);
     const mE = await movsDeLaAnulacion(vEva.id);
-    igual("el movimiento registra lo realmente descontado: 5", mD.map((m) => [m.direccion, m.tipo, m.puntos, m.nota]), [["DEBITO", "AJUSTE", 5, `Anulación de venta #${vDani.numero}`]]);
+    // Y, desde el 2026-12-21 (AUD-61), cuántos faltaron: en su columna y en la nota.
+    igual(
+      "el movimiento registra lo realmente descontado: 5, y los 45 que faltaron",
+      mD.map((m) => [m.direccion, m.tipo, m.puntos, m.puntosNoDescontados, m.nota]),
+      [["DEBITO", "AJUSTE", 5, 45, `Anulación de venta #${vDani.numero} — faltaron 45 puntos por descontar (ya usados)`]],
+    );
     igual("anular_venta deja lo mismo", mE.map((m) => [m.direccion, m.tipo, m.puntos]), mD.map((m) => [m.direccion, m.tipo, m.puntos]));
     const ptsDe = (f) => campos(f).filter((x) => /^Puntos /.test(x.label)).map((x) => [sinCliente(x.label), x.antes, x.despues]);
     const fD = await filasBitacora(vDani.id);

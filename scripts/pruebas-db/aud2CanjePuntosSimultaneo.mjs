@@ -2,14 +2,19 @@
 //
 //   DATABASE_URL=… npm run test:db -- aud2CanjePuntosSimultaneo
 //
-// `POST /api/clientes/[id]/puntos` lee el saldo con un `groupBy`, lo compara y
-// crea el DEBITO, sin transacción y sin bloquear nada del cliente. Dos pedidos
-// que leen el mismo saldo gastan los mismos puntos.
+// `POST /api/clientes/[id]/puntos` leía el saldo con un `groupBy`, lo comparaba
+// y creaba el DEBITO, sin transacción y sin bloquear nada del cliente: dos
+// pedidos que leían el mismo saldo gastaban los mismos puntos.
+//
+// CORREGIDO el 2026-12-21, con AUD-60 (rama `arreglo/aud-60-61`): lee y
+// escribe en una transacción, con la fila del cliente tomada antes de leer
+// (`lib/pos-ventas/saldoDePuntos.js`). El segundo lee el saldo con el débito
+// del primero y se rechaza. Contraprueba (2026-12-21): sin ese FOR UPDATE, rojo.
 //
 // La carrera se fuerza: otra sesión retiene la fila del cliente con FOR UPDATE.
-// Los dos pedidos leen el saldo (una lectura no bloquea) y se detienen al
-// insertar el movimiento, que pide KEY SHARE sobre el cliente por la clave
-// foránea. Se espera mirando `pg_locks` a que estén los dos ahí y se suelta.
+// Los dos pedidos se detienen en ella —hoy al tomarla antes de leer el saldo;
+// antes del arreglo, al insertar el movimiento, que pide KEY SHARE por la clave
+// foránea—. Se espera mirando `pg_locks` a que estén los dos ahí y se suelta.
 //
 // Hoy ninguna pantalla llama a este POST (la del cliente y el POS solo hacen
 // GET; el canje del POS va adentro de `pos-ventas/crear`, con el candado del
@@ -35,9 +40,7 @@ function requerir(cond, msg) {
   throw new Error(`PRECONDICIÓN: ${msg}`);
 }
 
-test("AUD-25 · dos canjes simultáneos no gastan dos veces los mismos puntos", {
-  todo: "AUD-25: POST clientes/[id]/puntos lee el saldo y crea el DEBITO sin transacción ni bloqueo: dos canjes a la vez dejan el saldo negativo",
-}, async () => {
+test("AUD-25 · dos canjes simultáneos no gastan dos veces los mismos puntos", async () => {
   const marca = `aud25-${Date.now()}`;
   const f = await montarLocalPos(prisma, { marca, permisos: ["pos.usar", "clientes.puntos.canjear"], stock: 1000 });
   await prisma.puntosConfigLocal.create({
@@ -58,7 +61,7 @@ test("AUD-25 · dos canjes simultáneos no gastan dos veces los mismos puntos", 
   let dos;
   try {
     dos = [canjear(), canjear()];
-    requerir(await esperarEnFila(prisma, 2) === 2, "los dos canjes leyeron el saldo y esperan para escribir");
+    requerir(await esperarEnFila(prisma, 2) === 2, "los dos canjes esperan la fila del cliente");
   } finally {
     await fila.soltar();
   }
@@ -67,4 +70,6 @@ test("AUD-25 · dos canjes simultáneos no gastan dos veces los mismos puntos", 
   const saldo = agg.reduce((s, r) => s + (r.direccion === "CREDITO" ? 1 : -1) * Number(r._sum.puntos || 0), 0);
   assert.equal(rs.filter((r) => r.ok === true).length, 1, `respuestas: ${JSON.stringify(rs.map((r) => [r.status, r.error ?? r.saldoNuevoEstimado]))}; saldo final ${saldo}`);
   assert.ok(saldo >= 0, `saldo final ${saldo}`);
+  // El que perdió lo dice: saldo insuficiente, con lo que hay.
+  assert.deepEqual(rs.filter((r) => r.ok !== true).map((r) => [r.status, r.error]), [[400, "Saldo insuficiente. Disponible: 0 puntos"]]);
 });

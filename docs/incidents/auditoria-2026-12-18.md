@@ -722,8 +722,14 @@ es, para que un origen no numérico no corte la consulta.
   hacen GET; el canje del POS va dentro de `pos-ventas/crear`, con su candado),
   pero la ruta responde a cualquiera con `clientes.puntos.canjear`. Por la regla
   de borrar el código sin uso, la tanda que lo cierre la borra.
-- Corrección: pendiente.
-- Prueba: `scripts/pruebas-db/aud2CanjePuntosSimultaneo.mjs`, AUD-25.
+- Corrección: **CORREGIDO el 2026-12-21** en la rama `arreglo/aud-60-61`, con
+  AUD-60: el POST lee el saldo y escribe el débito en una transacción, con la
+  fila del cliente tomada antes de leer (`lib/pos-ventas/saldoDePuntos.js`).
+  El segundo canje lee el saldo con el débito del primero y responde 400. La
+  ruta NO se borró: esa tanda pedía arreglar el cruce, no sacar una ruta
+  publicada; borrarla sigue abierto como decisión aparte.
+- Prueba: `scripts/pruebas-db/aud2CanjePuntosSimultaneo.mjs`, AUD-25 (firme
+  desde el 2026-12-21; contraprueba sin el FOR UPDATE: rojo, dos canjes de 100).
 - Producción, solo lectura: SELECT "clienteId", "localId", SUM(CASE WHEN
   direccion = 'CREDITO' THEN puntos ELSE -puntos END) AS saldo, COUNT(*) FILTER
   (WHERE tipo = 'CANJE' AND "ventaId" IS NULL) AS canjes_sueltos FROM
@@ -962,9 +968,20 @@ el caso se armó) no son `todo`.
   descuento y que la anulación debía sacar; el cliente se llevó ese descuento
   de más. Necesita un canje y una anulación del mismo cliente en la misma
   fracción de segundo.
-- Corrección: pendiente. Prueba: `aud6Sospechas.mjs`, AUD-60.
-- Producción, solo lectura: la de AUD-25 ya lista los saldos negativos por
-  cliente y local.
+- Corrección: **CORREGIDO el 2026-12-21** en la rama `arreglo/aud-60-61`, junto
+  con AUD-61. Todo lo que descuenta puntos —el canje de la venta, el canje
+  suelto de la ficha del cliente (`app/api/clientes/[id]/puntos`, que además
+  pasó a leer y escribir en una sola transacción), la anulación y la
+  corrección— toma la fila del `Cliente` con FOR UPDATE antes de leer el saldo
+  (`lib/pos-ventas/saldoDePuntos.js`). Es el ÚLTIMO candado de cada uno,
+  después del local y del stock (orden de AUD-22b), así que no se traban entre
+  sí. El segundo que llega lee el saldo con el débito del primero: un canje
+  que espera a la anulación ve el saldo de después y se rechaza si no alcanza.
+  Prueba: `aud6Sospechas.mjs`, AUD-60 (las dos, firmes; contraprueba sin el
+  FOR UPDATE: rojo).
+- Producción, solo lectura: `scripts/medir-danos-auditoria.mjs`, medición
+  `AUD-60`: los clientes con saldo negativo hoy, con el saldo y su último
+  débito. La de AUD-25 también lista los saldos negativos por cliente y local.
 
 ### AUD-61 · Anular con un canje simultáneo se rechaza en vez de descontar hasta 0
 
@@ -980,7 +997,20 @@ el caso se armó) no son `todo`.
 - Impacto: operativo. La anulación no se hace y hay que reintentarla. Que el
   reintento recorte con el saldo nuevo lo dijo la auditoría del 18; acá no se
   volvió a ejercer. No se pierde plata.
-- Corrección: pendiente. Prueba: `aud6Sospechas.mjs`, AUD-61.
+- Corrección: **CORREGIDO el 2026-12-21** en la rama `arreglo/aud-60-61`. Regla
+  de Emanuel: el saldo nunca queda negativo y una anulación nunca se rechaza
+  por los puntos. `revertirVenta` (`lib/pos-ventas/reversionVenta.js`), con la
+  venta marcada y el stock tomado, toma a los clientes y relee el plan de
+  puntos (paso 1c): el rastro, la Bitácora y el débito usan ese plan. Se
+  descuenta lo que hay y lo que falta queda escrito en el débito de la
+  anulación, en la columna nueva `ClientePuntoMovimiento.puntosNoDescontados`
+  (migración `20261221034002_puntos_no_descontados_en_la_anulacion`) y en la
+  nota ("faltaron N puntos por descontar"); si el saldo ya estaba en 0, el
+  débito es de 0 puntos y se escribe igual. La corrección completa sigue
+  rechazando cuando no alcanza: esa regla no cambió, solo se lee con el
+  cliente tomado. Prueba: `aud6Sospechas.mjs`, AUD-61, "ya canjeados", "parte
+  canjeada" y "lanzados juntos" (firmes; contraprueba sin la relectura: AUD-61
+  rojo con 409).
 
 ### AUD-57 · Crear un pedido a proveedor dos veces crea dos pedidos
 
