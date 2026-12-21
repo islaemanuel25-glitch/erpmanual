@@ -623,13 +623,23 @@ test("volver: la memoria vence a los cinco minutos y es de sus filtros; fuera de
   assert.ok(guardada, "«Ver venta» no guardó la memoria");
   for (const [caso, edad, busqueda, pide] of [
     ["recién guardada", 0, url, false],
-    ["a punto de vencer", VIGENCIA_MEMORIA_MS - 2000, url, false],
-    ["vencida", VIGENCIA_MEMORIA_MS + 1000, url, true],
+    ["a punto de vencer", VIGENCIA_MEMORIA_MS - 1, url, false],
+    ["vencida", VIGENCIA_MEMORIA_MS, url, true],
     ["de otra forma de pago", 0, `${url}&formaLista=efectivo`, true],
   ]) {
     await act(async () => raiz.unmount());
-    sessionStorage.setItem(CLAVE_MEMORIA, JSON.stringify({ ...guardada, guardadoEn: Date.now() - edad }));
-    await montar({ busqueda });
+    // El reloj quieto mientras se monta: la edad que ve la pantalla es EXACTAMENTE
+    // la del caso. Hasta el 2026-12-21 corría, con 2 s de margen antes de vencer:
+    // una máquina que tardara más en montar veía la memoria vencida.
+    const ahora = Date.now();
+    sessionStorage.setItem(CLAVE_MEMORIA, JSON.stringify({ ...guardada, guardadoEn: ahora - edad }));
+    const real = Date.now;
+    Date.now = () => ahora;
+    try {
+      await montar({ busqueda });
+    } finally {
+      Date.now = real;
+    }
     assert.equal(pedidos.some((p) => p.ruta === "general"), pide, `${caso}: ${pide ? "no pidió" : "pidió"} el reporte`);
     assert.equal(pedidos.some((p) => p.ruta === "listado"), pide, `${caso}: ${pide ? "no pidió" : "pidió"} la lista`);
   }

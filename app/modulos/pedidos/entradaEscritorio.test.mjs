@@ -64,7 +64,12 @@ test("SIN PEDIDO: borde normal, sin etiqueta ni número, «no tenés un pedido e
   assert.match(boton("Hacer un pedido").className, /sunmi-btn-primary/);
   await tocar(boton("Hacer un pedido"));
   assert.equal(vista(), "catalogo");
-  await new Promise((r) => setTimeout(r, 400));
+  // Se espera a que el pedido salga, no 400 ms fijos: en una máquina lenta el
+  // efecto que pide el catálogo puede correr después. Con tope, por si no sale
+  // nunca —que es la falla que esto atrapa—.
+  for (let i = 0; i < 500 && llamadas(pedidos, "/api/pedidos/catalogo").length === 0; i += 1) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
   assert.equal(llamadas(pedidos, "/api/pedidos/catalogo").length, 1, "el catálogo no se pidió al abrirlo");
 });
 
