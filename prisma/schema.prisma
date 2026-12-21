@@ -3920,6 +3920,14 @@ model PedidoProveedor {
   recepcionAnuladaPorId    Int?
   motivoAnulacionRecepcion String?
   creadoPorId     Int?
+  /// LA CLAVE DEL INTENTO QUE LO CREÓ (AUD-57, 2026-12-21). Única por
+  /// ubicación: un reintento del mismo envío encuentra este pedido en vez de
+  /// crear otro. `huellaDelPedido` es lo que se pidió —proveedor, renglones,
+  /// notas, si nació de una factura—, para distinguir un reintento de otro
+  /// pedido con la clave repetida. Las dos en null en los pedidos de antes.
+  /// La escribe solo `lib/compras-proveedor/crearPedidoConClave.js`.
+  idempotencyKey  String?
+  huellaDelPedido String?
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
 
@@ -3938,6 +3946,7 @@ model PedidoProveedor {
   @@index([proveedorId])
   @@index([estado])
   @@index([createdAt])
+  @@unique([creadoEnLocalId, idempotencyKey])
 }
 
 /// UNA COMPRA QUE SE RECIBIÓ CON DEUDA, CONFIRMADA A SABIENDAS. Regla de

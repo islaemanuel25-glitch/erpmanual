@@ -212,7 +212,8 @@ async function run() {
   await check("Compra creada por Local A de producto de depósito → 200",
     req("POST", "/api/compras-proveedor/crear", {
       cookie: cookieFor(S.duenoA),
-      body: { proveedorId: S.prov, items: [{ productoLocalId: S.plDepoA, cantidad: 1, unidad: "UNIDAD", precioCosto: 500 }] },
+      // AUD-57: la ruta exige la clave del intento.
+      body: { proveedorId: S.prov, items: [{ productoLocalId: S.plDepoA, cantidad: 1, unidad: "UNIDAD", precioCosto: 500 }], idempotencyKey: `costo-propiedad-${Date.now()}` },
     }), 200);
   assertOk("compra de A NO cambió el costo maestro del depósito", (await costoBase(S.baseDepo)) === baseAntesCompra);
   assertOk("compra de A NO cambió el costo (override) de A", (await costoLocal(S.baseDepo, S.localA)) === ovAntesCompra);

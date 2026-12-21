@@ -811,7 +811,11 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // (AUD-56), una columna con default en `VentaDetalle`. No toca transferencias.
   // Sube a 148 el 2026-12-21: `20261221034002_puntos_no_descontados_en_la_anulacion`
   // (AUD-61), una columna nullable en `ClientePuntoMovimiento`. No toca transferencias.
-  assert.equal(migraciones.length, 148,"aparecio una migracion que nadie declaro aca");
+  // Sube a 149 el 2026-12-21: `20261221101758_pedido_proveedor_clave_de_intento`
+  // (AUD-57), dos columnas nullable y un índice único en `PedidoProveedor`. No
+  // toca transferencias.
+  assert.equal(migraciones.length, 149,"aparecio una migracion que nadie declaro aca");
+  assert.ok(migraciones.includes("20261221101758_pedido_proveedor_clave_de_intento"));
   assert.ok(migraciones.includes("20261221001952_venta_detalle_sin_costo"));
   assert.ok(migraciones.includes("20261221034002_puntos_no_descontados_en_la_anulacion"));
   assert.ok(migraciones.includes("20261220041946_venta_local_fecha_indice"));

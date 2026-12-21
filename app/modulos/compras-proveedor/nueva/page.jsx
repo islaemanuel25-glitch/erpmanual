@@ -44,6 +44,7 @@ import {
 // LA CONVERSIÓN DE ESCALA YA EXISTÍA, en el módulo de importación: sabe además
 // que un fiambre o un producto por kilo NO se divide por el pack.
 import { costoParaUnidad } from "@/lib/compras-proveedor/importacion/merge";
+import { claveParaElEnvio, INTENTO_VACIO } from "@/lib/compras-proveedor/claveDelIntento";
 import { unidadDelBulto, costoDelBulto, toUnidades } from "@/lib/unidades/reglaDeUnidades";
 import {
   recibeHoy,
@@ -105,6 +106,7 @@ export default function NuevaCompraProveedorPage() {
   // de postVinculoMsg: eso confirma una acción, esto avisa una pérdida.
   const [avisoRestauracion, setAvisoRestauracion] = useState("");
   const justLinkedRef = useRef(null);
+  const intentoCrear = useRef(INTENTO_VACIO);
   // Proveedor para el que ya se sembraron los sugeridos (evita re-sembrar y que
   // un sugerido quitado vuelva solo en la misma sesión).
   const autofillRef = useRef(null);
@@ -1069,25 +1071,34 @@ export default function NuevaCompraProveedorPage() {
       return null;
     }
 
+    const cuerpo = {
+      proveedorId: Number(proveedorId),
+      notas: notas || null,
+      items: items.map((i) => ({
+        productoLocalId: i.productoLocalId,
+        cantidad: i.cantidad,
+        unidad: i.unidadPedido || i.modoCompra || "BULTO",
+        precioCosto: Number(i.precioCosto) || null,
+      })),
+    };
+    // AUD-57: el mismo carrito reenviado (doble toque, respuesta perdida)
+    // lleva la misma clave y el servidor devuelve el pedido ya creado.
+    const envio = claveParaElEnvio(intentoCrear.current, cuerpo);
+    intentoCrear.current = envio.intento;
+
     setSaving(true);
     try {
       const res = await fetch("/api/compras-proveedor/crear", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          proveedorId: Number(proveedorId),
-          notas: notas || null,
-          items: items.map((i) => ({
-            productoLocalId: i.productoLocalId,
-            cantidad: i.cantidad,
-            unidad: i.unidadPedido || i.modoCompra || "BULTO",
-            precioCosto: Number(i.precioCosto) || null,
-          })),
-        }),
+        body: JSON.stringify({ ...cuerpo, idempotencyKey: envio.clave }),
       });
       const data = await res.json();
-      if (data.ok) return data.item;
+      if (data.ok) {
+        intentoCrear.current = INTENTO_VACIO;
+        return data.item;
+      }
       alert(data.error || "Error al crear pedido");
       return null;
     } finally {

@@ -33,7 +33,7 @@
 // pondría todo en un montón. La fecha de envío contesta la pregunta real, que
 // es hace cuánto que esto está esperando.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import SunmiInput from "@/components/sunmi/SunmiInput";
@@ -50,6 +50,7 @@ import EntradaSinPedido from "@/components/compras-proveedor/EntradaSinPedido";
 import ElegirProveedor from "@/components/compras-proveedor/ElegirProveedor";
 import usePedidosProveedor from "@/components/compras-proveedor/usePedidosProveedor";
 import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/diasDePedidos";
+import { claveParaElEnvio, INTENTO_VACIO } from "@/lib/compras-proveedor/claveDelIntento";
 
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
@@ -83,6 +84,7 @@ export default function RecepcionMercaderiaPage() {
   const [proveedores, setProveedores] = useState([]);
   const [filtroProveedor, setFiltroProveedor] = useState("");
   const [creando, setCreando] = useState(false);
+  const intentoCrear = useRef(INTENTO_VACIO);
   const [errorCrear, setErrorCrear] = useState("");
 
   // ── VA ANTES DEL HOOK QUE LA NOMBRA, Y NO ES ORDEN ────────────────────
@@ -178,6 +180,12 @@ export default function RecepcionMercaderiaPage() {
    */
   const entrarSinPedido = async (proveedorId) => {
     if (creando) return;
+    // AUD-57: si la respuesta se pierde y se vuelve a tocar el mismo
+    // proveedor, va la misma clave y el servidor devuelve el pedido ya creado
+    // en vez de dejar un segundo pedido ENVIADO listo para recibir.
+    const cuerpo = { proveedorId: Number(proveedorId), nacidoDeFactura: true };
+    const envio = claveParaElEnvio(intentoCrear.current, cuerpo, "recepcion");
+    intentoCrear.current = envio.intento;
     setCreando(true);
     setErrorCrear("");
     try {
@@ -185,7 +193,7 @@ export default function RecepcionMercaderiaPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ proveedorId: Number(proveedorId), nacidoDeFactura: true }),
+        body: JSON.stringify({ ...cuerpo, idempotencyKey: envio.clave }),
       });
       const d = await r.json();
       if (!d?.ok || !d?.item?.id) {

@@ -16,9 +16,41 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **147 migraciones**, la última
-`20261221001952_venta_detalle_sin_costo` (dato de Emanuel, 2026-12-21). Antes
-de esta tanda no había ninguna pendiente.
+Producción está en **148 migraciones**, la última
+`20261221034002_puntos_no_descontados_en_la_anulacion` (dato de Emanuel,
+2026-12-21). Antes de esta tanda no había ninguna pendiente.
+
+- `20261221101758_pedido_proveedor_clave_de_intento` — de ESQUEMA y
+  estrictamente aditiva, del arreglo de AUD-57 (rama `arreglo/aud-57`,
+  2026-12-21): las columnas `PedidoProveedor.idempotencyKey` y
+  `PedidoProveedor.huellaDelPedido` (`TEXT`, admiten null, sin default) y el
+  índice único `PedidoProveedor(creadoEnLocalId, idempotencyKey)`. La clave la
+  manda cada pantalla y herramienta que crea un pedido a proveedor, y el
+  índice es lo que deja entrar a un solo pedido cuando el mismo envío llega
+  dos veces. Sin `UPDATE` ni llenado: los pedidos de antes quedan con las dos
+  en null, y en PostgreSQL dos null no chocan en un índice único, así que
+  ninguna fila existente puede hacerlo fallar. Agregar las columnas es un
+  cambio de catálogo con un bloqueo de un instante; el índice se arma con un
+  `CREATE UNIQUE INDEX` común, que mientras se arma frena las ESCRITURAS de
+  `PedidoProveedor` (no las lecturas): sobre una tabla de pedidos es cuestión
+  de un momento. `PedidoProveedor` no tiene triggers. Probada con el runner
+  de `test:db`, que arma su plantilla aplicando todas las migraciones del
+  repo. Con ella, producción queda en **149**.
+  - **Va junto con el código, y no antes ni después.** La ruta nueva exige la
+    clave: una pantalla abierta desde antes del despliegue recibe "Recargá la
+    página" y no crea nada. Y el código nuevo escribe las dos columnas: sin la
+    migración, crear un pedido falla.
+
+---
+
+## Historial reciente
+
+**Todo lo de esta sección YA ESTÁ APLICADO en producción.** No son pendientes:
+es el registro de cuándo se aplicó cada una. Lo único que falta aplicar es lo
+que figure arriba, en "Pendientes".
+
+La segunda del 2026-12-21 está aplicada: producción está en 148 migraciones
+(dato de Emanuel, 2026-12-21).
 
 - `20261221034002_puntos_no_descontados_en_la_anulacion` — de ESQUEMA y
   estrictamente aditiva: la columna `ClientePuntoMovimiento.puntosNoDescontados`
@@ -32,18 +64,10 @@ de esta tanda no había ninguna pendiente.
   (los de las pruebas de `scripts/pruebas-db/aud6Sospechas.mjs` se crean y se
   borran en una base de prueba). Probada con el runner de `test:db`, que arma
   su plantilla aplicando todas las migraciones del repo. Con ella, producción
-  queda en **148**.
+  quedó en **148**.
 
----
-
-## Historial reciente
-
-**Todo lo de esta sección YA ESTÁ APLICADO en producción.** No son pendientes:
-es el registro de cuándo se aplicó cada una. Lo único que falta aplicar es lo
-que figure arriba, en "Pendientes".
-
-La del 2026-12-21 está aplicada: producción está en 147 migraciones (dato de
-Emanuel, 2026-12-21).
+La primera del 2026-12-21 está aplicada: producción estaba en 147 migraciones
+(dato de Emanuel, 2026-12-21).
 
 - `20261221001952_venta_detalle_sin_costo` — de ESQUEMA y estrictamente
   aditiva: la columna `VentaDetalle.sinCosto` (`BOOLEAN NOT NULL DEFAULT

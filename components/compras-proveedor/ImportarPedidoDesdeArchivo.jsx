@@ -45,6 +45,7 @@ import {
 import { TEXTO_VA_A_CONSUMIR, textoDeConsumo } from "@/lib/ia/limiteDiario";
 import { naturalezaLinea, permiteToggleUnidad } from "@/lib/compras-proveedor/calculoPedido";
 import { baseDeProducto } from "@/lib/compras-proveedor/importacion/merge";
+import { claveParaElEnvio, INTENTO_VACIO } from "@/lib/compras-proveedor/claveDelIntento";
 import { consolidarLineasImportadas, lineaLista } from "@/lib/compras-proveedor/importacion/payload";
 import {
   TEXTO_ORIGEN_PAPEL,
@@ -115,6 +116,7 @@ export default function ImportarPedidoDesdeArchivo() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const inputRef = useRef(null);
+  const intentoCrear = useRef(INTENTO_VACIO);
   const pedidoId = searchParams.get("pedidoId") || "";
   const proveedorInicial = searchParams.get("proveedorId") || "";
 
@@ -1182,11 +1184,20 @@ export default function ImportarPedidoDesdeArchivo() {
       const url = pedidoId
         ? `/api/compras-proveedor/importar/aplicar/${pedidoId}`
         : "/api/compras-proveedor/crear";
+      const cuerpo = { proveedorId: Number(proveedorId), items };
+      // AUD-57: crear el borrador lleva la clave del intento; reenviar las
+      // mismas líneas devuelve el borrador ya creado en vez de otro.
+      let clave = null;
+      if (!pedidoId) {
+        const envio = claveParaElEnvio(intentoCrear.current, cuerpo, "importado");
+        intentoCrear.current = envio.intento;
+        clave = envio.clave;
+      }
       const respuesta = await fetch(url, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ proveedorId: Number(proveedorId), items }),
+        body: JSON.stringify(clave ? { ...cuerpo, idempotencyKey: clave } : cuerpo),
       });
       const data = await jsonOrError(
         respuesta,

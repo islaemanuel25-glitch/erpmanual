@@ -17,7 +17,9 @@
 //     (corregido el 2026-12-21; la prueba quedó firme).
 //   · S-04 → AUD-57 y AUD-58: crear un pedido a proveedor o un pedido al
 //     depósito dos veces crea dos. Solicitar el mismo dos veces, no; dos
-//     borradores del mismo par a la vez, sí.
+//     borradores del mismo par a la vez, sí. AUD-57 se corrigió el 2026-12-21
+//     con la clave del intento (`lib/compras-proveedor/crearPedidoConClave.js`)
+//     y sus pruebas quedaron firmes; AUD-58 sigue pendiente.
 //   · S-06: una transacción larga de costos y precios no frena al POS.
 //   · S-07: los puntos de una venta anulada no se acreditan después (descartada);
 //     un canje que confirma mientras se anula (AUD-60 y AUD-61).
@@ -153,17 +155,91 @@ firme("AUD-56: un POS que manda costo $ 1 no cambia el costo de la venta", async
 const crearPedido = (cuerpo) =>
   rutaCrearPedido.POST(pedido("http://ci/api/compras-proveedor/crear", { sesion: f.quien.sesion }, cuerpo)).then(leer);
 
-pendiente("AUD-57: el mismo pedido a proveedor enviado dos veces crea UN pedido", "AUD-57: compras-proveedor/crear no tiene clave de idempotencia: el reintento crea otro pedido (y uno nacido de factura nace ENVIADO).", async () => {
-  const comun = { proveedorId: proveedor.id, items: [{ productoLocalId: f.producto.productoLocalId, cantidad: 2, unidad: "UNIDAD", precioCosto: 600 }] };
+// Los pedidos de este proveedor creados desde `desde` (un id): cada caso mira
+// solo lo suyo.
+const ultimoPedido = async () => (await prisma.pedidoProveedor.aggregate({ _max: { id: true } }))._max.id ?? 0;
+const pedidosDesde = (desde) =>
+  prisma.pedidoProveedor.findMany({ where: { proveedorId: proveedor.id, id: { gt: desde } }, select: { id: true, estado: true, nacidoDeFactura: true }, orderBy: { id: "asc" } });
+const comunDelPedido = () => ({ proveedorId: proveedor.id, items: [{ productoLocalId: f.producto.productoLocalId, cantidad: 2, unidad: "UNIDAD", precioCosto: 600 }] });
+
+// Contraprueba (2026-12-21): sin la búsqueda de la clave en
+// `crearPedidoEnTransaccion` y sin el índice único, el segundo envío de cada
+// uno crea otro pedido: 4 en vez de 2.
+firme("AUD-57: el mismo pedido a proveedor enviado dos veces crea UN pedido", async () => {
+  const desde = await ultimoPedido();
+  const comun = { ...comunDelPedido(), idempotencyKey: "aud57-comun" };
+  const factura = { proveedorId: proveedor.id, nacidoDeFactura: true, idempotencyKey: "aud57-factura" };
   const a = await crearPedido(comun);
   const b = await crearPedido(comun);
-  const fa = await crearPedido({ proveedorId: proveedor.id, nacidoDeFactura: true });
-  const fb = await crearPedido({ proveedorId: proveedor.id, nacidoDeFactura: true });
-  requerir("las cuatro llamadas contestan", [a, b, fa, fb].every((r) => r.status === 200 || r.status === 409), JSON.stringify([a, b, fa, fb].map((r) => `${r.status} ${r.error ?? ""}`)));
-  const pedidos = await prisma.pedidoProveedor.findMany({ where: { proveedorId: proveedor.id }, select: { estado: true, nacidoDeFactura: true } });
+  const fa = await crearPedido(factura);
+  const fb = await crearPedido(factura);
+  requerir("las cuatro llamadas contestan", [a, b, fa, fb].every((r) => r.status === 200), JSON.stringify([a, b, fa, fb].map((r) => `${r.status} ${r.error ?? ""}`)));
+  const pedidos = await pedidosDesde(desde);
   console.log(`# AUD-57: dos envíos de cada uno dejaron ${pedidos.length} pedidos: ${JSON.stringify(pedidos)}`);
   assert.equal(pedidos.filter((p) => !p.nacidoDeFactura).length, 1, "el pedido común");
   assert.equal(pedidos.filter((p) => p.nacidoDeFactura).length, 1, "el nacido de una factura");
+  assert.equal(b.item.id, a.item.id, "el reintento devuelve el mismo pedido");
+  assert.equal(b.yaCreado, true);
+  assert.equal(fb.item.id, fa.item.id);
+});
+
+// Contraprueba (2026-12-21): sin el índice único (y su relectura del P2002),
+// los dos envíos ven que no hay pedido y entran los dos.
+firme("AUD-57: dos envíos A LA VEZ con la misma clave dejan UN pedido nacido de factura listo para recibir", async () => {
+  const desde = await ultimoPedido();
+  const cuerpo = { proveedorId: proveedor.id, nacidoDeFactura: true, idempotencyKey: "aud57-a-la-vez" };
+  const respuestas = await Promise.all([crearPedido(cuerpo), crearPedido(cuerpo), crearPedido(cuerpo)]);
+  requerir("las tres contestan", respuestas.every((r) => r.status === 200), JSON.stringify(respuestas.map((r) => `${r.status} ${r.error ?? ""}`)));
+  const pedidos = await pedidosDesde(desde);
+  console.log(`# AUD-57: tres envíos a la vez dejaron ${JSON.stringify(pedidos)}`);
+  assert.deepEqual(pedidos.map((p) => p.estado), ["ENVIADO"], "un solo pedido ENVIADO: no hay un segundo para recibir");
+  assert.deepEqual([...new Set(respuestas.map((r) => r.item.id))], [pedidos[0].id], "los tres contestan el mismo pedido");
+  const comun = { ...comunDelPedido(), idempotencyKey: "aud57-a-la-vez-comun" };
+  const comunes = await Promise.all([crearPedido(comun), crearPedido(comun)]);
+  assert.equal(new Set(comunes.map((r) => r.item?.id)).size, 1, JSON.stringify(comunes.map((r) => `${r.status} ${r.error ?? ""}`)));
+  assert.equal((await pedidosDesde(desde)).length, 2);
+});
+
+firme("AUD-57: el reintento después de la respuesta perdida devuelve el mismo pedido, con sus renglones", async () => {
+  const cuerpo = { ...comunDelPedido(), notas: "se perdió la respuesta", idempotencyKey: "aud57-perdida" };
+  const primero = await crearPedido(cuerpo); // la pantalla nunca vio esta respuesta
+  const desde = await ultimoPedido();
+  const reintento = await crearPedido(cuerpo);
+  assert.equal(reintento.status, 200, `${reintento.status} ${reintento.error ?? ""}`);
+  assert.equal(reintento.item.id, primero.item.id);
+  assert.equal(reintento.yaCreado, true);
+  assert.equal(reintento.item.detalles.length, 1, "vuelve con lo que devuelve un pedido recién creado");
+  assert.equal((await pedidosDesde(desde)).length, 0, "el reintento no creó nada");
+});
+
+// Contraprueba (2026-12-21): con `veredictoDeReintento` devolviendo siempre
+// MISMO, la clave repetida con otros renglones devuelve el pedido viejo como
+// si fuera éste.
+firme("AUD-57: la misma clave con otro contenido se rechaza y no crea nada", async () => {
+  const cuerpo = { ...comunDelPedido(), idempotencyKey: "aud57-otro-contenido" };
+  const primero = await crearPedido(cuerpo);
+  requerir("el primero entra", primero.status === 200, `${primero.status} ${primero.error ?? ""}`);
+  const desde = await ultimoPedido();
+  const otro = await crearPedido({ ...cuerpo, items: [{ ...cuerpo.items[0], cantidad: 5 }] });
+  const otroOrigen = await crearPedido({ proveedorId: proveedor.id, nacidoDeFactura: true, idempotencyKey: "aud57-otro-contenido" });
+  for (const r of [otro, otroOrigen]) {
+    assert.equal(r.status, 409, `${r.status} ${r.error ?? ""}`);
+    assert.equal(r.code, "idempotency_conflicto");
+    assert.match(r.error, /Recargá la página/);
+  }
+  assert.equal((await pedidosDesde(desde)).length, 0);
+});
+
+firme("AUD-57: una pantalla vieja que manda sin clave recibe 'Recargá la página' y no crea nada", async () => {
+  const desde = await ultimoPedido();
+  const sinClave = await crearPedido(comunDelPedido());
+  const facturaSinClave = await crearPedido({ proveedorId: proveedor.id, nacidoDeFactura: true });
+  for (const r of [sinClave, facturaSinClave]) {
+    assert.equal(r.status, 400, `${r.status} ${r.error ?? ""}`);
+    assert.equal(r.code, "idempotency_requerida");
+    assert.match(r.error, /Recargá la página/);
+  }
+  assert.equal((await pedidosDesde(desde)).length, 0);
 });
 
 const crearPos = () => rutaCrearPos.POST(pedido("http://ci/api/pos-transferencias/crear", quienDep, { destinoId: f.local.id })).then(leer);

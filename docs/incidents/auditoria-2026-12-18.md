@@ -1027,7 +1027,51 @@ el caso se armó) no son `todo`.
   factura pueden recibirse los dos, y cada recepción suma stock y deuda con el
   proveedor; eso no se ejerció acá (lo que sí se probó es que UN pedido
   recibido dos veces a la vez no duplica nada, ver S-09).
-- Corrección: pendiente. Prueba: `aud6Sospechas.mjs`, AUD-57.
+- Corrección: **CORREGIDO el 2026-12-21** en la rama `arreglo/aud-57`, con la
+  migración `20261221101758_pedido_proveedor_clave_de_intento` (dos columnas
+  nullable y un índice único; ver `docs/deploy/MIGRACIONES-SIN-APLICAR.md`).
+  El patrón de AUD-23/24/26: una sola función crea el pedido con la clave de
+  su intento, `crearPedidoConClave` / `crearPedidoEnTransaccion` de
+  `lib/compras-proveedor/crearPedidoConClave.js`. La clave es única por
+  ubicación; un envío con una clave ya usada devuelve el pedido ya creado
+  (`yaCreado`) sin escribir; si el contenido es otro (proveedor, persona,
+  origen o la huella de los renglones, comparado con `veredictoDeReintento`)
+  se rechaza con 409; dos envíos a la vez chocan en el índice y el segundo
+  relee. La ruta exige la clave: una pantalla abierta desde antes contesta
+  "Recargá la página" (400, `idempotency_requerida`) y no crea nada.
+  Caminos: el carrito (`nueva/page.jsx`), "Llegó algo sin pedido"
+  (`recepcion/page.jsx`), "Crear borrador desde archivo"
+  (`ImportarPedidoDesdeArchivo.jsx`) —las tres con la clave del intento de
+  `lib/compras-proveedor/claveDelIntento.js`, que se repite solo si se reenvía
+  el mismo cuerpo—, las herramientas del chat `crear_pedido_proveedor` y
+  `preparar_recepcion_factura` (clave de quién llama y con qué argumentos, por
+  tramos de 10 minutos, `lib/mcp/claveDelPedidoDelChat.js`) y "Pagar" del POS
+  (`lib/caja/pagarDesdeElPosServer.js`, que ya reconocía el reintento por la
+  clave del pago y ahora además pasa por el índice).
+- Lo de recibir dos veces: con la clave, un reintento cae en el mismo pedido
+  nacido de factura, así que no queda un segundo ENVIADO de la misma
+  mercadería. Se midió que hacía falta: sin la clave, la misma factura
+  mandada dos veces a la vez por `preparar_recepcion_factura` quedaba
+  preparada en DOS pedidos ENVIADO —el control de papel duplicado de
+  `desde-datos` mira antes de escribir y las dos llamadas lo pasan juntas—;
+  con la clave queda uno, y la otra llamada contesta ese pedido o que se está
+  preparando, sin anularlo. Lo que la clave no cubre a propósito: dos
+  "Llegó algo sin pedido" hechos a propósito por separado son dos pedidos, y
+  si a los dos se les sube el MISMO papel a la vez, la carrera es la de
+  `desde-datos`, no la de crear.
+- Pruebas: `aud6Sospechas.mjs`, AUD-57 (firme) y cuatro más —tres a la vez con
+  la misma clave, el reintento después de la respuesta perdida, la misma clave
+  con otro contenido, la pantalla vieja sin clave—; `mcpComprasYRecepcion.mjs`,
+  C6b y el reintento de `crear_pedido_proveedor`; censo de llamadores en
+  `lib/compras-proveedor/claveDelIntento.test.mjs`. Contrapruebas corridas:
+  sin la búsqueda de la clave y sin el índice, 4 pedidos en vez de 2; sin el
+  índice, tres a la vez dejan tres ENVIADO; con la comparación apagada, la
+  clave repetida con otros renglones devuelve el pedido viejo; con claves al
+  azar en el chat, las dos facturas a la vez dejan dos ENVIADO.
+- Producción, solo lectura: `scripts/medir-danos-auditoria.mjs`, medición
+  `AUD-57`: los pares de pedidos que parecen duplicados (mismo proveedor,
+  ubicación y renglones, a menos de 2 minutos), con su estado y si se
+  recibieron o pagaron los dos.
 
 ### AUD-58 · Pedidos al depósito duplicados, y dos solicitados del mismo par a la vez
 

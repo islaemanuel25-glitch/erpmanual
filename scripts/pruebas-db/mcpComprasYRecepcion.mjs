@@ -599,6 +599,30 @@ try {
     const otraCompra = await herramienta("confirmar_recepcion", uDep, { localId: dep.id, recepcion: id2, esOtraCompra: true });
     ok("si el usuario dice que es otra compra, se puede", !otraCompra.error && !!otraCompra.datos?.confirmacionId, otraCompra.texto);
   }
+  // C6b · AUD-57: la misma factura mandada dos veces A LA VEZ por el chat deja
+  // UN pedido nacido de factura vivo, no dos listos para recibir. Contraprueba
+  // (2026-12-21): sin la clave en preparar_recepcion_factura, las dos
+  // llamadas crean su pedido ENVIADO.
+  {
+    const fideo = await producto("FIDEO AUD57");
+    const renglon = { codigoBarra: fideo.codigo, descripcion: "FIDEO AUD57", cantidad: 4, enQueViene: "unidad", precioUnitario: 1000, subtotal: 4000 };
+    const datosPapel = { proveedorId: proveedor.id, tipo: "B", numero: `AUD57-${Date.now() % 1e9}`, fecha: "2026-12-10", total: 4000, localId: dep.id, renglones: [renglon] };
+    const desde = (await c.pedidoProveedor.aggregate({ _max: { id: true } }))._max.id ?? 0;
+    const juntas = await Promise.all([herramienta("preparar_recepcion_factura", uDep, datosPapel), herramienta("preparar_recepcion_factura", uDep, datosPapel)]);
+    const vivos = await c.pedidoProveedor.findMany({ where: { id: { gt: desde }, proveedorId: proveedor.id, nacidoDeFactura: true, estado: { not: "ANULADO" } }, select: { id: true, estado: true } });
+    igual("AUD-57: dos llamadas a la vez dejan un solo pedido ENVIADO", vivos.map((p) => p.estado), ["ENVIADO"]);
+    const creados = await c.pedidoProveedor.count({ where: { id: { gt: desde }, proveedorId: proveedor.id } });
+    igual("y no se creó (ni anuló) un segundo pedido", creados, 1);
+    for (const j of juntas) {
+      ok(
+        "cada una contesta ese pedido, o que la otra lo está preparando",
+        (!j.error && Number(j.datos?.recepcion?.pedidoId) === vivos[0].id) || (j.error && /se está preparando en otra llamada/.test(j.texto)),
+        j.texto
+      );
+    }
+    const despues = await herramienta("preparar_recepcion_factura", uDep, datosPapel);
+    igual("una tercera, ya terminadas, devuelve la misma recepción", [despues.error, Number(despues.datos?.recepcion?.pedidoId)], [false, vivos[0].id]);
+  }
   // C7 · Permisos, otra ubicación y otra empresa.
   {
     const prods = await cuatro("E");
@@ -692,6 +716,17 @@ try {
     igual("los renglones para el pedido: uno por cada propuesta", r.datos.renglonesParaPedido.map((x) => x.productoId).sort((x, y) => x - y), [agua.baseId, vela.baseId, tomate.baseId, queso.baseId].sort((x, y) => x - y));
     const creado = await herramienta("crear_pedido_proveedor", uDep, { localId: dep.id, proveedorId: prov2.id, renglones: r.datos.renglonesParaPedido });
     requerir("crear_pedido_proveedor los acepta tal cual", !creado.error && creado.datos?.creado === true, creado.texto);
+    // AUD-57: el chat que vuelve a llamar con lo mismo (la respuesta se
+    // perdió) cae en el pedido ya creado. Contraprueba (2026-12-21): sin la
+    // clave en la herramienta, el segundo crea otro pedido.
+    const pedidosDe = () => c.pedidoProveedor.count({ where: { proveedorId: prov2.id, creadoEnLocalId: dep.id, estado: { not: "RECIBIDO" } } });
+    const antesDelReintento = await pedidosDe();
+    const otraVez = await herramienta("crear_pedido_proveedor", uDep, { localId: dep.id, proveedorId: prov2.id, renglones: r.datos.renglonesParaPedido });
+    igual(
+      "AUD-57: la misma llamada otra vez devuelve el mismo pedido y no crea otro",
+      [otraVez.error, otraVez.datos?.pedidoId, otraVez.datos?.creado, otraVez.datos?.yaCreado, await pedidosDe()],
+      [false, creado.datos.pedidoId, false, true, antesDelReintento]
+    );
     igual(
       "y el pedido sale con las cantidades propuestas, en su formato de compra",
       await lineasDe(creado.datos.pedidoId).then((ls) => ls.map((l) => [l[0], l[1], l[2]])),

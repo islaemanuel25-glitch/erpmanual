@@ -8,6 +8,13 @@ import { aliasesDeImportacion } from "@/lib/compras-proveedor/importacion/aliase
 import { persistirIdentidad } from "@/lib/proveedores/identidad/persistirIdentidad";
 import { datosDePedidoNacidoDeFactura } from "@/lib/compras-proveedor/compraPorCargar";
 import {
+  crearPedidoConClave,
+  claveDelPedido,
+  ClaveDelPedidoEnConflicto,
+  TEXTO_SIN_CLAVE,
+  CODIGO_SIN_CLAVE,
+} from "@/lib/compras-proveedor/crearPedidoConClave";
+import {
   itemQueNoCierra,
   textoItemQueNoCierra,
 } from "@/lib/compras-proveedor/importacion/coherenciaDeLinea";
@@ -65,6 +72,18 @@ export async function POST(req) {
     if (!proveedorId) {
       return NextResponse.json(
         { ok: false, error: "proveedorId requerido" },
+        { status: 400 }
+      );
+    }
+
+    // ── LA CLAVE DEL INTENTO (AUD-57) ────────────────────────────────────
+    // Obligatoria, como en Caja +/− y en el ajuste de stock: sin ella un
+    // reintento crea otro pedido. La manda la pantalla —una por intento— o la
+    // arma el chat. Ver `lib/compras-proveedor/crearPedidoConClave.js`.
+    const clave = claveDelPedido(body?.idempotencyKey);
+    if (!clave.valido) {
+      return NextResponse.json(
+        { ok: false, error: TEXTO_SIN_CLAVE, code: CODIGO_SIN_CLAVE },
         { status: 400 }
       );
     }
@@ -202,8 +221,15 @@ export async function POST(req) {
       confirmadaEn: new Date(),
     });
 
-    const pedido = await prisma.$transaction(async (tx) => {
-      const creado = await tx.pedidoProveedor.create({
+    const { pedido, yaCreado } = await crearPedidoConClave(prisma, {
+      idempotencyKey: clave.clave,
+      items: listaItems,
+      opcionesTx: OPCIONES_TX_CREAR,
+      // La memoria del proveedor la escribe UNA sola pieza, compartida con
+      // Listas de precios. No es un upsert ciego: respeta lo que una persona
+      // confirmó y no deja que una deducción lo pise. Solo cuando el pedido se
+      // creó recién: un reintento no la vuelve a escribir.
+      despuesDeCrear: (tx) => persistirIdentidad(tx, aliases),
         data: {
           grupoId,
           depositoId: depId,
@@ -258,14 +284,7 @@ export async function POST(req) {
           proveedor: { select: { id: true, nombre: true } },
           deposito: { select: { id: true, nombre: true } },
         },
-      });
-
-      // La memoria del proveedor la escribe UNA sola pieza, compartida con
-      // Listas de precios. No es un upsert ciego: respeta lo que una persona
-      // confirmó y no deja que una deducción lo pise.
-      await persistirIdentidad(tx, aliases);
-      return creado;
-    }, OPCIONES_TX_CREAR);
+    });
 
     // Acá se propagaba el costo de cada línea al costo maestro del producto.
     //
@@ -300,8 +319,13 @@ export async function POST(req) {
     // Si alguna vez se agrega otra escritura, entra en esta misma transacción o
     // el mensaje vuelve a mentir.
 
-    return NextResponse.json({ ok: true, item: pedido });
+    // `yaCreado`: era el reintento de un envío que ya había entrado; el pedido
+    // es el mismo y no se escribió nada.
+    return NextResponse.json({ ok: true, item: pedido, ...(yaCreado ? { yaCreado: true } : {}) });
   } catch (err) {
+    if (err instanceof ClaveDelPedidoEnConflicto) {
+      return NextResponse.json({ ok: false, error: err.message, code: err.code }, { status: err.status });
+    }
     console.error("Error compras-proveedor/crear:", err);
     return NextResponse.json(
       { ok: false, error: "Error interno al crear pedido" },
