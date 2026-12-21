@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-21 00:37
+**Última actualización:** 2026-12-21 03:51
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-21: fix: AUD-60/61/25 — el saldo de puntos no queda negativo y la anulación no se rechaza por los puntos
 - 2026-12-21: fix: el costo del renglón de venta lo pone el servidor, desde la ficha (AUD-56)
 - 2026-12-20: fix: los puntos de una venta no se pierden si falla su escritura (AUD-42)
 - 2026-12-19: fix: el cierre directo no cierra con un retiro en preparación (AUD-55) y la prueba de retiro contra corte acepta los dos órdenes
