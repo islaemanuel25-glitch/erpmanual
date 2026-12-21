@@ -1,6 +1,6 @@
 # Modulo: POS Transferencias
 
-**Última actualización:** 2026-12-21 12:19
+**Última actualización:** 2026-12-21 14:59
 
 ## Ubicacion
 - UI: `app/modulos/pos-transferencias/page.jsx`, `app/modulos/pos-transferencias/nueva/page.jsx`
@@ -103,6 +103,7 @@ model PosTransferenciaDetalle {
 ```
 
 ## Cambios recientes
+- 2026-12-21: fix: cada tipo de bloqueo consultivo tiene su espacio de claves (AUD-59)
 - 2026-12-21: fix: un solo pedido al depósito solicitado por local, también a la vez (AUD-58)
 - 2026-12-14: fix: dos pestañas abriendo "Transferencia nueva" a la vez no crean dos borradores
 - 2026-12-14: fix: el botón de enviar transferencia no sale dos veces ni queda trabado
