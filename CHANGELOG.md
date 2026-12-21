@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-21] - Actualización: pos-ventas
+
+### Modificado
+- **pos-ventas**: fix: el costo del renglón de venta lo pone el servidor, desde la ficha (AUD-56)
+
+
 ## [2026-12-20] - Actualización: pos-ventas
 
 ### Modificado
