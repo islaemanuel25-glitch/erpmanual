@@ -409,6 +409,47 @@ export const MEDICIONES = [
       WHERE b."createdAt" - b.creado_anterior < INTERVAL '2 minutes'`,
   },
   {
+    clave: "AUD-58",
+    titulo: "Pedidos al depósito que parecen duplicados (mismo local, mismo depósito, mismos renglones, creados a menos de 2 minutos)",
+    limites: [
+      "\"Parece\": desde la base no se distingue un doble toque de dos pedidos iguales hechos a propósito en el mismo minuto, ni dos personas del local armando cada una el suyo. Es una lista para mirar, no un daño contado.",
+      "Cada caso es un par: el pedido y el anterior que se le parece. Tres seguidos dan dos pares.",
+      "Los renglones son los de HOY (producto, cantidad pedida y unidad): el local los sigue cambiando hasta que el depósito empieza, así que un pedido editado puede dejar de parecerse o empezar a parecerse. Dos borradores vacíos cuentan como parecidos: es lo que dejaba la ruta que se borró.",
+      "Entran también los cancelados, con su estado: un duplicado que alguien canceló no hizo daño, pero dice que pasó.",
+      "Preparado: alguna línea revisada por el depósito (algo preparado, o decidida aunque sea en 0). Enviado: estado Enviando o Enviado.",
+      "Sin pesos: lo que cuesta un pedido preparado dos veces está en las transferencias que salieron, no en el pedido.",
+    ],
+    sql: `
+      WITH firmas AS (
+        SELECT p.id, p."origenId", p."destinoId", p."createdAt", p.estado, p."usuarioId", p."solicitadoAt",
+               COALESCE((SELECT string_agg(d."productoId" || ':' || COALESCE(d.sugerido, 0)::numeric(18,3) || ':' || d."unidadSugerida", ',' ORDER BY d."productoId", d.sugerido, d."unidadSugerida")
+                         FROM "PosTransferenciaDetalle" d WHERE d."posTransferenciaId" = p.id), '') AS renglones,
+               EXISTS (SELECT 1 FROM "PosTransferenciaDetalle" d
+                       WHERE d."posTransferenciaId" = p.id AND (d.preparado > 0 OR d."revisadoEn" IS NOT NULL)) AS preparado,
+               p.estado IN ('Enviando', 'Enviado') AS enviado
+        FROM "PosTransferencia" p
+      ),
+      pares AS (
+        SELECT f.*, LAG(f.id) OVER w AS id_anterior, LAG(f."createdAt") OVER w AS creado_anterior
+        FROM firmas f
+        WINDOW w AS (PARTITION BY f."origenId", f."destinoId", f.renglones ORDER BY f."createdAt", f.id)
+      )
+      SELECT 'pedidos al depósito #' || a.id || ' y #' || b.id AS caso, b."destinoId" AS ubicacion, NULL::int AS producto_local,
+             NULL::numeric AS unidades, NULL::numeric AS pesos, NULL::int AS puntos,
+             jsonb_build_object(
+               'deposito', b."origenId", 'renglones', CASE WHEN b.renglones = '' THEN 0 ELSE array_length(string_to_array(b.renglones, ','), 1) END,
+               'segundosEntreUnoYOtro', EXTRACT(EPOCH FROM (b."createdAt" - a."createdAt"))::int,
+               'mismaPersona', a."usuarioId" = b."usuarioId",
+               'primero', jsonb_build_object('pedido', a.id, 'estado', a.estado, 'creado', a."createdAt", 'solicitado', a."solicitadoAt",
+                 'preparado', a.preparado, 'enviado', a.enviado),
+               'segundo', jsonb_build_object('pedido', b.id, 'estado', b.estado, 'creado', b."createdAt", 'solicitado', b."solicitadoAt",
+                 'preparado', b.preparado, 'enviado', b.enviado),
+               'losDosPreparados', a.preparado AND b.preparado,
+               'losDosEnviados', a.enviado AND b.enviado) AS detalle
+      FROM pares b JOIN firmas a ON a.id = b.id_anterior
+      WHERE b."createdAt" - b.creado_anterior < INTERVAL '2 minutes'`,
+  },
+  {
     clave: "S-01 remitos del 2210",
     titulo: "Los remitos cerrados de la bolsa de 78 (ficha 2210), renglón por renglón: lo que salió y lo que se leyó que llegó",
     limites: [

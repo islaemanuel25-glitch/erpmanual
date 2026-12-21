@@ -323,6 +323,35 @@ const chicle = await producto(mini.id, "CHICLE", { precio_costo: 0 });
   await pedidoCon(otro.id, 420);
 }
 
+// ── AUD-58: pedido al depósito duplicado ────────────────────────────────────
+//
+// La forma que dejaba: dos pedidos del mini al depósito con el mismo renglón a
+// 30 s, y el depósito preparó y despachó los dos. Los parecidos que no lo son:
+// otra cantidad a 10 s del segundo (otro pedido), el mismo renglón para otro
+// local a 5 s (otro par), y el mismo renglón a tres minutos en un tercer local
+// para no encadenarse con los de arriba.
+// Contraprueba (2026-12-21): con la ventana en 5 minutos entra el de tres
+// minutos, y sin la firma de los renglones entra el de otra cantidad: rojo las
+// dos.
+{
+  const pedidoAlDeposito = async (destinoId, segundos, { cantidad = 4, estado = "Borrador", preparado = null } = {}) => {
+    const p = await c.posTransferencia.create({ data: { origenId: dep.id, destinoId, usuarioId: usuario.id, estado, createdAt: hace(segundos) } });
+    await c.posTransferenciaDetalle.create({
+      data: { posTransferenciaId: p.id, productoId: bolsa.productoLocalId, sugerido: cantidad, unidadSugerida: "UNIDAD", preparado, revisadoEn: preparado === null ? null : new Date() },
+    });
+    return p;
+  };
+  const a = await pedidoAlDeposito(mini.id, 900, { estado: "Enviado", preparado: 4 });
+  const b = await pedidoAlDeposito(mini.id, 870, { estado: "Enviado", preparado: 4 });
+  espera("AUD-58", `pedidos al depósito #${a.id} y #${b.id}`);
+  await pedidoAlDeposito(mini.id, 860, { cantidad: 5 });
+  const vecino = await c.local.create({ data: { nombre: `${marca}-vecino` } });
+  await pedidoAlDeposito(vecino.id, 895);
+  const lejano = await c.local.create({ data: { nombre: `${marca}-lejano` } });
+  await pedidoAlDeposito(lejano.id, 600, { estado: "Solicitado" });
+  await pedidoAlDeposito(lejano.id, 420);
+}
+
 // ── S-01: la bolsa de 78 (ficha 2210) y su tránsito ─────────────────────────
 
 // La ficha con el número de la de producción: las dos consultas la buscan así.
@@ -434,6 +463,13 @@ test("cada caso queda en su ubicación, con sus unidades y su plata", async () =
   assert.deepEqual(filas("AUD-57"), [{ ubicacion: mini.id, unidades: null, pesos: 5000 }]);
   const par = de("AUD-57").filas[0].detalle;
   assert.deepEqual([par.losDosRecibidos, par.losDosPagados, par.segundosEntreUnoYOtro, par.primero.estado, par.segundo.estado], [true, true, 40, "RECIBIDO", "RECIBIDO"]);
+  // El pedido al depósito: sin plata, con su estado y si el depósito preparó y envió los dos.
+  assert.deepEqual(filas("AUD-58"), [{ ubicacion: mini.id, unidades: null, pesos: null }]);
+  const dup = de("AUD-58").filas[0].detalle;
+  assert.deepEqual(
+    [dup.losDosPreparados, dup.losDosEnviados, dup.segundosEntreUnoYOtro, dup.renglones, dup.mismaPersona, dup.primero.estado, dup.segundo.estado, dup.deposito],
+    [true, true, 30, 1, true, "Enviado", "Enviado", dep.id],
+  );
 });
 
 test("el resumen ordena por pesos, con los que no tienen plata al final", () => {

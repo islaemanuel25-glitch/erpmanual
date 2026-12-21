@@ -18,9 +18,14 @@ pares de pedidos a proveedor que parecen duplicados (mismo proveedor, misma
 ubicación, mismos renglones, creados a menos de 2 minutos; dos nacidos de
 factura cuentan como parecidos aunque uno ya tenga los renglones del papel),
 con el estado de cada uno y si se recibieron o pagaron los dos; los pesos son
-el total real del segundo solo cuando se recibieron los dos. Es una lista para
-mirar: desde la base no se distingue un doble toque de dos compras iguales
-hechas a propósito en el mismo minuto. Corre en una
+el total real del segundo solo cuando se recibieron los dos. Y `AUD-58`: los
+pares de pedidos al depósito que parecen duplicados (mismo local, mismo
+depósito, mismos renglones de hoy, creados a menos de 2 minutos; dos borradores
+vacíos cuentan como parecidos, y los cancelados entran con su estado), con el
+estado de cada uno, si el depósito preparó los dos (alguna línea revisada) y si
+envió los dos (Enviando o Enviado); sin pesos. Las dos son listas para mirar:
+desde la base no se distingue un doble toque de dos pedidos iguales hechos a
+propósito en el mismo minuto. Corre en una
 transacción `READ ONLY` con tope de 60 s por consulta: no escribe ni puede
 escribir (lo prueba `scripts/pruebas-db/medirDanosAuditoria.mjs`).
 
