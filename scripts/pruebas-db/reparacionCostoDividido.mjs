@@ -168,11 +168,17 @@ try {
     await S.recibirConFaltante(t, cif);
     return v;
   };
+  // En septiembre la Coca costaba 22.500 el bulto (3.750 la unidad). Desde
+  // AUD-56 (2026-12-21) el costo del renglón lo pone el servidor desde la ficha
+  // y no el que manda el POS, así que la ficha se pone en ese costo mientras se
+  // venden y vuelve a 24.000 después: la venta congela 3.750 como entonces.
+  await c.productoBase.update({ where: { id: coca.baseId }, data: { precio_costo: 22500 } });
   const alCosto = await ventaDeSeptiembre("septiembre-al-costo");
   const conMargen = await c.listaPrecio.create({ data: { grupoId: S.grupo.id, nombre: `${marca}-margen`, tipoBase: "COSTO", margenPorcentaje: 20 } });
   await c.cliente.update({ where: { id: cliente.id }, data: { listaPrecioId: conMargen.id } });
   const noAlCosto = await ventaDeSeptiembre("septiembre-con-margen", conMargen.id);
   await c.cliente.update({ where: { id: cliente.id }, data: { listaPrecioId: S.lista.id } });
+  await c.productoBase.update({ where: { id: coca.baseId }, data: { precio_costo: 24000 } });
   const tipos = await c.ventaDetalle.findMany({ where: { ventaId: { in: [alCosto.id, noAlCosto.id] }, productoBaseId: coca.baseId }, select: { ventaId: true, tipoPrecioAplicado: true } });
   igual("la de septiembre al costo es COSTO_PURO y la otra no",
     [...new Set(tipos.filter((x) => x.ventaId === alCosto.id).map((x) => x.tipoPrecioAplicado))].concat([...new Set(tipos.filter((x) => x.ventaId === noAlCosto.id).map((x) => x.tipoPrecioAplicado))]),

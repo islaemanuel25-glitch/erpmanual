@@ -807,7 +807,10 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // Sube a 146 el 2026-12-20: `20261220152452_origen_anotado_de_stock` (la
   // tabla aparte de SIN-ORIGEN-30-09) y `20261220152536_sin_origen_30_09_anotacion`
   // (la llena). Solo escriben esa tabla nueva. No tocan transferencias.
-  assert.equal(migraciones.length, 146,"aparecio una migracion que nadie declaro aca");
+  // Sube a 147 el 2026-12-21: `20261221001952_venta_detalle_sin_costo`
+  // (AUD-56), una columna con default en `VentaDetalle`. No toca transferencias.
+  assert.equal(migraciones.length, 147,"aparecio una migracion que nadie declaro aca");
+  assert.ok(migraciones.includes("20261221001952_venta_detalle_sin_costo"));
   assert.ok(migraciones.includes("20261220041946_venta_local_fecha_indice"));
   assert.ok(migraciones.includes("20261220152536_sin_origen_30_09_anotacion"));
   assert.ok(migraciones.includes("20261220120000_puntos_acreditables_de_la_venta"));
