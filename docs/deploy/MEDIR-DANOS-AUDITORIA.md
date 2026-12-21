@@ -4,7 +4,11 @@ Una sola corrida, de **solo lectura**: `scripts/medir-danos-auditoria.mjs`
 cuenta lo que dejaron en la base los defectos ya arreglados (AUD-31, 41, 23
 pago, 23 ajuste, 24, 26, 21, 22, 22b, 55 y 42) y los valoriza. Desde el
 2026-12-20 mide también lo que hace falta para cerrar tres sospechas: `AUD-56`
-(renglones de venta congelados con costo 0, en pesos al costo de hoy),
+(renglones de venta congelados con costo 0; desde el 2026-12-21, solo los que
+debían tener costo —la ficha de esa ubicación lo tenía cuando se vendió, según
+el libro de costos— y por ubicación, con la ganancia que quedó inflada en pesos
+al costo y la escala del momento de la venta; una venta anterior a todo el libro
+de su producto va al costo de hoy y se cuenta aparte, en `alCostoDeHoy`),
 `S-01 remitos del 2210` y `S-01 tránsito del 2210 sin documento` (lo que pudo
 dejar la corrección a mano del 2210, en unidades), y `S-03` (lo que está en
 tránsito hacia los locales que no confirman la recepción, en unidades). Corre en una

@@ -45,6 +45,10 @@ export const EN_PANTALLA = 50;
  *   puntos          puntos de fidelidad, si el daño es de puntos
  *   detalle         lo demás, para el JSON
  * Un caso puede dar más de una fila (AUD-31 deja daño en dos ubicaciones).
+ *
+ * Una medición puede traer `valorizar(fila, unidades)`: los pesos de una fila
+ * de stock con OTRO costo que el de hoy (AUD-56, el del momento de la venta).
+ * Si devuelve null, la fila se valoriza al costo de hoy, como las demás.
  */
 export const MEDICIONES = [
   {
@@ -286,20 +290,55 @@ export const MEDICIONES = [
   // ── Las sospechas, investigadas el 2026-12-20 ──────────────────────────────
   {
     clave: "AUD-56",
-    titulo: "Renglones de venta congelados con costo 0 (el POS manda el costo y sin él manda 0)",
+    titulo: "Renglones de venta congelados con costo 0 que debían tener costo (el POS mandaba el costo y sin él mandaba 0)",
     limites: [
       "Solo el costo 0: un costo viejo o falso distinto de 0 no se distingue desde la base.",
-      "Las unidades son las vendidas a costo 0, no stock de más; los pesos, el costo que la ganancia no restó, al costo de HOY de la ficha.",
-      "Un producto que hoy tampoco tiene costo queda como caso sin pesos: puede estar bien.",
+      "\"Debían tener costo\": la ficha de esa ubicación tenía costo cuando se vendió, según el libro de costos (CostoBaseVersion y CostoUbicacionVersion). Los que no lo tenían quedan afuera: su 0 era verdad.",
+      "Los pesos son la ganancia que quedó inflada: el costo de lo vendido, al costo de la ficha EN EL MOMENTO DE LA VENTA y con su escala, por las unidades de stock que descontó. La unidad de stock se valoriza como el Valor del Stock (`costoPorUnidadFisica`); la venta desde el arreglo usa la cuenta del combo, que da lo mismo salvo en una ficha \"unidad\" con factor (la venta divide por el factor) y en una pieza comprada por bulto en el depósito (la venta cuenta kilos).",
+      "Una venta anterior a todo el libro de costos de su producto no tiene costo al vender: se valoriza al costo de HOY y se cuenta en `alCostoDeHoy`; si hoy tampoco tiene, queda sin pesos.",
+      "Las unidades son las vendidas a costo 0, no stock de más.",
     ],
     sql: `
       SELECT 'renglón ' || d.id || ' de la venta ' || v.id AS caso, v."localId" AS ubicacion, d."productoLocalId" AS producto_local,
              d."cantidadStock" AS unidades, NULL::numeric AS pesos, NULL::int AS puntos,
-             jsonb_build_object('venta', v.id, 'numero', v.numero, 'fecha', v.fecha, 'nombre', d.nombre, 'cantidad', d.cantidad, 'precio', d.precio) AS detalle
-      FROM "VentaDetalle" d JOIN "Venta" v ON v.id = d."ventaId"
+             jsonb_build_object('venta', v.id, 'numero', v.numero, 'fecha', v.fecha, 'nombre', d.nombre, 'cantidad', d.cantidad, 'precio', d.precio,
+               'alVender', CASE WHEN b.version IS NULL THEN NULL ELSE jsonb_build_object(
+                 'costoBase', b."precioCosto", 'costoUbicacion', u."precioCosto",
+                 'esDeposito', COALESCE(u."esDeposito", l.es_deposito),
+                 'unidadMedida', b."unidadMedida", 'factorPack', b."factorPack", 'pesoReferenciaKg', b."pesoReferenciaKg",
+                 'pesoEsFijo', b."pesoEsFijo", 'modoCompraProveedor', b."modoCompraProveedor", 'modoVentaDeposito', b."modoVentaDeposito",
+                 'sueltosPorUnidad', b."sueltosPorUnidad") END) AS detalle
+      FROM "VentaDetalle" d JOIN "Venta" v ON v.id = d."ventaId" JOIN "Local" l ON l.id = v."localId"
+      LEFT JOIN LATERAL (
+        SELECT * FROM "CostoBaseVersion" x
+        WHERE x."productoBaseId" = d."productoBaseId" AND x.instante <= v.fecha
+        ORDER BY x.instante DESC, x.version DESC LIMIT 1
+      ) b ON true
+      LEFT JOIN LATERAL (
+        SELECT * FROM "CostoUbicacionVersion" x
+        WHERE x."productoLocalId" = d."productoLocalId" AND x.instante <= v.fecha
+        ORDER BY x.instante DESC, x.version DESC LIMIT 1
+      ) u ON true
       WHERE d."precioCosto" = 0 AND NOT d."esServicio" AND d."sueltosPorUnidadCongelado" IS NULL
         AND d."productoLocalId" IS NOT NULL AND d."cantidadStock" > 0 AND v."anuladaEn" IS NULL
-        AND NOT EXISTS (SELECT 1 FROM "VentaDetalleComponente" k WHERE k."ventaDetalleId" = d.id)`,
+        AND NOT EXISTS (SELECT 1 FROM "VentaDetalleComponente" k WHERE k."ventaDetalleId" = d.id)
+        -- Debía tener costo: el efectivo de ese momento (el de la ubicación salvo
+        -- vacío o 0, como precioDeLaUbicacion) era mayor que 0. Sin libro, no se sabe.
+        AND (b.version IS NULL OR COALESCE(NULLIF(u."precioCosto", 0), b."precioCosto") > 0)`,
+    // Con `costoPorUnidadFisica`, la misma que valoriza el stock de hoy en las
+    // demás mediciones, pero con el costo y la escala del momento. No con
+    // `valorDeUnaUnidadDeStock` de la venta: este script corre en producción con
+    // `node` pelado y `lib/combos/costo.js` arrastra imports con "@/".
+    valorizar: (f, unidades) => {
+      const a = f.detalle?.alVender;
+      if (!a || unidades === null) return null;
+      const producto = {
+        unidadMedida: a.unidadMedida, factorPack: a.factorPack, pesoReferenciaKg: num(a.pesoReferenciaKg), pesoEsFijo: a.pesoEsFijo,
+        modoCompraProveedor: a.modoCompraProveedor, modoVentaDeposito: a.modoVentaDeposito, sueltos_por_unidad: a.sueltosPorUnidad,
+      };
+      const r = costoPorUnidadFisica({ costoBase: a.costoBase, costoLocal: a.costoUbicacion, producto, esDeposito: a.esDeposito === true });
+      return r.estado === "CONOCIDO" ? redondear(unidades * r.costoPorUnidadFisica) : null;
+    },
   },
   {
     clave: "S-01 remitos del 2210",
@@ -425,12 +464,17 @@ export async function medirDanos(tx, mediciones = MEDICIONES) {
       const unidades = num(f.unidades);
       let pesos = num(f.pesos);
       let sinCosto = false;
+      let alCostoDeHoy = false;
+      if (pesos === null && m.valorizar) pesos = m.valorizar(f, unidades) ?? null;
       if (pesos === null && unidades !== null && f.producto_local !== null) {
         const costo = costos.get(f.producto_local) ?? null;
         if (costo === null) sinCosto = true;
-        else pesos = redondear(unidades * costo);
+        else {
+          pesos = redondear(unidades * costo);
+          alCostoDeHoy = Boolean(m.valorizar);
+        }
       }
-      return { caso: f.caso, ubicacion: f.ubicacion, ubicacionNombre: locales.get(f.ubicacion) ?? `ubicación ${f.ubicacion}`, productoLocal: f.producto_local, unidades, pesos, puntos: num(f.puntos), sinCosto, detalle: f.detalle };
+      return { caso: f.caso, ubicacion: f.ubicacion, ubicacionNombre: locales.get(f.ubicacion) ?? `ubicación ${f.ubicacion}`, productoLocal: f.producto_local, unidades, pesos, puntos: num(f.puntos), sinCosto, alCostoDeHoy, detalle: f.detalle };
     });
     const porUbicacion = new Map();
     for (const f of filasListas) {
@@ -452,6 +496,8 @@ export async function medirDanos(tx, mediciones = MEDICIONES) {
       unidades: filasListas.some((f) => f.unidades !== null) ? filasListas.reduce((s, f) => s + Math.abs(f.unidades ?? 0), 0) : null,
       puntos: filasListas.some((f) => f.puntos !== null) ? filasListas.reduce((s, f) => s + (f.puntos ?? 0), 0) : null,
       sinCosto: filasListas.filter((f) => f.sinCosto).length,
+      // Las que tenían que ir a otro costo (`valorizar`) y fueron al de hoy.
+      alCostoDeHoy: filasListas.filter((f) => f.alCostoDeHoy).length,
       porUbicacion: [...porUbicacion.values()].map((u) => ({ ...u, casos: u.casos.size, pesos: redondear(u.pesos) })).sort((a, b) => b.pesos - a.pesos),
       filas: filasListas,
     });
@@ -470,7 +516,7 @@ export function informe(resultados, { archivoJson = null } = {}) {
       l.push(`   NO MEDIDO: ${r.error}`);
       continue;
     }
-    l.push(`   casos: ${r.casos}   pesos: ${pesosTexto(r.pesos)}${r.unidades !== null ? `   unidades de stock: ${r.unidades}` : ""}${r.puntos !== null ? `   puntos: ${r.puntos}` : ""}${r.sinCosto ? `   (${r.sinCosto} sin costo cargado: sin pesos)` : ""}`);
+    l.push(`   casos: ${r.casos}   pesos: ${pesosTexto(r.pesos)}${r.unidades !== null ? `   unidades de stock: ${r.unidades}` : ""}${r.puntos !== null ? `   puntos: ${r.puntos}` : ""}${r.sinCosto ? `   (${r.sinCosto} sin costo cargado: sin pesos)` : ""}${r.alCostoDeHoy ? `   (${r.alCostoDeHoy} sin costo del momento: al de hoy)` : ""}`);
     for (const u of r.porUbicacion) l.push(`   · ${u.ubicacion}: ${u.casos} caso(s), ${pesosTexto(u.pesos)}${r.unidades !== null ? `, ${u.unidades} unidades` : ""}${r.puntos !== null ? `, ${u.puntos} puntos` : ""}`);
     const casos = [...new Set(r.filas.map((f) => f.caso))];
     if (casos.length) l.push(`   ${casos.length > EN_PANTALLA ? `los primeros ${EN_PANTALLA} de ${casos.length}` : "casos"}: ${casos.slice(0, EN_PANTALLA).join("; ")}`);

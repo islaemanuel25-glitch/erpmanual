@@ -246,6 +246,20 @@ const lata = await producto(mini.id, "LATA");
   const servicio = await venta(mini.id, 1000);
   await detalle(servicio.id, lata, "CARGA SUBE", { cantidad: 1, cantidadStock: 1, precioCosto: 0, esServicio: true });
 }
+// Contraprueba (2026-12-21): sin el filtro de "debía tener costo" el chicle
+// entra como caso, y sin `valorizar` la lata da $ 2.700: rojo las dos.
+// La ficha de la lata sube DESPUÉS de la venta: la ganancia inflada es la del
+// costo de ese momento ($ 600 × 3), no la del de hoy ($ 900 × 3). El trigger de
+// la ficha lo anota en el libro de costos, como en producción.
+await c.productoBase.update({ where: { id: lata.baseId }, data: { precio_costo: 900 } });
+// Parecido: un producto que NO tenía costo cuando se vendió. Su 0 era verdad,
+// aunque hoy tenga costo: no es un caso.
+const chicle = await producto(mini.id, "CHICLE", { precio_costo: 0 });
+{
+  const v = await venta(mini.id, 1000);
+  await detalle(v.id, chicle, "CHICLE", { cantidad: 2, cantidadStock: 2, precioCosto: 0 });
+  await c.productoBase.update({ where: { id: chicle.baseId }, data: { precio_costo: 300 } });
+}
 
 // ── S-01: la bolsa de 78 (ficha 2210) y su tránsito ─────────────────────────
 
@@ -336,7 +350,11 @@ test("cada caso queda en su ubicación, con sus unidades y su plata", async () =
     assert.equal(de(clave).pesos, Math.round(Math.abs(unidades * costo) * 100) / 100, `${clave}: el total suma valores absolutos`);
   }
   // Las de las sospechas (2026-12-20): unidades físicas, valorizadas igual.
-  for (const [clave, ubicacion, pl, unidades] of [["AUD-56", mini.id, lata.productoLocalId, 3], ["S-01 tránsito del 2210 sin documento", dep.id, pl2210Dep.id, 78], ["S-03", kiosco.id, lomoKiosco.id, 4]]) {
+  // AUD-56: al costo del momento de la venta ($ 600), no al de hoy ($ 900).
+  assert.deepEqual(filas("AUD-56"), [{ ubicacion: mini.id, unidades: 3, pesos: 1800 }], "AUD-56: la ganancia inflada, al costo de la venta");
+  assert.equal(de("AUD-56").alCostoDeHoy, 0, "AUD-56: la lata tenía libro de costos");
+  assert.deepEqual(de("AUD-56").porUbicacion.map((u) => [u.ubicacion, u.casos, u.pesos]), [[`${marca}-mini`, 1, 1800]]);
+  for (const [clave, ubicacion, pl, unidades] of [["S-01 tránsito del 2210 sin documento", dep.id, pl2210Dep.id, 78], ["S-03", kiosco.id, lomoKiosco.id, 4]]) {
     const costo = await costoDe(pl);
     assert.notEqual(costo, null, `${clave}: la fila tiene costo`);
     assert.deepEqual(filas(clave), [{ ubicacion, unidades, pesos: Math.round(unidades * costo * 100) / 100 }], clave);
