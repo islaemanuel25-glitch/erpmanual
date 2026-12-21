@@ -407,32 +407,54 @@ async function correr() {
     // con el cobro offline todavía pendiente y entraron las 24.
     console.log(`    rondas libres: ${entraron} ventas entraron, ${rechazadas} rechazadas`);
 
-    // Los dos lados, FORZADOS por la fila del turno, que se da en el orden en
-    // que se pidió: la venta lo pide compartido y el cierre exclusivo. Con el
-    // turno retenido, una venta queda esperándolo con el candado del local
-    // tomado, detrás el cierre, y otra venta espera el candado. Al soltar: la
-    // primera entra, el cierre cierra, y la segunda encuentra la caja cerrada.
-    const caja = await nuevaCaja();
+    // Los dos lados, FORZADOS por la fila del turno: la venta la pide
+    // compartida y el cierre exclusiva, y quien espera la fila la toma en el
+    // orden en que la pidió. Van en dos cajas porque las dos esperas no se
+    // pueden encadenar en una sola: la venta de después tendría que esperar el
+    // candado del local que tiene la de antes, y cuando ésa termina, el
+    // candado y la fila se liberan juntos. Así se probó hasta el 2026-12-21 y
+    // en la vuelta 35 de 50 la de después tomó la fila compartida antes de
+    // que el cierre despertara —Postgres no le hace cola a quien no está
+    // esperando— y entró: 200 200 200.
     const capturar = (p) => p.catch((e) => ({ status: 0, error: String(e?.message ?? e) }));
-    const traba = await retenerTurno(prisma, caja.turnoId);
+
+    // La venta que pidió la fila antes que el cierre entra, y el cierre la cuenta.
+    const cajaAntes = await nuevaCaja();
+    const trabaAntes = await retenerTurno(prisma, cajaAntes.turnoId);
     let antes;
-    let cierre;
+    let cierreAntes;
+    try {
+      antes = capturar(crear(cajaAntes, ventaOnline(cajaAntes, nuevoId("forzada-antes"))));
+      requerir("la venta espera el turno", (await esperarEnFila(prisma, 1, antes)) === 1);
+      cierreAntes = capturar(cerrar(cajaAntes, 1000));
+      requerir("el cierre espera detrás de la venta", (await esperarEnFila(prisma, 2, cierreAntes)) === 2);
+    } finally {
+      await trabaAntes.soltar();
+    }
+    const [rAntes, rCierreAntes] = await Promise.all([antes, cierreAntes]);
+    ok("la carrera forzada: la venta que llegó antes que el cierre entra y el cierre cierra",
+      rAntes.ok === true && rCierreAntes.ok === true, `${rAntes.status} ${rCierreAntes.status}`);
+    coherente("carrera forzada, venta antes", await fotografia(cajaAntes.turnoId));
+
+    // La venta que pidió la fila después que el cierre —ya con el candado del
+    // local tomado— encuentra la caja cerrada.
+    const cajaDespues = await nuevaCaja();
+    const trabaDespues = await retenerTurno(prisma, cajaDespues.turnoId);
+    let cierreDespues;
     let despues;
     try {
-      antes = capturar(crear(caja, ventaOnline(caja, nuevoId("forzada-antes"))));
-      requerir("la primera venta espera el turno", (await esperarEnFila(prisma, 1, antes)) === 1);
-      cierre = capturar(cerrar(caja, 1000));
-      requerir("el cierre espera detrás", (await esperarEnFila(prisma, 2, cierre)) === 2);
-      despues = capturar(crear(caja, ventaOnline(caja, nuevoId("forzada-despues"))));
-      requerir("la segunda venta espera el candado del local", (await esperarEnCandadoDelLocal(prisma, f.local.id, 1, despues)) === 1);
+      cierreDespues = capturar(cerrar(cajaDespues, 1000));
+      requerir("el cierre espera el turno", (await esperarEnFila(prisma, 1, cierreDespues)) === 1);
+      despues = capturar(crear(cajaDespues, ventaOnline(cajaDespues, nuevoId("forzada-despues"))));
+      requerir("la venta espera detrás del cierre", (await esperarEnFila(prisma, 2, despues)) === 2);
     } finally {
-      await traba.soltar();
+      await trabaDespues.soltar();
     }
-    const [rAntes, rCierre, rDespues] = await Promise.all([antes, cierre, despues]);
-    ok("la carrera forzada: la venta de antes entra, el cierre cierra y la de después sale con 403 TURNO_CERRADO",
-      rAntes.ok === true && rCierre.ok === true && rDespues.status === 403 && rDespues.code === "TURNO_CERRADO",
-      `${rAntes.status} ${rCierre.status} ${rDespues.status}:${rDespues.code ?? ""}`);
-    coherente("carrera forzada", await fotografia(caja.turnoId));
+    const [rCierreDespues, rDespues] = await Promise.all([cierreDespues, despues]);
+    ok("la carrera forzada: el cierre cierra y la venta que llegó después sale con 403 TURNO_CERRADO",
+      rCierreDespues.ok === true && rDespues.status === 403 && rDespues.code === "TURNO_CERRADO",
+      `${rCierreDespues.status} ${rDespues.status}:${rDespues.code ?? ""}`);
+    coherente("carrera forzada, venta después", await fotografia(cajaDespues.turnoId));
   }
 }
 
