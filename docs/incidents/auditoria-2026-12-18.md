@@ -1733,6 +1733,34 @@ aquel rojo.
 Cada una dio rojo contra una mutación del código que defiende: a mano, o por
 los casos de `contrapruebasRevision`.
 
+**Las carreras libres, que no tenían reloj — medido y verificado en código.**
+En las 50 vueltas, `aud6Sospechas` dio rojo en la vuelta 8 sin ningún reloj de
+por medio. Pasaba en "canje y anulación lanzados juntos". El canje perdió con
+400 "Saldo de puntos insuficiente.", y la prueba solo aceptaba el 409. Pasa
+cuando la anulación confirma antes de la consulta previa de
+`pos-ventas/crear` (línea ~1110), en vez de entre esa y la de adentro de la
+transacción. Se revisaron las 104 carreras con `Promise.all` de
+`scripts/pruebas-db`, y tenían la misma forma cuatro más:
+
+- `cierreDirectoAtomico`, doble cierre, y `carreraVentaCorte`, retiro contra
+  cierre. `turnos/cerrar` invalida la sesión de PIN del operador adentro de su
+  transacción (`invalidarSesionDeOperador`). Así, el pedido que llega después
+  rebota con 428 antes de mirar la caja. Ahora se acepta el 428 solo cuando
+  ganó el cierre, y se afirma sin carrera: cerrar otra vez, y un retiro con la
+  caja ya cerrada.
+- `pedidosEnviarCancelar` 14b y 15d le exigían a la máquina que un lado ganara
+  al menos una vez, en 10 y en 20 vueltas. Ahora se fuerzan. La transacción de
+  `enviar` espera en una compuerta después de su lectura de afuera, y ahí el
+  local suma o el depósito cancela.
+
+Contraprueba de las forzadas y de los 428: sin la relectura de las líneas, sin
+mirar si el pedido está cancelado o sin invalidar la sesión, dan rojo. Las
+cinco quedaron con 50 vueltas aparte, con la versión nueva.
+
+No es un error de plata, pero queda anotado: el mismo rechazo sale con dos
+códigos según el orden. Un canje sin saldo da 400 o 409. Una operación contra
+una caja que se acaba de cerrar da 428 ("poné el PIN") o 409 ("ya se cerró").
+
 **Lo que se vio de paso.**
 
 - Con la máquina diez veces sobrecargada (las 26 a la vez y los quemadores),
