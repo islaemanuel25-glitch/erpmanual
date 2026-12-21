@@ -347,14 +347,22 @@ async function correr() {
     const caja = await nuevaCaja();
     requerir("una venta", (await crear(caja, ventaOnline(caja, nuevoId("doble")))).ok === true);
     const [r1, r2] = await Promise.all([cerrar(caja, 2000), cerrar(caja, 2000)]);
-    const estados = [r1, r2].map((r) => r.status).sort();
-    igual("uno se confirma y el otro 409", estados, [200, 409]);
+    // El que pierde sale con 409 si llega a su transacción mientras el otro
+    // cierra. Si llega DESPUÉS de que el otro confirmó, el cierre ya le invalidó
+    // la sesión de PIN (`invalidarSesionDeOperador`, adentro de la
+    // transacción) y el pedido rebota antes, con 428: es el mismo caso que
+    // "cerrar otra vez", abajo. Cuál de los dos ocurre lo decide la máquina.
+    const ganador = [r1, r2].filter((r) => r.status === 200);
+    const perdedor = [r1, r2].find((r) => r.status !== 200);
+    ok("uno se confirma y el otro sale con 409, o con 428 si llegó con la caja ya cerrada",
+      ganador.length === 1 && (perdedor.status === 409 || (perdedor.status === 428 && perdedor.needsOperador === true)),
+      `${r1.status} ${r2.status} ${perdedor?.error ?? ""}`);
     const foto = await fotografia(caja.turnoId);
     coherente("doble cierre", foto);
     igual("un solo retiro de $1.000", foto.retiros, [1000]);
     igual("ningún otro movimiento de caja", await prisma.cajaMovimiento.count({ where: { turnoId: caja.turnoId } }), 1);
     const r3 = await cerrar(caja, 2000);
-    ok("cerrar otra vez: rechazado, sin efectos", r3.ok !== true && (await prisma.arqueoCaja.count({ where: { turnoId: caja.turnoId } })) === 1
+    ok("cerrar otra vez: rechazado con 428 (la sesión de PIN la cerró el cierre), sin efectos", r3.status === 428 && r3.needsOperador === true && (await prisma.arqueoCaja.count({ where: { turnoId: caja.turnoId } })) === 1
       && (await prisma.cajaMovimiento.count({ where: { turnoId: caja.turnoId } })) === 1, `${r3.status} ${r3.error}`);
   }
 

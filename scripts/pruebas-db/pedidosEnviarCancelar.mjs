@@ -65,6 +65,42 @@ function ok(titulo, condicion, detalle = "") {
 const json = (x) => JSON.stringify(x);
 const seccion = (t) => console.log(`\n── ${t} ${"─".repeat(Math.max(0, 68 - t.length))}`);
 
+/**
+ * Una carrera FORZADA contra una ruta que lee afuera de su transacción y
+ * relee adentro con el bloqueo (2026-12-21). La primera transacción
+ * interactiva de la app que se abra después de llamar a `lanzar` —la de esa
+ * ruta— espera en una compuerta; con la ruta parada ahí corre `enElMedio`,
+ * entero, y recién después se abre. Devuelve lo que contestó `lanzar`, o
+ * corta si la ruta terminó sin llegar a su transacción.
+ */
+async function conLaRutaEnSuTransaccion(etiqueta, lanzar, enElMedio) {
+  const { default: appPrisma } = await import("../../lib/prisma.js");
+  const transaccionOriginal = appPrisma.$transaction;
+  let abrir;
+  const compuerta = new Promise((r) => { abrir = r; });
+  let llego;
+  const enLaCompuerta = new Promise((r) => { llego = r; });
+  let armada = true;
+  appPrisma.$transaction = function (arg, opciones) {
+    if (typeof arg !== "function" || !armada) return transaccionOriginal.call(this, arg, opciones);
+    armada = false;
+    llego(true);
+    return compuerta.then(() => transaccionOriginal.call(this, arg, opciones));
+  };
+  try {
+    const enCurso = lanzar();
+    const llegoAntes = await Promise.race([enLaCompuerta, enCurso.then(() => false)]);
+    ok(`${etiqueta}: la ruta llegó a su transacción sin terminar`, llegoAntes === true);
+    if (llegoAntes !== true) throw new Error(`${etiqueta}: la ruta terminó sin llegar a su transacción`);
+    await enElMedio();
+    abrir();
+    return await enCurso;
+  } finally {
+    abrir();
+    appPrisma.$transaction = transaccionOriginal;
+  }
+}
+
 if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-sesiones-pedidos-0123456789abcdef";
 
 // Las respuestas tal cual las devuelven las rutas, sin el status (que el
@@ -1432,32 +1468,26 @@ try {
       // medio, no despacha una lista vieja: 409. Se larga el envío y, sin
       // esperarlo, el local suma —el pedido no está empezado, así que puede—.
       //
-      // Es una carrera de verdad y a veces el envío gana (el 2026-10-23 pasó):
-      // entonces sale ese pedido, el local arma otro y se prueba de nuevo, hasta
-      // diez veces. Lo que se afirma es que, cuando el local suma en el medio,
-      // el envío NO despacha la lista vieja.
-      let envio409 = null;
-      let pCarrera = p2;
-      let intentos = 0;
-      for (; intentos < 10; intentos++) {
-        const enviando = pedir(enviar, "POST", `${B}/pos-transferencias/enviar`, sDepo, { posId: pCarrera });
-        const sumaEnElMedio = D.fijar(D.ids.SAL, 3 + intentos);
-        const [r] = await Promise.all([enviando, sumaEnElMedio]);
-        if (r.status === 409) {
-          envio409 = r;
-          break;
-        }
-        ok(`14b: el envío ganó la vuelta ${intentos + 1} y salió entero`, r.cuerpo.ok === true, json(r).slice(0, 200));
-        // Lo que el local sumó cuando ya había salido fue a un borrador nuevo:
-        // ése se envía para la vuelta siguiente.
-        ok("14b: el local arma otro", (await D.fijar(D.ids.ACEITE, 1)).cuerpo.ok === true);
-        pCarrera = (await carrito(D.sPin)).cuerpo.posId;
-        await pedir(R.solicitar, "POST", `${B}/pos-transferencias/solicitar`, D.sPin, { posId: pCarrera });
-      }
-      console.log(`  · 14b: enviar con el local sumando en el medio → ${envio409?.status} en el intento ${intentos + 1}`);
+      // La carrera se FUERZA (2026-12-21): hasta entonces se largaban juntos
+      // hasta diez veces esperando que alguna vez el local ganara, y si el
+      // envío ganaba las diez la prueba daba rojo con la app bien. Ahora el
+      // envío espera en la compuerta de `conLaRutaEnSuTransaccion`, después de
+      // su lectura de afuera, y ahí el local suma. Si la compuerta quedara en
+      // otro lugar, el envío leería la suma y saldría: rojo, no un verde falso.
+      const pCarrera = p2;
+      const envio409 = await conLaRutaEnSuTransaccion(
+        "14b",
+        () => pedir(enviar, "POST", `${B}/pos-transferencias/enviar`, sDepo, { posId: pCarrera }),
+        async () => {
+          const suma = await D.fijar(D.ids.SAL, 3);
+          ok("14b: el local sumó mientras el envío esperaba", suma.cuerpo.ok === true, json(suma).slice(0, 200));
+        },
+      );
+      console.log(`  · 14b: enviar con el local sumando en el medio → ${envio409?.status} ${envio409?.cuerpo?.error ?? ""}`);
       guardar("depositoEnviarMientrasElLocalSuma", envio409);
       guardar("depositoDetalleTrasElCambio", await detalleD(pCarrera));
-      ok("14b: enviar con el local sumando en el medio da 409, y no sale", envio409?.status === 409 && (await c.posTransferencia.findUnique({ where: { id: pCarrera }, select: { estado: true } })).estado === "Solicitado", json(envio409));
+      ok("14b: enviar con el local sumando en el medio da 409, y no sale", envio409?.status === 409
+        && envio409.cuerpo?.error === "El local cambió el pedido mientras lo enviabas. Volvé a abrirlo y enviá de nuevo." && (await c.posTransferencia.findUnique({ where: { id: pCarrera }, select: { estado: true } })).estado === "Solicitado", json(envio409));
       guardar("depositoIds", { p1, p2, transferenciaId: tId, local: D.local.nombre, deposito: D.deposito.nombre, pidio: "Cuenta Grupo depósito" });
     }
 
@@ -1626,10 +1656,28 @@ try {
       }
       console.log(`  · 15d: carrera cancelar contra enviar → ${json(carrera)}`);
       guardar("depositoCarreraCancelarEnviar", carrera);
+      // El lado de la cancelación, FORZADO (2026-12-21): antes se exigía que
+      // ganara al menos una de las vueltas libres, y eso lo decidía la máquina.
+      // El envío espera en su transacción, ya validado afuera; Marta cancela
+      // entero; se abre, y el envío encuentra la fila cancelada con el bloqueo.
+      const pf = await pedirC([["ACEITE", 1]]);
+      await empezar(pf);
+      const antesForzada = await stock();
+      const reForzada = await conLaRutaEnSuTransaccion(
+        "15d forzada",
+        () => enviarC(lucas.s, pf),
+        async () => {
+          const rc = await cancelarC(marta.s, pf);
+          ok("15d forzada: Marta cancela mientras el envío espera", rc.cuerpo.ok === true, json(rc));
+        },
+      );
+      ok("15d forzada: el envío dice \"Este pedido se canceló.\", con 409", reForzada.status === 409 && reForzada.cuerpo.error === "Este pedido se canceló.", json(reForzada));
+      ok("15d forzada: queda Cancelado, sin transferencia y sin mover stock",
+        (await pedidoDe(pf)).estado === "Cancelado" && (await transferenciasDe(pf)) === 0 && (await stock()) === antesForzada);
       ok("15d: nunca quedan las dos cosas (cancelado y con transferencia)", carrera.ambas === 0, json(carrera));
       ok("15d: cada vuelta terminó en una de las dos", carrera.cancelo + carrera.envio === VUELTAS && carrera.ninguna === 0, json(carrera));
       ok("15d: ninguna cancelación movió stock", carrera.stockMovidoAlCancelar === 0, json(carrera));
-      ok("15d: el envío que perdió dice \"Este pedido se canceló.\", cada vez", carrera.cancelo > 0 && carrera.enviarDijoCancelado === carrera.cancelo, json(carrera));
+      ok("15d: el envío que perdió dice \"Este pedido se canceló.\", cada vez", carrera.enviarDijoCancelado === carrera.cancelo, json(carrera));
       ok("15d: y nunca \"El local cambió…\"", carrera.enviarDijoElLocalCambio === 0, json(carrera));
 
       // ── e. Enviar uno que ya estaba cancelado: lo mismo, no un 404 mudo ───

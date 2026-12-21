@@ -527,10 +527,16 @@ async function correr() {
       // queda con un solo proceso tomado y su esperado cerrando.
       const conRetiro = ronda % 2 === 0;
       const [rRetiro, rCorte] = [resultados[4], resultados[5]];
+      // Una excepción, del CIERRE (no del corte): cerrar invalida la sesión de
+      // PIN del operador adentro de su transacción, así que un retiro que llega
+      // después de que el cierre confirmó rebota antes de mirar la caja, con
+      // 428. Cuál de los dos le toca lo decide la máquina.
       if (conRetiro) {
         const ganadores = [rRetiro, rCorte].filter((r) => r.ok).length;
         const perdedor = rRetiro.ok ? rCorte : rRetiro;
-        if (ganadores !== 1 || perdedor.status !== 409) malas.push(`ronda ${ronda + 1}: retiro ${estados[4]}, corte o cierre ${estados[5]}`);
+        const ganoElCierre = ronda % 3 === 2 && rCorte.ok;
+        const perdioBien = perdedor.status === 409 || (ganoElCierre && perdedor.status === 428);
+        if (ganadores !== 1 || !perdioBien) malas.push(`ronda ${ronda + 1}: retiro ${estados[4]}, corte o cierre ${estados[5]}`);
       } else {
         cortesSinRetiro += rCorte.ok ? 1 : 0;
       }
@@ -542,6 +548,11 @@ async function correr() {
     igual("con retiro, gana uno solo, el otro sale con 409, y la caja cierra en las seis rondas", malas, []);
     igual("ningún deadlock ni transacción vencida en seis rondas", deadlocks, 0);
     igual("ninguna venta fuera de la frontera de su corte", fuera, 0);
+    // El 428 que se acepta arriba, sin carrera: un retiro después de un cierre.
+    const cerrada = await nuevaCaja();
+    requerir("la caja se cierra", (await cerrar(cerrada)).ok === true);
+    const tarde = await retiro(cerrada);
+    igual("un retiro con la caja ya cerrada rebota con 428: el cierre le cerró la sesión de PIN", tarde.status, 428);
   }
 
   // ═════════════════════════════════════════════════════════════════════════

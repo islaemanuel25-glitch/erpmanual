@@ -624,8 +624,18 @@ firme("CANJE Y ANULACIÓN LANZADOS JUNTOS, sin detener a ninguno → la anulaci�
     const g = await ganaLaVenta(c.ventaId);
     assert.deepEqual([d.puntos, d.puntosNoDescontados, s], [g, 100 - g, 0], movs);
   } else {
-    // Ganó la anulación: el canje vio el saldo en 0.
-    assert.equal(c.status, 409, `${c.status} ${c.error ?? ""}`);
+    // Ganó la anulación: el canje vio el saldo en 0. Dónde lo vio depende de
+    // cuándo confirmó la anulación, y eso lo decide la máquina: antes de la
+    // consulta previa de la ruta (400) o entre esa consulta y la de adentro de
+    // la transacción, con el cliente tomado (409). Las dos son el mismo rechazo;
+    // con la máquina cargada la primera salió en la vuelta 8 de 50
+    // (2026-12-21). Lo que no puede pasar es otro rechazo.
+    const rechazo = [c.status, c.error];
+    assert.ok(
+      (rechazo[0] === 400 && rechazo[1] === "Saldo de puntos insuficiente.") ||
+        (rechazo[0] === 409 && rechazo[1] === "Saldo de puntos insuficiente durante la transacción"),
+      `${c.status} ${c.error ?? ""}`,
+    );
     assert.deepEqual([d.puntos, d.puntosNoDescontados, s], [100, null, 0], movs);
   }
 });
