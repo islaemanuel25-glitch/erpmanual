@@ -16,9 +16,22 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Producción está en **148 migraciones**, la última
-`20261221034002_puntos_no_descontados_en_la_anulacion` (dato de Emanuel,
-2026-12-21). Antes de esta tanda no había ninguna pendiente.
+Ninguna. Producción está en **149 migraciones**, la última
+`20261221101758_pedido_proveedor_clave_de_intento` (dato de Emanuel,
+2026-12-21), y son las 149 del repo. El arreglo de AUD-58 (rama
+`arreglo/aud-58`, 2026-12-21) no trae migración: el despliegue que lo lleve es
+solo de código.
+
+---
+
+## Historial reciente
+
+**Todo lo de esta sección YA ESTÁ APLICADO en producción.** No son pendientes:
+es el registro de cuándo se aplicó cada una. Lo único que falta aplicar es lo
+que figure arriba, en "Pendientes".
+
+La tercera del 2026-12-21 está aplicada: producción está en 149 migraciones
+(dato de Emanuel, 2026-12-21).
 
 - `20261221101758_pedido_proveedor_clave_de_intento` — de ESQUEMA y
   estrictamente aditiva, del arreglo de AUD-57 (rama `arreglo/aud-57`,
@@ -35,19 +48,7 @@ Producción está en **148 migraciones**, la última
   `PedidoProveedor` (no las lecturas): sobre una tabla de pedidos es cuestión
   de un momento. `PedidoProveedor` no tiene triggers. Probada con el runner
   de `test:db`, que arma su plantilla aplicando todas las migraciones del
-  repo. Con ella, producción queda en **149**.
-  - **Va junto con el código, y no antes ni después.** La ruta nueva exige la
-    clave: una pantalla abierta desde antes del despliegue recibe "Recargá la
-    página" y no crea nada. Y el código nuevo escribe las dos columnas: sin la
-    migración, crear un pedido falla.
-
----
-
-## Historial reciente
-
-**Todo lo de esta sección YA ESTÁ APLICADO en producción.** No son pendientes:
-es el registro de cuándo se aplicó cada una. Lo único que falta aplicar es lo
-que figure arriba, en "Pendientes".
+  repo. Con ella, producción quedó en **149**.
 
 La segunda del 2026-12-21 está aplicada: producción está en 148 migraciones
 (dato de Emanuel, 2026-12-21).
