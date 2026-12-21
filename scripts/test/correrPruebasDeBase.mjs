@@ -40,7 +40,7 @@ const { randomBytes } = await import("node:crypto");
 const os = await import("node:os");
 const path = await import("node:path");
 const { fileURLToPath } = await import("node:url");
-const { nombreDeBaseDePrueba, planDeCorrida, pruebasDeBase, resumenDeCorrida, sinSecretos, veredicto } = await import("./corridaDeBase.mjs");
+const { afirmacionesQueFallaron, nombreDeBaseDePrueba, planDeCorrida, pruebasDeBase, resumenDeCorrida, sinSecretos, veredicto } = await import("./corridaDeBase.mjs");
 const { aplicarMigraciones } = await import("../pruebas-db/lib/libroEnElTiempo.mjs");
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -193,6 +193,8 @@ await arrancarSolas();
 const { lineas, codigo, malas } = resumenDeCorrida(resultados);
 for (const r of malas) {
   console.log(`\n── ${r.archivo} ${"─".repeat(Math.max(0, 66 - r.archivo.length))}`);
+  const fallaron = afirmacionesQueFallaron(r.salida);
+  if (fallaron.length) console.log(`Lo que falló:\n${fallaron.join("\n")}\n── el final de la salida:`);
   console.log(r.salida.trimEnd().split("\n").slice(-RENGLONES_DE_CIERRE).join("\n"));
 }
 const tocados = cambiados().filter((l) => !antesDeCorrer.has(l));

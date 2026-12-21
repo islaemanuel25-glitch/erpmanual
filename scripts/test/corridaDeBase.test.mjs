@@ -5,8 +5,10 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 const {
   CARPETA,
@@ -19,6 +21,7 @@ const {
   veredicto,
   resumenDeCorrida,
   sinSecretos,
+  afirmacionesQueFallaron,
 } = await import("./corridaDeBase.mjs");
 
 const sinComentarios = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
@@ -146,4 +149,40 @@ test("el corredor le da a cada prueba en paralelo SU base, no la de la corrida",
   assert.match(corredor, /DATABASE_URL: urlDe\(nombre\)/);
   assert.match(corredor, /TEMPLATE "\$\{PLANTILLA\}"/);
   assert.match(corredor, /planDeCorrida\(aCorrer\)/);
+});
+
+// La salida es la de verdad: una prueba de `node:test` corrida como la corre
+// el corredor (`node archivo.mjs`, que escribe TAP), con la afirmación que
+// falla ANTES de otras que pasan —el caso que el final de la salida cortaba—,
+// y un renglón `✗` como el de las pruebas que llevan su propia cuenta.
+test("lo que falló se muestra entero aunque no sea lo último de la salida", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "corrida-"));
+  const archivo = path.join(dir, "falla.mjs");
+  writeFileSync(
+    archivo,
+    [
+      'import { test } from "node:test";',
+      'import assert from "node:assert/strict";',
+      'test("la que falla", () => { assert.equal(1, 2, "MOTIVO-DE-LA-FALLA"); });',
+      ...Array.from({ length: 30 }, (_, i) => `test("pasa ${i}", () => {});`),
+      'console.log("  ✗ una propia — RENGLON-PROPIO");',
+    ].join("\n")
+  );
+  // Sin el contexto del `node --test` que corre ESTE archivo: con él, el hijo
+  // le habla al padre en su protocolo y no escribe el TAP que ve el corredor.
+  const { NODE_TEST_CONTEXT: _ctx, ...env } = process.env;
+  const r = spawnSync(process.execPath, [archivo], { encoding: "utf8", env });
+  rmSync(dir, { recursive: true, force: true });
+  const salida = r.stdout + r.stderr;
+  assert.ok(!salida.split("\n").slice(-25).join("\n").includes("MOTIVO-DE-LA-FALLA"), "el caso no reproduce el corte: el motivo ya entra en el final");
+  const fallaron = afirmacionesQueFallaron(salida).join("\n");
+  assert.match(fallaron, /not ok 1 - la que falla/);
+  assert.match(fallaron, /MOTIVO-DE-LA-FALLA/);
+  assert.match(fallaron, /RENGLON-PROPIO/);
+  assert.doesNotMatch(fallaron, /pasa 3/, "se mezclaron las que pasaron");
+});
+
+test("el corredor muestra lo que falló de cada prueba roja", () => {
+  const corredor = sinComentarios(readFileSync("scripts/test/correrPruebasDeBase.mjs", "utf8"));
+  assert.match(corredor, /afirmacionesQueFallaron\(r\.salida\)/);
 });

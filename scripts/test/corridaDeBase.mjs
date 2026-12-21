@@ -136,6 +136,34 @@ export function resumenDeCorrida(resultados) {
   return { lineas, codigo: malas.length ? 1 : 0, malas };
 }
 
+/**
+ * Las afirmaciones que fallaron, sacadas de la salida de una prueba: el bloque
+ * entero de cada `not ok` de `node:test` (hasta el `...` que cierra su
+ * detalle) y cada renglón `✗` de las que llevan su propia cuenta. La corrida
+ * mostraba solo el final de la salida, y el detalle de una afirmación que no
+ * fuera la última quedaba cortado: en CI hubo un rojo que nadie pudo
+ * identificar. Con tope de renglones, para que una salida enorme no tape todo.
+ */
+export function afirmacionesQueFallaron(salida, tope = 200) {
+  const renglones = String(salida ?? "").split("\n");
+  const out = [];
+  let adentro = false;
+  for (const r of renglones) {
+    if (/^\s*not ok \d+/.test(r)) {
+      adentro = true;
+      out.push(r);
+      continue;
+    }
+    if (adentro) {
+      out.push(r);
+      if (/^\s*\.\.\.\s*$/.test(r)) adentro = false;
+      continue;
+    }
+    if (/^\s*✗ /.test(r)) out.push(r);
+  }
+  return out.length > tope ? [...out.slice(0, tope), `… y ${out.length - tope} renglones más`] : out;
+}
+
 /** Saca las URLs de base de una salida antes de mostrarla: llevan la clave. */
 export function sinSecretos(texto) {
   return String(texto ?? "").replace(/postgres(?:ql)?:\/\/[^\s"'`]+/gi, "postgresql://…");
