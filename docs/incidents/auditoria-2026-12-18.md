@@ -1801,6 +1801,16 @@ No es un error de plata, pero queda anotado: el mismo rechazo sale con dos
 códigos según el orden. Un canje sin saldo da 400 o 409. Una operación contra
 una caja que se acaba de cerrar da 428 ("poné el PIN") o 409 ("ya se cerró").
 
+Y una contraprueba con la misma forma, que dio rojo en CI sobre `792e84ff`:
+TT-3 (`contrapruebasRevision`, el índice de códigos armado por vínculo). Con
+el defecto puesto, cuántas tandas de `corregirCodigosEnLote` aplicaban antes
+de vencer el tope lo decidía la máquina. En CI ya vencía la de 1 y la suite
+se cortaba con 2 afirmaciones, debajo del piso de 3: "la suite no llegó a
+correr". Ahora la cuenta del índice al previsualizar, que no tiene tope, se
+afirma antes de aplicar. TT-3 espera ese rojo, con piso 2. Tres corridas con
+ocho quemadores, junto con CL-1, que usa la misma suite: las tres en rojo
+donde debían.
+
 **Lo que se vio de paso.**
 
 - Con la máquina diez veces sobrecargada (las 26 a la vez y los quemadores),
