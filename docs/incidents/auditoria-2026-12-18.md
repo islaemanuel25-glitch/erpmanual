@@ -1642,6 +1642,117 @@ sola: posible inestabilidad por tiempos.
   Recorrida otra vez el 2026-12-20: 10 de 10 en verde, de a dos en paralelo, 95
   afirmaciones cada una.
 
+## Las pruebas que fallaban a veces (2026-12-21, rama `arreglo/pruebas-intermitentes`)
+
+En CI dieron rojo y verde al relanzar, sin cambios de código,
+`aud5RendimientoAnomalias` (dos veces, una después del arreglo de arriba) y
+`aud5PoolEnTransaccion` (una vez). Y un despliegue dio un rojo que nadie
+identificó.
+
+**Cuántas eran — verificado en código.** Se recorrieron con `git grep
+--untracked` los `scripts/pruebas-db/*.mjs` y los `*.test.mjs` buscando
+`setTimeout`, `Date.now`, `performance.now`, `pg_sleep`, `pg_stat_*`,
+`Promise.race` con reloj y topes en milisegundos. Después se leyó cada
+aparición. Dependían del reloj, de la velocidad de la máquina o de
+estadísticas de Postgres 26 pruebas de base y 5 unitarias.
+
+- Las de base: `aud5PoolEnTransaccion`, `aud5RendimientoAnomalias`,
+  `carreraVentaCorte`, `semanaOperativa`, `libroStock`,
+  `recuperacionLibroStock`, `recuperacionLibroCostos`, `libroCostos`,
+  `migracionCajaPorOperador`, `aud6Sospechas`, `cobrosOffline`,
+  `confirmarRecepcionEnLote`, `cierreDirectoAtomico`, `verificacionEfectivo`,
+  `verificacionEfectivoAcciones`, `diagnosticoDelSistema`,
+  `corregirCodigosEnLote`, `mcpAnomaliasOperativas`, `mcpAnomaliasFinanzas`,
+  `autorizacionAzulChatSimultanea`, `ajusteStockTrazable`,
+  `mcpUnificarProductos`, `aud2CambioDeEscalaConVenta`, `stockDiario`,
+  `mcpStockLimitesYControl` y `topesDeTransaccion`.
+- Las unitarias: `entradaEscritorio`, `celularRediseno`, `lecturasEnCurso`,
+  `operadorSesionTrasCierre` y `sesionCuentaSinVencimiento`.
+
+**Qué fallaba en cada una — medido.** Se corrió el código de `fa31ddeb` 5 veces
+por prueba, las 26 a la vez, cada una en su base fresca, con un proceso
+quemando CPU por núcleo más uno y un disco con escrituras sincrónicas.
+
+- `aud5RendimientoAnomalias`: 3 rojas de 5. Ya no era el número de filas: la
+  espera a que "no quede ningún otro cliente en la base" vencía a los 30 s
+  ("quedan N conexiones abiertas"). El arreglo del 2026-12-20 movió el reloj de
+  lugar, no lo sacó.
+- `aud5PoolEnTransaccion`: 2 de 5. AUD-54, "veinte a la vez sin fallas": ventas
+  y recepciones con 500 porque el pool de 5 con `pool_timeout` de 3 s vence
+  cuando la máquina va lenta.
+- `confirmarRecepcionEnLote`: 5 de 5, en "300 masivo: aplicar en menos de 10
+  s" y siguientes.
+- `corregirCodigosEnLote`: 2 de 5, en "50: aplicar por el MCP entra en el tope
+  (15000 ms)".
+- `topesDeTransaccion`: 4 de 5, en "ninguna transacción pasa de la mitad de su
+  tope", con milisegundos de reloj.
+- `libroCostos`: 5 de 5. "Con una transacción reteniendo ProductoBase, migrate
+  deploy falla: P3018 y 55P03": el `pg_sleep` de la retención terminaba antes
+  de que el deploy llegara al candado, así que el deploy pasaba.
+- `recuperacionLibroCostos`: 2 de 5, y `recuperacionLibroStock`: 1 de 5. Lo
+  mismo: la retención con `pg_sleep` vencía antes.
+- `migracionCajaPorOperador`: 2 de 5, en "y falla rápido: 21,4 s / 28,5 s, con
+  la otra sesión reteniendo 30 s".
+- `libroStock`: 1 de 5, en "el reloj del segundo es el de cuando CONSIGUIÓ la
+  fila": 1.552 ms de separación contra un mínimo fijo.
+- Las otras 15 de base: 5 de 5 en verde. Igual dependían del reloj, con pausas
+  fijas de 20 a 600 ms "para que la otra llegue", topes de 2 a 20 s, `pg_sleep`
+  o el día calculado al arrancar.
+- Las 5 unitarias: 30 de 30 en verde bajo carga. No se reprodujeron. Tenían
+  márgenes de reloj y se cambiaron igual.
+
+**El rojo sin identificar del despliegue — inferido.** El corredor de la suite
+de base mostraba solo las últimas 25 líneas de la salida de una prueba que
+falla. En las pruebas largas, la afirmación que falló queda mucho más arriba.
+Ahora el corredor muestra primero "Lo que falló:" con cada afirmación roja
+(`scripts/test/corridaDeBase.mjs`, `474ab264`). No se puede saber cuál fue
+aquel rojo.
+
+**Cómo miden ahora — verificado en código.** Con el mismo límite que antes:
+
+- Filas leídas (AUD-52/53): los contadores de la transacción en curso
+  (`pg_stat_xact_user_tables`), con la siembra de semilla fija. No se usan las
+  estadísticas publicadas.
+- Conexiones del pool (AUD-54): cuántas toma cada transacción, contadas con una
+  barrera. Las rondas de 20 y 40 a la vez se siguen imprimiendo, pero no se
+  afirman.
+- Sentencias y filas de una operación: un pasamanos TCP del protocolo de
+  Postgres, `scripts/pruebas-db/lib/contadorDeConsultas.mjs`. Lo usan la
+  confirmación en lote y los topes.
+- Cuántas veces corre una función de la app: la cobertura precisa de V8,
+  `lib/contadorDeLlamadas.mjs`.
+- Carreras y candados: se espera a que la operación quede parada en `pg_locks`
+  o termine. Las retenciones son sesiones que se sueltan a mano,
+  `lib/sesionRetenida.mjs`.
+- Lo que la app escribe afuera de la llamada: se espera a que el cliente quede
+  quieto, `lib/clienteSeguido.mjs`.
+- `stockDiario` G: estadísticas de todas las filas y sin autovacuum. El plan y
+  las filas leídas salen iguales en cada corrida (9.051 / 2.501 / 1.012.500 /
+  50 / 1.179.051).
+
+Cada una dio rojo contra una mutación del código que defiende: a mano, o por
+los casos de `contrapruebasRevision`.
+
+**Lo que se vio de paso.**
+
+- Con la máquina diez veces sobrecargada (las 26 a la vez y los quemadores),
+  la app misma vence sus topes de transacción reales: la confirmación de 300
+  renglones a los 30 s, la corrección de 100 códigos a los 15 s y los costos
+  masivos a los 120 s. Las pruebas rehechas siguen exigiendo que apliquen.
+  Esto no es un error: ese tope es el de producción, y sobre una máquina así
+  vence igual.
+- Un `timeout` de una transacción interactiva de Prisma no cancela una
+  sentencia que está esperando un candado: la transacción queda abierta en
+  Postgres hasta que la sentencia termina. Prisma sí la cancela cuando la
+  función de la transacción falla. Por eso las carreras forzadas se sueltan a
+  mano y no por vencimiento.
+- `pg_stat_xact_user_tables` cuenta las filas leídas de forma distinta entre
+  corridas iguales. Por eso las lecturas no entran en la cuenta de los topes.
+  Las sentencias y las filas devueltas sí salen idénticas.
+- Quedan unas 70 esperas con el tope por defecto de 30 s de
+  `carreraForzada.mjs`. No son mediciones: si se cumplen, la prueba falla
+  diciendo qué no llegó, en vez de colgarse.
+
 ## Lo verificado que está bien defendido
 
 Misma venta confirmada dos veces, cola offline con voucher incluida

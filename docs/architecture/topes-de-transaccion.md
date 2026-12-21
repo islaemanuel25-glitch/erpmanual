@@ -5,8 +5,28 @@ producción (16 operaciones sobre Arcor: 6966 ms contra el tope de 5000 ms de
 Prisma, tres veces). El candado es `scripts/pruebas-db/topesDeTransaccion.mjs`:
 corre cada herramienta con el máximo que deja su esquema, mide cada transacción
 interactiva que abre (`scripts/pruebas-db/lib/medirTransacciones.mjs`) y falla
-si alguna pasa de la mitad de su propio tope. Corre sola (`CORREN_SOLAS`), para
-medir la herramienta y no la carga de la máquina.
+si alguna pasa de la mitad de su propio tope. Corre sola (`CORREN_SOLAS`).
+
+**Desde el 2026-12-21 no cronometra: cuenta.** Con reloj, dio rojo 4 de 5
+veces con la máquina cargada. De cada transacción cuenta tres cosas:
+
+- las sentencias que manda a Postgres y las filas que recibe, con el
+  pasamanos del protocolo `lib/contadorDeConsultas.mjs`;
+- las llamadas a funciones de `lib/` y `app/`, con la cobertura precisa de V8
+  (`lib/contadorDeLlamadas.mjs`).
+
+Esas cuentas se pasan a milisegundos con `COSTO_MS` (1 ms por sentencia, 0,07
+por fila y 0,00012 por llamada). Los costos se calibraron por mínimos
+cuadrados sobre 620 transacciones de dos corridas con la máquina quieta, en la
+sesión de desarrollo. El estimado se compara contra la mitad del tope, como
+antes. Las sentencias y las filas salen idénticas entre corridas, y las
+llamadas varían hasta un 3 % solo en `confirmar_recepcion`. Además exige que
+ninguna transacción se solape con otra, para que las cuentas sean de cada una.
+
+Peores estimados medidos ese día: `confirmar_recepcion` 5.088 de 30.000 ms,
+`corregir_codigo_proveedor` 2.262 de 15.000 y `actualizar_costos_masivo`
+13.373 de 120.000. Las duraciones de abajo son mediciones con reloj de su
+fecha y quedan como historia.
 
 ## Qué era lo lento en corregir códigos — verificado en código y medido
 
