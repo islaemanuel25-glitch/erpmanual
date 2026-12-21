@@ -1,8 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-21 14:59
+**Fecha:** 2026-12-21 19:08
 
 ## Módulos modificados recientemente
+
+### reportes-ventas
+- test: candados unitarios sin márgenes de reloj
+- Archivos: 1 modificados (1 total)
 
 ### pos-transferencias
 - fix: cada tipo de bloqueo consultivo tiene su espacio de claves (AUD-59), fix: un solo pedido al depósito solicitado por local, también a la vez (AUD-58)
