@@ -23,6 +23,11 @@
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
 const c = await crearClientePrisma({ nivel: ESCRITURA });
+// Antes de importar la app: cuántas veces corre la cuenta de los detectores se
+// cuenta exacto (el contexto que arma al empezar, sincrónico y uno por cuenta).
+const { contadorDeLlamadas } = await import("./lib/contadorDeLlamadas.mjs");
+const llamadas = await contadorDeLlamadas();
+const calculos = () => llamadas.contar("lib/anomalias/contexto.js", "contextoDeAnomalias");
 if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-anomalias-finanzas-0123456789abcdef";
 process.env.MCP_HABILITADO = "1";
 
@@ -313,7 +318,16 @@ try {
   await mover(stYerba, 10, ORIGEN_STOCK.COMPRA_PROVEEDOR, String(P.legit1.id));
   // La recepción del papel A aplicada dos veces, en dos escrituras.
   await mover(stYerba, 7, ORIGEN_STOCK.COMPRA_PROVEEDOR, String(P.papelA.id));
-  await esperar(1500);
+  // El detector toma como la misma escritura dos movimientos a menos de un
+  // segundo: la segunda se escribe cuando el reloj de Postgres, el mismo que
+  // pone el instante del libro, ya pasó un segundo desde la primera. Antes
+  // era una pausa fija de 1,5 s.
+  const primera = await c.movimientoStock.findFirst({ where: { stockLocalId: stYerba.id }, orderBy: { id: "desc" }, select: { instante: true } });
+  for (;;) {
+    const [{ paso }] = await c.$queryRaw`SELECT (now() AT TIME ZONE 'UTC') >= ${primera.instante}::timestamp + interval '1 second' AS paso`;
+    if (paso) break;
+    await esperar(50);
+  }
   await mover(stYerba, 7, ORIGEN_STOCK.COMPRA_PROVEEDOR, String(P.papelA.id));
   // Una recepción de transferencia que nombra una transferencia que no existe.
   const inexistente = (await c.transferencia.aggregate({ _max: { id: true } }))._max.id + 100000;
@@ -498,12 +512,14 @@ try {
   ok("si pide un tipo de finanzas, se le dice que no tiene el permiso", pide.error && /finanzas\.ver/.test(pide.texto), pide.texto.slice(0, 300));
 
   seccion("ejecutar_chequeos_salud");
-  const relojCh = performance.now();
+  await calculos();
   const ch = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: norte.id });
-  const ms = performance.now() - relojCh;
+  const calculosEnFrio = await calculos();
   requerir("corre", !ch.error && ch.datos?.ok, ch.texto.slice(0, 500));
-  console.log(`    (ejecutar_chequeos_salud en frío: ${Math.round(ms)} ms)`);
-  ok("en menos de 25 segundos", ms < 25_000, `${Math.round(ms)} ms`);
+  // Antes: "en menos de 25 segundos", que medía también la carga de la
+  // máquina. Lo que lo hacía caro era correr los detectores una vez por
+  // chequeo: se cuenta que corren una sola vez para todos.
+  igual("en frío, los detectores corren una sola vez para todos los chequeos de anomalías", calculosEnFrio, 1);
   const nuevos = new Set([...Object.values(TIPO_COMPRAS), ...Object.values(TIPO_FINANZAS)]);
   igual("un chequeo por detector nuevo, ninguno falló", [ch.datos.chequeos.filter((x) => nuevos.has(x.nombre)).length, ch.datos.chequeos.filter((x) => x.error).map((x) => x.nombre)], [nuevos.size, []]);
   const viejos = CHEQUEOS.filter((x) => !nuevos.has(x.nombre));
@@ -521,6 +537,7 @@ try {
   console.log(`  ✗ excepción: ${err.stack ?? err}`);
 } finally {
   await c.$disconnect();
+  await llamadas.cerrar();
 }
 
 console.log(`\nAfirmaciones que pasaron: ${pasadas}`);

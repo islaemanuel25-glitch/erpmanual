@@ -17,8 +17,18 @@
 //
 // ── QUÉ SE PRUEBA, POR EL ESQUEMA PUBLICADO ────────────────────────────────
 //
-//   A · Duración: 16, 100 y 300 renglones con costo masivo y por renglón, la
-//       previsualización y el aplicar, cada uno por debajo de 10 s.
+//   A · Trabajo: 16, 100 y 300 renglones con costo masivo y por renglón. Lo
+//       que costaban los 143 s era trabajo POR RENGLÓN: el universo del
+//       proveedor y la conciliación recargados en cada uno. Se cuenta con el
+//       contador de consultas (sentencias y filas que Postgres devuelve), y no
+//       con el reloj, que en CI mide también la carga de la máquina: tenía un
+//       tope de 10 s con 4,9 s medidos en una máquina quieta. Lo que se afirma,
+//       entre 16 y 300 renglones, en la previsualización y en el aplicar:
+//         · cada renglón de más trae menos filas que una carga del universo
+//           del proveedor (los 2.000 productos sembrados);
+//         · cada renglón de más corre menos sentencias que decidir un renglón
+//           por la ruta de la pantalla —lo que hacía el MCP antes del lote—,
+//           medido en la sección C con los mismos datos.
 //   B · Todo o nada: un fallo provocado en el renglón 250 de 300 (un trigger
 //       que rechaza la escritura de su línea del pedido) y un tiempo vencido
 //       (el mismo trigger, que duerme más que el tope de la transacción) no
@@ -36,8 +46,14 @@
 
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 import fs from "node:fs";
+import { contadorDeConsultas } from "./lib/contadorDeConsultas.mjs";
 
-const c = await crearClientePrisma({ nivel: ESCRITURA });
+// Los dos clientes —el de la prueba y el de la app— hablan con Postgres a
+// través del contador, que cuenta las sentencias y las filas de cada paso. La
+// URL se cambia ANTES de importar la app, que arma su cliente al cargarse.
+const contador = await contadorDeConsultas(process.env.DATABASE_URL);
+process.env.DATABASE_URL = contador.url;
+const c = await crearClientePrisma({ nivel: ESCRITURA, url: contador.url });
 if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-recepcion-en-lote-0123456789abcdef";
 const { NextRequest } = await import("next/server");
 
@@ -79,7 +95,6 @@ function requerir(t, cond, d = "") {
 const ORIGEN = "http://ci";
 const CONEXION = 8312;
 const HERRAMIENTA = Object.fromEntries(herramientasDeLaConexion({ puedeEscribir: true }).map((h) => [h.nombre, h]));
-const MAXIMO_MS = 10_000;
 
 /** Como un cliente MCP: valida con el esquema publicado y previsualiza sin confirmacionId. */
 async function herramienta(nombre, usuario, args) {
@@ -94,15 +109,20 @@ async function herramienta(nombre, usuario, args) {
   try { datos = JSON.parse(texto); } catch { datos = null; }
   return { error: r.isError === true, texto, datos };
 }
-/** Previsualiza y aplica, con la duración de cada paso. */
+/** Lo que `paso` le hizo a Postgres: sentencias corridas y filas devueltas. */
+async function contando(paso) {
+  const antes = contador.contar();
+  const resultado = await paso();
+  const despues = contador.contar();
+  return { resultado, trabajo: { sentencias: despues.sentencias - antes.sentencias, filas: despues.filas - antes.filas } };
+}
+/** Previsualiza y aplica, con el trabajo de cada paso. */
 async function enDos(nombre, usuario, args) {
-  let t = performance.now();
-  const vista = await herramienta(nombre, usuario, args);
-  const msVista = performance.now() - t;
-  if (vista.error || !vista.datos?.confirmacionId) return { vista, hecho: null, msVista, msHecho: null };
-  t = performance.now();
-  const hecho = await herramienta(nombre, usuario, { ...args, confirmacionId: vista.datos.confirmacionId });
-  return { vista, hecho, msVista, msHecho: performance.now() - t };
+  const v = await contando(() => herramienta(nombre, usuario, args));
+  const vista = v.resultado;
+  if (vista.error || !vista.datos?.confirmacionId) return { vista, hecho: null, trabajoVista: v.trabajo, trabajoHecho: null };
+  const h = await contando(() => herramienta(nombre, usuario, { ...args, confirmacionId: vista.datos.confirmacionId }));
+  return { vista, hecho: h.resultado, trabajoVista: v.trabajo, trabajoHecho: h.trabajo };
 }
 async function comoPantalla(usuario, handler, metodo, ruta, { cuerpo, params, contexto } = {}) {
   const u = await leerUsuario(c, usuario.id);
@@ -119,7 +139,7 @@ async function comoPantalla(usuario, handler, metodo, ruta, { cuerpo, params, co
 
 const marca = `ci-lote-${Date.now()}`;
 const n = (x) => (x === null || x === undefined ? null : Number(x));
-const ms = (x) => (x == null ? "—" : `${(x / 1000).toFixed(1)} s`);
+const trabajo = (x) => (x == null ? "—" : `${x.sentencias} sentencias, ${x.filas} filas`);
 
 // El trigger que provoca el fallo y el vencimiento en UNA línea del pedido.
 // Se crea y se borra en esta prueba; su nombre lleva la marca de la corrida.
@@ -242,9 +262,12 @@ try {
   const confirmar = (P, extra) => enDos("confirmar_recepcion", uDep, { localId: dep.id, recepcion: P.id, ...extra });
 
   // ═════════════════════════════════════════════════════════════════════════
-  seccion("A · Duración: 16, 100 y 300 renglones, masivo y por renglón");
+  seccion("A · Trabajo: 16, 100 y 300 renglones, masivo y por renglón");
   // ═════════════════════════════════════════════════════════════════════════
   const medidas = [];
+  // Lo que cuesta decidir UN renglón por la ruta de la pantalla; sale de C.
+  let sentenciasDeLaRuta = 0;
+  let rutaPorRenglon = null;
   // Con VOLCAR=archivo, el estado de cada recepción queda escrito para
   // compararlo contra una corrida con otro código (antes y después del lote).
   const volcado = {};
@@ -255,10 +278,8 @@ try {
       const r = await confirmar(P, args);
       requerir(`${cuantos} ${modo}: previsualiza`, !r.vista.error && !!r.vista.datos?.confirmacionId, r.vista.texto.slice(0, 300));
       requerir(`${cuantos} ${modo}: confirma`, r.hecho && !r.hecho.error && r.hecho.datos?.aplicado === true, r.hecho?.texto?.slice(0, 300));
-      medidas.push({ cuantos, modo, vista: r.msVista, hecho: r.msHecho });
-      console.log(`    ${String(cuantos).padStart(3)} renglones, ${modo.padEnd(11)}: previsualizar ${ms(r.msVista)}, aplicar ${ms(r.msHecho)}`);
-      ok(`${cuantos} ${modo}: previsualizar en menos de 10 s`, r.msVista < MAXIMO_MS, ms(r.msVista));
-      ok(`${cuantos} ${modo}: aplicar en menos de 10 s`, r.msHecho < MAXIMO_MS, ms(r.msHecho));
+      medidas.push({ cuantos, modo, vista: r.trabajoVista, hecho: r.trabajoHecho });
+      console.log(`    ${String(cuantos).padStart(3)} renglones, ${modo.padEnd(11)}: previsualizar ${trabajo(r.trabajoVista)}, aplicar ${trabajo(r.trabajoHecho)}`);
       const e = await estado(P);
       volcado[`${cuantos} ${modo}`] = e;
       igual(`${cuantos} ${modo}: recibido, con la deuda del papel`, [e.pedido.estado, e.cuenta?.total], ["RECIBIDO", cuantos * 1890]);
@@ -301,8 +322,15 @@ try {
       await sinTrampa();
     }
     ok(`con la transacción vencida (tope de ${tope / 1000} s), no se aplica`, vencido.error === true || vencido.datos?.aplicado !== true, vencido.texto.slice(0, 300));
-    // La sesión dormida termina sola; se espera a que Postgres suelte la fila.
-    await new Promise((r) => setTimeout(r, 3000));
+    // La sesión dormida termina sola y recién ahí se deshace: se espera a que
+    // no quede ninguna otra sesión de esta base con una transacción abierta,
+    // que es cuando Postgres soltó la fila. Antes eran 3 s fijos.
+    for (;;) {
+      const [{ abiertas }] = await c.$queryRaw`SELECT count(*)::int AS abiertas FROM pg_stat_activity
+        WHERE datname = current_database() AND pid <> pg_backend_pid() AND xact_start IS NOT NULL`;
+      if (abiertas === 0) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
     igual("y tampoco quedó nada", await estado(P), antes);
 
     // Sin la trampa, la misma recepción se confirma entera.
@@ -326,11 +354,13 @@ try {
     requerir("la pantalla lee la conciliación", conc.status === 200, json(conc).slice(0, 300));
     for (const [i, f] of conc.grupos.flatMap((g) => g.filas).entries()) {
       const decision = i % 2 === 0 ? DECISION_DE_PRECIO.ACEPTA_FACTURA : DECISION_DE_PRECIO.DEJA_EL_MIO;
-      const a = await comoPantalla(uDep, R.aceptar, "POST", "/api/compras-proveedor/comprobantes/aceptar-precio", {
+      const { resultado: a, trabajo: t } = await contando(() => comoPantalla(uDep, R.aceptar, "POST", "/api/compras-proveedor/comprobantes/aceptar-precio", {
         contexto: enDep, cuerpo: { lineaId: f.lineaId, pedidoId: PP.id, textoCrudo: f.textoCrudo, unidad: f.unidad?.elegida, decision },
-      });
+      }));
       requerir(`la pantalla decide el renglón ${i + 1}`, a.status === 200 && a.ok, json(a));
+      sentenciasDeLaRuta += t.sentencias;
     }
+    rutaPorRenglon = sentenciasDeLaRuta / cuantos;
     const conc2 = await comoPantalla(uDep, R.conciliacion, "GET", `/api/compras-proveedor/conciliacion/${PP.id}`, { params: { pedidoId: String(PP.id) }, contexto: enDep });
     const filas2 = conc2.grupos.flatMap((g) => g.filas);
     const detalles = await c.pedidoProveedorDetalle.findMany({ where: { pedidoId: PP.id }, orderBy: { id: "asc" } });
@@ -361,8 +391,28 @@ try {
     igual("el papel queda igual en los dos", em.papel, ep.papel);
   }
 
-  console.log("\nDuraciones (previsualizar / aplicar):");
-  for (const m of medidas) console.log(`  ${String(m.cuantos).padStart(3)} ${m.modo.padEnd(11)} ${ms(m.vista)} / ${ms(m.hecho)}`);
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("A' · El trabajo no crece con una recarga por renglón");
+  // ═════════════════════════════════════════════════════════════════════════
+  requerir("se midió la ruta de la pantalla", rutaPorRenglon > 0, String(rutaPorRenglon));
+  console.log(`    la ruta de la pantalla: ${rutaPorRenglon.toFixed(1)} sentencias por renglón`);
+  for (const modo of ["masivo", "por renglón"]) {
+    const de = (cuantos) => medidas.find((m) => m.cuantos === cuantos && m.modo === modo);
+    const [chico, grande] = [de(16), de(300)];
+    for (const paso of ["vista", "hecho"]) {
+      const nombre = paso === "vista" ? "previsualizar" : "aplicar";
+      const porRenglon = (campo) => (grande[paso][campo] - chico[paso][campo]) / (300 - 16);
+      const filas = porRenglon("filas");
+      const sentencias = porRenglon("sentencias");
+      ok(`${modo}, ${nombre}: cada renglón de más trae menos filas que el universo del proveedor (${TOTAL_PRODUCTOS})`,
+        filas < TOTAL_PRODUCTOS, `${filas.toFixed(1)} filas por renglón`);
+      ok(`${modo}, ${nombre}: cada renglón de más corre menos sentencias que la ruta de la pantalla`,
+        sentencias < rutaPorRenglon, `${sentencias.toFixed(1)} contra ${rutaPorRenglon.toFixed(1)}`);
+    }
+  }
+
+  console.log("\nTrabajo (previsualizar / aplicar):");
+  for (const m of medidas) console.log(`  ${String(m.cuantos).padStart(3)} ${m.modo.padEnd(11)} ${trabajo(m.vista)} / ${trabajo(m.hecho)}`);
 } catch (e) {
   fallas.push(`[${seccionActual}] excepción: ${e?.stack ?? e}`);
   console.log(`  ✗ excepción: ${e?.message ?? e}`);
@@ -372,6 +422,7 @@ try {
   await c.local.updateMany({ where: { nombre: { startsWith: "ci-lote-" }, activo: true }, data: { activo: false } }).catch(() => {});
   await c.$disconnect();
   await prismaDeLaApp.$disconnect().catch(() => {});
+  await contador.cerrar();
 }
 
 // La forma que leen las contrapruebas: cuántas afirmaciones corrieron y cada

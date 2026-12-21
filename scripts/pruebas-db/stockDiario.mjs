@@ -1055,7 +1055,16 @@ try {
   {
     const url = await crearBase(`${PREFIJO}volumen`);
     aplicarMigraciones(url);
+    // La MISMA base y el MISMO plan cada vez. Antes los datos salían de un
+    // random() sin semilla y las estadísticas de una muestra al azar del
+    // ANALYZE, así que cuántas filas lee el plan podía cambiar de una corrida a
+    // otra sobre la misma consulta. Ahora: semilla fija para los datos, el
+    // ANALYZE mira todas las filas (la meta de estadísticas la toman las
+    // conexiones nuevas, por eso va antes de conectar) y sin autovacuum, para
+    // que un ANALYZE automático a mitad de la sección no cambie el plan.
+    await principal.$executeRawUnsafe(`ALTER DATABASE "${PREFIJO}volumen" SET default_statistics_target = 10000`);
     const v = await clienteDe(url);
+    await v.$executeRawUnsafe(`ALTER TABLE "MovimientoStock" SET (autovacuum_enabled = false)`);
     const CADENAS_POR_LOCAL = 2500;
     const LOCALES = 5;
     const inicio = Date.now();
@@ -1067,7 +1076,8 @@ try {
       FROM generate_series(1, ${CADENAS_POR_LOCAL * LOCALES}) p`);
     // Popularidad sesgada: pocas cadenas concentran muchos movimientos, como en
     // un comercio. En orden de instante, así el id crece con el tiempo.
-    await v.$executeRawUnsafe(`
+    await v.$executeRawUnsafe(`DO $s$ BEGIN
+      PERFORM setseed(0.5);
       INSERT INTO "MovimientoStock" ("stockLocalId","localId","productoLocalId","productoBaseId","tipo",
         "cantidadAnterior","cantidadPosterior","enTransitoAnterior","enTransitoPosterior","instante","dia","origen")
       SELECT p, ((p - 1) / ${CADENAS_POR_LOCAL}) + 1, p, p, 'CAMBIO', 10, 9, 0, 0, i, "libro_stock_dia"(i), 'SIN_ORIGEN'
@@ -1075,7 +1085,8 @@ try {
         SELECT 1 + floor(${CADENAS_POR_LOCAL * LOCALES} * power(random(), 3))::int AS p,
                (timestamp '2026-09-28 03:00' + random() * interval '365 days')::timestamp(3) AS i
         FROM generate_series(1, ${FILAS_VOLUMEN})
-      ) s ORDER BY i`);
+      ) s ORDER BY i;
+    END $s$`);
     await v.$executeRawUnsafe(`ANALYZE "MovimientoStock"`);
     console.log(`     (carga: ${((Date.now() - inicio) / 1000).toFixed(1)} s)`);
 

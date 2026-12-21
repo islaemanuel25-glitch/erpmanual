@@ -35,8 +35,9 @@ const principal = await crearClientePrisma({ nivel: ESCRITURA });
 const fs = await import("node:fs");
 const os = await import("node:os");
 const path = await import("node:path");
-const { spawn, spawnSync } = await import("node:child_process");
+const { spawnSync } = await import("node:child_process");
 const { fileURLToPath } = await import("node:url");
+const { sesionRetenida } = await import("./lib/sesionRetenida.mjs");
 
 const {
   ARCHIVO_DIAGNOSTICO_COSTOS: DIAGNOSTICO,
@@ -61,7 +62,6 @@ function ok(titulo, condicion, detalle = "") {
   console.log(`  ✗ ${m}`);
 }
 const seccion = (t) => console.log(`\n── ${t} ${"─".repeat(Math.max(0, 68 - t.length))}`);
-const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ════════════════════════════════════════════════════════════════════════════
 // Herramientas
@@ -135,35 +135,30 @@ function cadenaLocal(db, schema, conector = "&&") {
   return { codigo: r.status, salida: `${r.stdout}${r.stderr}`, cadena: local };
 }
 
-/** Otra sesión que retiene un candado y no confirma, hasta que se la suelta. */
-function retener(db, sentencia, segundos) {
-  return new Promise((resolve) => {
-    const h = spawn("psql", [urlDe(db), "-X", "-q", "-c", `BEGIN; ${sentencia}; SELECT pg_sleep(${segundos}); ROLLBACK;`]);
-    h.on("close", resolve);
-  });
-}
-
 /** Espera a que otra sesión tenga concedido `modo` sobre `tabla`. */
-async function esperarCandado(db, tabla, modo) {
-  for (let i = 0; i < 50; i += 1) {
-    const n = sql(db, `SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+function tieneCandado(db, tabla, modo) {
+  return sql(db, `SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
       WHERE l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-        AND c.relname = '${tabla}' AND l.mode = '${modo}' AND l.granted AND l.pid <> pg_backend_pid()`);
-    if (n !== "0") return;
-    await esperar(100);
-  }
-  throw new Error(`nadie tomó ${modo} sobre ${tabla} en 5 s`);
+        AND c.relname = '${tabla}' AND l.mode = '${modo}' AND l.granted AND l.pid <> pg_backend_pid()`) !== "0";
 }
 
 const RETENER_BASE = `UPDATE "ProductoBase" SET "nombre" = "nombre" WHERE "id" = (SELECT min("id") FROM "ProductoBase")`;
 
-/** Un intento de deploy que choca con una transacción que retiene ProductoBase. */
+/**
+ * Un intento de deploy que choca con una transacción que retiene ProductoBase.
+ * La retención dura hasta que el deploy vuelve (antes eran 15 s: si el deploy
+ * tardaba más en llegar al candado, no chocaba), y se comprueba en pg_locks que
+ * tenga tomado lo que tiene que tener.
+ */
 async function deployBloqueado(db, schema, sentencia = RETENER_BASE, tabla = "ProductoBase", modo = "RowExclusiveLock") {
-  const ret = retener(db, sentencia, 15);
-  await esperarCandado(db, tabla, modo);
-  const r = prisma(["migrate", "deploy"], db, schema);
-  await ret;
-  return r;
+  const ret = sesionRetenida(urlDe(db), sentencia);
+  try {
+    await ret.adentro();
+    if (!tieneCandado(db, tabla, modo)) throw new Error(`la retención no tiene ${modo} sobre ${tabla}`);
+    return prisma(["migrate", "deploy"], db, schema);
+  } finally {
+    await ret.soltar();
+  }
 }
 
 function filasActivacion(db) {

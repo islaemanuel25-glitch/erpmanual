@@ -12,9 +12,10 @@
 // "10" que el papel no imprime:
 //
 //   · 1, 8, 16, 25, 50 y 100 operaciones: aplican todas, la respuesta trae
-//     todos los pasos y cada aplicación, de punta a punta por el MCP, entra en
-//     el tope (`OPCIONES_TX_CORRECCION`); la mitad del tope sobre la
-//     transacción sola la vigila `topesDeTransaccion.mjs`;
+//     todos los pasos, y el índice de códigos de todo el proveedor se arma a
+//     lo sumo dos veces por operación en cada planificación —contado con la
+//     cobertura de V8, no cronometrado: lo que vencía el tope era armarlo una
+//     vez por vínculo—;
 //   · un conflicto en la operación 50 de 100 —al previsualizar y entre la
 //     previsualización y la confirmación—: no aplica ninguna, la base queda
 //     idéntica y el mensaje nombra la operación;
@@ -32,14 +33,21 @@
 // NODE_ENV distinto de production, y aborta si no.
 
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
+import { contadorDeLlamadas } from "./lib/contadorDeLlamadas.mjs";
+import { clienteSeguido } from "./lib/clienteSeguido.mjs";
 
 const c = await crearClientePrisma({ nivel: ESCRITURA });
 if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-corregir-en-lote-0123456789abcdef";
+// Antes de importar la app: cada función se compila ya contando sus llamadas.
+const llamadas = await contadorDeLlamadas();
+/** La función cara: arma el índice de códigos de TODOS los vínculos del proveedor. */
+const INDICE = ["lib/proveedores/listas/conciliarLista.js", "indexarCodigosProveedor"];
 
 const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../lib/mcp/servidorMcp.js");
 const { leerUsuario } = await import("../../lib/mcp/oauthServidor.js");
 const { instalarCapturaDeConsola } = await import("../../lib/diagnostico/registroDeErrores.js");
 const { OPCIONES_TX_CORRECCION } = await import("../../lib/proveedores/identidad/correccionDeCodigosServer.js");
+const { esperandoHaceMasDe } = await import("./carreraForzada.mjs");
 const { NextRequest } = await import("next/server");
 const { flushAuditoria } = await import("../../lib/auditoria/interceptor.js");
 const { getStore, conAuditoriaPropia } = await import("../../lib/auditoria/contexto.js");
@@ -64,7 +72,6 @@ function requerir(t, cond, d = "") {
   ok(t, cond, d);
   if (!cond) throw new Error(`requisito: ${t} — ${d}`);
 }
-const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const ORIGEN = "http://ci";
 const CONEXION = 8209;
@@ -75,13 +82,13 @@ const NOMBRE = "corregir_codigo_proveedor";
 async function herramienta(usuario, args) {
   const u = await leerUsuario(c, usuario.id);
   const publicada = args?.confirmacionId ? NOMBRE : `previsualizar_${NOMBRE}`;
-  const t = performance.now();
+  await llamadas.contar(...INDICE);
   const r = await ejecutarHerramienta(HERRAMIENTA[publicada], args, { usuario: u, clienteId: CONEXION, origen: ORIGEN, db: c });
-  const ms = performance.now() - t;
+  const indices = await llamadas.contar(...INDICE);
   const texto = r.content?.[0]?.text ?? "";
   let datos = null;
   try { datos = JSON.parse(texto); } catch { datos = null; }
-  return { error: r.isError === true, texto, datos, ms };
+  return { error: r.isError === true, texto, datos, indices };
 }
 
 /** La ruta de corregir como la llama una pantalla, con la Bitácora volcada a mano (en un script no hay `after()`). */
@@ -161,7 +168,7 @@ try {
   }
 
   // ═════════════════════════════════════════════════════════════════════════
-  seccion("1 · 1, 8, 16, 25, 50 y 100 operaciones: aplican todas y a tiempo");
+  seccion("1 · 1, 8, 16, 25, 50 y 100 operaciones: aplican todas, sin armar el índice por vínculo");
   // ═════════════════════════════════════════════════════════════════════════
   // La primera que no aplica corta la sección con un veredicto fijo: cuál
   // vence primero depende de la máquina, el veredicto no.
@@ -176,15 +183,20 @@ try {
       noAplicaron.push(n);
       break;
     }
-    console.log(`    ${n} operaciones: previsualizar ${Math.round(vista.ms)} ms, aplicar ${Math.round(hecho.ms)} ms`);
+    console.log(`    ${n} operaciones: el índice se armó ${vista.indices} veces al previsualizar y ${hecho.indices} al aplicar`);
     igual(`${n}: la respuesta trae los ${n} pasos, sin recortar`, [vista.datos.pasos.length, hecho.datos.pasos.length], [n, n]);
     const noCambian = hecho.datos.pasos.filter((p) => p.resultado !== "CAMBIA");
     ok(`${n}: las ${n} operaciones cambian`, noCambian.length === 0, `${noCambian.length} no: ${noCambian.slice(0, 2).map((p) => `${p.n} ${p.texto}`).join(" | ")}`);
     igual(`${n}: previsualizar y aplicar dan el mismo plan`, hecho.datos.pasos.map((p) => [p.n, p.resultado, p.texto]), vista.datos.pasos.map((p) => [p.n, p.resultado, p.texto]));
-    // De punta a punta por el MCP —que antes de aplicar vuelve a previsualizar
-    // afuera de la transacción— tiene que entrar en el tope. La mitad del tope
-    // la mide sobre la transacción sola `topesDeTransaccion.mjs`.
-    ok(`${n}: aplicar por el MCP, de punta a punta, entra en el tope (${OPCIONES_TX_CORRECCION.timeout} ms)`, hecho.ms < OPCIONES_TX_CORRECCION.timeout, `${Math.round(hecho.ms)} ms`);
+    // Lo que vencía el tope era armar el índice de códigos de TODO el
+    // proveedor una vez por vínculo de otro producto (`avisosDeFormaCorta`):
+    // ≈1.500 veces por operación sobre Arcor. Se arma, por operación, una vez
+    // con los vínculos de antes y una con los de después; y aplicar por el MCP
+    // planifica dos veces (previsualiza afuera y vuelve a planificar adentro de
+    // la transacción). Se cuenta exacto, no se cronometra: el tope en ms medía
+    // también la carga de la máquina.
+    ok(`${n}: previsualizar arma el índice a lo sumo dos veces por operación`, vista.indices >= 1 && vista.indices <= 2 * n, `${vista.indices} veces`);
+    ok(`${n}: aplicar arma el índice a lo sumo dos veces por operación en cada una de sus dos planificaciones`, hecho.indices >= 1 && hecho.indices <= 4 * n, `${hecho.indices} veces`);
     const agregados = args.operaciones.filter((o) => o.tipo === "agregar");
     const quitados = args.operaciones.filter((o) => o.tipo === "quitar");
     const enBase = await c.productoCodigoProveedor.findMany({ where: { grupoId: grupo.id, proveedorId: arcor.id, codigoInterno: { in: args.operaciones.map((o) => o.codigo) } }, select: { codigoInterno: true, activo: true, productoBaseId: true } });
@@ -263,41 +275,61 @@ try {
   seccion("4 · la transacción que vence: mensaje, nada a medias, registro con empresa");
   // ═════════════════════════════════════════════════════════════════════════
   {
-    instalarCapturaDeConsola({ db: async () => c });
+    const delRegistro = clienteSeguido(c);
+    instalarCapturaDeConsola({ db: delRegistro.cliente });
     const ops = tanda(16);
     const args = { ...P, operaciones: ops };
     const vista = await herramienta(uAdmin, args);
     requerir("previsualiza", !vista.error && !!vista.datos?.confirmacionId, vista.texto.slice(0, 300));
     const antes = await foto();
     const erroresAntes = await c.errorDelSistema.count({ where: { herramienta: NOMBRE } });
-    // Otra transacción toma una fila del proveedor y la suelta pasado el tope:
-    // la corrección espera su bloqueo y la base le corta la transacción.
+    // Otra transacción toma una fila del proveedor; la corrección espera su
+    // bloqueo, y la fila se suelta recién cuando la base dice que la
+    // transacción de la corrección ya lleva más que su tope esperando
+    // (`esperandoHaceMasDe`, con el reloj de Postgres): ahí Prisma ya la dio
+    // por vencida, y al soltarse la consulta que esperaba termina y la
+    // corrección contesta el vencimiento. Prisma no cancela la consulta que
+    // espera: si la fila no se soltara, no contestaría nunca. Antes se soltaba
+    // a los 17 s fijos, y en una máquina cargada la corrección podía arrancar
+    // tarde, encontrar la fila libre y aplicar. La guarda de 10 minutos de la
+    // transacción que retiene no es una medida: solo se alcanza si algo se
+    // cuelga.
     const fila = await c.productoCodigoProveedor.findFirst({ where: { grupoId: grupo.id, proveedorId: arcor.id }, select: { id: true } });
     let tomada;
     const tomadaP = new Promise((r) => (tomada = r));
+    let soltar;
+    const soltarP = new Promise((r) => (soltar = r));
     const bloqueo = c.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "ProductoCodigoProveedor" WHERE "id" = ${fila.id} FOR UPDATE`;
         tomada();
-        await esperar(OPCIONES_TX_CORRECCION.timeout + 2_000);
+        await soltarP;
       },
-      { timeout: OPCIONES_TX_CORRECCION.timeout + 30_000, maxWait: 5_000 }
+      { timeout: 600_000, maxWait: 5_000 }
     );
     await tomadaP;
-    const hecho = await herramienta(uAdmin, { ...args, confirmacionId: vista.datos.confirmacionId });
+    const pHecho = herramienta(uAdmin, { ...args, confirmacionId: vista.datos.confirmacionId });
+    let vencida = 0;
+    try {
+      vencida = await esperandoHaceMasDe(c, OPCIONES_TX_CORRECCION.timeout / 1000, pHecho);
+    } finally {
+      soltar();
+    }
+    const hecho = await pHecho;
     await bloqueo;
+    ok(`la corrección esperó la fila con su transacción abierta más que su tope (${OPCIONES_TX_CORRECCION.timeout} ms)`, vencida >= 1, String(vencida));
     ok("no aplica", hecho.error, hecho.texto.slice(0, 200));
     ok("dice que no se cambió nada", /No se cambió nada/.test(hecho.texto), hecho.texto);
     ok("dice cuántas operaciones y cuánto tardó", /las 16 operaciones tardaron \d+,\d s/.test(hecho.texto), hecho.texto);
     ok("no manda a probar de nuevo", !/prob[aá] de nuevo/i.test(hecho.texto), hecho.texto);
     igual("la base queda idéntica", await foto(), antes);
-    let registrado = null;
-    for (let i = 0; i < 30 && !registrado; i++) {
-      await esperar(200);
-      if ((await c.errorDelSistema.count({ where: { herramienta: NOMBRE } })) > erroresAntes) {
-        registrado = await c.errorDelSistema.findFirst({ where: { herramienta: NOMBRE }, orderBy: { id: "desc" } });
-      }
-    }
+    // El registro sale sin que nadie lo espere: se espera a que se le pida el
+    // cliente y a que termine lo que se le pidió.
+    requerir("el registro pidió el cliente", await delRegistro.hastaQueLoPidan());
+    await delRegistro.quieto();
+    const registrado = (await c.errorDelSistema.count({ where: { herramienta: NOMBRE } })) > erroresAntes
+      ? await c.errorDelSistema.findFirst({ where: { herramienta: NOMBRE }, orderBy: { id: "desc" } })
+      : null;
     requerir("el error quedó registrado", !!registrado);
     igual("con la empresa del localId que eligió el administrador sin ubicación", registrado.grupoId, grupo.id);
   }
@@ -325,6 +357,7 @@ try {
   // Las ubicaciones de esta prueba, apagadas: el MCP recorre las primeras 30 por nombre.
   await c.local.updateMany({ where: { nombre: { startsWith: "ci-corrlote-" }, activo: true }, data: { activo: false } }).catch(() => {});
   await c.$disconnect();
+  await llamadas.cerrar();
 }
 
 console.log(`\nAfirmaciones que pasaron: ${pasadas}`);

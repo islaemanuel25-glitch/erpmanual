@@ -78,7 +78,22 @@ function ok(titulo, condicion, detalle = "") {
   console.log(`  ✗ ${m}`);
 }
 const seccion = (t) => console.log(`\n── ${t} ${"─".repeat(Math.max(0, 68 - t.length))}`);
-const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+// Sin esperas fijas (2026-12-21): "esperar 300 ms a que la otra transacción
+// tome la fila" daba rojo en una máquina lenta. Quien retiene AVISA cuando
+// tomó, y que alguien quede esperando se mira en pg_locks.
+const { esperarEnFila } = await import("./carreraForzada.mjs");
+/** Una promesa y la función que la resuelve: el aviso de "ya tomé". */
+function aviso() {
+  let dar;
+  const recibido = new Promise((r) => (dar = r));
+  return { dar, recibido };
+}
+/** Hasta que `cuenta()` llegue a `n`, o hasta que `fin` termine. Sin reloj. */
+async function hastaQue(cuenta, n, fin) {
+  let termino = false;
+  fin?.then(() => (termino = true), () => (termino = true));
+  while (cuenta() < n && !termino) await new Promise((r) => setTimeout(r, 5));
+}
 
 // ════════════════════════════════════════════════════════════════════════════
 // Bases descartables
@@ -374,14 +389,16 @@ try {
     // consigue su candado.
     let soltar;
     const suelto = new Promise((r) => (soltar = r));
+    const tomo = aviso();
     const retencion = tenedor.$transaction(
       async (tx) => {
         await tx.$executeRaw`UPDATE "StockLocal" SET "cantidad" = "cantidad" + 1 WHERE "id" = (SELECT min("id") FROM "StockLocal")`;
+        tomo.dar();
         await suelto;
       },
       { timeout: 120_000, maxWait: 10_000 }
     );
-    await esperar(300);
+    await Promise.race([tomo.recibido, retencion]);
     const t0 = Date.now();
     const r = await migrateDev(schemaConLibro, url);
     const inicioDeFalla = r.salida.indexOf("lock timeout");
@@ -538,9 +555,14 @@ try {
     }
 
     const hilos = [0, 1, 2].map((n) => escritor(n));
-    await esperar(400);
+    // Los escritores ya escriben antes de la migración, y siguen escribiendo
+    // después: se cuentan escrituras, no milisegundos.
+    const todas = () => estado.updates + estado.altas + estado.bajas + estado.errores.length;
+    const todosLosHilos = Promise.all(hilos);
+    await hastaQue(todas, 30, todosLosHilos);
     const r = await migrateDev(schemaConLibro, urlCarrera);
-    await esperar(600);
+    const alTerminar = todas();
+    await hastaQue(todas, alTerminar + 30, todosLosHilos);
     estado.parar = true;
     await Promise.all(hilos);
 
@@ -669,14 +691,22 @@ try {
     const pl = pls[0];
     const otra = await clienteDe(process.env.DATABASE_URL);
     const donde = { localId_productoId: { localId: pl.localId, productoId: pl.id } };
+    // T1 toma la fila y la retiene hasta ver a T2 esperándola en pg_locks; desde
+    // ahí, un segundo más. Así T2 empezó al menos un segundo antes de conseguir
+    // la fila, en cualquier máquina: antes eran 250 ms de espera y 1,5 s de
+    // sueño, y si T2 tardaba más de medio segundo en arrancar no se cumplía.
+    const tomoT1 = aviso();
+    const t2Espera = aviso();
     const t1 = principal.$transaction(
       async (tx) => {
         await tx.stockLocal.update({ where: donde, data: { cantidad: { decrement: 1 } } });
-        await tx.$executeRaw`SELECT pg_sleep(1.5)`;
+        tomoT1.dar();
+        await t2Espera.recibido;
+        await tx.$executeRaw`SELECT pg_sleep(1.0)`;
       },
-      { timeout: 20_000 }
+      { timeout: 600_000 }
     );
-    await esperar(250);
+    await Promise.race([tomoT1.recibido, t1]);
     const inicioT2 = Date.now();
     const t2 = otra.$transaction(
       async (tx) => {
@@ -684,8 +714,10 @@ try {
         await tx.stockLocal.update({ where: donde, data: { cantidad: { decrement: 10 } } });
         return ahora.n;
       },
-      { timeout: 20_000 }
+      { timeout: 600_000 }
     );
+    await esperarEnFila(principal, 1, t2);
+    t2Espera.dar();
     await t1;
     const nowDeT2 = await t2;
     const m = (await movimientosDe(principal, pl.id)).slice(-2);
@@ -705,15 +737,21 @@ try {
              "libro_stock_dia"('2026-09-28 03:00:00.000'::timestamp)::text AS "despues"`;
     ok("en el borde: 23:59:59.999 argentino es el 27, 00:00:00.000 es el 28", bordes.antes === "2026-09-27" && bordes.despues === "2026-09-28", JSON.stringify(bordes));
 
+    // El instante, entre el reloj de antes y el de después de la transacción
+    // (mismo reloj de la máquina; la columna redondea al milisegundo). Antes
+    // era "a menos de 60 s de ahora", que dependía de cuánto tardara.
+    const antesDeTokio = Date.now();
     const [tokio] = await principal.$transaction(async (tx) => {
       await tx.$executeRawUnsafe(`SET LOCAL TIME ZONE 'Asia/Tokyo'`);
       await tx.stockLocal.update({ where: donde, data: { cantidad: { increment: 1 } } });
       return tx.$queryRaw`SELECT "instante", "dia" FROM "MovimientoStock" WHERE "productoLocalId" = ${pl.id} ORDER BY "id" DESC LIMIT 1`;
     });
+    const despuesDeTokio = Date.now();
     ok(
       "con la sesión en otra zona horaria, el instante sigue en UTC y el día sigue siendo el argentino",
-      new Date(tokio.dia).toISOString().slice(0, 10) === fechaArgentinaISO(new Date(tokio.instante)) && Math.abs(new Date(tokio.instante) - Date.now()) < 60_000,
-      JSON.stringify(tokio)
+      new Date(tokio.dia).toISOString().slice(0, 10) === fechaArgentinaISO(new Date(tokio.instante)) &&
+        new Date(tokio.instante) >= antesDeTokio - 1 && new Date(tokio.instante) <= despuesDeTokio + 1,
+      `${JSON.stringify(tokio)} entre ${new Date(antesDeTokio).toISOString()} y ${new Date(despuesDeTokio).toISOString()}`
     );
   }
 
@@ -1192,24 +1230,26 @@ try {
       const otra = await clienteDe(url);
       let soltar;
       const suelto = new Promise((r) => (soltar = r));
+      const tomo = aviso();
       const tenedor = otra.$transaction(
         async (tx) => {
           await tx.$executeRawUnsafe(`UPDATE "StockLocal" SET "cantidad" = 11 WHERE "id" = ${p.sl}`);
+          tomo.dar();
           await suelto;
         },
-        { timeout: 60_000 }
+        { timeout: 600_000 }
       );
-      await esperar(300);
+      await Promise.race([tomo.recibido, tenedor]);
       const borrado = c.$executeRawUnsafe(CTE_ATOMICO(p.pl));
-      await esperar(500);
+      const borradoEspero = (await esperarEnFila(c, 1, borrado)) >= 1;
       soltar();
       await tenedor;
       await borrado;
       const movs = await cadena(c, p.pl);
       ok(
         "K.10 un DELETE atómico que espera a otra transacción sobre la misma fila: CAMBIO y después BAJA, en orden, con el saldo que dejó la otra",
-        movs.map((m) => m.tipo).join() === "ALTA,CAMBIO,BAJA" && movs[1].cp === 11 && bajaCompleta(movs[2], p, 11, 0) && movs[1].id < movs[2].id,
-        JSON.stringify(movs.map((m) => [m.id, m.tipo, m.ca, m.cp]))
+        borradoEspero && movs.map((m) => m.tipo).join() === "ALTA,CAMBIO,BAJA" && movs[1].cp === 11 && bajaCompleta(movs[2], p, 11, 0) && movs[1].id < movs[2].id,
+        `${borradoEspero ? "" : "el DELETE no esperó: "}${JSON.stringify(movs.map((m) => [m.id, m.tipo, m.ca, m.cp]))}`
       );
     }
 

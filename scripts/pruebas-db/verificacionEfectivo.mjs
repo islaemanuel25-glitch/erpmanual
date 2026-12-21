@@ -363,7 +363,7 @@ async function correr() {
     }, { maxWait: 10_000, timeout: 60_000 }).then(() => ({ ok: true }), (e) => ({ ok: false, mensaje: e.message }));
     await Promise.race([escrita, primera]);
     const segunda = intento(() => prisma.$transaction((tx) => escribir(tx, armar([entrega], monto)), { maxWait: 10_000, timeout: 60_000 }));
-    const enFila = await esperarEnFila(prisma, 1, 8_000);
+    const enFila = await esperarEnFila(prisma, 1, segunda);
     soltar();
     return { enFila, primera: await primera, segunda: await segunda };
   }

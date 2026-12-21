@@ -32,8 +32,9 @@ const principal = await crearClientePrisma({ nivel: ESCRITURA });
 const fs = await import("node:fs");
 const os = await import("node:os");
 const path = await import("node:path");
-const { spawn, spawnSync } = await import("node:child_process");
+const { spawnSync } = await import("node:child_process");
 const { fileURLToPath } = await import("node:url");
+const { sesionRetenida } = await import("./lib/sesionRetenida.mjs");
 const jwt = (await import("jsonwebtoken")).default;
 const { aplicarMigraciones, MIGRACIONES } = await import("./lib/libroEnElTiempo.mjs");
 const { declararOrigenDeCosto, ORIGEN_COSTO } = await import("../../lib/precios/origenDeCosto.js");
@@ -68,7 +69,6 @@ function ok(titulo, condicion, detalle = "") {
 const json = (x) => JSON.stringify(x, (_, v) => (typeof v === "bigint" ? Number(v) : v));
 const igual = (titulo, real, esperado) => ok(titulo, json(real) === json(esperado), `real ${json(real)} · esperado ${json(esperado)}`);
 const seccion = (t) => console.log(`\n── ${t} ${"─".repeat(Math.max(0, 68 - t.length))}`);
-const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const num = (v) => (v === null || v === undefined ? null : Number(v));
 
 const creadas = new Set();
@@ -80,25 +80,15 @@ async function crearBase(db) {
   return db;
 }
 
-/** Una transacción de OTRA conexión que escribe ProductoBase y no confirma. */
-function retener(db, segundos) {
-  return new Promise((resolve) => {
-    const h = spawn("psql", [sinParametros(urlDe(db)), "-X", "-q", "-c",
-      `BEGIN; UPDATE "ProductoBase" SET "nombre" = "nombre" WHERE "id" = (SELECT min("id") FROM "ProductoBase"); SELECT pg_sleep(${segundos}); ROLLBACK;`]);
-    h.on("close", resolve);
-  });
-}
-
-/** Espera a que otra sesión tenga el RowExclusiveLock de un UPDATE sobre ProductoBase. */
-async function esperarRetencion(c) {
-  for (let i = 0; i < 50; i += 1) {
-    const [{ n }] = await c.$queryRawUnsafe(`SELECT count(*)::int AS n FROM pg_locks l JOIN pg_class k ON k.oid = l.relation
-      WHERE k.relname = 'ProductoBase' AND l.mode = 'RowExclusiveLock' AND l.granted AND l.pid <> pg_backend_pid()
-        AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
-    if (n > 0) return;
-    await esperar(100);
-  }
-  throw new Error("la retención no tomó su candado en 5 s");
+/**
+ * Una transacción de OTRA conexión que escribe ProductoBase y no confirma, hasta
+ * que se la suelta (scripts/pruebas-db/lib/sesionRetenida.mjs). Antes dormía
+ * 8 s: si lo de la prueba tardaba más en llegar al candado, ya no chocaba.
+ */
+async function retener(db) {
+  const ret = sesionRetenida(urlDe(db), `UPDATE "ProductoBase" SET "nombre" = "nombre" WHERE "id" = (SELECT min("id") FROM "ProductoBase")`);
+  await ret.adentro();
+  return ret;
 }
 
 
@@ -206,14 +196,22 @@ try {
   seccion("B. La activación sin candado falla entera (21)");
   // ══════════════════════════════════════════════════════════════════════════
   {
-    const ret = retener(DB, 8);
-    await esperarRetencion(c);
-    const t0 = Date.now();
-    const e = await error(() => c.$queryRawUnsafe(`SELECT "libro_costo_activar"()::text AS r`));
-    const demora = Date.now() - t0;
-    await ret;
+    // "Rápido" era de reloj: entre 2,5 y 7 s. Ahora son dos hechos exactos: la
+    // activación pone su tope de espera en 3 s, y vuelve con la transacción
+    // larga TODAVÍA abierta, o sea que no esperó detrás de ella.
+    const [{ def }] = await c.$queryRawUnsafe(`SELECT pg_get_functiondef('"libro_costo_activar"'::regproc) AS def`);
+    const ret = await retener(DB);
+    let e;
+    let sigueRetenida = false;
+    try {
+      e = await error(() => c.$queryRawUnsafe(`SELECT "libro_costo_activar"()::text AS r`));
+      sigueRetenida = ret.sigueAdentro();
+    } finally {
+      await ret.soltar();
+    }
     ok("falla por el tope de espera: SQLSTATE 55P03, lock timeout", e !== null && /55P03|lock timeout/i.test(e), e ?? "no falló");
-    ok(`y falla rápido, a los ~3 s (${demora} ms), no detrás de la transacción larga`, demora >= 2500 && demora < 7000);
+    ok("y el tope de espera de la activación es de 3 s", /set_config\('lock_timeout', '3s', true\)/.test(def), def.slice(0, 300));
+    ok("y falla sin esperar detrás de la transacción larga: cuando vuelve, sigue abierta", sigueRetenida);
     igual("no dejó triggers, ni versiones, ni fila de activación", await fotoDelLibro(c), { base: 0, ubicacion: 0, activacion: 0, triggers: 0 });
     est = await estadoDe(c);
     ok("el estado sigue NO_ACTIVADO", est.estado === "NO_ACTIVADO", json(est));
@@ -524,10 +522,12 @@ try {
 
   const schemaConActivacion = armarDir(true);
   {
-    const ret = retener(DBM, 8);
-    await esperarRetencion(cMig);
-    r = prisma(["migrate", "deploy"], schemaConActivacion);
-    await ret;
+    const ret = await retener(DBM);
+    try {
+      r = prisma(["migrate", "deploy"], schemaConActivacion);
+    } finally {
+      await ret.soltar();
+    }
   }
   ok("con una transacción reteniendo ProductoBase, migrate deploy falla: P3018 y 55P03",
     r.codigo !== 0 && /P3018/.test(r.salida) && /55P03|lock timeout/i.test(r.salida), r.salida.slice(-400));

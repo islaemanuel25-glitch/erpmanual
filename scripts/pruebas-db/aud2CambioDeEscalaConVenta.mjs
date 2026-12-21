@@ -28,7 +28,7 @@ const { test, after } = await import("node:test");
 const assert = (await import("node:assert/strict")).default;
 const { montarLocalPos, abrirCaja, vender, retenerFila, stockDe, pedido, leer } = await import("./lib/aud2Fixture.mjs");
 const rutaAnularVenta = await import("../../app/api/pos-ventas/venta/[id]/anular/route.js");
-const { esperarEnFila, esperarEnTabla } = await import("./carreraForzada.mjs");
+const { esperarEnFila, esperarEnTabla, esperarEnCualquierCandado } = await import("./carreraForzada.mjs");
 const { cambiarSueltosPorUnidad } = await import("../../lib/productos/cambioDeEscala.js");
 
 after(() => prisma.$disconnect());
@@ -59,15 +59,17 @@ test("AUD-21 · una venta entre la lectura y la escritura del cambio de escala n
     cambio = prisma.$transaction((tx) => cambiarSueltosPorUnidad(tx, { baseId: f.producto.baseId, nuevo: SUELTOS }));
     // El cambio espera la ficha. Antes del arreglo ya había leído el stock
     // (100); ahora la toma primero y todavía no leyó nada.
-    const esperando = await esperarEnFila(prisma, 1);
+    const esperando = await esperarEnFila(prisma, 1, cambio);
     requerir(esperando === 1, "el cambio de escala quedó esperando la ficha");
-    // Con plazo: si el cambio ya tomó la fila de stock (leyó antes de tomar la
-    // ficha), la venta lo espera a él y él a la ficha. Sin plazo, eso colgaba
-    // la corrida en vez de dar rojo.
+    // Sin plazo de reloj: si el cambio ya tomó la fila de stock (leyó antes de
+    // tomar la ficha), la venta lo espera a él y él a la ficha, y eso se ve en
+    // Postgres como un SEGUNDO esperando. Antes se le daban 15 s a la venta, y
+    // en una máquina lenta una venta sin espera también puede tardar eso.
     const enCurso = vender(f, turnoId, { clientTxnId: `aud21-${Date.now()}`, cantidad: 1 });
     enCurso.catch(() => {});
-    venta = await Promise.race([enCurso, new Promise((r) => setTimeout(() => r(null), 15_000))]);
-    assert.ok(venta, "la venta entra mientras el cambio espera la ficha: el cambio no tomó el stock antes de leerla");
+    const esperanAhora = await esperarEnCualquierCandado(prisma, 2, enCurso);
+    assert.equal(esperanAhora, 1, "la venta entra mientras el cambio espera la ficha: el cambio no tomó el stock antes de leerla");
+    venta = await enCurso;
     requerir(venta.ok === true, `la venta entra mientras el cambio espera: ${venta.status} ${venta.error ?? ""}`);
     requerir(await stockDe(prisma, f.local.id, f.producto.productoLocalId) === 99, "la venta descontó 1 en la escala vieja");
   } finally {
@@ -93,11 +95,11 @@ test("AUD-21 · una venta que llega con el stock ya leído por el cambio espera,
   let venta;
   try {
     cambio = prisma.$transaction((tx) => cambiarSueltosPorUnidad(tx, { baseId: f.producto.baseId, nuevo: SUELTOS }));
-    requerir(await esperarEnTabla(prisma, "ReinterpretacionDeStock", 1) === 1, "el cambio quedó detenido después de leer el stock");
+    requerir(await esperarEnTabla(prisma, "ReinterpretacionDeStock", 1, cambio) === 1, "el cambio quedó detenido después de leer el stock");
     venta = vender(f, turnoId, { clientTxnId: `aud21b-${Date.now()}`, cantidad: 1 });
     venta.catch(() => {});
     // La venta no puede descontar: la fila de stock la tiene el cambio.
-    assert.equal(await esperarEnFila(prisma, 1), 1, "la venta espera la fila de stock que tomó el cambio");
+    assert.equal(await esperarEnFila(prisma, 1, venta), 1, "la venta espera la fila de stock que tomó el cambio");
     assert.equal(await stockDe(prisma, f.local.id, f.producto.productoLocalId), 100, "y no descontó nada todavía");
   } finally {
     await tabla.soltar();
@@ -139,9 +141,9 @@ test("AUD-22 · una venta que esperó al cambio de escala descuenta en la escala
   let venta;
   try {
     cambio = prisma.$transaction((tx) => cambiarSueltosPorUnidad(tx, { baseId: f.producto.baseId, nuevo: SUELTOS }));
-    requerir(await esperarEnFila(prisma, 1) === 1, "el cambio espera la fila de stock");
+    requerir(await esperarEnFila(prisma, 1, cambio) === 1, "el cambio espera la fila de stock");
     venta = vender(f, turnoId, { clientTxnId: `aud22-${Date.now()}`, cantidad: 1 });
-    requerir(await esperarEnFila(prisma, 2) === 2, "la venta también espera la fila de stock");
+    requerir(await esperarEnFila(prisma, 2, venta) === 2, "la venta también espera la fila de stock");
   } finally {
     await fila.soltar();
   }
@@ -181,13 +183,13 @@ test("AUD-22b · una anulación que esperó al cambio de escala devuelve en la e
   try {
     cambio = prisma.$transaction((tx) => cambiarSueltosPorUnidad(tx, { baseId: f.producto.baseId, nuevo: SUELTOS }));
     cambio.catch(() => {});
-    requerir(await esperarEnFila(prisma, 1) === 1, "el cambio espera la fila de stock");
+    requerir(await esperarEnFila(prisma, 1, cambio) === 1, "el cambio espera la fila de stock");
     anulacion = (async () => leer(await rutaAnularVenta.POST(
       pedido(`http://ci/api/pos-ventas/venta/${v.ventaId}/anular`, { sesion: f.quien.sesion }, { motivo: "ticket duplicado", version }),
       { params: Promise.resolve({ id: String(v.ventaId) }) },
     )))();
     anulacion.catch(() => {});
-    requerir(await esperarEnFila(prisma, 2) === 2, "la anulación también espera la fila de stock");
+    requerir(await esperarEnFila(prisma, 2, anulacion) === 2, "la anulación también espera la fila de stock");
   } finally {
     await fila.soltar();
   }
@@ -220,19 +222,18 @@ test("AUD-22 · venta y cambio de escala cruzados: ninguno aborta", async () => 
   try {
     venta = vender(f, turnoId, { clientTxnId: `aud22b-${Date.now()}`, cantidad: 1 });
     venta.catch(() => {});
-    requerir(await esperarEnTabla(prisma, "VentaDetalle", 1) === 1, "la venta quedó detenida con el stock tomado");
+    requerir(await esperarEnTabla(prisma, "VentaDetalle", 1, venta) === 1, "la venta quedó detenida con el stock tomado");
     cambio = prisma.$transaction((tx) => cambiarSueltosPorUnidad(tx, { baseId: f.producto.baseId, nuevo: SUELTOS }));
     cambio.catch(() => {});
-    requerir(await esperarEnFila(prisma, 1) === 1, "el cambio tomó la ficha y espera la fila que tiene la venta");
+    requerir(await esperarEnFila(prisma, 1, cambio) === 1, "el cambio tomó la ficha y espera la fila que tiene la venta");
   } finally {
     await tabla.soltar();
   }
-  const res = await Promise.race([
-    Promise.all([venta, cambio]).catch((e) => [{ ok: false, error: e.message }, { ok: false, error: e.message }]),
-    new Promise((r) => setTimeout(() => r(null), 20_000)),
-  ]);
-  assert.ok(res, "la venta y el cambio no terminaron en 20 s");
-  const [v, r] = res;
+  // Sin plazo de reloj: un abrazo mortal entre dos sesiones lo corta Postgres
+  // (40P01) y cae en el `ok`. Antes había además una carrera de 20 s, que en
+  // una máquina lenta daba rojo sin abrazo; una espera eterna la ataja el tope
+  // de la corrida, que avisa que se colgó.
+  const [v, r] = await Promise.all([venta, cambio]).catch((e) => [{ ok: false, error: e.message }, { ok: false, error: e.message }]);
   assert.equal(v.ok, true, `la venta confirma: ${v.status ?? ""} ${v.error ?? ""}`);
   assert.equal(r.ok, true, `el cambio de escala confirma: ${r.error}`);
   // La venta descontó 1 de 100 en la escala vieja; el cambio convirtió los 99.

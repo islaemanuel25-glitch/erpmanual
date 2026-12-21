@@ -257,9 +257,11 @@ async function enFila(turnoId, operaciones) {
   try {
     for (const op of operaciones) {
       promesas.push(op());
-      // Menos que el timeout de las transacciones (OPCIONES_TX, 10 s): si un
-      // pedido no llega a la fila, se suelta antes de que el primero venza.
-      enEspera.push(await esperarEnFila(prisma, promesas.length, 4_000));
+      // Hasta que llegue a la fila o hasta que termine alguno de los pedidos
+      // encolados —uno que termina con el turno retenido no esperó—. Sin
+      // reloj: antes eran 4 s, y en una máquina cargada un pedido que sí iba a
+      // esperar podía llegar después.
+      enEspera.push(await esperarEnFila(prisma, promesas.length, Promise.race(promesas)));
     }
   } finally {
     await retencion.soltar();

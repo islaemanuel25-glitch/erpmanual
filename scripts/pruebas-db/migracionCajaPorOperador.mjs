@@ -33,8 +33,9 @@ const principal = await crearClientePrisma({ nivel: ESCRITURA });
 const fs = await import("node:fs");
 const os = await import("node:os");
 const path = await import("node:path");
-const { spawn, spawnSync } = await import("node:child_process");
+const { spawnSync } = await import("node:child_process");
 const { fileURLToPath } = await import("node:url");
+const { sesionRetenida } = await import("./lib/sesionRetenida.mjs");
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const MIGRACION = "20261002120000_caja_por_operador";
@@ -52,7 +53,6 @@ function ok(titulo, condicion, detalle = "") {
   console.log(`  ✗ ${m}`);
 }
 const seccion = (t) => console.log(`\n── ${t} ${"─".repeat(Math.max(0, 68 - t.length))}`);
-const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ════════════════════════════════════════════════════════════════════════════
 // Herramientas
@@ -98,24 +98,11 @@ function precheck(db) {
   return { codigo: r.status, salida: `${r.stdout}\n${r.stderr}` };
 }
 
-/** Una sesión que retiene `Turno` como lo retiene un FOR UPDATE, durante N segundos. */
-function retenerTurno(db, segundos) {
-  return new Promise((resolve) => {
-    const h = spawn("psql", [urlDe(db), "-X", "-q", "-c",
-      `BEGIN; LOCK TABLE "Turno" IN ROW SHARE MODE; SELECT pg_sleep(${segundos}); ROLLBACK;`]);
-    h.on("close", resolve);
-  });
-}
-
-async function esperarCandado(db) {
-  for (let i = 0; i < 50; i += 1) {
-    const n = sql(db, `SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+/** ¿Otra sesión tiene RowShareLock sobre Turno (el de un FOR UPDATE)? */
+function tieneCandado(db) {
+  return sql(db, `SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
       WHERE l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-        AND c.relname = 'Turno' AND l.mode = 'RowShareLock' AND l.granted AND l.pid <> pg_backend_pid()`);
-    if (n !== "0") return;
-    await esperar(100);
-  }
-  throw new Error("nadie tomó RowShareLock sobre Turno en 5 s");
+        AND c.relname = 'Turno' AND l.mode = 'RowShareLock' AND l.granted AND l.pid <> pg_backend_pid()`) !== "0";
 }
 
 // Por nombre exacto: en un LIKE el `_` es comodín y 'Turno_local_%' también
@@ -209,17 +196,27 @@ try {
   const CANDADO = await crearBase(`${PREFIJO}candado`, PLANTILLA);
   await sembrar(CANDADO);
   const antesCandado = huellaTurno(CANDADO);
-  const retencion = retenerTurno(CANDADO, 30);
-  await esperarCandado(CANDADO);
-  r = precheck(CANDADO);
-  ok("precheck: ROJO por el candado sobre Turno", r.codigo !== 0 && r.salida.includes("candado-sobre-turno"), r.salida.slice(-400));
-  const t0 = Date.now();
-  r = prisma(["migrate", "deploy"], CANDADO, schemaCon);
-  const segundos = (Date.now() - t0) / 1000;
+  // La retención dura hasta soltarla (antes, 30 s, y "rápido" era menos de 20 s
+  // de reloj). Que el deploy falló sin esperar detrás de ella es exacto: volvió
+  // con la otra sesión TODAVÍA reteniendo el turno.
+  const retencion = sesionRetenida(urlDe(CANDADO), `LOCK TABLE "Turno" IN ROW SHARE MODE`);
+  let sigueRetenido = false;
+  try {
+    await retencion.adentro();
+    if (!tieneCandado(CANDADO)) throw new Error("la retención no tiene RowShareLock sobre Turno");
+    r = precheck(CANDADO);
+    ok("precheck: ROJO por el candado sobre Turno", r.codigo !== 0 && r.salida.includes("candado-sobre-turno"), r.salida.slice(-400));
+    r = prisma(["migrate", "deploy"], CANDADO, schemaCon);
+    sigueRetenido = retencion.sigueAdentro();
+  } finally {
+    await retencion.soltar();
+  }
   ok("migrate deploy falla", r.codigo !== 0);
   ok("por el tope de espera (lock timeout), no por otra cosa", /lock timeout|55P03/i.test(r.salida), r.salida.slice(-400));
-  ok(`y falla rápido: ${segundos.toFixed(1)} s, con la otra sesión reteniendo 30 s`, segundos < 20);
-  await retencion;
+  ok("y falla sin esperar a la otra sesión: cuando vuelve, el turno sigue retenido", sigueRetenido);
+  const textoMigracion = fs.readFileSync(path.join(RAIZ, "prisma/migrations", MIGRACION, "migration.sql"), "utf8").replace(/--[^\n]*/g, "");
+  ok("y el tope de espera de la migración es de 3 s, antes de tomar Turno",
+    /set_config\('lock_timeout', '3s', true\);\s*LOCK TABLE "Turno"/.test(textoMigracion));
   ok("el índice viejo sigue y no existe ninguno nuevo", JSON.stringify(indices(CANDADO)) === JSON.stringify([VIEJO]), JSON.stringify(indices(CANDADO)));
   ok("Turno idéntica", huellaTurno(CANDADO) === antesCandado);
 } catch (e) {

@@ -237,7 +237,7 @@ async function correr() {
     let pVenta; let resultadoAccion; let esperando = 0;
     try {
       pVenta = crear(caja, cuerpo);
-      esperando = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 10_000);
+      esperando = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pVenta);
       resultadoAccion = await accion();
     } finally {
       await candado.soltar();
@@ -294,9 +294,9 @@ async function correr() {
     let pVenta; let pCorte; let enFila1 = 0; let enFila2 = 0;
     try {
       pVenta = crear(caja, ventaOnline(caja, id));
-      enFila1 = await esperarEnFila(prisma, 1, 10_000);
+      enFila1 = await esperarEnFila(prisma, 1, pVenta);
       pCorte = iniciar(caja);
-      enFila2 = await esperarEnFila(prisma, 2, 10_000);
+      enFila2 = await esperarEnFila(prisma, 2, pCorte);
     } finally {
       await fila.soltar();
     }
@@ -328,9 +328,10 @@ async function correr() {
     let pVenta; let pCorte; let enFila1 = 0; let enFila2 = 0;
     try {
       pVenta = crear(caja, cuerpoDeReplay(c, caja.turnoId));
-      enFila1 = await esperarEnFila(prisma, 1, 10_000);
+      enFila1 = await esperarEnFila(prisma, 1, pVenta);
       pCorte = iniciar(caja);
-      enFila2 = await esperarEnFila(prisma, 2, 3_000);
+      // Hasta que el corte espere o termine: si termina sin esperar, no esperó.
+      enFila2 = await esperarEnFila(prisma, 2, pCorte);
     } finally {
       await cobroFila.soltar();
     }
@@ -364,11 +365,12 @@ async function correr() {
     let pVenta; let pCierre; let enFila2 = 0; let cierreAntesDeSoltar = null;
     try {
       pVenta = crear(caja, cuerpoDeReplay(c, caja.turnoId));
-      await esperarEnFila(prisma, 1, 10_000);
+      await esperarEnFila(prisma, 1, pVenta);
       let terminado = false;
       pCierre = cerrar(caja).then((r) => { terminado = true; return r; });
-      enFila2 = await esperarEnFila(prisma, 2, 3_000);
-      await new Promise((r) => setTimeout(r, 300));
+      // Hasta que el cierre espere o termine, sin reloj. Si está esperando en
+      // la fila, no pudo terminar: `terminado` se lee en ese momento.
+      enFila2 = await esperarEnFila(prisma, 2, pCierre);
       cierreAntesDeSoltar = terminado;
     } finally {
       await cobroFila.soltar();
@@ -406,11 +408,11 @@ async function correr() {
     let pA; let pB; let pCorte;
     try {
       pA = crear(caja2, ventaOnline(caja2, idA2));
-      await esperarEnFila(prisma, 1, 10_000);
+      await esperarEnFila(prisma, 1, pA);
       pB = crear(caja2, ventaOnline(caja2, idB2));
-      await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 10_000);
+      await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pB);
       pCorte = iniciar(caja2);
-      await esperarEnFila(prisma, 2, 10_000);
+      await esperarEnFila(prisma, 2, pCorte);
     } finally {
       await fila.soltar();
     }
@@ -504,7 +506,7 @@ async function correr() {
       // peleando el candado del local: así unas entran antes y otras quedan del
       // otro lado de la frontera, que es la carrera que hay que medir.
       const ventas = ids.map((id) => capturar(crear(caja, ventaOnline(caja, id))));
-      await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 5_000);
+      await esperarEnCandadoDelLocal(prisma, f.local.id, 1, Promise.all(ventas));
       const resultados = await Promise.all([
         ...ventas,
         capturar(ronda % 2 === 0 ? retiro(caja) : Promise.resolve({ ok: true })),

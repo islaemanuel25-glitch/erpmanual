@@ -58,9 +58,11 @@ try {
     console.log(`  vuelta ${String(v).padStart(2)}: ${rs.map((r) => r.status).join(", ")} · vigentes ${vigentes}${problemas.length ? ` ✗ ${problemas.join("; ")}` : ""}`);
     if (problemas.length) fallas.push(`vuelta ${v}: ${problemas.join("; ")}`);
   }
+  // Cuántas chocaron depende de cómo las reparta la máquina: se informa, no se
+  // exige. Antes se exigía al menos un 409 en las veinte vueltas, y en una
+  // máquina cargada las tres pueden entrar de a una. Que el choque se pruebe
+  // lo asegura la carrera forzada de abajo, que lo da siempre y afirma su 409.
   console.log(`\n  ${VUELTAS} vueltas de ${A_LA_VEZ}: ${cuenta[200]} en 200, ${cuenta[409]} en 409, ${cuenta.otros} otras`);
-  // Sin un solo 409 la carrera no se dio, y la prueba no probó el choque.
-  if (cuenta[409] === 0) fallas.push("ningún 409 en todas las vueltas: la carrera no ocurrió y no se probó el choque");
 
   // ── La carrera que daba 500, forzada ───────────────────────────────────
   // Las veinte vueltas dependen del reloj y en esta máquina no la dan. Ésta
@@ -76,18 +78,26 @@ try {
   const compuerta = new Promise((r) => { soltarA = r; });
   let llegoA;
   const aEnLaCompuerta = new Promise((r) => { llegoA = r; });
+  // La guarda de 10 minutos de la transacción de A no es una medida: A espera
+  // en la compuerta lo que tarde B, sea cual sea la carga de la máquina.
   const demorado = {
     $transaction: (fn, ...resto) =>
       c.$transaction((tx) => fn(new Proxy(tx, {
         get(t, k) {
           if (k !== "vinculoIntegracion") return t[k];
-          return { ...t.vinculoIntegracion, updateMany: async (...a) => { llegoA(); await compuerta; return t.vinculoIntegracion.updateMany(...a); } };
+          return { ...t.vinculoIntegracion, updateMany: async (...a) => { llegoA(Date.now()); await compuerta; return t.vinculoIntegracion.updateMany(...a); } };
         },
-      })), { timeout: 20_000, ...(resto[0] ?? {}) }),
+      })), { ...(resto[0] ?? {}), timeout: 600_000 }),
   };
   const pA = autorizarVinculo(demorado, { usuarioId: usuario.id, aplicacion }).then((r) => r, (e) => ({ lanzo: e }));
-  await Promise.race([aEnLaCompuerta, new Promise((r) => setTimeout(r, 2000))]);
-  await new Promise((r) => setTimeout(r, 20)); // que la hora de B sea posterior a la de A
+  // Hasta que A llegue a la compuerta (o termine sin llegar), sin tope de
+  // reloj: antes eran 2 s, y si A llegaba después la carrera no se forzaba.
+  const llegadaDeA = await Promise.race([aEnLaCompuerta, pA.then(() => null)]);
+  if (llegadaDeA === null) fallas.push("carrera forzada: A terminó sin llegar a revocar");
+  // La hora de A se tomó antes de llegar a la compuerta: B arranca cuando el
+  // reloj de la aplicación —el que pone las dos horas— ya pasó ese instante,
+  // así la hora de B es posterior a la de A. Antes era una pausa fija de 20 ms.
+  while (llegadaDeA !== null && Date.now() <= llegadaDeA) await new Promise((r) => setImmediate(r));
   const rB = await autorizarVinculo(c, { usuarioId: usuario.id, aplicacion }).then((r) => r, (e) => ({ lanzo: e }));
   soltarA();
   const rA = await pA;
@@ -98,6 +108,12 @@ try {
   if (!bien(rA) || !bien(rB)) fallas.push(`carrera forzada: A ${estado(rA)}, B ${estado(rB)} (la ruta lo devolvería como 500)`);
   if (vigentesForzada !== 1) fallas.push(`carrera forzada: ${vigentesForzada} vínculos vigentes`);
   if (!rA.ok && !rB.ok) fallas.push("carrera forzada: ninguna de las dos autorizó");
+  // El choque, exacto: B autorizó con una hora posterior a la de A, así que A
+  // no revoca el de B, su alta choca con el índice de un solo vigente y recibe
+  // el 409 de siempre; B, el 200.
+  if (!(rB.ok && !rA.lanzo && rA.status === 409 && rA.codigo === "AUTORIZACION_SIMULTANEA")) {
+    fallas.push(`carrera forzada: se esperaba B 200 y A 409 AUTORIZACION_SIMULTANEA, salió A ${estado(rA)}, B ${estado(rB)}`);
+  }
 } catch (e) {
   fallas.push(String(e?.stack || e));
 } finally {

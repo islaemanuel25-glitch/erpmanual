@@ -76,7 +76,6 @@ function requerir(t, cond, d = "") {
   if (!cond) throw new Error(`requisito: ${t} — ${d}`);
 }
 const N = (v) => (v == null ? null : Number(v));
-const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const ORIGEN = "http://ci";
 const CONEXION = 8209;
@@ -467,10 +466,11 @@ try {
     const p5 = await previa(P5, D8);
     const retencion = await retenerFilaDeStock(c, { localId: localA.id, productoLocalId: D8.pl[localA.id] });
     const ventaEnCola = vender(D8, 1);
-    igual("la venta queda esperando la fila de stock", await esperarEnFila(c, 1), 1);
+    // Hasta que cada una quede parada o termine, sin tope de reloj: si una no
+    // espera, termina y la cuenta no llega.
+    igual("la venta queda esperando la fila de stock", await esperarEnFila(c, 1, ventaEnCola), 1);
     const unificacionEnCola = aplicar(P5, D8, p5.huella);
-    igual("la unificación queda esperando detrás", await esperarEnFila(c, 2), 2);
-    await esperar(200);
+    igual("la unificación queda esperando detrás", await esperarEnFila(c, 2, unificacionEnCola), 2);
     await retencion.soltar();
     const [venta5, r5] = await Promise.all([ventaEnCola, unificacionEnCola]);
     requerir("la venta entra", venta5.ok === true, json(venta5));

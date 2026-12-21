@@ -31,6 +31,7 @@ const principal = await crearClientePrisma({ nivel: ESCRITURA });
 const jwt = (await import("jsonwebtoken")).default;
 const { aplicarMigraciones } = await import("./lib/libroEnElTiempo.mjs");
 const { crearProductoVendible, abrirTurnoDePrueba, crearOperadorDeCaja } = await import("./fixturePos.mjs");
+const { terminaOEspera } = await import("./carreraForzada.mjs");
 
 let pasadas = 0;
 const fallas = [];
@@ -46,7 +47,6 @@ function ok(titulo, condicion, detalle = "") {
 }
 const igual = (t, o, e) => ok(t, JSON.stringify(o) === JSON.stringify(e), `esperado ${JSON.stringify(e)}, obtenido ${JSON.stringify(o)}`);
 const seccion = (t) => console.log(`\n── ${t} ${"─".repeat(Math.max(0, 68 - t.length))}`);
-const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const diferido = () => {
   let resolver;
   const promesa = new Promise((r) => (resolver = r));
@@ -284,10 +284,11 @@ try {
       await soltar.promesa;
     }, { timeout: 20000 });
     await tomada.promesa;
-    let terminado = false;
-    const ajuste = ajustar(p.productoLocalId, cuerpo).then((r) => ((terminado = true), r));
-    await esperar(600);
-    ok(`${titulo}: el ajuste ESPERA el bloqueo de la venta`, terminado === false);
+    const ajuste = ajustar(p.productoLocalId, cuerpo);
+    // Hasta que el ajuste termine o quede parado en un candado, sin reloj:
+    // antes se miraba si a los 600 ms no había terminado, y en una máquina
+    // lenta eso también pasa con un ajuste que no espera nada.
+    igual(`${titulo}: el ajuste ESPERA el bloqueo de la venta`, await terminaOEspera(c, ajuste), "espera");
     soltar.resolver();
     await venta;
     const r = await ajuste;

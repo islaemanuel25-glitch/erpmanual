@@ -210,10 +210,10 @@ async function correr() {
     let pVenta; let pCierre; let enFila1 = 0; let enFila2 = 0;
     try {
       pVenta = crear(caja, ventaOnline(caja, id));
-      enFila1 = await esperarEnFila(prisma, 1, 10_000);
+      enFila1 = await esperarEnFila(prisma, 1, pVenta);
       // Lo contado es lo que de verdad hay: $1.000 de fondo + $1.000 de la venta.
       pCierre = cerrar(caja, 2000);
-      enFila2 = await esperarEnFila(prisma, 2, 10_000);
+      enFila2 = await esperarEnFila(prisma, 2, pCierre);
     } finally {
       await fila.soltar();
     }
@@ -239,7 +239,7 @@ async function correr() {
     let pVenta; let cierre; let esperando = 0;
     try {
       pVenta = crear(caja, ventaOnline(caja, id));
-      esperando = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 10_000);
+      esperando = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pVenta);
       cierre = await cerrar(caja, 1000);
     } finally {
       await candado.soltar();
@@ -267,7 +267,7 @@ async function correr() {
     let pB; let cierre;
     try {
       pB = crear(caja, ventaOnline(caja, idB));
-      await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 10_000);
+      await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pB);
       cierre = await cerrar(caja, 2000);
     } finally {
       await candado.soltar();
@@ -287,11 +287,11 @@ async function correr() {
     let pA; let pB2; let pC;
     try {
       pA = crear(caja2, ventaOnline(caja2, idA2));
-      await esperarEnFila(prisma, 1, 10_000);
+      await esperarEnFila(prisma, 1, pA);
       pB2 = crear(caja2, ventaOnline(caja2, idB2));
-      await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 10_000);
+      await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pB2);
       pC = cerrar(caja2, 2000);
-      await esperarEnFila(prisma, 2, 10_000);
+      await esperarEnFila(prisma, 2, pC);
     } finally {
       await fila.soltar();
     }
@@ -315,9 +315,9 @@ async function correr() {
     let pVenta; let pCierre; let enFila2 = 0;
     try {
       pVenta = crear(caja, cuerpoDeReplay(c, caja.turnoId));
-      await esperarEnFila(prisma, 1, 10_000);
+      await esperarEnFila(prisma, 1, pVenta);
       pCierre = cerrar(caja, 2000);
-      enFila2 = await esperarEnFila(prisma, 2, 10_000);
+      enFila2 = await esperarEnFila(prisma, 2, pCierre);
     } finally {
       await fila.soltar();
     }
@@ -375,7 +375,7 @@ async function correr() {
         ...[0, 1, 2].map(() => capturar(crear(caja, ventaOnline(caja, nuevoId("rafaga"))))),
         capturar(crear(caja, cuerpoDeReplay(cOff, caja.turnoId))),
       ];
-      await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 5_000);
+      await esperarEnCandadoDelLocal(prisma, f.local.id, 1, Promise.all(ventas));
       const resultados = await Promise.all([...ventas, capturar(cerrar(caja, 1000)), capturar(cerrar(caja, 1000))]);
       const textos = resultados.map((r) => `${r.error ?? ""}`);
       bloqueos += textos.filter((t) => BLOQUEO.test(t)).length;

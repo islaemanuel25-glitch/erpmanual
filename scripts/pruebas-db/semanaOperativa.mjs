@@ -38,6 +38,11 @@ const { diaDeLaSemana, rangoDelPeriodo, rangoDesplazado, sumarDias, UNIDADES } =
   "../../lib/transferencias/periodoDePago.js"
 );
 const { hoyArgentinaISO } = await import("../../lib/fechas/rangoArgentina.js");
+// Las tres carreras de abajo se esperan sin reloj (2026-12-21): A avisa cuando
+// TIENE la ubicación, y que B espere se mira en pg_locks hasta que espere o
+// termine. Con `pausa(300)` y `pausa(800)`, una máquina lenta podía dejar a B
+// llegar primero, o tardar en llegar al bloqueo, y dar rojo sin defecto.
+const { esperarEnFila } = await import("./carreraForzada.mjs");
 const { diagnosticar } = await import("../diagnostico-semana-operativa.mjs");
 
 let pasadas = 0;
@@ -643,12 +648,14 @@ async function correrConfig(f) {
   // hay bloqueo— y, cuando A escribe su pendiente y confirma, B tiene que ver ese
   // pendiente y rechazar, en vez de escribir un segundo.
   await prisma.semanaOperativaVigencia.deleteMany({ where: { localId: conc, vigenteDesde: { gt: new Date(`${hoy}T00:00:00.000Z`) } } });
-  const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
   let soltarA;
   const esperaA = new Promise((r) => (soltarA = r));
+  let avisarA;
+  const tomoA = new Promise((r) => (avisarA = r));
   const a = prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Local" WHERE id = ${conc} FOR UPDATE`;
+      avisarA();
       await esperaA;
       await tx.semanaOperativaVigencia.create({
         data: { localId: conc, diaDeCorte: 1, vigenteDesde: new Date(`${sumarDias(hoy, 300)}T00:00:00.000Z`), origen: "MANUAL" },
@@ -656,7 +663,7 @@ async function correrConfig(f) {
     },
     { timeout: 20000 }
   );
-  await pausa(300);
+  await Promise.race([tomoA, a]);
   let terminoB = false;
   const b = prisma
     .$transaction((tx) => programarSemanaOperativa(tx, { localId: conc, diaDeCorte: 6 }), { timeout: 20000 })
@@ -665,8 +672,7 @@ async function correrConfig(f) {
       (e) => ({ ok: false, codigo: e.codigo, mensaje: e.message })
     )
     .finally(() => (terminoB = true));
-  await pausa(800);
-  const bEspero = !terminoB;
+  const bEspero = (await esperarEnFila(prisma, 1, b)) >= 1 && !terminoB;
   soltarA();
   await a;
   const rb = await b;
@@ -959,22 +965,23 @@ async function correrCancelacion(f) {
   // cancelar lo que A escribió, con su evidencia. Sin el `FOR UPDATE` de la
   // cancelación, B lee antes de que A confirme, no ve nada pendiente y contesta
   // 409: queda un cambio programado que el usuario creyó cancelado.
-  const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
   let soltarA;
   const esperaA = new Promise((r) => (soltarA = r));
+  let avisarA;
+  const tomoA = new Promise((r) => (avisarA = r));
   const a = prisma.$transaction(
     async (tx) => {
       const r = await programarSemanaOperativa(tx, { localId: id, diaDeCorte: 2, usuarioId: 900206 });
+      avisarA();
       await esperaA;
       return r;
     },
     { timeout: 20000 }
   );
-  await pausa(300);
+  await Promise.race([tomoA, a]);
   let terminoB = false;
   const b = leer(rutaConfig.DELETE(pedidoConCuerpo(enCancela, "DELETE"))).finally(() => (terminoB = true));
-  await pausa(800);
-  const bEspero = !terminoB;
+  const bEspero = (await esperarEnFila(prisma, 1, b)) >= 1 && !terminoB;
   soltarA();
   const ra = await a;
   const rb = await b;
@@ -1135,22 +1142,23 @@ async function correrReemplazo(f) {
   // se queda quieta con la ubicación bloqueada. T2 reemplaza por la ruta. T2
   // tiene que esperar a T1 y reemplazar C —lo que HAY al entrar—, no B, que es lo
   // que había cuando salió el pedido.
-  const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
   let soltar;
   const espera = new Promise((r) => (soltar = r));
+  let avisar1;
+  const tomo1 = new Promise((r) => (avisar1 = r));
   const t1tx = prisma.$transaction(
     async (tx) => {
       const r = await programarSemanaOperativa(tx, { localId: x, diaDeCorte: 2, usuarioId: 900302, grupoId: f.g1.id, reemplazarPendiente: true });
+      avisar1();
       await espera;
       return r;
     },
     { timeout: 20000 }
   );
-  await pausa(300);
+  await Promise.race([tomo1, t1tx]);
   let termino2 = false;
   const t2 = put(enX, { diaDeCorte: 6, reemplazarPendiente: true }).finally(() => (termino2 = true));
-  await pausa(800);
-  const t2Espero = !termino2;
+  const t2Espero = (await esperarEnFila(prisma, 1, t2)) >= 1 && !termino2;
   soltar();
   const r1 = await t1tx;
   const r2 = await t2;

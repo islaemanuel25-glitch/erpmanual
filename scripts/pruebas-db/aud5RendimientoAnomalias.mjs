@@ -156,6 +156,15 @@ async function sembrar(HOY) {
     await c.$executeRawUnsafe(`ALTER TABLE "${t}" ENABLE TRIGGER "${t}_inmutable"`);
   }
 
+  // La siembra tiene que dar la MISMA base cada vez: cada bloque fija la
+  // semilla de random() (`setseed`), y el autovacuum queda apagado en esta
+  // base descartable para que un ANALYZE a mitad de la carga no cambie el plan
+  // —y con él el orden en que se sortean los renglones— de una corrida a otra.
+  await c.$executeRawUnsafe(`DO $s$ DECLARE t text; BEGIN
+    FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+      EXECUTE format('ALTER TABLE %I SET (autovacuum_enabled = false)', t);
+    END LOOP;
+  END $s$`);
   const restaurarReloj = await relojDeSiembra();
   try {
     const grupo = await c.grupo.create({ data: { nombre: `${marca}-grupo` } });
@@ -173,6 +182,7 @@ async function sembrar(HOY) {
     // El catálogo y el stock inicial, un día antes del período sembrado.
     const alta = AR(`${D(-DIAS_SEMBRADOS)} 07:00:00`);
     await c.$executeRawUnsafe(`DO $s$ BEGIN
+      PERFORM setseed(0.5);
       PERFORM set_config('aud5.reloj', (${alta})::timestamp(3)::text, true);
       INSERT INTO "ProductoBase" ("grupoId", "nombre", "unidad_medida", "precio_costo", "precio_venta", "activo", "createdAt", "updatedAt")
         SELECT ${grupo.id}, 'AUD5 producto ' || g, 'unidad', x.c, round(x.c * 1.4, 2), true, now(), now()
@@ -209,7 +219,8 @@ async function sembrar(HOY) {
         SELECT l, ${usuario.id}, g + 1, x.ts, 0, 0, 'efectivo', x.ts, x.ts
         FROM unnest(ARRAY[${ids.join(",")}]) l, generate_series(0, ${ventasAntes - 1}) g,
              LATERAL (SELECT ((${AR(`${D(-DIAS_SEMBRADOS - DIAS_DE_VENTAS_ANTERIORES)} 12:00:00`)})::timestamp(3) + g * (interval '1 day' / ${VENTAS_POR_LOCAL_DIA})) AS ts) x`);
-      await c.$executeRawUnsafe(`
+      await c.$executeRawUnsafe(`DO $s$ BEGIN
+        PERFORM setseed(0.25);
         INSERT INTO "VentaDetalle" ("ventaId", "productoBaseId", "nombre", "precio", "precioCosto", "cantidad", "subtotal", "productoLocalId", "cantidadStock", "createdAt")
         SELECT v."id", b."id", b."nombre", b."precio_venta", b."precio_costo", q.n, b."precio_venta" * q.n, pl."id", q.n, v."fecha"
         FROM "Venta" v
@@ -217,7 +228,9 @@ async function sembrar(HOY) {
         CROSS JOIN LATERAL (SELECT DISTINCT r."minimo" + floor(random() * ${PRODUCTOS})::int AS "id" FROM generate_series(1, 4) WHERE v."id" IS NOT NULL) x
         JOIN "ProductoLocal" pl ON pl."id" = x."id" JOIN "ProductoBase" b ON b."id" = pl."baseId",
         LATERAL (SELECT 1 + floor(random() * 3) AS n WHERE v."id" IS NOT NULL) q
-        WHERE v."id" > ${desdeId}`);
+        WHERE v."id" > ${desdeId}
+        ORDER BY v."id";
+      END $s$`);
       await c.$executeRawUnsafe(`
         UPDATE "Venta" v SET "subtotal" = s.t, "total" = s.t, "costoTotal" = s.c
         FROM (SELECT "ventaId", sum("subtotal") AS t, sum("precioCosto" * "cantidad") AS c FROM "VentaDetalle" WHERE "ventaId" > ${desdeId} GROUP BY 1) s
@@ -238,6 +251,7 @@ async function sembrar(HOY) {
         enviadas int[] := '{}';
         v int; tr int; pp int; i int; j int; l int; num int;
       BEGIN
+        PERFORM setseed(${k / 1000});
         -- Cambios de costo y precio en la ficha.
         PERFORM set_config('aud5.reloj', t::text, true);
         UPDATE "ProductoBase" SET "precio_costo" = round("precio_costo" * (0.97 + random() * 0.08)::numeric, 2), "precio_venta" = round("precio_costo" * 1.4, 2), "updatedAt" = t
@@ -472,55 +486,78 @@ const volumen = (
 // visibilidad que en producción les deja el autovacuum, y sin él una pregunta
 // por la clave primaria (¿existe esta venta?) igual va a buscar la fila. Se
 // mide la base como está en régimen, no como queda en el segundo de la carga.
+//
+// Y el ANALYZE mira TODAS las filas, no una muestra: con la muestra al azar de
+// siempre (30.000 filas) el plan podía cambiar de una corrida a otra sobre los
+// mismos datos, y con él cuántas ventas se leen. La meta de estadísticas se
+// pone en la base y la toman las conexiones nuevas, por eso se reconecta.
+{
+  const [{ base }] = await c.$queryRaw`SELECT current_database() AS "base"`;
+  await c.$executeRawUnsafe(`ALTER DATABASE "${base}" SET default_statistics_target = 10000`);
+  await c.$disconnect();
+}
 await c.$executeRawUnsafe(`VACUUM ANALYZE`);
 console.log(`Siembra (${seg(msSiembra)}, escala ${ESCALA}): ${JSON.stringify(volumen)}`);
 const porUbicacion = await c.$queryRaw`
   SELECT "localId", count(*)::int AS "n" FROM "MovimientoStock" WHERE "dia" >= ${desde}::date GROUP BY 1 ORDER BY 1`;
 console.log(`Movimientos del período por ubicación: ${porUbicacion.map((f) => `${f.localId}: ${f.n}`).join(", ")}`);
 
-// ── Cuántas filas lee Postgres de cada tabla (pg_stat_user_tables) ──────────
-// El contador es exacto: cada fila que el ejecutor saca de la tabla. Lo que NO
-// es exacto es CUÁNDO se publica. Cada conexión lo junta en memoria y lo
-// publica al terminar una transacción solo si pasó un segundo de la última
-// vez, y si la entrada de la tabla está ocupada lo posterga hasta diez
-// segundos. Hasta el 2026-12-20 se esperaba un segundo y medio y se leía: lo
-// leído justo antes de la foto —el `count(*)` de Venta de la siembra, 32.000
-// filas— podía publicarse DESPUÉS y caer adentro de la llamada. El margen era
-// de 321 filas sobre 57.602 (la llamada lee cada venta exactamente dos veces),
-// así que cualquier corrimiento lo pasaba: en CI, el 2026-12-20, dio rojo una
-// vez y verde al repetir, con el mismo código.
+// ── Cuántas filas lee Postgres de cada tabla: las cuenta la propia prueba ───
+// Hasta el 2026-12-21 se leía `pg_stat_user_tables` antes y después de la
+// llamada. Ese contador es de toda la base y se publica cuando la conexión
+// quiere (al terminar una transacción, si pasó un segundo, y hasta diez
+// segundos después si la entrada está ocupada): dio rojo en CI dos veces y
+// verde al repetir, la segunda con la espera ya "arreglada".
 //
-// Una conexión que se cierra publica TODO lo pendiente antes de irse. Por eso
-// la foto se saca con las conexiones de la prueba cerradas: se cierra el pool,
-// se espera a que Postgres no tenga ninguna otra conexión de cliente en esta
-// base, y recién ahí se lee, desde una conexión nueva que no tocó ninguna
-// tabla. Sin esperas de reloj: el número no depende de la máquina.
+// La cuenta entera de la herramienta es UNA transacción (`consultarAnomalias`
+// abre una REPEATABLE READ), y adentro de una transacción la conexión no
+// publica nada: lo que lleva leído está en `pg_stat_xact_user_tables`, que es
+// de esa conexión sola. Se lee al empezar y al terminar, ADENTRO de la misma
+// transacción, y la resta es exactamente lo que leyó la cuenta: ninguna otra
+// conexión y ningún reloj entran. Los trabajadores en paralelo leen en su
+// propia conexión y no sumarían acá, por eso esta transacción no los usa: la
+// prueba cuenta filas, y las filas son las mismas con o sin ellos.
 const TABLAS_LEIDAS = ["Venta", "VentaDetalle", "MovimientoStock", "ProductoLocal", "ProductoBase", "StockLocal", "Turno", "PrecioVentaVersion", "CostoBaseVersion"];
-async function filasLeidas() {
-  await c.$disconnect();
-  const tope = Date.now() + 30_000;
-  for (;;) {
-    const [{ n }] = await c.$queryRawUnsafe(
-      `SELECT count(*)::int AS "n" FROM pg_stat_activity
-        WHERE "datname" = current_database() AND "pid" <> pg_backend_pid() AND "backend_type" = 'client backend'`
-    );
-    if (n === 0) break;
-    if (Date.now() > tope) throw new Error(`quedan ${n} conexiones abiertas en la base: las estadísticas no se pueden leer completas`);
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  // La lectura es una transacción nueva: la instantánea de estadísticas es de
-  // ahora, no de una consulta anterior de esta conexión.
-  const filas = await c.$queryRawUnsafe(
-    `SELECT relname AS "tabla", (coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0))::bigint::text AS "leidas", (coalesce(seq_scan, 0) + coalesce(idx_scan, 0))::bigint::text AS "lecturas"
-     FROM pg_stat_user_tables WHERE relname = ANY($1::text[])`,
+async function leidasEnLaTransaccion(tx) {
+  const filas = await tx.$queryRawUnsafe(
+    `SELECT relname AS "tabla", (coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0))::bigint::text AS "leidas"
+     FROM pg_stat_xact_user_tables WHERE relname = ANY($1::text[])`,
     TABLAS_LEIDAS
   );
-  return new Map(filas.map((f) => [f.tabla, { leidas: Number(f.leidas), lecturas: Number(f.lecturas) }]));
+  return new Map(filas.map((f) => [f.tabla, Number(f.leidas)]));
+}
+/** Envuelve `$transaction` para contar las filas que lee cada una. */
+function contarFilas(cliente) {
+  const leidas = Object.fromEntries(TABLAS_LEIDAS.map((t) => [t, 0]));
+  let transacciones = 0;
+  const original = cliente.$transaction;
+  cliente.$transaction = function (arg, opciones) {
+    if (typeof arg !== "function") return original.call(this, arg, opciones);
+    return original.call(
+      this,
+      async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL max_parallel_workers_per_gather = 0`);
+        const antes = await leidasEnLaTransaccion(tx);
+        const r = await arg(tx);
+        const despues = await leidasEnLaTransaccion(tx);
+        for (const t of TABLAS_LEIDAS) leidas[t] += (despues.get(t) ?? 0) - (antes.get(t) ?? 0);
+        transacciones += 1;
+        return r;
+      },
+      opciones
+    );
+  };
+  return { leidas, transacciones: () => transacciones, restaurar: () => (cliente.$transaction = original) };
 }
 
 // ── La medición: la misma llamada que hace la herramienta ────────────────────
+// Cada llamada medida arranca en una conexión nueva: Postgres guarda los planes
+// de las sentencias preparadas por conexión y, después de cinco corridas de la
+// misma, puede pasar a un plan genérico que lee otras filas. Sin esto, la
+// llamada repetida leía 150.000 movimientos más que la primera.
 olvidarCalculosDeAnomalias();
-const statsAntes = await filasLeidas();
+await c.$disconnect();
+const cuenta = contarFilas(c);
 const reloj = cronometrar(c);
 const inicio = performance.now();
 let resultado = null;
@@ -533,8 +570,9 @@ try {
 const fin = performance.now();
 const msTotal = fin - inicio;
 reloj.restaurar();
-const statsDespues = await filasLeidas();
-const leidas = Object.fromEntries(TABLAS_LEIDAS.map((t) => [t, (statsDespues.get(t)?.leidas ?? 0) - (statsAntes.get(t)?.leidas ?? 0)]));
+cuenta.restaurar();
+const leidas = cuenta.leidas;
+const transaccionesContadas = cuenta.transacciones();
 // El resultado completo, sin paginar: sale de la cuenta que se acaba de
 // guardar (mismos parámetros), así que no vuelve a calcular. Sin la hora del
 // cálculo, que cambia en cada corrida, y sin la marca de la siembra.
@@ -555,12 +593,13 @@ const [enElPeriodo] = await c.$queryRaw`
 // parecen, el número tiene ruido y no se le puede atribuir nada. Y las filas
 // leídas otra vez: si la foto es buena, tienen que dar IGUAL.
 olvidarCalculosDeAnomalias();
-const statsAntes2 = await filasLeidas();
+await c.$disconnect();
+const cuenta2 = contarFilas(c);
 const inicio2 = performance.now();
 await consultarAnomalias(c, { ubicaciones, fechaDesde: desde, fechaHasta: HOY, umbrales: UMBRALES, filtros: {} }).catch(() => null);
 const msSegunda = performance.now() - inicio2;
-const statsDespues2 = await filasLeidas();
-const leidas2 = Object.fromEntries(TABLAS_LEIDAS.map((t) => [t, (statsDespues2.get(t)?.leidas ?? 0) - (statsAntes2.get(t)?.leidas ?? 0)]));
+cuenta2.restaurar();
+const leidas2 = cuenta2.leidas;
 olvidarCalculosDeAnomalias();
 
 console.log(`\nconsultarAnomalias, ${DIAS_PERIODO} días, ${ubicaciones.length} ubicaciones: ${seg(msTotal)} (repetida sin medir cada consulta: ${seg(msSegunda)})${error ? ` — FALLÓ: ${String(error.message).slice(0, 300)}` : ""}`);
@@ -571,7 +610,7 @@ if (resultado?.detectores) {
 const consultas = reloj.consultas;
 const enDb = tiempoEnLaBase(consultas);
 console.log(`Consultas: ${consultas.length}, ${seg(enDb)} esperando a la base; el resto (${seg(msTotal - enDb)}) es JavaScript del proceso.`);
-console.log(`Filas leídas por Postgres durante la llamada (pg_stat_user_tables): ${JSON.stringify(leidas)}`);
+console.log(`Filas leídas por la transacción de la llamada (contadas por la prueba): ${JSON.stringify(leidas)}`);
 console.log(`Las mismas, en la llamada repetida: ${JSON.stringify(leidas2)}`);
 console.log(`Del período hay: ${JSON.stringify(enElPeriodo)} → Venta leída ${(leidas.Venta / enElPeriodo.ventas).toFixed(1)} veces, VentaDetalle ${(leidas.VentaDetalle / enElPeriodo.renglones).toFixed(1)}, MovimientoStock ${(leidas.MovimientoStock / enElPeriodo.movimientos).toFixed(1)}`);
 
@@ -653,9 +692,8 @@ test(`AUD-53: la llamada lee cada venta del período a lo sumo ${VECES_MAXIMAS_V
   assert.ok(leidas.Venta <= VECES_MAXIMAS_VENTA * enElPeriodo.ventas, `leyó ${leidas.Venta} filas de Venta con ${enElPeriodo.ventas} ventas en el período (${(leidas.Venta / enElPeriodo.ventas).toFixed(1)} veces)`);
 });
 
-// Lo que sostiene a AUD-53: la foto mide la llamada y nada más. La misma cuenta
-// dos veces sobre la misma base lee las mismas filas; con la espera de reloj de
-// antes, lo leído antes de la foto podía publicarse adentro y no daban igual.
+// Lo que sostiene a AUD-53: la cuenta mide la llamada y nada más. La misma
+// cuenta dos veces sobre la misma base lee las mismas filas.
 test("AUD-53: la medición es exacta: la llamada repetida lee las mismas filas de cada tabla", () => {
   assert.deepEqual(leidas2, leidas);
 });
@@ -667,8 +705,10 @@ test("la medición vale: el volumen sembrado es el supuesto y la consulta miró 
     assert.equal(resultado.historia.length, 5);
     assert.ok(resultado.historia.every((h) => h.valorizadoDesde === desde), JSON.stringify(resultado.historia));
     assert.ok(resultado.detectores.every((d) => !d.fallo), JSON.stringify(resultado.detectores.filter((d) => d.fallo)));
-    // Sin estadísticas publicadas, AUD-53 "pasaría" leyendo cero filas.
-    assert.ok(leidas.MovimientoStock > 0 && leidas.Venta > 0, `pg_stat_user_tables no publicó las lecturas: ${JSON.stringify(leidas)}`);
+    // Si la cuenta no pasó por la transacción contada, AUD-53 "pasaría"
+    // leyendo cero filas.
+    assert.equal(transaccionesContadas, 1, `la llamada abrió ${transaccionesContadas} transacciones; se cuenta la de la herramienta`);
+    assert.ok(leidas.MovimientoStock > 0 && leidas.Venta > 0, `la cuenta no leyó ninguna fila: ${JSON.stringify(leidas)}`);
   } catch (e) {
     // Lo que no es `todo` tiene que llegar rojo a la corrida.
     process.exitCode = 1;

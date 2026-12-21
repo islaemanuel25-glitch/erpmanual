@@ -37,7 +37,7 @@ const { test, after } = await import("node:test");
 const assert = (await import("node:assert/strict")).default;
 const { montarLocalPos, abrirCaja, vender, otroOperador, retenerFila, pedido, leer } = await import("./lib/aud2Fixture.mjs");
 const { crearProductoVendible } = await import("./fixturePos.mjs");
-const { esperarEnFila, esperarEnCandadoDelLocal, esperarEnBloqueo, esperarEnLlaveDePrueba, retenerBloqueo, retenerLlaveDePrueba, retenerFilaDeStock } = await import("./carreraForzada.mjs");
+const { esperarEnFila, esperarEnCandadoDelLocal, esperarEnBloqueo, esperarEnLlaveDePrueba, retenerBloqueo, retenerLlaveDePrueba, retenerFilaDeStock, terminaOEspera, seguir } = await import("./carreraForzada.mjs");
 const { ESPACIO_DE_BLOQUEO } = await import("../../lib/bloqueos/claveDeBloqueo.js");
 const rutaCrearVenta = await import("../../app/api/pos-ventas/crear/route.js");
 const rutaAnular = await import("../../app/api/pos-ventas/venta/[id]/anular/route.js");
@@ -65,9 +65,10 @@ function requerir(que, cond, detalle = "") {
   throw new Error(`no se pudo armar el caso: ${que}${detalle ? ` (${detalle})` : ""}`);
 }
 
-/** Si la promesa termina antes de `ms`, true; si sigue esperando, false. */
-const terminaAntesDe = (promesa, ms) =>
-  Promise.race([promesa.then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), ms))]);
+// Sin "¿terminó antes de N segundos?" (2026-12-21): eso daba rojo en una
+// máquina lenta sin que nada estuviera mal. "Entra" es `terminaOEspera`, que
+// mira pg_locks hasta que la operación termine o quede esperando; "sigue
+// esperando" se lee con `seguir` después de haber visto la espera en pg_locks.
 
 // ── El armado ───────────────────────────────────────────────────────────────
 const marca = `aud6-${Date.now()}`;
@@ -390,7 +391,7 @@ firme("S-06: con una transacción abierta que cambió costo y precio del product
   let venta;
   try {
     venta = vender(f, turnoA, { clientTxnId: txn("s06") });
-    assert.equal(await terminaAntesDe(venta, 10_000), true, "la venta quedó esperando a la transacción de precios");
+    assert.equal(await terminaOEspera(prisma, venta), "termino", "la venta quedó esperando a la transacción de precios");
   } finally {
     await ficha.soltar();
   }
@@ -401,8 +402,9 @@ firme("S-06: con una transacción abierta que cambió costo y precio del product
   let frenada;
   try {
     frenada = vender(f, turnoA, { clientTxnId: txn("s06-contra") });
-    assert.equal(await esperarEnFila(prisma, 1), 1, "con el stock retenido, la venta espera");
-    assert.equal(await terminaAntesDe(frenada, 1_000), false);
+    const sigue = seguir(frenada);
+    assert.equal(await esperarEnFila(prisma, 1, frenada), 1, "con el stock retenido, la venta espera");
+    assert.equal(sigue.terminada, false);
   } finally {
     await stock.soltar();
   }
@@ -499,8 +501,9 @@ firme("AUD-60: canje y anulación a la vez → el canje espera a la anulación, 
       anulacion = anular(v.ventaId);
       requerir("la anulación tomó al cliente y espera al escribir los puntos", (await esperarEnLlaveDePrueba(prisma, 70701, 1)) === 1);
       canje = canjear(cliente);
-      assert.equal(await esperarEnFila(prisma, 1), 1, "el canje espera la fila del cliente");
-      assert.equal(await terminaAntesDe(canje, 1_000), false, "el canje no entra con la anulación a medio escribir");
+      const sigue = seguir(canje);
+      assert.equal(await esperarEnFila(prisma, 1, canje), 1, "el canje espera la fila del cliente");
+      assert.equal(sigue.terminada, false, "el canje no entra con la anulación a medio escribir");
     } finally {
       await traba.soltar();
     }
@@ -646,8 +649,8 @@ firme("AUD-59: anular la venta cuyo número es el del local no frena las ventas 
   let entro;
   try {
     venta = vender(f, turnoA, { clientTxnId: txn("s08") });
-    entro = await terminaAntesDe(venta, 5_000);
-    console.log(`# AUD-59: con el candado de "anular la venta #${ventaId}" tomado, la venta del local ${f.local.id} ${entro ? "entró" : `quedó esperando (${await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 1_000)} en el candado del local)`}`);
+    entro = (await terminaOEspera(prisma, venta)) === "termino";
+    console.log(`# AUD-59: con el candado de "anular la venta #${ventaId}" tomado, la venta del local ${f.local.id} ${entro ? "entró" : "quedó esperando"}`);
   } finally {
     await traba.soltar();
   }
@@ -658,8 +661,9 @@ firme("AUD-59: anular la venta cuyo número es el del local no frena las ventas 
   let frenada;
   try {
     frenada = vender(f, turnoA, { clientTxnId: txn("s08-contra") });
-    assert.equal(await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 10_000), 1, "con el candado del local tomado, la venta espera");
-    assert.equal(await terminaAntesDe(frenada, 500), false);
+    const sigue = seguir(frenada);
+    assert.equal(await esperarEnCandadoDelLocal(prisma, f.local.id, 1, frenada), 1, "con el candado del local tomado, la venta espera");
+    assert.equal(sigue.terminada, false);
   } finally {
     await local.soltar();
   }

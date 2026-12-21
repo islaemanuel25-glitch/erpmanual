@@ -165,7 +165,33 @@ export async function retenerUsuario(prisma, usuarioId) {
   };
 }
 
+/**
+ * Espera hasta que `contar()` llegue a `cantidad`. El tope es de dos formas:
+ *
+ *  · un número de milisegundos: lo de siempre;
+ *  · la PROMESA de la operación que tiene que quedar esperando (2026-12-21).
+ *    Se espera hasta que espere O hasta que termine, sin reloj: si termina sin
+ *    haber esperado, es que no esperó —eso es lo que se quiere atrapar—, y se
+ *    devuelve la cuenta de ese momento. Con un tope en milisegundos, una
+ *    máquina lenta que tardara más en llegar al candado se leía como "no
+ *    esperó", y la prueba daba rojo sin que nada estuviera mal.
+ *
+ * Con la promesa hay igual una guarda de diez minutos, para que una prueba que
+ * se cuelga no cuelgue la corrida: no decide nada, avisa que se colgó.
+ */
 async function esperar(contar, cantidad, tope) {
+  if (tope && typeof tope.then === "function") {
+    let termino = false;
+    tope.then(() => { termino = true; }, () => { termino = true; });
+    const guarda = Date.now() + 600_000;
+    let n = await contar();
+    while (n < cantidad && !termino) {
+      if (Date.now() > guarda) throw new Error(`colgada: en diez minutos ni quedó esperando (${n} de ${cantidad}) ni terminó`);
+      await new Promise((r) => setTimeout(r, 25));
+      n = await contar();
+    }
+    return n;
+  }
   const limite = Date.now() + tope;
   let n = await contar();
   while (n < cantidad && Date.now() < limite) {
@@ -232,6 +258,68 @@ export function esperarEnTabla(prisma, tabla, cantidad, tope = 30_000) {
        AND NOT l.granted
        AND a.datname = current_database()`)[0].n);
   return esperar(contar, cantidad, tope);
+}
+
+/**
+ * ¿La operación TERMINA, o queda ESPERANDO un candado? Sin reloj (2026-12-21).
+ *
+ * Antes se preguntaba "¿terminó antes de N segundos?", y en una máquina lenta
+ * una venta que no esperaba nada podía tardar más que eso y leerse como frenada.
+ * Ahora se mira hasta que pase una de dos cosas: la promesa termina, o alguna
+ * sesión DE ESTA BASE queda esperando un candado cualquiera (de fila, de
+ * tabla, consultivo). En la base de una prueba no hay nadie más: si alguien
+ * espera, es la operación detrás de lo que la prueba retiene.
+ *
+ * @returns {Promise<"termino" | "espera">}
+ */
+export async function terminaOEspera(prisma, promesa) {
+  let termino = false;
+  promesa.then(() => { termino = true; }, () => { termino = true; });
+  const n = await esperarEnCualquierCandado(prisma, 1, promesa);
+  return n >= 1 && !termino ? "espera" : "termino";
+}
+
+/**
+ * Cuántas sesiones DE ESTA BASE esperan un candado cualquiera (de fila, de
+ * tabla, consultivo). Espera hasta `cantidad` o el tope. Para cuando ya hay
+ * alguien esperando y la pregunta es si otro se suma o termina.
+ */
+export function esperarEnCualquierCandado(prisma, cantidad, tope = 30_000) {
+  const contar = async () => Number((await prisma.$queryRaw`
+    SELECT count(*)::int AS n
+      FROM pg_locks l
+      JOIN pg_stat_activity a ON a.pid = l.pid
+     WHERE NOT l.granted
+       AND a.datname = current_database()`)[0].n);
+  return esperar(contar, cantidad, tope);
+}
+
+/**
+ * Cuántas sesiones DE ESTA BASE esperan un candado con su transacción abierta
+ * hace más de `segundos`, según el reloj de Postgres. Espera hasta que haya
+ * una o hasta que `promesa` termine. Para afirmar "esperó más que X sin
+ * vencer" sin cronometrar desde la prueba.
+ */
+export function esperandoHaceMasDe(prisma, segundos, promesa) {
+  const contar = async () => Number((await prisma.$queryRaw`
+    SELECT count(*)::int AS n
+      FROM pg_locks l
+      JOIN pg_stat_activity a ON a.pid = l.pid
+     WHERE NOT l.granted
+       AND a.datname = current_database()
+       AND now() - a.xact_start > make_interval(secs => ${Number(segundos)})`)[0].n);
+  return esperar(contar, 1, promesa);
+}
+
+/**
+ * Sigue una promesa para preguntar, en el momento, si ya terminó. Después de
+ * comprobar en `pg_locks` que la operación espera, "todavía no terminó" es una
+ * lectura, no una espera con reloj.
+ */
+export function seguir(promesa) {
+  const estado = { terminada: false };
+  promesa.then(() => { estado.terminada = true; }, () => { estado.terminada = true; });
+  return estado;
 }
 
 export function esperarEnFila(prisma, cantidad, tope = 30_000) {

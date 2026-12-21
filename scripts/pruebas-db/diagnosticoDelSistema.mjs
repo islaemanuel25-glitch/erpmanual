@@ -85,6 +85,7 @@ const { itemCrearPayload } = await import("../../lib/pos-ventas/payloadVenta.js"
 const { CODIGO_RECHAZO_VENTA } = await import("../../lib/pos-ventas/rechazoVenta.js");
 const { abrirTurnoDePrueba, crearOperadorDeCaja } = await import("./fixturePos.mjs");
 const { retenerFilaDeStock, esperarEnFila } = await import("./carreraForzada.mjs");
+const { clienteSeguido } = await import("./lib/clienteSeguido.mjs");
 const D = {
   errores: await import("../../lib/diagnostico/registroDeErrores.js"),
   llamadas: await import("../../lib/diagnostico/llamadasMcp.js"),
@@ -150,6 +151,7 @@ async function correr(h, usuario, args, db = c) {
   try { datos = JSON.parse(texto); } catch { datos = null; }
   return { error: r.isError === true, texto, datos };
 }
+
 // ── POR LA RUTA DEL MCP ────────────────────────────────────────────────────
 const DIAGNOSTICO = new Set(HERRAMIENTAS_DIAGNOSTICO.map((h) => h.nombre));
 let clienteOauth = null;
@@ -479,10 +481,10 @@ try {
     let venta;
     try {
       unificacion = herramienta("unificar_productos", uDep, { ...argsUnif, confirmacionId: vista.datos.confirmacionId });
-      const primero = await esperarEnFila(c, 1, 15_000);
+      const primero = await esperarEnFila(c, 1, unificacion);
       ok("la unificación espera la fila de stock", primero >= 1, String(primero));
       venta = vender(DUP, 1);
-      const segundo = await esperarEnFila(c, 2, 15_000);
+      const segundo = await esperarEnFila(c, 2, venta);
       ok("la venta también espera, detrás", segundo >= 2, String(segundo));
     } finally {
       await retenida.soltar();
@@ -607,15 +609,16 @@ try {
     igual("…y no se guardó", sinRegistro, 2);
 
     // Lo que entra por la consola (una ruta que atrapa y anota), con la empresa del usuario.
-    D.errores.instalarCapturaDeConsola({ db: async () => c });
+    const deLaConsola = clienteSeguido(c);
+    D.errores.instalarCapturaDeConsola({ db: deLaConsola.cliente });
     await D.errores.conContextoDeDiagnostico({ origen: "PANTALLA", usuarioId: uLocal.id }, async () => {
       console.error("[prueba] lo atrapó una ruta:", new RangeError("fuera de rango en la cookie=zzz999"));
     });
-    let deConsola = null;
-    for (let i = 0; i < 40 && !deConsola; i += 1) {
-      await new Promise((r) => setTimeout(r, 50));
-      deConsola = await c.errorDelSistema.findFirst({ where: { tipo: "RangeError", usuarioId: uLocal.id } });
-    }
+    // La captura arma el contexto del pedido y recién después pide el cliente:
+    // se espera a que lo pida y a que termine lo que le pidió.
+    ok("la captura pidió el cliente para registrar", await deLaConsola.hastaQueLoPidan());
+    await deLaConsola.quieto();
+    const deConsola = await c.errorDelSistema.findFirst({ where: { tipo: "RangeError", usuarioId: uLocal.id } });
     ok("el error anotado en la consola quedó registrado", deConsola?.origen === "PANTALLA" && deConsola.grupoId === grupo.id, json(deConsola));
     ok("…tapado", deConsola && !deConsola.mensaje.includes("zzz999"), deConsola?.mensaje);
 
@@ -668,22 +671,20 @@ try {
     const l31 = await llamada(31);
     const l29 = await llamada(29);
     // La limpieza automática del registro: al registrar el próximo error.
+    // La limpieza sale sin que nadie la espere: se espera a que termine todo lo
+    // que se le pidió al cliente.
     D.errores.reiniciarRegistro();
-    await D.errores.registrarError(c, new Error("dispara la limpieza"), { usuarioId: uDep.id });
-    let quedan91 = 1;
-    for (let i = 0; i < 40 && quedan91; i += 1) {
-      await new Promise((r) => setTimeout(r, 50));
-      quedan91 = await c.errorDelSistema.count({ where: { id: e91.id } });
-    }
+    const deLaLimpieza = clienteSeguido(c);
+    await D.errores.registrarError(deLaLimpieza.db, new Error("dispara la limpieza"), { usuarioId: uDep.id });
+    await deLaLimpieza.quieto();
+    const quedan91 = await c.errorDelSistema.count({ where: { id: e91.id } });
     ok("el error de 91 días se borró solo", quedan91 === 0);
     ok("el de 89 días quedó", (await c.errorDelSistema.count({ where: { id: e89.id } })) === 1);
     D.llamadas.reiniciarLimpiezaDeLlamadas();
-    await correr(anda, uDep, {});
-    let quedan31 = 1;
-    for (let i = 0; i < 40 && quedan31; i += 1) {
-      await new Promise((r) => setTimeout(r, 50));
-      quedan31 = await c.mcpLlamada.count({ where: { id: l31.id } });
-    }
+    const deLasLlamadas = clienteSeguido(c);
+    await correr(anda, uDep, {}, deLasLlamadas.db);
+    await deLasLlamadas.quieto();
+    const quedan31 = await c.mcpLlamada.count({ where: { id: l31.id } });
     ok("la llamada de 31 días se borró sola", quedan31 === 0);
     ok("la de 29 días quedó", (await c.mcpLlamada.count({ where: { id: l29.id } })) === 1);
   }
@@ -1109,14 +1110,19 @@ try {
   seccion("Chequeos: el tope corta uno sin tirar a los demás, y nadie escribe");
   // ═════════════════════════════════════════════════════════════════════════
   {
-    const lento = { nombre: "lento", descripcion: "x", resuelve: "x", correr: async (tx) => { await tx.$queryRaw`SELECT pg_sleep(3)`; return { registros: [] }; } };
+    let durmioEntero = false;
+    const lento = { nombre: "lento", descripcion: "x", resuelve: "x", correr: async (tx) => { await tx.$queryRaw`SELECT 1 AS "n" FROM pg_sleep(3)`; durmioEntero = true; return { registros: [] }; } };
     const escribe = { nombre: "escribe", descripcion: "x", resuelve: "x", correr: async (tx) => { await tx.$executeRaw`INSERT INTO "ErrorDelSistema" ("origen", "mensaje", "huella") VALUES ('X', ${marca}, 'x')`; return { registros: [] }; } };
     const despues = D.chequeos.CHEQUEOS.find((x) => x.nombre === "stock_negativo");
-    const t0 = Date.now();
     const r = await D.chequeos.ejecutarChequeos(c, { grupoId: grupo.id, chequeos: [lento, escribe, despues], topes: { lento: 300 } });
     const [a, b, s] = r.chequeos;
+    // Sin cronómetro: antes se miraba que la corrida tardara menos de 2,8 s.
+    // Ahora el chequeo lento anota si su pg_sleep de 3 s terminó entero. Si el
+    // tope lo corta en la base, la consulta tira y nunca termina; si no hay
+    // tope, o la app corta de su lado y deja la consulta andando, el sueño
+    // termina (Prisma espera la consulta para deshacer la transacción).
     ok("el lento se cortó: CORTADO, y lo dice", a.estado === "CORTADO" && /tope de 300 ms/.test(a.error), json(a));
-    ok("…sin esperar sus 3 segundos", Date.now() - t0 < 2_800, String(Date.now() - t0));
+    ok("…sin esperar sus 3 segundos", durmioEntero === false, "el pg_sleep terminó entero: nadie lo cortó en la base");
     ok("el que intenta escribir falla por la transacción de solo lectura", b.estado === "FALLO" && /read-only/i.test(b.error), json(b));
     ok("…y no escribió", (await c.errorDelSistema.count({ where: { mensaje: marca } })) === 0);
     ok("el de después corrió igual", s.estado === "PROBLEMAS" && s.totalRegistros > 0, json(s));

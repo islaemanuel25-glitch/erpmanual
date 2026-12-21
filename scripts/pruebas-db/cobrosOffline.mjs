@@ -58,7 +58,7 @@ const jwt = (await import("jsonwebtoken")).default;
 
 const { crearProductoVendible } = await import("./fixturePos.mjs");
 const { turnoOperativoDeSesion } = await import("./fixtureTurnoOperativo.mjs");
-const { retenerCandadoDelLocal, retenerFilaDeStock, esperarEnCandadoDelLocal, esperarEnFila, retenerLlaveDePrueba, esperarEnLlaveDePrueba } = await import("./carreraForzada.mjs");
+const { retenerCandadoDelLocal, retenerFilaDeStock, esperarEnCandadoDelLocal, esperarEnFila, retenerLlaveDePrueba, esperarEnLlaveDePrueba, esperandoHaceMasDe } = await import("./carreraForzada.mjs");
 const { firmarTokenOperador, firmarVoucherOperador, OperadorCookie } = await import("../../lib/operador.js");
 const { itemCrearPayload } = await import("../../lib/pos-ventas/payloadVenta.js");
 const { LIMITES_REGISTRO, MAXIMO_INT32, sanearCobro, hashDePayload } = await import("../../lib/pos-ventas/cobroOffline.js");
@@ -449,10 +449,9 @@ async function correr() {
   // QUÉ CASO PRUEBA EL CANDADO DEL REGISTRO: el 7c. Sin el candado, 7a y 7b se
   // ponen rojos por el ORDEN de llegada, que es incidental (el estado final es
   // coherente igual); el 7c muestra el daño real —una venta confirmada con su
-  // cobro PENDIENTE y sin vínculo—. Para que esa contraprueba llegue al 7c, la
-  // espera del orden en 7a y 7b tiene un tope corto: sin candado, el registro
-  // nunca se detiene, y con el tope de 30 s la retención vencía antes.
-  const TOPE_ORDEN = 5_000;
+  // cobro PENDIENTE y sin vínculo—. Las esperas no tienen tope de reloj
+  // (2026-12-21): se mira pg_locks hasta que el pedido espere o termine, así que
+  // sin candado el registro termina sin detenerse y la prueba sigue al 7c.
 
   // 7a. crear primero, después el registro: los dos quedan detenidos en el
   // candado, en ese orden. Al soltar, crear crea; el registro ve la venta.
@@ -463,9 +462,9 @@ async function correr() {
     let pVenta; let pRegistro; let enFila1 = 0; let enFila2 = 0;
     try {
       pVenta = replay(f.A, c);
-      enFila1 = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, TOPE_ORDEN);
+      enFila1 = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pVenta);
       pRegistro = registrarUno(f.A, c);
-      enFila2 = await esperarEnCandadoDelLocal(prisma, f.local.id, 2, TOPE_ORDEN);
+      enFila2 = await esperarEnCandadoDelLocal(prisma, f.local.id, 2, Promise.race([pVenta, pRegistro]));
     } finally {
       await candado.soltar();
     }
@@ -485,9 +484,9 @@ async function correr() {
     let pVenta; let pRegistro; let enFila1 = 0; let enFila2 = 0;
     try {
       pRegistro = registrarUno(f.A, c);
-      enFila1 = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, TOPE_ORDEN);
+      enFila1 = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pRegistro);
       pVenta = replay(f.A, c);
-      enFila2 = await esperarEnCandadoDelLocal(prisma, f.local.id, 2, TOPE_ORDEN);
+      enFila2 = await esperarEnCandadoDelLocal(prisma, f.local.id, 2, Promise.race([pRegistro, pVenta]));
     } finally {
       await candado.soltar();
     }
@@ -509,9 +508,9 @@ async function correr() {
     let pVenta; let pRegistro; let enFila = 0; let enCandado = 0;
     try {
       pVenta = replay(f.A, c);
-      enFila = await esperarEnFila(prisma, 1);
+      enFila = await esperarEnFila(prisma, 1, pVenta);
       pRegistro = registrarUno(f.A, c);
-      enCandado = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 5_000);
+      enCandado = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pRegistro);
     } finally {
       await fila.soltar();
     }
@@ -539,9 +538,9 @@ async function correr() {
     let pVenta; let pRegistro; let enFila = 0; let enCandado = 0;
     try {
       pVenta = replay(f.A, c);
-      enFila = await esperarEnFila(prisma, 1);
+      enFila = await esperarEnFila(prisma, 1, pVenta);
       pRegistro = registrarUno(f.A, c);
-      enCandado = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 5_000);
+      enCandado = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pRegistro);
     } finally {
       await fila.soltar();
     }
@@ -565,7 +564,7 @@ async function correr() {
     let pedidos = []; let enFila = 0;
     try {
       pedidos = [replay(f.A, c), replay(f.A, c)];
-      enFila = await esperarEnCandadoDelLocal(prisma, f.local.id, 2);
+      enFila = await esperarEnCandadoDelLocal(prisma, f.local.id, 2, Promise.race(pedidos));
     } finally {
       await candado.soltar();
     }
@@ -636,25 +635,24 @@ async function correr() {
   // `crear` puede tener el candado hasta 30 s. El registro lo espera con los
   // mismos límites (LIMITES_TRANSACCION_DEL_LOCAL); con el default de Prisma
   // vencía a los 5 s con P2028 y el pedido entero respondía 500. El candado se
-  // retiene apenas más que esos 5 s, contados desde que el registro empezó.
+  // retiene hasta que la transacción del registro, ESPERANDO todavía, lleva
+  // abierta más que esos 5 s según el reloj de Postgres (2026-12-21: antes se
+  // contaban desde la prueba con un sueño, y una máquina lenta corría la cuenta).
   {
-    const VIEJO_LIMITE_MS = 5_000;
+    const VIEJO_LIMITE_S = 5;
     const id = nuevoId("espera-larga");
     const retencion = await retenerCandadoDelLocal(prisma, f.local.id);
-    let pRegistro; let enCandado = 0; let siguiaEsperando = 0; let t0 = 0;
+    let pRegistro; let enCandado = 0; let siguiaEsperando = 0;
     try {
-      t0 = Date.now();
       pRegistro = registrarUno(f.A, cobroCola(id, { turnoId: turnoA }));
-      enCandado = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 5_000);
-      await new Promise((r) => setTimeout(r, Math.max(0, VIEJO_LIMITE_MS + 750 - (Date.now() - t0))));
-      siguiaEsperando = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 1_000);
+      enCandado = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pRegistro);
+      siguiaEsperando = await esperandoHaceMasDe(prisma, VIEJO_LIMITE_S + 0.75, pRegistro);
     } finally {
       await retencion.soltar();
     }
     const r = await pRegistro;
-    const espera = Date.now() - t0;
-    ok("el registro quedó esperando el candado durante más que el viejo límite", enCandado === 1 && siguiaEsperando === 1 && espera > VIEJO_LIMITE_MS,
-      `${enCandado} ${siguiaEsperando} ${espera} ms`);
+    ok("el registro quedó esperando el candado durante más que el viejo límite", enCandado === 1 && siguiaEsperando >= 1,
+      `${enCandado} ${siguiaEsperando}`);
     ok("terminó 200 CREADO, no 500", r.status === 200 && r.resultado === "CREADO", `${r.status} ${r.resultado ?? ""} ${r.error ?? ""}`);
     const filas = await prisma.cobroOffline.findMany({ where: { clientTxnId: id } });
     ok("exactamente un cobro, PENDIENTE, de su local y su turno", filas.length === 1 && filas[0].estado === "PENDIENTE"
@@ -732,9 +730,9 @@ async function correr() {
         let p1; let p2; let detenido = 0; let enIndice = 0;
         try {
           p1 = primero(id);
-          detenido = await esperarEnLlaveDePrueba(prisma, CLAVE_DETENER, 1, 10_000);
+          detenido = await esperarEnLlaveDePrueba(prisma, CLAVE_DETENER, 1, p1);
           p2 = segundo(id);
-          enIndice = await esperarEnFila(prisma, 1, 10_000);
+          enIndice = await esperarEnFila(prisma, 1, p2);
         } finally {
           await retencion.soltar();
         }
@@ -1018,9 +1016,9 @@ async function correr() {
     let pVenta; let pRechazo; let enFila = 0; let enCandado = 0;
     try {
       pVenta = replay(f.A, c);
-      enFila = await esperarEnFila(prisma, 1);
+      enFila = await esperarEnFila(prisma, 1, pVenta);
       pRechazo = replay(f.sinPin, c);
-      enCandado = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 5_000);
+      enCandado = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pRechazo);
     } finally {
       await fila.soltar();
     }
@@ -1118,7 +1116,7 @@ async function correr() {
     let pedidos = []; let enFila = 0;
     try {
       pedidos = [descartar(f.resolutor, cobroId, "primero"), descartar(f.resolutor, cobroId, "segundo")];
-      enFila = await esperarEnCandadoDelLocal(prisma, f.local.id, 2);
+      enFila = await esperarEnCandadoDelLocal(prisma, f.local.id, 2, Promise.race(pedidos));
     } finally {
       await candado.soltar();
     }
@@ -1136,9 +1134,9 @@ async function correr() {
     let pVenta; let pDescarte; let enStock = 0; let enCandado = 0;
     try {
       pVenta = replay(f.A, cV);
-      enStock = await esperarEnFila(prisma, 1);
+      enStock = await esperarEnFila(prisma, 1, pVenta);
       pDescarte = descartar(f.resolutor, cobroV, "llegó tarde");
-      enCandado = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 5_000);
+      enCandado = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pDescarte);
     } finally {
       await fila.soltar();
     }
@@ -1179,17 +1177,17 @@ async function correr() {
     await registrarUno(f.A, cobroCola(idL, { turnoId: turnoA }));
     const cobroL = (await cobroDe(idL)).id;
     const retencion = await retenerCandadoDelLocal(prisma, f.local.id);
-    let pL; let t0 = 0; let esperando = 0;
+    let pL; let esperando = 0; let masDe5 = 0;
     try {
-      t0 = Date.now();
       pL = descartar(f.resolutor, cobroL, "espera larga");
-      esperando = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 5_000);
-      await new Promise((res) => setTimeout(res, Math.max(0, 5_750 - (Date.now() - t0))));
+      esperando = await esperarEnCandadoDelLocal(prisma, f.local.id, 1, pL);
+      // Más de 5 s esperando según el reloj de Postgres, no un sueño de la prueba.
+      masDe5 = await esperandoHaceMasDe(prisma, 5.75, pL);
     } finally {
       await retencion.soltar();
     }
     const rL = await pL;
-    ok("el descarte esperó más de 5 s el candado y descartó", esperando === 1 && Date.now() - t0 > 5_000 && rL.ok === true, `${esperando} ${rL.status} ${rL.error ?? ""}`);
+    ok("el descarte esperó más de 5 s el candado y descartó", esperando === 1 && masDe5 >= 1 && rL.ok === true, `${esperando} ${masDe5} ${rL.status} ${rL.error ?? ""}`);
   }
 
   // ── PR B: el motor del POS contra los handlers reales ─────────────────────

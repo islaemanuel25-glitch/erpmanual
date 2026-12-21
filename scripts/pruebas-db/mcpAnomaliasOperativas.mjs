@@ -33,6 +33,13 @@
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
 const c = await crearClientePrisma({ nivel: ESCRITURA });
+// Antes de importar la app: cuántas veces corre la cuenta de los detectores se
+// cuenta exacto, en vez de cronometrar si se reusó.
+const { contadorDeLlamadas } = await import("./lib/contadorDeLlamadas.mjs");
+const llamadas = await contadorDeLlamadas();
+// `calcular` es async y V8 cuenta cada vuelta de un `await` como una llamada:
+// se cuenta el contexto que arma al empezar, que es sincrónico y una vez por cuenta.
+const calculos = () => llamadas.contar("lib/anomalias/contexto.js", "contextoDeAnomalias");
 if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-anomalias-operativas-0123456789abcdef";
 process.env.MCP_HABILITADO = "1";
 
@@ -608,17 +615,17 @@ try {
   igual("paginada: 3 por página, los mismos totales", [p1.datos?.anomalias?.length, json(p1.datos?.totales), p1.datos?.paginas], [3, json(T), Math.ceil(T.anomalias / 3)]);
   igual("de la más grave a la menos", p1.datos.anomalias.map((a) => a.gravedad).every((g, i, xs) => i === 0 || ["crítica", "alta", "media", "baja"].indexOf(xs[i - 1]) <= ["crítica", "alta", "media", "baja"].indexOf(g)), true);
   // Calcular una vez y paginar sobre eso: un período que nadie pidió todavía.
-  const reloj0 = performance.now();
+  await calculos();
   const pag1 = await consultar({ localId: ayala.id, fechaDesde: D(-20), tamanioPagina: 4 });
-  const msPrimera = performance.now() - reloj0;
-  const reloj1 = performance.now();
+  const calculosPrimera = await calculos();
   const pag2 = await consultar({ localId: ayala.id, fechaDesde: D(-20), tamanioPagina: 4, pagina: 2 });
-  const msSegunda = performance.now() - reloj1;
+  const calculosSegunda = await calculos();
   const todoD20 = await consultar({ localId: ayala.id, fechaDesde: D(-20) });
-  console.log(`    (primera página ${Math.round(msPrimera)} ms, segunda ${Math.round(msSegunda)} ms)`);
   igual("la primera página calcula, la segunda reusa ese cálculo", [pag1.datos?.calculo?.reusado, pag2.datos?.calculo?.reusado, pag2.datos?.calculo?.calculadoEn === pag1.datos?.calculo?.calculadoEn], [false, true, true]);
   igual("y las páginas son tramos de la misma lista", [...(pag1.datos?.anomalias ?? []), ...(pag2.datos?.anomalias ?? [])].map((a) => a.id), (todoD20.datos?.anomalias ?? []).slice(0, 8).map((a) => a.id));
-  ok("la segunda página en menos de 2 segundos", msSegunda < 2000, `${Math.round(msSegunda)} ms`);
+  // Lo que el tope de 2 s defendía es que la segunda página no vuelva a correr
+  // los detectores: se cuenta cuántas veces corre la cuenta, sin cronómetro.
+  igual("los detectores corren una vez para la primera página y ninguna para la segunda", [calculosPrimera, calculosSegunda], [1, 0]);
   ok("el cálculo dice hasta cuándo vale: 5 minutos, en hora de Argentina", /-03:00$/.test(pag1.datos?.calculo?.vigenteHasta ?? "") && Date.parse(pag1.datos.calculo.vigenteHasta) - Date.parse(pag1.datos.calculo.calculadoEn) === 5 * 60_000, json(pag1.datos?.calculo));
   const crit = await consultar({ localId: ayala.id, gravedad: "crítica" });
   igual("por gravedad: las críticas son las tres aceitunas, por el salto y por el precio", crit.datos?.anomalias?.map((a) => [a.producto.productoLocalId, a.tipo]).sort(), ["aceituna1", "aceituna2", "aceituna3"].flatMap((k) => [[P[k].plId, TIPO_COSTOS.SALTO], [P[k].plId, TIPO_COSTOS.MARGEN_NEGATIVO]]).sort());
@@ -684,20 +691,19 @@ try {
   seccion("ejecutar_chequeos_salud: los nuevos, y los viejos iguales");
   // En frío: nadie pidió todavía las ubicaciones de la empresa con el período
   // por defecto. Los catorce detectores corren una vez para todos los chequeos.
-  const relojCh = performance.now();
+  await calculos();
   const ch = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id });
-  const msFrio = performance.now() - relojCh;
+  const calculosEnFrio = await calculos();
   requerir("corre", !ch.error && ch.datos?.ok, ch.texto.slice(0, 500));
-  const relojCh2 = performance.now();
   const chOtraVez = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: ayala.id });
-  const msTibio = performance.now() - relojCh2;
-  const msAnomalias = (r) => r.datos.chequeos.filter((x) => TIPOS_DE_ANOMALIA.includes(x.nombre)).map((x) => x.duracionMs);
-  console.log(`    (ejecutar_chequeos_salud en frío ${Math.round(msFrio)} ms, otra vez ${Math.round(msTibio)} ms; chequeos de anomalías en frío ${json(msAnomalias(ch))} ms)`);
-  ok("en frío, menos de 15 segundos", msFrio < 15_000, `${Math.round(msFrio)} ms`);
+  const calculosOtraVez = await calculos();
   // Un solo cálculo: el primer chequeo de anomalías paga la cuenta y los demás
-  // la toman de la memoria (cada uno tarda lo que tarda leerla).
-  const [primero, ...resto] = msAnomalias(ch);
-  ok("el primer chequeo de anomalías calcula y los otros reusan esa cuenta", resto.every((ms) => ms < Math.max(500, primero / 2)), json(msAnomalias(ch)));
+  // la toman de la memoria; la segunda vez, ninguno la vuelve a hacer. Se
+  // cuenta cuántas veces corren los detectores: antes se cronometraba (15 s en
+  // frío, y los demás chequeos por debajo de la mitad del primero), y eso medía
+  // también la carga de la máquina.
+  igual("en frío, los detectores corren una sola vez para todos los chequeos de anomalías", calculosEnFrio, 1);
+  igual("la segunda vez no corren", calculosOtraVez, 0);
   const sinMs = (xs) => xs.map(({ duracionMs, ...x }) => x);
   igual("la segunda vez, lo mismo y sacado de la memoria", sinMs(chOtraVez.datos.chequeos), sinMs(ch.datos.chequeos));
   igual("dice qué período miraron los chequeos de anomalías: los últimos 7 días, el mismo que consultar_anomalias_operativas por defecto", [ch.datos.periodoDeLasAnomalias?.desde, ch.datos.periodoDeLasAnomalias?.hasta, ch.datos.periodoDeLasAnomalias?.dias], [porDefecto.datos.periodo.desde, porDefecto.datos.periodo.hasta, 7]);
@@ -745,6 +751,7 @@ try {
   console.log(`  ✗ excepción: ${err.stack ?? err}`);
 } finally {
   await c.$disconnect();
+  await llamadas.cerrar();
 }
 
 console.log(`\nAfirmaciones que pasaron: ${pasadas}`);

@@ -34,8 +34,9 @@ const principal = await crearClientePrisma({ nivel: ESCRITURA });
 const fs = await import("node:fs");
 const os = await import("node:os");
 const path = await import("node:path");
-const { spawn, spawnSync } = await import("node:child_process");
+const { spawnSync } = await import("node:child_process");
 const { fileURLToPath } = await import("node:url");
+const { sesionRetenida } = await import("./lib/sesionRetenida.mjs");
 
 const {
   ARCHIVO_DIAGNOSTICO,
@@ -61,7 +62,6 @@ function ok(titulo, condicion, detalle = "") {
   console.log(`  ✗ ${m}`);
 }
 const seccion = (t) => console.log(`\n── ${t} ${"─".repeat(Math.max(0, 68 - t.length))}`);
-const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ════════════════════════════════════════════════════════════════════════════
 // Herramientas
@@ -142,35 +142,15 @@ function precheck(db) {
   return { codigo: r.status, salida: `${r.stdout}${r.stderr}` };
 }
 
+// Las retenciones duran hasta que se las suelta y se espera a que estén
+// ADENTRO, sin reloj (scripts/pruebas-db/lib/sesionRetenida.mjs).
+
 /** CONEXIÓN A: una transacción real que escribe StockLocal y no confirma. */
-function retener(db, segundos) {
-  return new Promise((resolve) => {
-    const h = spawn("psql", [urlDe(db), "-X", "-q", "-c",
-      `BEGIN; UPDATE "StockLocal" SET "cantidad" = "cantidad" WHERE "id" = (SELECT min("id") FROM "StockLocal"); SELECT pg_sleep(${segundos}); ROLLBACK;`]);
-    h.on("close", resolve);
-  });
-}
+const retener = (db) =>
+  sesionRetenida(urlDe(db), `UPDATE "StockLocal" SET "cantidad" = "cantidad" WHERE "id" = (SELECT min("id") FROM "StockLocal")`);
 
 /** Una sesión que toma un candado de tabla sobre StockLocal y lo retiene. */
-function tomarCandado(db, modo, segundos) {
-  return new Promise((resolve) => {
-    const h = spawn("psql", [urlDe(db), "-X", "-q", "-c",
-      `BEGIN; LOCK TABLE "StockLocal" IN ${modo} MODE; SELECT pg_sleep(${segundos}); ROLLBACK;`]);
-    h.on("close", resolve);
-  });
-}
-
-/** Espera a que OTRA sesión tenga concedido ese modo sobre StockLocal. */
-async function esperarCandado(db, modo) {
-  for (let i = 0; i < 50; i += 1) {
-    const n = sql(db, `SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
-      WHERE l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-        AND c.relname = 'StockLocal' AND l.mode = '${modo}' AND l.granted AND l.pid <> pg_backend_pid()`);
-    if (n !== "0") return;
-    await esperar(100);
-  }
-  throw new Error(`nadie tomó ${modo} sobre StockLocal en 5 s`);
-}
+const tomarCandado = (db, modo) => sesionRetenida(urlDe(db), `LOCK TABLE "StockLocal" IN ${modo} MODE`);
 
 /** Las condiciones que el precheck marcó en rojo, para que una falla diga cuál. */
 const lineasEnRojo = (salida) => salida.split("\n").filter((l) => l.includes("✗") || l.includes("PRECHECK:")).join(" | ");
@@ -200,11 +180,13 @@ async function verificador(db) {
 
 /** Un intento de deploy que choca con una transacción que retiene StockLocal. */
 async function deployBloqueado(db, schema) {
-  const ret = retener(db, 25);
-  await esperar(1500);
-  const r = prisma(["migrate", "deploy"], db, schema);
-  await ret;
-  return r;
+  const ret = retener(db);
+  try {
+    await ret.adentro();
+    return prisma(["migrate", "deploy"], db, schema);
+  } finally {
+    await ret.soltar();
+  }
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -258,19 +240,27 @@ try {
     // El candado que toma un VACUUM o un ANALYZE —el del autovacuum— sigue
     // frenando el precheck. Se toma a propósito y se espera a que esté
     // concedido: sin eso, la afirmación dependería del reloj.
-    const ret = tomarCandado(PROD, "SHARE UPDATE EXCLUSIVE", 6);
-    await esperarCandado(PROD, "ShareUpdateExclusiveLock");
-    pc = precheck(PROD);
-    await ret;
+    const ret = tomarCandado(PROD, "SHARE UPDATE EXCLUSIVE");
+    try {
+      await ret.adentro();
+      pc = precheck(PROD);
+    } finally {
+      await ret.soltar();
+    }
     ok("con un ShareUpdateExclusiveLock sobre StockLocal (el del autovacuum): ROJO por candado",
       pc.codigo !== 0 && /candado-sobre-tablas-del-libro/.test(pc.salida) && /ShareUpdateExclusiveLock sobre StockLocal/.test(pc.salida),
       pc.salida.slice(-400));
   }
   {
-    const ret = retener(PROD, 6);
-    await esperar(3000);
-    pc = precheck(PROD);
-    await ret;
+    // Abierta hace más de los 2 s que el precheck llama "larga": se espera a
+    // que lo esté, no un tiempo fijo.
+    const ret = retener(PROD);
+    try {
+      await ret.adentro(2);
+      pc = precheck(PROD);
+    } finally {
+      await ret.soltar();
+    }
     ok("con una transacción retenida sobre StockLocal: ROJO por transacción larga y por candado", pc.codigo !== 0 &&
       /transaccion-larga/.test(pc.salida) && /candado-sobre-tablas-del-libro/.test(pc.salida), pc.salida.slice(-300));
   }

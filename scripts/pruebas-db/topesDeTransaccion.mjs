@@ -9,9 +9,13 @@
 // de Prisma, y ningún candado lo vio porque las pruebas corrían con dos o tres
 // operaciones y un proveedor de diez códigos. Ésta corre cada herramienta con
 // la mayor cantidad que su esquema deja pedir, sobre datos del tamaño de los
-// de verdad, mide cada transacción interactiva que abre
-// (`lib/medirTransacciones.mjs`) y FALLA si alguna pasa de la mitad de su
-// propio tope: la mitad es el margen para una máquina más cargada que ésta.
+// de verdad, cuenta el trabajo de cada transacción interactiva que abre
+// (`lib/medirTransacciones.mjs`: sentencias, filas y llamadas de la app), lo
+// pasa a milisegundos con costos calibrados en la sesión de desarrollo
+// (`COSTO_MS`) y FALLA si alguna pasa de la mitad de su propio tope: la mitad
+// es el margen para una máquina más cargada que ésta. Hasta el 2026-12-21 se
+// cronometraba, y el cronómetro medía también la carga de la máquina: en CI,
+// con las pruebas en paralelo, la misma corrida sana podía tardar el doble.
 //
 // Cada herramienta, con su máximo:
 //   · corregir_codigo_proveedor: 100 operaciones sobre 1.500 vínculos como Arcor;
@@ -36,8 +40,18 @@
 
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 import { medirTransacciones } from "./lib/medirTransacciones.mjs";
+import { contadorDeConsultas } from "./lib/contadorDeConsultas.mjs";
+import { contadorDeLlamadas } from "./lib/contadorDeLlamadas.mjs";
 
-const c = await crearClientePrisma({ nivel: ESCRITURA });
+// Los dos clientes —el de la app y el de la prueba— hablan con Postgres a
+// través del contador, que cuenta las sentencias y las filas. La URL se cambia
+// ANTES de importar la app, que arma su cliente al cargarse; y el contador de
+// llamadas arranca antes también, así cada función de la app se compila
+// contando.
+const consultas = await contadorDeConsultas(process.env.DATABASE_URL);
+process.env.DATABASE_URL = consultas.url;
+const c = await crearClientePrisma({ nivel: ESCRITURA, url: consultas.url });
+const llamadas = await contadorDeLlamadas();
 if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-topes-de-transaccion-0123456789abcd";
 
 const { default: prismaDeLaApp } = await import("../../lib/prisma.js");
@@ -65,7 +79,14 @@ function requerir(t, cond, d = "") {
 const ORIGEN = "http://ci";
 const CONEXION = 8211;
 const HERRAMIENTA = Object.fromEntries(herramientasDeLaConexion({ puedeEscribir: true }).map((h) => [h.nombre, h]));
-const medidor = medirTransacciones(prismaDeLaApp, c);
+const RAIZ = new URL("../../", import.meta.url).href;
+const medidor = medirTransacciones({
+  clientes: [prismaDeLaApp, c],
+  consultas,
+  llamadas,
+  carpetas: [`${RAIZ}lib/`, `${RAIZ}app/`],
+});
+const volcado = [];
 
 async function llamar(nombre, usuario, args) {
   const u = await leerUsuario(c, usuario.id);
@@ -74,6 +95,31 @@ async function llamar(nombre, usuario, args) {
   let datos = null;
   try { datos = JSON.parse(texto); } catch { datos = null; }
   return { error: r.isError === true, texto, datos };
+}
+
+// Cuánto cuesta cada unidad de trabajo, en milisegundos. Calibrado el
+// 2026-12-21 en la sesión de desarrollo, quieta: mínimos cuadrados sobre las
+// 620 transacciones de dos corridas de esta prueba (volcadas con
+// TOPES_VOLCADO=<archivo>), redondeado hacia arriba. Con estos costos, las
+// transacciones grandes estiman lo que tardaron con un error de ±25 %, salvo
+// las que hacen trabajo pesado adentro de Postgres sin devolverlo (cambiar
+// presentación, la mitad): ese trabajo no se cuenta, porque las filas que lee
+// el servidor (`leidas` en el volcado) cambian de una corrida a otra.
+//
+// El veredicto es la mitad del tope, como cuando se cronometraba, pero sobre
+// un número que no depende de la máquina: sentencias y filas dan idénticas en
+// cada corrida, y las llamadas varían menos del 3 % (los códigos sembrados
+// llevan la hora, y ordenarlos compara distinto). Lo que tardó se informa.
+const COSTO_MS = { sentencia: 1, fila: 0.07, llamada: 0.00012 };
+const estimado = (t) => t.sentencias * COSTO_MS.sentencia + t.filas * COSTO_MS.fila + t.llamadas * COSTO_MS.llamada;
+
+function juzgar(etiqueta, titulo, cuantos, transacciones) {
+  volcado.push(...transacciones.map((t) => ({ etiqueta, ...t })));
+  ok(`${titulo}: ninguna transacción se solapa con otra, así las cuentas son de cada una`, transacciones.every((t) => !t.solapada));
+  const peor = [...transacciones].sort((a, b) => estimado(b) / b.tope - estimado(a) / a.tope)[0];
+  const linea = !peor ? "sin transacciones interactivas" : `peor transacción: ${peor.sentencias} sentencias, ${peor.filas} filas, ${peor.llamadas} llamadas ≈ ${Math.round(estimado(peor))} ms de ${peor.tope} ms (tardó ${Math.round(peor.ms)} ms; ${transacciones.length} transacciones)`;
+  console.log(`    ${etiqueta} × ${cuantos}: ${linea}`);
+  ok(`${titulo}: ninguna transacción pasa de la mitad de su tope`, transacciones.every((t) => estimado(t) <= t.tope / 2), linea);
 }
 
 /**
@@ -87,25 +133,18 @@ async function alMaximo(nombre, usuario, args, cuantos) {
     // confirmar_recepcion ensaya el cierre entero y lo deshace (la #1074), así
     // que su tope se juzga igual, y antes del requisito por la misma razón
     // que abajo.
-    const { resultado: vista, transacciones: deLaVista, peor: peorVista } = await medidor.durante(() => llamar(`previsualizar_${nombre}`, usuario, args));
-    if (deLaVista.length) {
-      console.log(`    previsualizar_${nombre} × ${cuantos}: peor transacción ${Math.round(peorVista.ms)} ms de ${peorVista.tope} ms (${deLaVista.length} transacciones)`);
-      ok(`${nombre} (previsualización): ninguna transacción pasa de la mitad de su tope`, deLaVista.every((x) => x.ms <= x.tope / 2), `peor ${Math.round(peorVista.ms)} de ${peorVista.tope} ms`);
-    }
+    const { resultado: vista, transacciones: deLaVista } = await medidor.durante(() => llamar(`previsualizar_${nombre}`, usuario, args));
+    if (deLaVista.length) juzgar(`previsualizar_${nombre}`, `${nombre} (previsualización)`, cuantos, deLaVista);
     requerir(`${nombre}: previsualiza ${cuantos}`, !vista.error && !!vista.datos?.confirmacionId, vista.texto.slice(0, 400));
     args2 = { ...args, confirmacionId: vista.datos.confirmacionId };
   }
-  const t = performance.now();
-  const { resultado: hecho, transacciones, peor } = await medidor.durante(() => llamar(nombre, usuario, args2));
-  const ms = performance.now() - t;
-  const linea = peor ? `peor transacción ${Math.round(peor.ms)} ms de ${peor.tope} ms (${transacciones.length} transacciones)` : "sin transacciones interactivas";
-  console.log(`    ${nombre} × ${cuantos}: ${Math.round(ms)} ms en total; ${linea}`);
+  const { resultado: hecho, transacciones } = await medidor.durante(() => llamar(nombre, usuario, args2));
   // La mitad del tope se juzga ANTES de exigir que haya aplicado: una
   // transacción que venció pasó su tope entero, y si el requisito cortaba
   // primero ese veredicto no se decía nunca. En CI, con el tope de la
   // contraprueba TT-1 en 2 s, las 100 operaciones vencían y el caso "no
   // probaba nada" por eso, no porque el candado no mirara.
-  ok(`${nombre}: ninguna transacción pasa de la mitad de su tope`, transacciones.every((x) => x.ms <= x.tope / 2), linea);
+  juzgar(nombre, nombre, cuantos, transacciones);
   requerir(`${nombre}: aplica ${cuantos}`, !hecho.error, hecho.texto.slice(0, 400));
   requerir(`${nombre}: abre al menos una transacción`, transacciones.length > 0, hecho.texto.slice(0, 600));
   return Object.assign(hecho, { transacciones });
@@ -326,10 +365,14 @@ try {
   fallas.push(`[${seccionActual}] abortó: ${e.message.slice(0, 300)}`);
 } finally {
   medidor.restaurar();
+  // Para recalibrar `COSTO_MS`: cada transacción con lo contado y lo que tardó.
+  if (process.env.TOPES_VOLCADO) (await import("node:fs")).writeFileSync(process.env.TOPES_VOLCADO, JSON.stringify(volcado));
+  await llamadas.cerrar().catch(() => {});
   // Las ubicaciones de esta prueba, apagadas: el MCP recorre las primeras 30 por nombre.
   await c.local.updateMany({ where: { nombre: { startsWith: "ci-topes-" }, activo: true }, data: { activo: false } }).catch(() => {});
   await c.$disconnect();
   await prismaDeLaApp.$disconnect().catch(() => {});
+  await consultas.cerrar().catch(() => {});
 }
 
 console.log(`\nAfirmaciones que pasaron: ${pasadas}`);

@@ -102,7 +102,11 @@ async function comoPantalla(usuario, handler, metodo, ruta, { cuerpo, contexto }
 
 const marca = `ci-limctl-${Date.now()}`;
 const N = (v) => (v == null ? null : Number(v));
-const hoy = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+// El día de Argentina. Se toma al arrancar y otra vez al consultar: si la
+// corrida cruza la medianoche, el control queda con fecha de un día o del
+// otro, y el rango de los dos lo cubre sin depender de la hora en que corra.
+const diaArgentino = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+const alArrancar = diaArgentino();
 
 try {
   // ═════════════════════════════════════════════════════════════════════════
@@ -398,7 +402,7 @@ try {
     const b = await c.auditoriaBitacora.findFirst({ where: { id: Number(h.datos.operacion.split(":")[1]) } });
     igual("la Bitácora de terminar: acción, origen y los 31 en cero", [b.accion, b.origen, b.cambios.filter((x) => x.entidad === "StockLocal").length], [ACCION_BITACORA_TERMINAR_CONTROL, "MCP", 31]);
 
-    const hist = await herramienta("consultar_historial_controles", uAdmin, { localId: dep.id, desde: hoy, hasta: hoy });
+    const hist = await herramienta("consultar_historial_controles", uAdmin, { localId: dep.id, desde: alArrancar, hasta: diaArgentino() });
     requerir("el historial", !hist.error, hist.texto);
     const fila0 = hist.datos.controles.find((x) => x.controlId === controlId);
     igual("contados, puestos en cero, faltantes y sobrantes", [fila0?.contados, fila0?.puestosEnCero, fila0?.faltantes, fila0?.sobrantes, fila0?.noContados], [2, 31, 32, 0, "EN_CERO"]);
