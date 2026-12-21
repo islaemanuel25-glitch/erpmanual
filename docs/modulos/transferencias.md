@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-21 03:51
+**Última actualización:** 2026-12-21 10:35
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,7 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-21: fix: AUD-57, crear un pedido a proveedor dos veces deja uno solo
 - 2026-12-21: fix: AUD-60/61/25 — el saldo de puntos no queda negativo y la anulación no se rechaza por los puntos
 - 2026-12-21: fix: los candados que cuentan migraciones y la historia de septiembre de INC-0016, con AUD-56
 - 2026-12-20: fix: SIN-ORIGEN-30-09, el origen anotado en una tabla aparte, sin tocar el libro
