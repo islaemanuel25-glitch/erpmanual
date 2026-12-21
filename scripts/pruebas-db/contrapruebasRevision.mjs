@@ -2119,7 +2119,11 @@ const CASOS = [
     defecto: "el plan de la corrección vuelve a armar el índice de códigos por cada vínculo",
     archivo: "lib/proveedores/identidad/correccionDeCodigos.js",
     suite: "scripts/pruebas-db/corregirCodigosEnLote.mjs",
-    minimo: 3,
+    // Antes del rojo pasan siempre dos: la siembra y la previsualización de 1.
+    // Hasta el 2026-12-21 el piso era 3 y se esperaba "las seis tandas
+    // aplicaron": cuántas aplicaban con el defecto lo decidía la máquina, y en
+    // CI la de 1 ya vencía su tope y la suite se cortaba con 2.
+    minimo: 2,
     // El defecto de producción tal cual: el índice de `antes` armado de nuevo
     // por cada código de otro producto, en cada operación que agrega.
     inyecciones: [
@@ -2128,7 +2132,7 @@ const CASOS = [
         a: "      const formas = formasDelCodigo(antes, otro.codigoInterno, otro.productoBaseId);",
       },
     ],
-    esperadas: ["las seis tandas, de 1 a 100 operaciones, aplicaron"],
+    esperadas: ["1: previsualizar arma el índice a lo sumo dos veces por operación"],
   },
   {
     n: "CL-1",

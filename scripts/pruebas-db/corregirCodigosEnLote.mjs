@@ -177,6 +177,10 @@ try {
     const args = { ...P, operaciones: tanda(n) };
     const vista = await herramienta(uAdmin, args);
     requerir(`${n}: previsualiza con confirmacionId`, !vista.error && !!vista.datos?.confirmacionId, vista.texto.slice(0, 300));
+    // Antes de aplicar: con el índice armado por vínculo, aplicar puede vencer
+    // su tope y cortar la sección, y entonces esta cuenta no se llegaba a
+    // afirmar en una máquina lenta. La de previsualizar no tiene tope.
+    ok(`${n}: previsualizar arma el índice a lo sumo dos veces por operación`, vista.indices >= 1 && vista.indices <= 2 * n, `${vista.indices} veces`);
     const hecho = await herramienta(uAdmin, { ...args, confirmacionId: vista.datos.confirmacionId });
     ok(`${n}: aplica`, !hecho.error && hecho.datos?.aplicado === true, hecho.texto.slice(0, 300));
     if (hecho.error || hecho.datos?.aplicado !== true) {
@@ -195,7 +199,6 @@ try {
     // planifica dos veces (previsualiza afuera y vuelve a planificar adentro de
     // la transacción). Se cuenta exacto, no se cronometra: el tope en ms medía
     // también la carga de la máquina.
-    ok(`${n}: previsualizar arma el índice a lo sumo dos veces por operación`, vista.indices >= 1 && vista.indices <= 2 * n, `${vista.indices} veces`);
     ok(`${n}: aplicar arma el índice a lo sumo dos veces por operación en cada una de sus dos planificaciones`, hecho.indices >= 1 && hecho.indices <= 4 * n, `${hecho.indices} veces`);
     const agregados = args.operaciones.filter((o) => o.tipo === "agregar");
     const quitados = args.operaciones.filter((o) => o.tipo === "quitar");
