@@ -1176,6 +1176,27 @@ el caso se armó) no son `todo`.
   `anular/route.js`, el candado da rojo nombrando la ruta; con VENTA en el
   espacio de VENTAS_DEL_LOCAL, la prueba de base y el candado dan rojo.
 
+### AUD-62 · La página que reusa el cálculo de anomalías dice otra hora de cálculo
+
+- Encontrado el 2026-12-21, en la vuelta 19 de 50 de `mcpAnomaliasOperativas`
+  con la máquina cargada. Sin corregir: la tanda de las pruebas intermitentes
+  no arregla código de la aplicación.
+- Archivo: `lib/anomalias/consultar.js`. `calculoDeAnomalias` toma
+  `Date.now()` para la respuesta (`const en = Date.now()`), y `guardarCalculo`
+  toma otro para lo que guarda. Si entre los dos pasa un milisegundo, la
+  primera página dice "calculado a las X" y las siguientes, que reusan ese
+  mismo cálculo, "X + 1 ms". `vigenteHasta` también difiere en lo mismo.
+  Verificado en código.
+- Reproducir: con el reloj avanzando un milisegundo por lectura durante la
+  primera llamada, sale siempre. Medido: `…15.577` contra `…15.578`.
+- Impacto: ninguno en plata ni en datos. Es la hora que informa la respuesta,
+  y dos páginas del mismo cálculo no coinciden.
+- Corrección propuesta, sin hacer: tomar la hora una vez y guardar esa misma.
+- Pruebas: `aud5RendimientoAnomalias.mjs`, "AUD-62", marcada `todo`. La
+  precondición (la primera calcula, la segunda reusa) no es `todo`. En
+  `mcpAnomaliasOperativas` el reloj queda quieto durante la primera página,
+  porque esa afirmación mide el reuso y no este defecto.
+
 ### AUD-01 · Falsos "sin comprobante" en CORRECCION_VENTA — CORREGIDO
 
 - Módulo: anomalías. Archivo y función: `lib/anomalias/detectoresCompras.js`,

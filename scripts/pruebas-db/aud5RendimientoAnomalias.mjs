@@ -716,6 +716,36 @@ test("la medición vale: el volumen sembrado es el supuesto y la consulta miró 
   }
 });
 
+// AUD-62 (2026-12-21): el cálculo toma la hora dos veces —la de la respuesta y
+// la de lo guardado— y con un milisegundo en el medio la página que reusa el
+// cálculo dice otra hora. Lo encontró la vuelta 19 de 50 de
+// mcpAnomaliasOperativas con la máquina cargada. Acá el reloj avanza un
+// milisegundo en cada lectura durante la primera llamada, así el defecto sale
+// siempre y no cuando la máquina quiere. Una ubicación y un día: es barato.
+test("AUD-62: la página que reusa el cálculo dice la misma hora de cálculo que la primera", {
+  todo: "AUD-62: lib/anomalias/consultar.js toma Date.now() para la respuesta y otro para guardar el cálculo.",
+}, async () => {
+  olvidarCalculosDeAnomalias();
+  const args = { ubicaciones: [ubicaciones[0]], fechaDesde: HOY, fechaHasta: HOY, umbrales: UMBRALES, filtros: {}, tamanioPagina: 1 };
+  const ahoraReal = Date.now;
+  let t = ahoraReal();
+  Date.now = () => (t += 1);
+  let primera;
+  try {
+    primera = await consultarAnomalias(c, args);
+  } finally {
+    Date.now = ahoraReal;
+  }
+  const segunda = await consultarAnomalias(c, { ...args, pagina: 2 });
+  // Que la primera calculó y la segunda reusó es la precondición, no el
+  // defecto: si no se cumple, la corrida da rojo aunque esto sea `todo`.
+  if (primera.calculo?.reusado !== false || segunda.calculo?.reusado !== true) {
+    process.exitCode = 1;
+    assert.fail(`precondición: reusado ${primera.calculo?.reusado} y ${segunda.calculo?.reusado}`);
+  }
+  assert.equal(segunda.calculo.calculadoEn, primera.calculo.calculadoEn);
+});
+
 after(async () => {
   await c.$disconnect();
 });

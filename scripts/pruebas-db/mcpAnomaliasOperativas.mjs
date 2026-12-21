@@ -616,7 +616,21 @@ try {
   igual("de la más grave a la menos", p1.datos.anomalias.map((a) => a.gravedad).every((g, i, xs) => i === 0 || ["crítica", "alta", "media", "baja"].indexOf(xs[i - 1]) <= ["crítica", "alta", "media", "baja"].indexOf(g)), true);
   // Calcular una vez y paginar sobre eso: un período que nadie pidió todavía.
   await calculos();
-  const pag1 = await consultar({ localId: ayala.id, fechaDesde: D(-20), tamanioPagina: 4 });
+  // El reloj quieto durante la primera página: el cálculo toma la hora dos
+  // veces, una para la respuesta y otra para lo guardado, y con un milisegundo
+  // en el medio las dos páginas dicen horas distintas del mismo cálculo. Es
+  // AUD-62, anotado y con su prueba en aud5RendimientoAnomalias; acá se mide
+  // el reuso, no ese defecto (en la vuelta 19 de 50 con la máquina cargada,
+  // 2026-12-21, el milisegundo cayó en el medio).
+  const ahoraReal = Date.now;
+  const quieto = ahoraReal();
+  Date.now = () => quieto;
+  let pag1;
+  try {
+    pag1 = await consultar({ localId: ayala.id, fechaDesde: D(-20), tamanioPagina: 4 });
+  } finally {
+    Date.now = ahoraReal;
+  }
   const calculosPrimera = await calculos();
   const pag2 = await consultar({ localId: ayala.id, fechaDesde: D(-20), tamanioPagina: 4, pagina: 2 });
   const calculosSegunda = await calculos();
