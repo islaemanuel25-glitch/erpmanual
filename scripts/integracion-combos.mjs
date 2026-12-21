@@ -10,6 +10,7 @@
 import { crearClientePrisma, ESCRITURA } from "./lib/clientePrisma.mjs";
 import { crearCombo, getCombo, cambiarEstadoCombo } from "../lib/combos/service.js";
 import { construirLineasComerciales, aplicarConsumoStock } from "../lib/combos/ventaConsumo.js";
+import { tomarCandadoDelLocal } from "../lib/pos-ventas/candadoDelLocal.js";
 
 const prisma = await crearClientePrisma({ nivel: ESCRITURA });
 
@@ -101,7 +102,7 @@ async function venderVenta({ localId, items, allowNegativeStock = false, forzarF
   });
 
   return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${Number(localId)})`;
+    await tomarCandadoDelLocal(tx, localId);
     const ultima = await tx.venta.findFirst({ where: { localId }, orderBy: { numero: "desc" }, select: { numero: true } });
     const numero = ultima ? Number(ultima.numero) + 1 : 1;
 

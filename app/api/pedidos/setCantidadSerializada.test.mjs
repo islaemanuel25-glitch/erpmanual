@@ -71,7 +71,7 @@ test("las respuestas de la regla vieja no quedan en el fixture", () => {
 });
 
 test("los dos bloqueos: el consultivo del par y la fila del pedido FOR UPDATE", () => {
-  assert.ok(bloqueo.includes("SELECT pg_advisory_xact_lock(${Number(origenId)}::int, ${Number(destinoId)}::int)"), "falta el bloqueo del par");
+  assert.ok(bloqueo.includes("tomarBloqueo(tx, ESPACIO_DE_BLOQUEO.PAR_DEL_PEDIDO, origenId, destinoId)"), "falta el bloqueo del par");
   assert.ok(bloqueo.includes('SELECT id, estado FROM "PosTransferencia" WHERE id = ${Number(posId)} FOR UPDATE'), "falta el FOR UPDATE de la fila");
 });
 

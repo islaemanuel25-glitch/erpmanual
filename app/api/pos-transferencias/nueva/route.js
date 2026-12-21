@@ -5,9 +5,7 @@ import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { getGrupoIdDeLocal } from "@/lib/grupos";
 import { sinCancelados } from "@/lib/pedidos/estados";
-
-/** Primera llave del candado de "buscar o crear el borrador" (ver abajo). */
-const LLAVE_BORRADOR_TRANSFERENCIA = 7300001;
+import { ESPACIO_DE_BLOQUEO, tomarBloqueo } from "@/lib/bloqueos/claveDeBloqueo";
 
 export async function GET(req) {
   try {
@@ -198,10 +196,10 @@ export async function GET(req) {
     // que dos pestañas abiertas a la vez —o una recarga encima de la carga
     // anterior— no encontraran nada las dos y crearan DOS borradores para el
     // mismo origen, destino y usuario. Medido con 10 a la vez: dos borradores.
-    // El candado es de dos llaves, con la primera fija: no se cruza con los de
-    // una sola llave (el de ventas del local, el de una venta).
+    // La clave es del espacio de los borradores de transferencia
+    // (`lib/bloqueos/claveDeBloqueo.js`): no se cruza con ningún otro bloqueo.
     const pos = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LLAVE_BORRADOR_TRANSFERENCIA}::int, hashtext(${`${origenId}:${destinoId}:${session.id}`}))`;
+      await tomarBloqueo(tx, ESPACIO_DE_BLOQUEO.BORRADOR_DE_TRANSFERENCIA, `${origenId}:${destinoId}:${session.id}`);
       const existente = await tx.posTransferencia.findFirst({
         where: sinCancelados({
           origenId,

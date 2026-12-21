@@ -9,22 +9,25 @@
 // tomarCandadoDelLocal—, lanza los pedidos y espera, mirando `pg_locks` y no con
 // un tiempo fijo, a que estén bloqueados ahí. Recién entonces lo suelta.
 //
+// Desde AUD-59 sirve para cualquier bloqueo de `lib/bloqueos/claveDeBloqueo.js`
+// (`retenerBloqueo`, `esperarEnBloqueo`), por la misma fábrica que usa la
+// aplicación, y para las llaves propias de una prueba (`retenerLlaveDePrueba`),
+// que son números chicos: espacio 0, ajeno a todo bloqueo real.
+//
 // Todo vuelve a soltarse en un `finally`: una prueba que falla a mitad no deja
 // una sesión reteniendo el candado.
 
 import { tomarCandadoDelLocal } from "../../lib/pos-ventas/candadoDelLocal.js";
+import { ESPACIO_DE_BLOQUEO, claveDeBloqueo, claveEnPgLocks, tomarBloqueo } from "../../lib/bloqueos/claveDeBloqueo.js";
 
-/**
- * Retiene el candado del local en una transacción propia hasta `soltar()`.
- * @returns {Promise<{ soltar: () => Promise<void> }>}
- */
-export async function retenerCandadoDelLocal(prisma, localId) {
+/** Corre `tomar(tx)` en una transacción propia y la deja abierta hasta `soltar()`. */
+async function retener(prisma, tomar) {
   let liberar;
   const liberado = new Promise((r) => { liberar = r; });
   let avisarTomado;
   const tomado = new Promise((r) => { avisarTomado = r; });
   const retencion = prisma.$transaction(async (tx) => {
-    await tomarCandadoDelLocal(tx, localId);
+    await tomar(tx);
     avisarTomado();
     await liberado;
   }, { maxWait: 10_000, timeout: 60_000 });
@@ -35,6 +38,31 @@ export async function retenerCandadoDelLocal(prisma, localId) {
       await retencion;
     },
   };
+}
+
+/**
+ * Retiene el candado del local en una transacción propia hasta `soltar()`.
+ * @returns {Promise<{ soltar: () => Promise<void> }>}
+ */
+export function retenerCandadoDelLocal(prisma, localId) {
+  return retener(prisma, (tx) => tomarCandadoDelLocal(tx, localId));
+}
+
+/** Retiene un bloqueo del sistema (`lib/bloqueos/claveDeBloqueo.js`) hasta `soltar()`. */
+export function retenerBloqueo(prisma, espacio, ...partes) {
+  return retener(prisma, (tx) => tomarBloqueo(tx, espacio, ...partes));
+}
+
+/**
+ * Retiene una llave PROPIA DE LA PRUEBA, la que un trigger de la prueba pide para
+ * detener a una escritura en un punto conocido. Es un número chico, sin espacio:
+ * ningún bloqueo del sistema puede dar ese número.
+ */
+export function retenerLlaveDePrueba(prisma, n) {
+  if (!Number.isSafeInteger(Number(n)) || Number(n) <= 0 || Number(n) >= 2 ** 48) {
+    throw new Error(`La llave de prueba ${n} no está en el espacio 0: podría chocar con un bloqueo real`);
+  }
+  return retener(prisma, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(${Number(n)}::bigint)`);
 }
 
 /**
@@ -147,18 +175,34 @@ async function esperar(contar, cantidad, tope) {
   return n;
 }
 
-/** Cuántas sesiones esperan el candado del local. Espera hasta `cantidad` o el tope. */
-export function esperarEnCandadoDelLocal(prisma, localId, cantidad, tope = 30_000) {
+/** Cuántas sesiones esperan el bloqueo consultivo de clave `clave` (un bigint). */
+function esperarEnClave(prisma, clave, cantidad, tope) {
+  const { classid, objid } = claveEnPgLocks(clave);
   const contar = async () => Number((await prisma.$queryRaw`
     SELECT count(*)::int AS n
       FROM pg_locks
      WHERE locktype = 'advisory'
        AND NOT granted
        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-       AND classid = 0
-       AND objid::bigint = ${Number(localId)}
+       AND classid::bigint = ${classid}
+       AND objid::bigint = ${objid}
        AND objsubid = 1`)[0].n);
   return esperar(contar, cantidad, tope);
+}
+
+/** Cuántas sesiones esperan el candado del local. Espera hasta `cantidad` o el tope. */
+export function esperarEnCandadoDelLocal(prisma, localId, cantidad, tope = 30_000) {
+  return esperarEnClave(prisma, claveDeBloqueo(ESPACIO_DE_BLOQUEO.VENTAS_DEL_LOCAL, localId), cantidad, tope);
+}
+
+/** Cuántas sesiones esperan un bloqueo del sistema. Espera hasta `cantidad` o el tope. */
+export function esperarEnBloqueo(prisma, espacio, partes, cantidad, tope = 30_000) {
+  return esperarEnClave(prisma, claveDeBloqueo(espacio, ...partes), cantidad, tope);
+}
+
+/** Cuántas sesiones esperan una llave propia de la prueba (`retenerLlaveDePrueba`). */
+export function esperarEnLlaveDePrueba(prisma, n, cantidad, tope = 30_000) {
+  return esperarEnClave(prisma, BigInt(n), cantidad, tope);
 }
 
 /**

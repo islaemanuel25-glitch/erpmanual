@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { tomarCandadoDelLocal } from "@/lib/pos-ventas/candadoDelLocal";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { estadoOferta, ESTADO_OFERTA } from "@/lib/ofertas/estados";
@@ -94,7 +95,7 @@ export async function PUT(req, { params }) {
     const existentesPorProducto = new Map(oferta.lineas.map((l) => [l.productoLocalId, l]));
 
     const resultado = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${Number(localId)})`;
+      await tomarCandadoDelLocal(tx, localId);
 
       // Agregar productos puede hacerla chocar con otra oferta vigente. Se
       // revalida con el conjunto NUEVO, y solo si esta oferta rige: un borrador

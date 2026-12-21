@@ -40,6 +40,7 @@
 
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { ESPACIO_DE_BLOQUEO, tomarBloqueo } from "@/lib/bloqueos/claveDeBloqueo";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { getGrupoIdDeLocal } from "@/lib/grupos";
@@ -223,8 +224,10 @@ export async function POST(req, { params }) {
 
     const resultado = await prisma.$transaction(async (tx) => {
       // El mismo candado por venta que la corrección completa: una corrección y
-      // una anulación de la misma venta no pueden cruzarse.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ventaId})`;
+      // una anulación de la misma venta no pueden cruzarse. En el espacio de
+      // las ventas, no en el del local: con el id pelado, anular la venta #N
+      // frenaba las ventas del local N (AUD-59).
+      await tomarBloqueo(tx, ESPACIO_DE_BLOQUEO.VENTA, ventaId);
       // Y el turno, con el mismo candado que usan el cierre y los movimientos de
       // caja: dos anulaciones del mismo turno cerrado leerían el mismo esperado y
       // la segunda pisaría a la primera.

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { tomarCandadoDelLocal } from "@/lib/pos-ventas/candadoDelLocal";
 import { resolveLocalAndGrupo, getGrupoIdDeLocal } from "@/lib/grupos";
 import { getConfigLocalEfectiva } from "@/lib/config/local";
 import { checkPerm } from "@/lib/authorize";
@@ -176,7 +177,7 @@ export async function PATCH(req, { params }) {
     }
 
     const actualizada = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${Number(localId)})`;
+      await tomarCandadoDelLocal(tx, localId);
 
       // Mover la ventana puede hacerla chocar con otra oferta que antes no
       // pisaba. Se revalida con las fechas NUEVAS, no con las viejas.

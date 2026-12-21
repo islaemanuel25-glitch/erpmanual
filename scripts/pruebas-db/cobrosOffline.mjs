@@ -58,7 +58,7 @@ const jwt = (await import("jsonwebtoken")).default;
 
 const { crearProductoVendible } = await import("./fixturePos.mjs");
 const { turnoOperativoDeSesion } = await import("./fixtureTurnoOperativo.mjs");
-const { retenerCandadoDelLocal, retenerFilaDeStock, esperarEnCandadoDelLocal, esperarEnFila } = await import("./carreraForzada.mjs");
+const { retenerCandadoDelLocal, retenerFilaDeStock, esperarEnCandadoDelLocal, esperarEnFila, retenerLlaveDePrueba, esperarEnLlaveDePrueba } = await import("./carreraForzada.mjs");
 const { firmarTokenOperador, firmarVoucherOperador, OperadorCookie } = await import("../../lib/operador.js");
 const { itemCrearPayload } = await import("../../lib/pos-ventas/payloadVenta.js");
 const { LIMITES_REGISTRO, MAXIMO_INT32, sanearCobro, hashDePayload } = await import("../../lib/pos-ventas/cobroOffline.js");
@@ -728,11 +728,11 @@ async function correr() {
       ]) {
         const id = `${prefijo}${orden.replace(" ", "-")}`;
         const antes = await huella();
-        const retencion = await retenerCandadoDelLocal(prisma, CLAVE_DETENER);
+        const retencion = await retenerLlaveDePrueba(prisma, CLAVE_DETENER);
         let p1; let p2; let detenido = 0; let enIndice = 0;
         try {
           p1 = primero(id);
-          detenido = await esperarEnCandadoDelLocal(prisma, CLAVE_DETENER, 1, 10_000);
+          detenido = await esperarEnLlaveDePrueba(prisma, CLAVE_DETENER, 1, 10_000);
           p2 = segundo(id);
           enIndice = await esperarEnFila(prisma, 1, 10_000);
         } finally {

@@ -23,7 +23,8 @@ const prisma = await crearClientePrisma({ nivel: ESCRITURA });
 const { test, after, afterEach } = await import("node:test");
 const assert = (await import("node:assert/strict")).default;
 const { montarLocalPos, abrirCaja, vender, retenerFila, stockDe, pedido, leer } = await import("./lib/aud2Fixture.mjs");
-const { esperarEnFila, esperarEnCandadoDelLocal, retenerCandadoDelLocal } = await import("./carreraForzada.mjs");
+const { esperarEnFila, esperarEnBloqueo, retenerBloqueo } = await import("./carreraForzada.mjs");
+const { ESPACIO_DE_BLOQUEO } = await import("../../lib/bloqueos/claveDeBloqueo.js");
 const { crearCuentaPorPagarDesdeCompra, registrarPagoProveedor } = await import("../../lib/finanzas/pagosProveedoresServer.js");
 const { crearGasto, registrarPagoGasto } = await import("../../lib/finanzas/gastosServer.js");
 const { anularPagoProveedor, anularGasto } = await import("../../lib/finanzas/anulacionDePagosServer.js");
@@ -130,14 +131,14 @@ test("dos anulaciones simultáneas de la misma venta por la ruta: el stock vuelv
     pedido(`http://ci/api/pos-ventas/venta/${v.ventaId}/anular`, { sesion: f.quien.sesion }, { motivo: "ticket duplicado", version: venta.version }),
     { params: Promise.resolve({ id: String(v.ventaId) }) },
   ));
-  // El primer candado de la anulación es `pg_advisory_xact_lock(ventaId)`, el
-  // mismo espacio de llaves que el candado del local: se retiene con la misma
-  // función y se cuenta con la misma consulta.
-  const candado = await retenerCandadoDelLocal(prisma, v.ventaId);
+  // El primer candado de la anulación es el de la venta, en su propio espacio
+  // de claves (`lib/bloqueos/claveDeBloqueo.js`, AUD-59): se retiene con la
+  // misma función que la toma.
+  const candado = await retenerBloqueo(prisma, ESPACIO_DE_BLOQUEO.VENTA, v.ventaId);
   let dos;
   try {
     dos = [anular(), anular()];
-    assert.equal(await esperarEnCandadoDelLocal(prisma, v.ventaId, 2), 2, "las dos anulaciones esperan el candado de la venta");
+    assert.equal(await esperarEnBloqueo(prisma, ESPACIO_DE_BLOQUEO.VENTA, [v.ventaId], 2), 2, "las dos anulaciones esperan el candado de la venta");
   } finally {
     await candado.soltar();
   }

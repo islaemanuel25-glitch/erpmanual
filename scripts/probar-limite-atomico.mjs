@@ -33,8 +33,9 @@
 
 import { crearClientePrisma } from "./lib/clientePrisma.mjs";
 
+const { ESPACIO_DE_BLOQUEO, tomarBloqueo } = await import("../lib/bloqueos/claveDeBloqueo.js");
+
 const SIN_BLOQUEO = process.argv.includes("--sin-bloqueo");
-const LLAVE = 826_2026;
 const LIMITE = 20;
 const CUANTAS = 25;
 const MODELO_MARCA = "prueba-limite-atomico";
@@ -56,7 +57,8 @@ const AMBITO = { modelo: { startsWith: MODELO_MARCA } };
 /** La reserva BUENA: cuenta e inserta adentro del mismo bloqueo. */
 async function reservarAtomica(marca) {
   return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LLAVE}::bigint)`;
+    // La misma clave que `reservarConsulta` (`lib/ia/contadorDeIa.js`).
+    await tomarBloqueo(tx, ESPACIO_DE_BLOQUEO.CUOTA_DE_IA);
     const usadas = await tx.llamadaLector.count({ where: AMBITO });
     if (usadas >= LIMITE) return { ok: false, usadas };
     const fila = await tx.llamadaLector.create({

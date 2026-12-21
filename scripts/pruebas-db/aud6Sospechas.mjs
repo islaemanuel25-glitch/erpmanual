@@ -25,7 +25,9 @@
 //   · S-06: una transacción larga de costos y precios no frena al POS.
 //   · S-07: los puntos de una venta anulada no se acreditan después (descartada);
 //     un canje que confirma mientras se anula (AUD-60 y AUD-61).
-//   · S-08 → AUD-59: el candado de anular la venta N es el del local N.
+//   · S-08 → AUD-59: el candado de anular la venta N era el del local N
+//     (corregido el 2026-12-21 con `lib/bloqueos/claveDeBloqueo.js`: cada
+//     tipo de bloqueo tiene su espacio; la prueba quedó firme).
 // S-01, S-03, S-05 y S-09 tienen su prueba en otros archivos (ver el informe).
 
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
@@ -35,7 +37,8 @@ const { test, after } = await import("node:test");
 const assert = (await import("node:assert/strict")).default;
 const { montarLocalPos, abrirCaja, vender, otroOperador, retenerFila, pedido, leer } = await import("./lib/aud2Fixture.mjs");
 const { crearProductoVendible } = await import("./fixturePos.mjs");
-const { esperarEnFila, esperarEnCandadoDelLocal, retenerFilaDeStock } = await import("./carreraForzada.mjs");
+const { esperarEnFila, esperarEnCandadoDelLocal, esperarEnBloqueo, esperarEnLlaveDePrueba, retenerBloqueo, retenerLlaveDePrueba, retenerFilaDeStock } = await import("./carreraForzada.mjs");
+const { ESPACIO_DE_BLOQUEO } = await import("../../lib/bloqueos/claveDeBloqueo.js");
 const rutaCrearVenta = await import("../../app/api/pos-ventas/crear/route.js");
 const rutaAnular = await import("../../app/api/pos-ventas/venta/[id]/anular/route.js");
 const rutaPuntosCliente = await import("../../app/api/clientes/[id]/puntos/route.js");
@@ -45,8 +48,8 @@ const { acreditarPuntosPendientes } = await import("../../lib/pos-ventas/puntosP
 
 after(() => prisma.$disconnect());
 
-// Lo que no es `todo` tiene que llegar rojo a la corrida (corridaDeBase.test.mjs);
-// lo que es `todo` no, porque hoy falla a propósito.
+// Una prueba que falla tiene que llegar roja a la corrida (corridaDeBase.test.mjs).
+// Ya no queda ninguna `todo`: AUD-59 era la última.
 const firme = (nombre, fn) =>
   test(nombre, async () => {
     try {
@@ -56,7 +59,6 @@ const firme = (nombre, fn) =>
       throw e;
     }
   });
-const pendiente = (nombre, todo, fn) => test(nombre, { todo }, fn);
 function requerir(que, cond, detalle = "") {
   if (cond) return;
   process.exitCode = 1;
@@ -326,21 +328,9 @@ const borradorDe = async (usuarioId) => {
   return p.id;
 };
 const solicitar = (posId) => rutaSolicitar.POST(pedido("http://ci/api/pos-transferencias/solicitar", f.quien, { posId })).then(leer);
-/** Cuántas sesiones esperan el bloqueo del par (el de dos claves de `bloqueoDelPedido.js`). */
-const esperandoElPar = async (cantidad, tope = 5_000) => {
-  const contar = async () => Number((await prisma.$queryRaw`
-    SELECT count(*)::int AS n FROM pg_locks
-     WHERE locktype = 'advisory' AND NOT granted
-       AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-       AND classid::bigint = ${dep.id} AND objid::bigint = ${f.local.id} AND objsubid = 2`)[0].n);
-  const limite = Date.now() + tope;
-  let n = await contar();
-  while (n < cantidad && Date.now() < limite) {
-    await new Promise((res) => setTimeout(res, 25));
-    n = await contar();
-  }
-  return n;
-};
+/** Cuántas sesiones esperan el bloqueo del par (`bloqueoDelPedido.js`). */
+const esperandoElPar = (cantidad, tope = 5_000) =>
+  esperarEnBloqueo(prisma, ESPACIO_DE_BLOQUEO.PAR_DEL_PEDIDO, [dep.id, f.local.id], cantidad, tope);
 
 // Contraprueba (2026-12-20): sin el chequeo de estado de `solicitar`, da rojo.
 firme("S-04: solicitar el mismo pedido dos veces lo deja solicitado una vez", async () => {
@@ -360,7 +350,7 @@ firme("S-04: solicitar el mismo pedido dos veces lo deja solicitado una vez", as
 firme("AUD-58: dos borradores del mismo par solicitados a la vez dejan UN pedido solicitado y el otro se rechaza con un aviso claro", async () => {
   await parDeCero();
   const ids = [await borradorDe(f.cuenta.id), await borradorDe(cuentaDep.id)];
-  const par = await retenerFila(prisma, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(${dep.id}::int, ${f.local.id}::int)`);
+  const par = await retenerBloqueo(prisma, ESPACIO_DE_BLOQUEO.PAR_DEL_PEDIDO, dep.id, f.local.id);
   let respuestas;
   let esperando;
   try {
@@ -479,7 +469,7 @@ const conLaAnulacionDetenidaEnLosPuntos = async (fn) => {
   await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION aud6_espera() RETURNS trigger AS $$ BEGIN IF NEW."nota" LIKE 'Anulación de venta%' THEN PERFORM pg_advisory_xact_lock(70701); END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
   await prisma.$executeRawUnsafe(`CREATE TRIGGER aud6_espera BEFORE INSERT ON "ClientePuntoMovimiento" FOR EACH ROW EXECUTE FUNCTION aud6_espera()`);
   try {
-    const traba = await retenerFila(prisma, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(70701)`);
+    const traba = await retenerLlaveDePrueba(prisma, 70701);
     return await fn(traba);
   } finally {
     await prisma.$executeRawUnsafe(`DROP TRIGGER aud6_espera ON "ClientePuntoMovimiento"`);
@@ -507,7 +497,7 @@ firme("AUD-60: canje y anulación a la vez → el canje espera a la anulación, 
   await conLaAnulacionDetenidaEnLosPuntos(async (traba) => {
     try {
       anulacion = anular(v.ventaId);
-      requerir("la anulación tomó al cliente y espera al escribir los puntos", (await esperarEnCandadoDelLocal(prisma, 70701, 1)) === 1);
+      requerir("la anulación tomó al cliente y espera al escribir los puntos", (await esperarEnLlaveDePrueba(prisma, 70701, 1)) === 1);
       canje = canjear(cliente);
       assert.equal(await esperarEnFila(prisma, 1), 1, "el canje espera la fila del cliente");
       assert.equal(await terminaAntesDe(canje, 1_000), false, "el canje no entra con la anulación a medio escribir");
@@ -537,7 +527,7 @@ firme("AUD-60: canje DESPUÉS de la anulación → solo puede canjear lo que que
   await conLaAnulacionDetenidaEnLosPuntos(async (traba) => {
     try {
       anulacion = anular(v.ventaId);
-      requerir("la anulación espera al escribir los puntos", (await esperarEnCandadoDelLocal(prisma, 70701, 1)) === 1);
+      requerir("la anulación espera al escribir los puntos", (await esperarEnLlaveDePrueba(prisma, 70701, 1)) === 1);
       // Antes de que la anulación confirme el cliente tiene 200: el canje de
       // 200 pasa la validación de afuera y espera adentro.
       canje = canjear(cliente, 200);
@@ -637,25 +627,41 @@ firme("CANJE Y ANULACIÓN LANZADOS JUNTOS, sin detener a ninguno → la anulaci�
   }
 });
 
-// ═══ S-08 · El candado de anular la venta N es el del local N ══════════════
+// ═══ S-08 · El candado de anular la venta N era el del local N ═════════════
 //
-// `anular` y `corregir` toman `pg_advisory_xact_lock(ventaId)`; el POS toma
-// `pg_advisory_xact_lock(localId)` (`candadoDelLocal.js`). Es la MISMA llave
-// cuando el número de venta y el del local coinciden. Se retiene la llave con
-// la sentencia de `anular/route.js` y el número del local como número de venta.
+// `anular` y `corregir` tomaban `pg_advisory_xact_lock(ventaId)` y el POS
+// `pg_advisory_xact_lock(localId)`: la MISMA llave cuando el número de venta y
+// el del local coincidían. Desde el arreglo cada uno tiene su espacio
+// (`lib/bloqueos/claveDeBloqueo.js`). Se retiene el candado de la venta con el
+// número del local, por la misma función que usa `anular/route.js`, y la venta
+// del local tiene que entrar. La contraprueba va en la misma prueba: con el
+// candado DEL LOCAL retenido, la venta sí espera, así que el sondeo distingue.
+// Contraprueba (2026-12-21): con VENTA y VENTAS_DEL_LOCAL en el mismo número de
+// espacio, da rojo.
 
-pendiente("AUD-59: anular la venta cuyo número es el del local no frena las ventas de ese local", "AUD-59: el candado por venta de anular/corregir y el candado del local comparten espacio de llaves: anular la venta #N frena todas las ventas del local N mientras dura.", async () => {
+firme("AUD-59: anular la venta cuyo número es el del local no frena las ventas de ese local", async () => {
   const ventaId = f.local.id;
-  const traba = await retenerFila(prisma, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(${ventaId})`);
+  const traba = await retenerBloqueo(prisma, ESPACIO_DE_BLOQUEO.VENTA, ventaId);
   let venta;
   let entro;
   try {
     venta = vender(f, turnoA, { clientTxnId: txn("s08") });
     entro = await terminaAntesDe(venta, 5_000);
-    console.log(`# AUD-59: con la llave de "anular la venta #${ventaId}" tomada, la venta del local ${f.local.id} ${entro ? "entró" : `quedó esperando (${await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 1_000)} en el candado del local)`}`);
+    console.log(`# AUD-59: con el candado de "anular la venta #${ventaId}" tomado, la venta del local ${f.local.id} ${entro ? "entró" : `quedó esperando (${await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 1_000)} en el candado del local)`}`);
   } finally {
     await traba.soltar();
   }
   assert.equal((await venta).ok, true);
   assert.equal(entro, true, "la venta esperó al candado de la anulación");
+
+  const local = await retenerBloqueo(prisma, ESPACIO_DE_BLOQUEO.VENTAS_DEL_LOCAL, f.local.id);
+  let frenada;
+  try {
+    frenada = vender(f, turnoA, { clientTxnId: txn("s08-contra") });
+    assert.equal(await esperarEnCandadoDelLocal(prisma, f.local.id, 1, 10_000), 1, "con el candado del local tomado, la venta espera");
+    assert.equal(await terminaAntesDe(frenada, 500), false);
+  } finally {
+    await local.soltar();
+  }
+  assert.equal((await frenada).ok, true);
 });

@@ -179,7 +179,7 @@ async function correr() {
   };
 
   /**
-   * LA CARRERA, FORZADA. `crear` toma `pg_advisory_xact_lock(localId)` al
+   * LA CARRERA, FORZADA. `crear` toma el candado del local (`tomarCandadoDelLocal`) al
    * empezar su transacción, DESPUÉS de la consulta de idempotencia. Esta prueba
    * toma ese mismo candado desde otra sesión, lanza los pedidos y espera —
    * mirando `pg_locks`, no con un tiempo fijo— a que TODOS estén bloqueados ahí.

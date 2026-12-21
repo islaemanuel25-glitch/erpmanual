@@ -2,7 +2,7 @@
 //
 // POST — APLICA la corrección COMPLETA de una venta (Fase B). RECALCULA todo en
 // el backend (no confía en revisar) y ejecuta TODO en UNA transacción con:
-//   · advisory lock por venta (pg_advisory_xact_lock)
+//   · bloqueo consultivo por venta (`tomarBloqueo`, espacio VENTA)
 //   · lock de stock (FOR UPDATE) en orden estable
 //   · reversión + reaplicación de stock (delta neto)
 //   · reemplazo de VentaDetalle / VentaDetalleComponente / VentaPago
@@ -12,6 +12,7 @@
 
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { ESPACIO_DE_BLOQUEO, tomarBloqueo } from "@/lib/bloqueos/claveDeBloqueo";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { getGrupoIdDeLocal } from "@/lib/grupos";
@@ -101,8 +102,9 @@ export async function POST(req, { params }) {
     const clienteDespues = body.cliente && body.cliente.id != null ? Number(body.cliente.id) : (body.clienteId != null ? Number(body.clienteId) : null);
 
     const resultado = await prisma.$transaction(async (tx) => {
-      // Advisory lock por venta (se libera al terminar la tx).
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ventaId})`;
+      // Bloqueo por venta (se libera al terminar la tx), el mismo que la
+      // anulación y en su propio espacio de claves (AUD-59).
+      await tomarBloqueo(tx, ESPACIO_DE_BLOQUEO.VENTA, ventaId);
 
       // Primero el stock, después la escala (AUD-22): la venta original trae la
       // escala de HOY de cada producto y las líneas corregidas se resuelven con

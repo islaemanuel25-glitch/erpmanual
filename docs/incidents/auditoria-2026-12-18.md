@@ -1143,9 +1143,38 @@ el caso se armó) no son `todo`.
 - Impacto: operativo y casi nulo: solo las ventas con id menor o igual al id de
   local más alto, y solo mientras dura esa anulación. No hay daño de datos: es
   una espera.
-- Corrección: pendiente (la forma ya usada en el repo es la de dos claves,
-  como `bloqueoDelPedido` y `validarCodigosBarra`). Prueba:
-  `aud6Sospechas.mjs`, AUD-59.
+- Corrección: **CORREGIDO el 2026-12-21** en la rama `arreglo/aud-59`, sin
+  migración. La forma de dos enteros no alcanzaba: los tres bloqueos que la
+  usaban (par del pedido, códigos de barras, borrador de transferencia)
+  compartían ESE espacio, y el par del pedido chocaba con los otros dos si un
+  depósito tenía el id de sus constantes. Ahora hay una sola fábrica,
+  `lib/bloqueos/claveDeBloqueo.js` (`claveDeBloqueo` y `tomarBloqueo`): cada
+  tipo de bloqueo tiene su número de espacio en los 15 bits altos de un solo
+  `bigint`, y el id en los 48 de abajo; un id que no entra es un error, no se
+  recorta.
+  - Relevado con `git grep --untracked pg_advisory` sobre `app`, `lib`,
+    `components`, `scripts` y `prisma`: 11 lugares que tomaban un bloqueo, de
+    9 clases. Ventas del local (`candadoDelLocal`), las cuatro rutas de
+    ofertas y `scripts/integracion-combos.mjs` usaban el `localId` pelado —el
+    mismo candado a propósito, y lo siguen compartiendo: ahora llaman a
+    `tomarCandadoDelLocal`—; anular y corregir, el `ventaId` (el choque de
+    AUD-59); la cuota de la IA, 8262026, que chocaba con la venta o el local
+    8262026 (latente); y los tres de dos enteros de arriba (latentes). Las
+    migraciones no toman ninguno.
+  - El orden de bloqueo no cambió: no se movió ninguna llamada, solo el número
+    que piden. Anular sigue tomando venta → turno → stock y cliente; vender,
+    local → stock → cliente (AUD-22, AUD-22b, AUD-60/61).
+  - Al desplegar, un proceso viejo y uno nuevo conviviendo unos segundos piden
+    números distintos para el mismo bloqueo; es la misma ventana de cualquier
+    cambio de código, sin datos en juego.
+- Pruebas: `aud6Sospechas.mjs`, AUD-59 firme (era `todo`): con el candado de la
+  venta #N retenido la venta del local N entra, y con el del local retenido
+  espera. Candado nuevo, `lib/bloqueos/bloqueosPorClave.test.mjs`: ningún
+  `pg_advisory` fuera de la fábrica (las tres pruebas de base que usan llaves
+  propias del espacio 0 están exentas con su motivo), y que los espacios no
+  choquen. Contrapruebas corridas: con el bloqueo crudo devuelto a
+  `anular/route.js`, el candado da rojo nombrando la ruta; con VENTA en el
+  espacio de VENTAS_DEL_LOCAL, la prueba de base y el candado dan rojo.
 
 ### AUD-01 · Falsos "sin comprobante" en CORRECCION_VENTA — CORREGIDO
 
@@ -1578,7 +1607,7 @@ anotado en `lib/semanaOperativa/semanaOperativaServer.js`.
 
 **Veredicto (2026-12-20): CONFIRMADA → AUD-59.** Reproducida: retener la llave
 con el id del local, que es lo que hace anular la venta de ese número, deja
-esperando una venta del local.
+esperando una venta del local. Corregida el 2026-12-21 (ver AUD-59).
 
 ### S-09 · Otras
 

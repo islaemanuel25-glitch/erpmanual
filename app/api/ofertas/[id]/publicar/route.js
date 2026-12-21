@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { tomarCandadoDelLocal } from "@/lib/pos-ventas/candadoDelLocal";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { estadoOferta, ESTADO_OFERTA } from "@/lib/ofertas/estados";
@@ -61,7 +62,7 @@ export async function POST(req, { params }) {
     }
 
     const publicada = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${Number(localId)})`;
+      await tomarCandadoDelLocal(tx, localId);
 
       // Un borrador NO compite por solapamiento —no rige—, así que el conflicto
       // recién puede aparecer ACÁ, al publicarlo. Es el único momento en que hay

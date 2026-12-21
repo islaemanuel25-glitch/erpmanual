@@ -89,9 +89,10 @@ producto ajeno.
 
 ## LA CONCURRENCIA
 
-`bloquearCodigosDelGrupo` hace cola con
-`pg_advisory_xact_lock(CLASE, grupoId)`, como primera sentencia de la
-transacción. Es el mismo mecanismo que el número de venta y las ofertas, por el
+`bloquearCodigosDelGrupo` hace cola con el bloqueo consultivo del grupo
+(`tomarBloqueo(tx, ESPACIO_DE_BLOQUEO.CODIGOS_DEL_GRUPO, grupoId)`, de
+`lib/bloqueos/claveDeBloqueo.js`, con su espacio propio desde AUD-59), como
+primera sentencia de la transacción. Es el mismo mecanismo que el número de venta y las ofertas, por el
 mismo motivo: el bloqueo hace cola en vez de fallar, así que nadie tiene que
 reintentar — y un reintento mal escrito acá inserta dos veces.
 

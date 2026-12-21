@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { tomarCandadoDelLocal } from "@/lib/pos-ventas/candadoDelLocal";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { validarVentana, CONDICION_PAGO_OFERTA } from "@/lib/ofertas/vigencia";
@@ -147,7 +148,7 @@ export async function POST(req) {
     // posibles para el mismo producto. Es el mismo candado que usa el número de
     // venta, por el mismo motivo.
     const creada = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${Number(localId)})`;
+      await tomarCandadoDelLocal(tx, localId);
 
       if (lineasAGuardar.length > 0) {
         const choques = await buscarConflictos(tx, {
