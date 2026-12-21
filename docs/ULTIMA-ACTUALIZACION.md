@@ -1,8 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-21 10:35
+**Fecha:** 2026-12-21 12:19
 
 ## Módulos modificados recientemente
+
+### pos-transferencias
+- fix: un solo pedido al depósito solicitado por local, también a la vez (AUD-58)
+- Archivos: 2 modificados (2 total)
 
 ### transferencias
 - fix: AUD-57, crear un pedido a proveedor dos veces deja uno solo, fix: AUD-60/61/25 — el saldo de puntos no queda negativo y la anulación no se rechaza por los puntos, fix: los candados que cuentan migraciones y la historia de septiembre de INC-0016, con AUD-56
