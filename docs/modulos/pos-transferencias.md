@@ -46,7 +46,6 @@ Pedidos rapidos de mercaderia desde un local hacia un deposito. El sistema sugie
 
 ### Expone
 - `GET /api/pos-transferencias/nueva?destinoId=&origenId=` — obtiene o crea borrador
-- `POST /api/pos-transferencias/crear`
 - `GET /api/pos-transferencias/detalle?posId=`
 - `GET /api/pos-transferencias/buscarProductos?origenId=&q=`
 - `GET /api/pos-transferencias/sugeridos?destinoId=&posId=`

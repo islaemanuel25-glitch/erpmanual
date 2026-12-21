@@ -19,7 +19,9 @@
 //     depósito dos veces crea dos. Solicitar el mismo dos veces, no; dos
 //     borradores del mismo par a la vez, sí. AUD-57 se corrigió el 2026-12-21
 //     con la clave del intento (`lib/compras-proveedor/crearPedidoConClave.js`)
-//     y sus pruebas quedaron firmes; AUD-58 sigue pendiente.
+//     y sus pruebas quedaron firmes. AUD-58 se corrigió el mismo día: la ruta
+//     que creaba borradores sin control se borró, y `solicitar` toma el
+//     bloqueo del par; sus pruebas también quedaron firmes.
 //   · S-06: una transacción larga de costos y precios no frena al POS.
 //   · S-07: los puntos de una venta anulada no se acreditan después (descartada);
 //     un canje que confirma mientras se anula (AUD-60 y AUD-61).
@@ -31,14 +33,13 @@ import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 const prisma = await crearClientePrisma({ nivel: ESCRITURA });
 const { test, after } = await import("node:test");
 const assert = (await import("node:assert/strict")).default;
-const { montarLocalPos, abrirCaja, vender, otroOperador, retenerFila, pedido, leer, sesionDe } = await import("./lib/aud2Fixture.mjs");
+const { montarLocalPos, abrirCaja, vender, otroOperador, retenerFila, pedido, leer } = await import("./lib/aud2Fixture.mjs");
 const { crearProductoVendible } = await import("./fixturePos.mjs");
 const { esperarEnFila, esperarEnCandadoDelLocal, retenerFilaDeStock } = await import("./carreraForzada.mjs");
 const rutaCrearVenta = await import("../../app/api/pos-ventas/crear/route.js");
 const rutaAnular = await import("../../app/api/pos-ventas/venta/[id]/anular/route.js");
 const rutaPuntosCliente = await import("../../app/api/clientes/[id]/puntos/route.js");
 const rutaCrearPedido = await import("../../app/api/compras-proveedor/crear/route.js");
-const rutaCrearPos = await import("../../app/api/pos-transferencias/crear/route.js");
 const rutaSolicitar = await import("../../app/api/pos-transferencias/solicitar/route.js");
 const { acreditarPuntosPendientes } = await import("../../lib/pos-ventas/puntosPendientes.js");
 
@@ -68,14 +69,13 @@ const terminaAntesDe = (promesa, ms) =>
 
 // ── El armado ───────────────────────────────────────────────────────────────
 const marca = `aud6-${Date.now()}`;
-const PERMISOS = ["pos.usar", "ventas.corregir_completa", "compras.crear", "compras.ver", "pedidos.solicitar", "clientes.puntos.canjear"];
+const PERMISOS = ["pos.usar", "ventas.corregir_completa", "compras.crear", "compras.ver", "pedidos.solicitar", "pedidos.editar", "clientes.puntos.canjear"];
 const f = await montarLocalPos(prisma, { marca, permisos: PERMISOS, stock: 1000 });
 const dep = await prisma.local.create({ data: { nombre: `${marca}-deposito`, es_deposito: true } });
 await prisma.grupoDeposito.create({ data: { grupoId: f.grupo.id, localId: dep.id } });
 const cuentaDep = await prisma.usuario.create({
   data: { nombre: `${marca}-deposito`, email: `${marca}-deposito@ci.local`, passwordHash: "x", rolId: f.rol.id, localId: dep.id },
 });
-const quienDep = { sesion: sesionDe(cuentaDep, dep.id, ["pos_transferencias.enviar"]) };
 const proveedor = await prisma.proveedor.create({ data: { nombre: `${marca}-proveedor`, creadoEnLocalId: f.local.id } });
 const otro = await crearProductoVendible(prisma, {
   grupoId: f.grupo.id, localId: f.local.id, nombre: `${marca}-otro`, precioVenta: 1000, precioCosto: 600, stock: 1000,
@@ -242,30 +242,110 @@ firme("AUD-57: una pantalla vieja que manda sin clave recibe 'Recargá la págin
   assert.equal((await pedidosDesde(desde)).length, 0);
 });
 
-const crearPos = () => rutaCrearPos.POST(pedido("http://ci/api/pos-transferencias/crear", quienDep, { destinoId: f.local.id })).then(leer);
-const posDelPar = () => prisma.posTransferencia.findMany({ where: { origenId: dep.id, destinoId: f.local.id }, select: { id: true, estado: true }, orderBy: { id: "asc" } });
+// ── AUD-58 · El pedido del local al depósito ────────────────────────────────
+//
+// Los caminos que lo CREAN son dos y los dos eligen el pedido bajo el bloqueo
+// del par depósito→local (`pedidoQueSeArma`): la pantalla de Pedidos
+// (`set-cantidad`, que FIJA una cantidad: repetirla no suma) y el chat
+// (`armar_pedido_deposito` → `cargar-lista`, cuya clave es la huella de cada
+// renglón). La ruta que creaba un borrador vacío por llamada,
+// `pos-transferencias/crear`, no la llamaba nadie y se borró.
+// `preparar_pedido_deposito` no crea ni envía: escribe lo preparado.
+const PAR = { origenId: dep.id, destinoId: f.local.id };
+const posDelPar = () => prisma.posTransferencia.findMany({ where: PAR, select: { id: true, estado: true }, orderBy: { id: "asc" } });
+const abiertosDelPar = async () => (await posDelPar()).filter((p) => p.estado !== "Cancelado");
+const parDeCero = () => prisma.posTransferencia.updateMany({ where: PAR, data: { estado: "Cancelado" } });
+const delDeposito = await crearProductoVendible(prisma, {
+  grupoId: f.grupo.id, localId: dep.id, nombre: `${marca}-del-deposito`, precioVenta: 1000, precioCosto: 600, stock: 1000,
+});
+const rutaSetCantidad = await import("../../app/api/pedidos/set-cantidad/route.js");
+const rutaCargarLista = await import("../../app/api/pedidos/cargar-lista/route.js");
+const fijar = (cantidad) =>
+  rutaSetCantidad.POST(pedido("http://ci/api/pedidos/set-cantidad", f.quien, { productoLocalId: delDeposito.productoLocalId, cantidad, unidad: "UNIDAD" })).then(leer);
+const cargarLista = (huella, cantidad) =>
+  rutaCargarLista.POST(pedido("http://ci/api/pedidos/cargar-lista", f.quien, { renglones: [{ productoLocalId: delDeposito.productoLocalId, cantidad, huella }] })).then(leer);
+const pedidoDelProducto = async (posId) =>
+  (await prisma.posTransferenciaDetalle.findMany({ where: { posTransferenciaId: posId, productoId: delDeposito.productoLocalId }, select: { sugerido: true } }))
+    .reduce((s, l) => s + Number(l.sugerido ?? 0), 0);
 
-pendiente("AUD-58: crear el pedido al depósito dos veces deja UN borrador", "AUD-58: pos-transferencias/crear crea un borrador vacío por llamada, sin clave ni chequeo de uno abierto.", async () => {
-  const antes = (await posDelPar()).length;
-  const a = await crearPos();
-  const b = await crearPos();
-  requerir("las dos contestan", a.status === 200 && b.status === 200, JSON.stringify([a, b].map((r) => `${r.status} ${r.error ?? ""}`)));
-  const despues = await posDelPar();
-  console.log(`# AUD-58: dos envíos dejaron ${despues.length - antes} borradores`);
-  assert.equal(despues.length - antes, 1);
+// Contraprueba (2026-12-21): sin el bloqueo del par en `set-cantidad`, da rojo.
+firme("AUD-58: tres envíos a la vez de la pantalla de Pedidos sobre un par sin pedido dejan UN borrador", async () => {
+  await parDeCero();
+  const r = await Promise.all([fijar(4), fijar(4), fijar(4)]);
+  for (const x of r) assert.equal(x.status, 200, `${x.status} ${x.error ?? ""}`);
+  const abiertos = await abiertosDelPar();
+  assert.equal(abiertos.length, 1, JSON.stringify(abiertos));
+  assert.equal(abiertos[0].estado, "Borrador");
+  assert.equal(await pedidoDelProducto(abiertos[0].id), 4);
 });
 
-const conUnProducto = async (posId) =>
-  prisma.posTransferenciaDetalle.create({ data: { posTransferenciaId: posId, productoId: f.producto.productoLocalId, sugerido: 3 } });
+firme("AUD-58: la pantalla de Pedidos reintenta después de perder la respuesta: un borrador, la misma cantidad", async () => {
+  await parDeCero();
+  const a = await fijar(6);
+  const b = await fijar(6); // la respuesta de `a` no llegó: la pantalla manda lo mismo
+  assert.equal(a.status, 200, `${a.status} ${a.error ?? ""}`);
+  assert.equal(b.status, 200, `${b.status} ${b.error ?? ""}`);
+  const abiertos = await abiertosDelPar();
+  assert.equal(abiertos.length, 1);
+  assert.equal(await pedidoDelProducto(abiertos[0].id), 6);
+});
+
+// Contraprueba (2026-12-21): sin el bloqueo del par en `cargar-lista`, da rojo.
+firme("AUD-58: dos envíos a la vez del chat con la misma clave dejan UN borrador y suman una vez", async () => {
+  await parDeCero();
+  const huella = `${marca}-chat-a-la-vez`;
+  const r = await Promise.all([cargarLista(huella, 5), cargarLista(huella, 5)]);
+  for (const x of r) assert.equal(x.status, 200, `${x.status} ${x.error ?? ""}`);
+  const abiertos = await abiertosDelPar();
+  assert.equal(abiertos.length, 1, JSON.stringify(abiertos));
+  assert.equal(await pedidoDelProducto(abiertos[0].id), 5);
+  assert.deepEqual(r.map((x) => x.renglones?.[0]?.repetido === true).sort(), [false, true]);
+});
+
+firme("AUD-58: el chat reintenta con la misma clave después de perder la respuesta: el mismo pedido, sin sumar dos veces", async () => {
+  await parDeCero();
+  const huella = `${marca}-chat-reintento`;
+  const a = await cargarLista(huella, 7);
+  const b = await cargarLista(huella, 7);
+  assert.equal(a.status, 200, `${a.status} ${a.error ?? ""}`);
+  assert.equal(b.status, 200, `${b.status} ${b.error ?? ""}`);
+  assert.equal(b.renglones?.[0]?.repetido, true);
+  assert.equal(b.renglones?.[0]?.posId, a.renglones?.[0]?.posId);
+  const abiertos = await abiertosDelPar();
+  assert.equal(abiertos.length, 1);
+  assert.equal(await pedidoDelProducto(abiertos[0].id), 7);
+});
+
+// Dos borradores del mismo par existen de verdad: `pos-transferencias/nueva`
+// abre uno por USUARIO (INC-0015), así que dos personas del local —o del
+// depósito— tienen cada una el suyo. Se arman con la base, como los arma esa
+// ruta, y se los manda por la ruta real.
+const borradorDe = async (usuarioId) => {
+  const p = await prisma.posTransferencia.create({ data: { ...PAR, usuarioId, estado: "Borrador" } });
+  await prisma.posTransferenciaDetalle.create({ data: { posTransferenciaId: p.id, productoId: delDeposito.productoLocalId, sugerido: 3 } });
+  return p.id;
+};
 const solicitar = (posId) => rutaSolicitar.POST(pedido("http://ci/api/pos-transferencias/solicitar", f.quien, { posId })).then(leer);
+/** Cuántas sesiones esperan el bloqueo del par (el de dos claves de `bloqueoDelPedido.js`). */
+const esperandoElPar = async (cantidad, tope = 5_000) => {
+  const contar = async () => Number((await prisma.$queryRaw`
+    SELECT count(*)::int AS n FROM pg_locks
+     WHERE locktype = 'advisory' AND NOT granted
+       AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+       AND classid::bigint = ${dep.id} AND objid::bigint = ${f.local.id} AND objsubid = 2`)[0].n);
+  const limite = Date.now() + tope;
+  let n = await contar();
+  while (n < cantidad && Date.now() < limite) {
+    await new Promise((res) => setTimeout(res, 25));
+    n = await contar();
+  }
+  return n;
+};
 
 // Contraprueba (2026-12-20): sin el chequeo de estado de `solicitar`, da rojo.
 firme("S-04: solicitar el mismo pedido dos veces lo deja solicitado una vez", async () => {
-  await prisma.posTransferencia.updateMany({ where: { origenId: dep.id, destinoId: f.local.id }, data: { estado: "Cancelado" } });
-  const p = await crearPos();
-  requerir("el borrador nace", p.status === 200, `${p.status} ${p.error ?? ""}`);
-  const posId = p.pos?.id ?? p.id ?? (await posDelPar()).at(-1).id;
-  await conUnProducto(posId);
+  await parDeCero();
+  const posId = await borradorDe(f.cuenta.id);
   const a = await solicitar(posId);
   const b = await solicitar(posId);
   assert.equal(a.status, 200, `${a.status} ${a.error ?? ""}`);
@@ -273,19 +353,32 @@ firme("S-04: solicitar el mismo pedido dos veces lo deja solicitado una vez", as
   assert.deepEqual((await posDelPar()).filter((x) => x.estado === "Solicitado").map((x) => x.id), [posId]);
 });
 
-pendiente("AUD-58: dos borradores del mismo par solicitados a la vez no dejan dos pedidos solicitados", "AUD-58: solicitar busca otro pedido Solicitado del mismo par y recién después escribe, sin candado: dos solicitudes a la vez pasan las dos.", async () => {
-  await prisma.posTransferencia.updateMany({ where: { origenId: dep.id, destinoId: f.local.id }, data: { estado: "Cancelado" } });
-  const ids = [];
-  for (const _ of [1, 2]) {
-    const p = await crearPos();
-    requerir("el borrador nace", p.status === 200, `${p.status} ${p.error ?? ""}`);
-    ids.push(p.pos?.id ?? p.id ?? (await posDelPar()).at(-1).id);
+// La carrera se fuerza: otra sesión retiene el bloqueo del par, las dos
+// solicitudes quedan esperándolo (lo que se mira en `pg_locks`), y recién ahí
+// se suelta. Sin el bloqueo en `solicitar` ninguna espera y pasan las dos.
+// Contraprueba (2026-12-21): sin `bloquearParDelPedido` en `solicitar`, da rojo.
+firme("AUD-58: dos borradores del mismo par solicitados a la vez dejan UN pedido solicitado y el otro se rechaza con un aviso claro", async () => {
+  await parDeCero();
+  const ids = [await borradorDe(f.cuenta.id), await borradorDe(cuentaDep.id)];
+  const par = await retenerFila(prisma, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(${dep.id}::int, ${f.local.id}::int)`);
+  let respuestas;
+  let esperando;
+  try {
+    respuestas = Promise.all(ids.map(solicitar));
+    esperando = await esperandoElPar(2);
+  } finally {
+    await par.soltar();
   }
-  for (const id of ids) await conUnProducto(id);
-  const r = await Promise.all(ids.map(solicitar));
+  const r = await respuestas;
   const solicitados = (await posDelPar()).filter((x) => x.estado === "Solicitado");
-  console.log(`# S-04: solicitar los dos a la vez contestó ${r.map((x) => x.status).join(" / ")}; quedaron ${solicitados.length} solicitados`);
+  console.log(`# AUD-58: ${esperando} esperaron el par; contestaron ${r.map((x) => x.status).join(" / ")}; quedaron ${solicitados.length} solicitados`);
+  assert.equal(esperando, 2, "las dos solicitudes esperan el bloqueo del par");
   assert.equal(solicitados.length, 1);
+  assert.deepEqual(r.map((x) => x.status).sort(), [200, 409]);
+  const rechazo = r.find((x) => x.status === 409);
+  assert.match(rechazo.error, new RegExp(`Ya hay un pedido enviado de este local al depósito \\(pedido #${solicitados[0].id}\\)\\. Este no se envió`));
+  const otro = ids.find((id) => id !== solicitados[0].id);
+  assert.equal((await posDelPar()).find((x) => x.id === otro).estado, "Borrador", "el rechazado queda como estaba");
 });
 
 // ═══ S-06 · Una transacción larga de costos y precios no frena al POS ══════

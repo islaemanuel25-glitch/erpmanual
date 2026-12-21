@@ -1091,7 +1091,45 @@ el caso se armó) no son `todo`.
 - Impacto: operativo. El depósito ve dos pedidos del mismo local y puede
   preparar dos veces. Inferido y sin ejercer: cada preparación termina en una
   transferencia real, con su stock y su Pago a depósito.
-- Corrección: pendiente. Prueba: `aud6Sospechas.mjs`, AUD-58 (las dos).
+- Corrección: **CORREGIDO el 2026-12-21** en la rama `arreglo/aud-58`, sin
+  migración. La regla ya estaba escrita en el código y no se cambió: un local
+  tiene a lo sumo UN pedido Solicitado con su depósito, y mientras el
+  depósito no lo empieza el local le sigue sumando productos a ese mismo
+  pedido, sin abrir otro (`lib/pedidos/pedidoQueSeArma.js`); un cancelado no
+  cuenta. `docs/business-rules/` no tiene nada sobre pedidos al depósito.
+  - Solicitar: `solicitar/route.js` hace la mirada y la escritura en una
+    transacción con el bloqueo del par (`bloquearParDelPedido`, el mismo de
+    `set-cantidad`, `cargar-lista` y las rutas del depósito) y la fila
+    releída con `FOR UPDATE`. De dos borradores del mismo par solicitados a la
+    vez, el primero queda Solicitado y el segundo contesta 409 "Ya hay un
+    pedido enviado de este local al depósito (pedido #N). Este no se envió:
+    sumale los productos a ese pedido, o esperá a que el depósito lo
+    procese." y queda como estaba. Las tres pantallas que envían
+    (`app/modulos/pedidos/page.jsx`, `PedidosEscritorio.jsx`,
+    `pos-transferencias/nueva/page.jsx`) ya muestran el `error` de la ruta.
+    Dos borradores del mismo par existen de verdad: `nueva` abre uno por
+    usuario (INC-0015).
+  - Crear: `pos-transferencias/crear` se BORRÓ. No la llamaba ninguna
+    pantalla, herramienta ni script (`git grep --untracked`), y era el único
+    camino que creaba un borrador sin mirar si había uno abierto. Los que
+    crean de verdad ya eligen el pedido bajo el bloqueo del par: la pantalla de
+    Pedidos (`set-cantidad`, que FIJA la cantidad, así que repetir el envío no
+    suma) y `armar_pedido_deposito` (`cargar-lista`, cuya clave es la huella de
+    cada renglón, `huellasDeLaLista`, mirada adentro del bloqueo). Por eso no
+    hizo falta la clave de AUD-57: el pedido abierto del par ES la clave, y
+    no hay pantalla vieja que mande algo que haya que rechazar.
+    `preparar_pedido_deposito` no crea ni envía: escribe lo preparado.
+- Pruebas: `aud6Sospechas.mjs`, cinco firmes —tres envíos a la vez de la
+  pantalla, el reintento de la pantalla, dos envíos a la vez del chat con la
+  misma huella, el reintento del chat después de la respuesta perdida, y dos
+  borradores solicitados a la vez con la carrera forzada mirando `pg_locks`—
+  más S-04. Contrapruebas corridas: sin el bloqueo del par en `set-cantidad`,
+  tres borradores; en `cargar-lista`, dos; en `solicitar`, ninguna espera y
+  dos Solicitado.
+- Producción, solo lectura: `scripts/medir-danos-auditoria.mjs`, medición
+  `AUD-58`: los pares de pedidos al depósito que parecen duplicados (mismo
+  local, depósito y renglones, a menos de 2 minutos), con su estado y si el
+  depósito preparó o envió los dos.
 
 ### AUD-59 · Anular la venta #N frena las ventas del local N
 

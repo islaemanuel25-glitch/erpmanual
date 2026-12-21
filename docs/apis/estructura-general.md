@@ -224,7 +224,6 @@ PageSize por defecto: 25 en la mayoria de endpoints.
 | Endpoint | Metodo | Descripcion |
 |----------|--------|-------------|
 | `/api/pos-transferencias/nueva` | GET | Obtener/crear borrador |
-| `/api/pos-transferencias/crear` | POST | Crear borrador |
 | `/api/pos-transferencias/detalle` | GET | Detalle POS |
 | `/api/pos-transferencias/buscarProductos` | GET | Buscar productos |
 | `/api/pos-transferencias/sugeridos` | GET | Productos sugeridos |

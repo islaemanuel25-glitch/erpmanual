@@ -128,7 +128,7 @@ async function montar() {
     aB2: await transferencia(L.D.id, L.B.id, pD, 1, 333),
     aX: await transferencia(L.D2.id, L.X.id, pD2, 5, 777),
     // Una que el depósito D despachó a X, de OTRO grupo. Hoy crear una así se
-    // rechaza —`pos-transferencias/crear` exige el mismo grupo—, pero queda en la
+    // rechaza —`pos-transferencias/nueva` exige el mismo grupo—, pero queda en la
     // historia si X se cambia de grupo después. Si el filtro por origen fuera la
     // única barrera, D la vería con `?destino=X`.
     dX: await transferencia(L.D.id, L.X.id, pD, 4, 555),
