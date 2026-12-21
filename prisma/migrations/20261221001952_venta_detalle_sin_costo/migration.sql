@@ -1,0 +1,11 @@
+-- AUD-56 · UN RENGLÓN DE VENTA SIN COSTO SE MARCA, NO SE GUARDA COMO UN 0 REAL.
+--
+-- Estrictamente aditiva: una columna booleana con DEFAULT, que en PostgreSQL 11+
+-- se agrega sin reescribir la tabla ni recorrer sus filas. Ningún dato se toca:
+-- los renglones existentes quedan en false.
+--
+-- El costo del renglón lo pone el servidor desde la ficha de la ubicación
+-- (`lib/pos-ventas/costoDelRenglon.js`). Si la ficha no tiene costo, el renglón
+-- se guarda con `precioCosto` 0 y `sinCosto` true, para que el detector
+-- `venta_sin_costo` lo vea y nadie lo lea como un costo de cero.
+ALTER TABLE "VentaDetalle" ADD COLUMN "sinCosto" BOOLEAN NOT NULL DEFAULT false;

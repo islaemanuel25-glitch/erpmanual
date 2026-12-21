@@ -2527,6 +2527,11 @@ model VentaDetalle {
   precio             Decimal            @db.Decimal(12, 2)
   /// Costo unitario (no duplicar con costoUnitario).
   precioCosto        Decimal            @default(0) @db.Decimal(12, 2)
+  /// La ficha no tenía costo al vender (AUD-56): `precioCosto` vale 0 y ese 0 NO
+  /// es un costo. Lo escribe el servidor (`lib/pos-ventas/costoDelRenglon.js`) y
+  /// lo lee el detector `venta_sin_costo`. Los renglones de antes quedan en false:
+  /// para ellos un 0 sigue siendo la única señal.
+  sinCosto           Boolean            @default(false)
   cantidad           Decimal            @db.Decimal(12, 3)
   subtotal           Decimal            @db.Decimal(12, 2)
   ganancia           Decimal            @default(0) @db.Decimal(12, 2)

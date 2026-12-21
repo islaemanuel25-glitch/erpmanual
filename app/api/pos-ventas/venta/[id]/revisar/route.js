@@ -98,7 +98,7 @@ export async function POST(req, { params }) {
     // Resolver líneas corregidas server-authoritative.
     let lineasCorregidas;
     try {
-      lineasCorregidas = await resolverLineasCorregidas(prisma, { localId: venta.localId, esDeposito, lineasEditor });
+      lineasCorregidas = await resolverLineasCorregidas(prisma, { localId: venta.localId, esDeposito, lineasEditor, originales: venta.detalles });
     } catch (e) {
       return j({ ok: false, code: e.code || "linea_invalida", error: e.message || "Línea inválida." }, e.status || 400);
     }

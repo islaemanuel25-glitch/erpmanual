@@ -123,10 +123,15 @@ test("AUD-3 · B · la #653: vendida como 1 unidad, corregida a mano a 1 bolsa, 
   console.log("# B · remito antes de la corrección:", JSON.stringify(antes));
   console.log("# B · depósito Δcantidad, Δtránsito:", dep0.cantidad - dep1.cantidad, dep1.enTransito - dep0.enTransito);
   assert.deepEqual([r.cantidad, r.cantidadStock], [1, 1], "la forma de producción: 1 unidad de stock por bolsa");
+  // En producción la #653 congeló $ 7.316,96, el costo que mandó el POS. Desde
+  // AUD-56 (2026-12-21) lo pone el servidor: "1 unidad" de una bolsa de 78
+  // cuesta 1/78 de bolsa, lo cobre a lo que lo cobre.
+  assert.equal(r.precioCosto, Math.round((BOLSA / 78) * 100) / 100, "el costo de la unidad lo pone el servidor (AUD-56)");
 
   // La corrección a mano del 2026-11-16 15:14/15:23, como la describen los hechos.
   await c.productoBase.update({ where: { id: gus.baseId }, data: FICHA_HOY });
   await c.ventaDetalle.update({ where: { id: r.id }, data: { cantidadStock: 78 } });
+  const corregido = await renglonGus(v.id);
   // El remito de la venta "1 unidad" salió como "0 PACK x78 + 1 suelta"
   // (cantidadPresentada 0, sueltasEnviadas 1). La corrección tiene que dejar
   // las sueltas en 0: con la suelta puesta, "1 PACK + 1" acredita 79 y deja el
@@ -143,7 +148,15 @@ test("AUD-3 · B · la #653: vendida como 1 unidad, corregida a mano a 1 bolsa, 
   assert.deepEqual([mini2.cantidad - mini0.cantidad, dep2.enTransito - dep0.enTransito, dep0.cantidad - dep2.cantidad], [78, 0, 78], "entran 78, el tránsito queda en 0 y el depósito perdió 78 en total");
   assert.equal(importeRecibidoDeLinea(d2, { origenEsDeposito: true }), BOLSA, "lo que el local paga: una bolsa");
   const r2 = await renglonGus(v.id);
-  assert.deepEqual([r2.cantidad, r2.cantidadStock, r2.subtotal, r2.ganancia], [1, 78, BOLSA, 0], "la venta sigue facturando una bolsa al costo");
+  // Lo que se afirma es que recibir no toca la venta: sigue facturando una
+  // bolsa, con el costo y la ganancia que quedaron después de la corrección a
+  // mano. (Antes de AUD-56 eso era "al costo", ganancia 0, porque el POS había
+  // mandado el costo de la bolsa.)
+  assert.deepEqual(
+    [r2.cantidad, r2.cantidadStock, r2.subtotal, r2.precioCosto, r2.ganancia],
+    [1, 78, BOLSA, corregido.precioCosto, corregido.ganancia],
+    "recibir no cambia la venta: sigue facturando una bolsa",
+  );
 });
 
 // ── C ─────────────────────────────────────────────────────────────────────

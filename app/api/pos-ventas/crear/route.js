@@ -727,9 +727,8 @@ async function procesarCrear(req, intento) {
           );
         }
         item.precio = r.precio;
-        // Sin costo válido se guarda 0, igual que una línea normal sin costo: no
-        // se cae al costo de la UNIDAD, que sería 20 veces el del suelto.
-        item.precioCosto = r.precioCosto ?? 0;
+        // El costo del suelto lo pone `construirLineasComerciales`, como el de
+        // toda línea (`costoDelRenglon`, AUD-56): un suelto es una unidad de stock.
         item.esSuelto = true;
       }
     }
@@ -1514,6 +1513,8 @@ async function procesarCrear(req, intento) {
             nombre: l.nombre,
             precio: l.precio,
             precioCosto: l.costoUnitario, // combo: costo unitario TOTAL del combo; servicio: importe base
+            // La ficha no tenía costo: SIN COSTO, no un 0 que parece real (AUD-56).
+            sinCosto: l.sinCosto === true,
             cantidad: l.cantidad,
             subtotal: lineaSubtotal,
             ganancia: Math.round((lineaSubtotal - l.costoLinea + Number.EPSILON) * 100) / 100,

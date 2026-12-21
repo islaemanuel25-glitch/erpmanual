@@ -136,7 +136,7 @@ export async function POST(req, { params }) {
       // corregir el CLIENTE de la venta movería el total a $1.997,50. Si el admin
       // sí edita el peso o el precio, la línea vuelve a derivarse (el peso manda).
       const lineasCorregidas = preservarSubtotalOriginal(
-        await resolverLineasCorregidas(tx, { localId, esDeposito, lineasEditor }),
+        await resolverLineasCorregidas(tx, { localId, esDeposito, lineasEditor, originales: venta.detalles }),
         venta.detalles
       );
       const { lineasComerciales } = planConsumoVenta({ lineas: lineasCorregidas, esDeposito });
@@ -272,6 +272,8 @@ export async function POST(req, { params }) {
         const detalle = await tx.ventaDetalle.create({
           data: {
             ventaId, productoBaseId: l.productoBaseId, nombre: l.nombre, precio: l.precio, precioCosto: l.costoUnitario,
+            // La ficha no tenía costo: SIN COSTO, no un 0 que parece real (AUD-56).
+            sinCosto: l.sinCosto === true,
             cantidad: l.cantidad, subtotal: l.subtotal, ganancia: round2(Number(l.subtotal) - Number(l.costoLinea)),
             comisionLinea: comisionLinea > 0 ? comisionLinea : null,
             esServicio, importeBaseServicio: svc ? svc.importeBaseServicio : null, recargoServicioPct: svc ? svc.recargoServicioPct : null, recargoServicioImporte: svc ? svc.recargoServicioImporte : null,

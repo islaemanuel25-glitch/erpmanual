@@ -13,7 +13,8 @@
 // punto conocido, se hace lo otro y recién ahí se suelta.
 //
 // Lo que está acá:
-//   · S-02 → AUD-56: el costo del renglón de venta lo pone el cliente.
+//   · S-02 → AUD-56: el costo del renglón de venta lo ponía el cliente
+//     (corregido el 2026-12-21; la prueba quedó firme).
 //   · S-04 → AUD-57 y AUD-58: crear un pedido a proveedor o un pedido al
 //     depósito dos veces crea dos. Solicitar el mismo dos veces, no; dos
 //     borradores del mismo par a la vez, sí.
@@ -134,7 +135,9 @@ firme("S-02: sin costo del cliente, la venta congela el de la ficha ($ 600): el 
   assert.equal(await costoCongelado(r.ventaId), 600);
 });
 
-pendiente("AUD-56: un POS que manda costo $ 1 no cambia el costo de la venta", "AUD-56: pos-ventas/crear congela el precioCosto que manda el cliente en el renglón común (lib/combos/ventaConsumo.js); con $ 1 la ganancia y el CMV de la venta quedan falsos.", async () => {
+// Corregido el 2026-12-21 (arreglo/aud-56): el costo lo pone el servidor con
+// `lib/pos-ventas/costoDelRenglon.js`. Los demás casos, en aud56CostoDelRenglon.
+firme("AUD-56: un POS que manda costo $ 1 no cambia el costo de la venta", async () => {
   // `null` es lo que manda un carrito que no conoce el costo: Number(null) es 0.
   const r = await cobrarConCosto(1);
   const r0 = await cobrarConCosto(null);
