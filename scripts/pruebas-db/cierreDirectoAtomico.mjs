@@ -29,7 +29,7 @@ const jwt = (await import("jsonwebtoken")).default;
 
 const { crearProductoVendible } = await import("./fixturePos.mjs");
 const { turnoOperativoDeSesion } = await import("./fixtureTurnoOperativo.mjs");
-const { retenerCandadoDelLocal, retenerFilaDeStock, esperarEnCandadoDelLocal, esperarEnFila } = await import("./carreraForzada.mjs");
+const { retenerCandadoDelLocal, retenerFilaDeStock, retenerTurno, esperarEnCandadoDelLocal, esperarEnFila } = await import("./carreraForzada.mjs");
 const { firmarTokenOperador, firmarVoucherOperador, OperadorCookie } = await import("../../lib/operador.js");
 const { itemCrearPayload } = await import("../../lib/pos-ventas/payloadVenta.js");
 const { cuerpoDeReplay } = await import("../../lib/pos-ventas/sincronizacionOffline.js");
@@ -401,7 +401,38 @@ async function correr() {
     igual("ningún deadlock ni transacción vencida", bloqueos, 0);
     igual("ningún 5xx ni excepción", quintos, 0);
     igual("ningún cierre con una fotografía distinta de lo que quedó", incoherentes, 0);
-    ok("la carrera ocurrió: hubo ventas que entraron y ventas rechazadas", entraron > 0 && rechazadas > 0, `${entraron} ${rechazadas}`);
+    // Cómo cayeron las rondas libres lo decide la máquina: se informa, no se
+    // exige. Hasta el 2026-12-21 se exigía que hubiera ventas de los dos lados,
+    // y en la vuelta 39 de 50 con la máquina cargada los doce cierres salieron
+    // con el cobro offline todavía pendiente y entraron las 24.
+    console.log(`    rondas libres: ${entraron} ventas entraron, ${rechazadas} rechazadas`);
+
+    // Los dos lados, FORZADOS por la fila del turno, que se da en el orden en
+    // que se pidió: la venta lo pide compartido y el cierre exclusivo. Con el
+    // turno retenido, una venta queda esperándolo con el candado del local
+    // tomado, detrás el cierre, y otra venta espera el candado. Al soltar: la
+    // primera entra, el cierre cierra, y la segunda encuentra la caja cerrada.
+    const caja = await nuevaCaja();
+    const capturar = (p) => p.catch((e) => ({ status: 0, error: String(e?.message ?? e) }));
+    const traba = await retenerTurno(prisma, caja.turnoId);
+    let antes;
+    let cierre;
+    let despues;
+    try {
+      antes = capturar(crear(caja, ventaOnline(caja, nuevoId("forzada-antes"))));
+      requerir("la primera venta espera el turno", (await esperarEnFila(prisma, 1, antes)) === 1);
+      cierre = capturar(cerrar(caja, 1000));
+      requerir("el cierre espera detrás", (await esperarEnFila(prisma, 2, cierre)) === 2);
+      despues = capturar(crear(caja, ventaOnline(caja, nuevoId("forzada-despues"))));
+      requerir("la segunda venta espera el candado del local", (await esperarEnCandadoDelLocal(prisma, f.local.id, 1, despues)) === 1);
+    } finally {
+      await traba.soltar();
+    }
+    const [rAntes, rCierre, rDespues] = await Promise.all([antes, cierre, despues]);
+    ok("la carrera forzada: la venta de antes entra, el cierre cierra y la de después sale con 403 TURNO_CERRADO",
+      rAntes.ok === true && rCierre.ok === true && rDespues.status === 403 && rDespues.code === "TURNO_CERRADO",
+      `${rAntes.status} ${rCierre.status} ${rDespues.status}:${rDespues.code ?? ""}`);
+    coherente("carrera forzada", await fotografia(caja.turnoId));
   }
 }
 

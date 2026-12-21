@@ -543,7 +543,10 @@ async function correr() {
       for (const p of await problemasDeLaCaja(caja)) malas.push(`ronda ${ronda + 1}: ${p}`);
     }
     igual("ningún 5xx ni excepción", quintos, 0);
-    ok("hubo ventas que entraron (la carrera ocurrió)", ventasOk > 0, `${ventasOk} ventas`);
+    // Cuántas entraron en las rondas libres lo decide la máquina: se informa.
+    // Que una venta entre y otra no alrededor del corte y del cierre está
+    // forzado en las secciones 1 a 4 (2026-12-21).
+    console.log(`    rondas libres: ${ventasOk} ventas entraron`);
     igual("sin retiro de por medio, el corte o el cierre se toma siempre", cortesSinRetiro, 3);
     igual("con retiro, gana uno solo, el otro sale con 409, y la caja cierra en las seis rondas", malas, []);
     igual("ningún deadlock ni transacción vencida en seis rondas", deadlocks, 0);

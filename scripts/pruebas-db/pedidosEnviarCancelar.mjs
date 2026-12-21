@@ -570,11 +570,26 @@ try {
         ok(`8c: se puede leer la ruta de antes del bloqueo (${RUTA_VIEJA}); con un clon superficial, git fetch --unshallow`, false, e.message.split("\n")[0]);
       }
       if (rutaVieja) {
+        // La carrera de la ruta vieja se FUERZA (2026-12-21): antes se largaban
+        // los dos toques juntos y la 8c necesitaba que la máquina dejara al
+        // menos dos repetidos. Con la tabla de líneas retenida contra escrituras,
+        // los dos leen "no hay línea" y quedan parados al insertar; al soltar,
+        // insertan los dos.
+        const { retenerFila } = await import("./lib/aud2Fixture.mjs");
+        const { esperarEnTabla } = await import("./carreraForzada.mjs");
         const V = await armarLocal("Grupo duplicados viejos", nombres);
         let repetidosHechos = 0;
         for (const nombre of nombres) {
           const toque = (cantidad) => pedir(rutaVieja, "POST", `${B}/pedidos/set-cantidad`, V.sPin, { productoLocalId: V.ids[nombre], cantidad, unidad: "UNIDAD" });
-          const [uno, dos] = await Promise.all([toque(1), toque(2)]);
+          const tabla = await retenerFila(c, (tx) => tx.$executeRawUnsafe(`LOCK TABLE "PosTransferenciaDetalle" IN SHARE ROW EXCLUSIVE MODE`));
+          let toques;
+          try {
+            toques = Promise.all([toque(1), toque(2)]);
+            await esperarEnTabla(c, "PosTransferenciaDetalle", 2, toques);
+          } finally {
+            await tabla.soltar();
+          }
+          const [uno, dos] = await toques;
           const pos = dos.cuerpo.posId ?? uno.cuerpo.posId;
           if (pos && (await lineasDelProducto(pos, V.ids[nombre])).length > 1) repetidosHechos += 1;
         }
