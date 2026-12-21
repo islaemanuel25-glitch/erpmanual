@@ -19,7 +19,17 @@ Si la lista está vacía, el despliegue es solo de código.
 Producción está en **146 migraciones**, la última
 `20261220152536_sin_origen_30_09_anotacion` (dato de Emanuel, 2026-12-20).
 
-Ninguna.
+- `20261221001952_venta_detalle_sin_costo` — de ESQUEMA y estrictamente
+  aditiva: la columna `VentaDetalle.sinCosto` (`BOOLEAN NOT NULL DEFAULT
+  false`), del arreglo de AUD-56 (rama `arreglo/aud-56`, 2026-12-21). La
+  escribe la venta cuando la ficha no tiene costo, en vez de un 0 que parece
+  real; la lee el detector `venta_sin_costo`. Sin `UPDATE` ni llenado: los
+  renglones de antes quedan en `false` y el detector los sigue viendo por el
+  costo 0. En PostgreSQL 16 agregar una columna con default constante no
+  reescribe la tabla: es un cambio de catálogo, con un bloqueo de un instante.
+  `VentaDetalle` no tiene triggers. Probada con el runner de `test:db`, que
+  arma su plantilla aplicando todas las migraciones del repo. Con ella,
+  producción queda en **147**.
 
 ---
 

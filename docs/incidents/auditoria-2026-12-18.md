@@ -916,10 +916,31 @@ el caso se armó) no son `todo`.
 - Impacto: plata en los informes. Cada renglón así infla la ganancia en el
   costo entero del producto y baja el CMV; no mueve stock ni caja. Es el único
   confirmado nuevo que toca números que se usan para decidir precios.
-- Corrección: pendiente. Prueba: `aud6Sospechas.mjs`, AUD-56.
+- Corrección: CORREGIDO el 2026-12-21, rama `arreglo/aud-56`. Regla de
+  Emanuel: el costo de cada renglón lo pone SIEMPRE el servidor, desde la ficha
+  de esa ubicación al momento de la venta; el del POS no se lee. Una sola
+  función, `costoDelRenglon` en `lib/pos-ventas/costoDelRenglon.js`: lo que
+  vale una unidad de stock (`valorDeUnaUnidadDeStock`, la cuenta del componente
+  de combo en `lib/combos/costo.js`) × las unidades de stock que descuenta una
+  que se cobra (`cantidadParaStockNormal`, la del consumo). El factor del pack
+  se aplica una vez: la bolsa de 78 por bulto vale el bulto, por unidad el
+  bulto ÷ 78. Sin costo en la ficha, el renglón queda `sinCosto = true`
+  (columna nueva, migración aditiva `20261221001952_venta_detalle_sin_costo`)
+  y el detector `venta_sin_costo` lo ve. La usan `construirLineasComerciales`
+  (crear, y por ahí la venta en espera, la cola offline y la venta interna) y
+  el consumo personal; la corrección completa (`resolverLineasCorregidas`)
+  conserva el costo congelado del renglón que ya estaba —leído de la base— y
+  costea con la ficha el que se agrega; la corrección económica de la venta
+  interna copia la marca. La cola offline sigue guardando `precioCosto` para
+  no cambiarle el hash a un cobro en vuelo, pero el servidor no lo lee.
+  Pruebas: `aud6Sospechas.mjs` (AUD-56, ya normal),
+  `aud56CostoDelRenglon.mjs` (por la ruta) y
+  `lib/pos-ventas/costoDelRenglon.test.mjs`.
 - Producción, solo lectura: la clave `AUD-56` de
   `scripts/medir-danos-auditoria.mjs` (renglones no anulados, no servicio, sin
-  componentes de combo, con costo 0; valoriza las unidades al costo de hoy).
+  componentes de combo, con costo 0, que debían tener costo según el libro de
+  costos; por ubicación, con la ganancia inflada al costo del momento de la
+  venta).
 
 ### AUD-60 · Anular una venta con un canje que confirma en el medio deja puntos negativos
 
