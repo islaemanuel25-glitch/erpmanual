@@ -13,7 +13,14 @@ de su producto va al costo de hoy y se cuenta aparte, en `alCostoDeHoy`),
 dejar la corrección a mano del 2210, en unidades), y `S-03` (lo que está en
 tránsito hacia los locales que no confirman la recepción, en unidades). Desde el
 2026-12-21 mide además `AUD-60`: los clientes con saldo de puntos negativo hoy,
-con el saldo (en puntos, con su signo) y su último débito. Corre en una
+con el saldo (en puntos, con su signo) y su último débito; y `AUD-57`: los
+pares de pedidos a proveedor que parecen duplicados (mismo proveedor, misma
+ubicación, mismos renglones, creados a menos de 2 minutos; dos nacidos de
+factura cuentan como parecidos aunque uno ya tenga los renglones del papel),
+con el estado de cada uno y si se recibieron o pagaron los dos; los pesos son
+el total real del segundo solo cuando se recibieron los dos. Es una lista para
+mirar: desde la base no se distingue un doble toque de dos compras iguales
+hechas a propósito en el mismo minuto. Corre en una
 transacción `READ ONLY` con tope de 60 s por consulta: no escribe ni puede
 escribir (lo prueba `scripts/pruebas-db/medirDanosAuditoria.mjs`).
 

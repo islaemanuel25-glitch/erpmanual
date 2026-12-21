@@ -233,6 +233,26 @@ await c.puntosConfigLocal.create({ data: { grupoId: grupo.id, localId: mini.id, 
   await venta(mini.id, 50, { clienteId: cliente.id });
 }
 
+// ── AUD-57: pedido a proveedor creado dos veces ─────────────────────────────
+//
+// La forma que dejaba el doble envío: el mismo carrito dos veces a 40 s, y los
+// dos recibidos y pagados. Los parecidos que no lo son: el mismo carrito a tres
+// minutos (otro pedido), otra cantidad, otra ubicación, y un nacido de factura
+// al lado de uno común.
+const pedidoCon = (proveedorId, segundos, { localId = mini.id, cantidad = 2, renglones = true, ...extra } = {}) =>
+  c.pedidoProveedor.create({
+    data: {
+      grupoId: grupo.id, depositoId: dep.id, creadoEnLocalId: localId, proveedorId, creadoPorId: usuario.id, createdAt: hace(segundos), ...extra,
+      ...(renglones ? { detalles: { create: [{ productoLocalId: lata.productoLocalId, cantidad, unidad: "UNIDAD", precioCosto: 600 }] } } : {}),
+    },
+  });
+const recibidoYPagado = async (p) => {
+  await c.pedidoProveedor.update({ where: { id: p.id }, data: { estado: "RECIBIDO", fechaRecibido: new Date(), totalReal: 5000 } });
+  const cuenta = await c.cuentaPorPagarProveedor.create({ data: { grupoId: grupo.id, pedidoProveedorId: p.id, proveedorId: p.proveedorId, localGastoId: mini.id, total: 5000, creadoPorId: usuario.id } });
+  await c.pagoProveedor.create({ data: { cuentaId: cuenta.id, monto: 5000, fecha: new Date(), medio: "TRANSFERENCIA", localOrigenId: mini.id, usuarioId: usuario.id, idempotencyKey: `${marca}-pago-${p.id}` } });
+};
+// (Los pedidos se arman abajo, después de la lata de AUD-56.)
+
 // ── AUD-60: saldo de puntos negativo ────────────────────────────────────────
 //
 // La forma que dejaba el cruce, con los movimientos que escribían la venta, el
@@ -278,6 +298,29 @@ const chicle = await producto(mini.id, "CHICLE", { precio_costo: 0 });
   const v = await venta(mini.id, 1000);
   await detalle(v.id, chicle, "CHICLE", { cantidad: 2, cantidadStock: 2, precioCosto: 0 });
   await c.productoBase.update({ where: { id: chicle.baseId }, data: { precio_costo: 300 } });
+}
+
+// Los pedidos de AUD-57 (las piezas están arriba, en su sección).
+// Contraprueba (2026-12-21): con la ventana en 5 minutos el de tres minutos
+// entra como caso, y sin la firma de los renglones entra el de otra cantidad:
+// rojo las dos.
+{
+  const prov = await c.proveedor.create({ data: { nombre: `${marca}-distribuidora` } });
+  const a = await pedidoCon(prov.id, 900);
+  const b = await pedidoCon(prov.id, 860);
+  await recibidoYPagado(a);
+  await recibidoYPagado(b);
+  espera("AUD-57", `pedidos #${a.id} y #${b.id}`);
+  // Parecidos. Otra cantidad, a 20 s del segundo: es otro carrito.
+  await pedidoCon(prov.id, 840, { cantidad: 3 });
+  // El mismo carrito en el depósito, a 10 s: otra ubicación.
+  await pedidoCon(prov.id, 850, { localId: dep.id });
+  // Un nacido de factura (sin renglones) a 5 s del primero: otro origen.
+  await pedidoCon(prov.id, 895, { renglones: false, nacidoDeFactura: true, estado: "ENVIADO" });
+  // El mismo carrito a tres minutos, de otro proveedor para no encadenarse.
+  const otro = await c.proveedor.create({ data: { nombre: `${marca}-mayorista` } });
+  await pedidoCon(otro.id, 600);
+  await pedidoCon(otro.id, 420);
 }
 
 // ── S-01: la bolsa de 78 (ficha 2210) y su tránsito ─────────────────────────
@@ -387,6 +430,10 @@ test("cada caso queda en su ubicación, con sus unidades y su plata", async () =
   assert.equal(de("AUD-60").puntos, -90);
   assert.equal(de("AUD-60").pesos, null);
   assert.equal(de("AUD-60").filas[0].detalle.ultimoDebitoNota, "Anulación de venta #1");
+  // Los dos recibidos y pagados: el total del segundo es lo que pudo entrar dos veces.
+  assert.deepEqual(filas("AUD-57"), [{ ubicacion: mini.id, unidades: null, pesos: 5000 }]);
+  const par = de("AUD-57").filas[0].detalle;
+  assert.deepEqual([par.losDosRecibidos, par.losDosPagados, par.segundosEntreUnoYOtro, par.primero.estado, par.segundo.estado], [true, true, 40, "RECIBIDO", "RECIBIDO"]);
 });
 
 test("el resumen ordena por pesos, con los que no tienen plata al final", () => {

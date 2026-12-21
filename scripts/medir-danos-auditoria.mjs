@@ -366,6 +366,49 @@ export const MEDICIONES = [
     },
   },
   {
+    clave: "AUD-57",
+    titulo: "Pedidos a proveedor que parecen duplicados (mismo proveedor, misma ubicación, mismos renglones, creados a menos de 2 minutos)",
+    limites: [
+      "\"Parece\": desde la base no se distingue un doble toque de dos compras iguales hechas a propósito en el mismo minuto. Por eso es una lista para mirar, no un daño contado.",
+      "Cada caso es un par: el pedido y el anterior que se le parece. Tres seguidos dan dos pares.",
+      "Los renglones son los de HOY (producto, cantidad y unidad): un pedido editado después de crearse puede dejar de parecerse, o empezar a parecerse.",
+      "Un pedido nacido de una factura nace sin renglones (los pone el papel al leerse): dos nacidos de factura del mismo proveedor y ubicación a menos de 2 minutos cuentan como parecidos aunque uno ya tenga los renglones del papel. Ése es el caso de AUD-57 que deja un segundo pedido listo para recibir.",
+      "Recibido: estado RECIBIDO o con fecha de recibido. Pagado: con algún pago no anulado en su cuenta por pagar no anulada.",
+      "Los pesos son el total real del segundo cuando los dos se recibieron (lo que pudo entrar dos veces al stock y a la deuda); si no, vacío.",
+      "No lee la clave del intento (la columna del arreglo): mide lo que quedó de antes, que no la tiene.",
+    ],
+    sql: `
+      WITH firmas AS (
+        SELECT p.id, p."proveedorId", p."creadoEnLocalId", p."createdAt", p.estado, p."nacidoDeFactura", p."fechaRecibido", p."totalReal",
+               CASE WHEN p."nacidoDeFactura" THEN 'nacido de factura'
+                    ELSE COALESCE((SELECT string_agg(d."productoLocalId" || ':' || d.cantidad::numeric(18,3) || ':' || d.unidad, ',' ORDER BY d."productoLocalId", d.cantidad, d.unidad)
+                                   FROM "PedidoProveedorDetalle" d WHERE d."pedidoId" = p.id), '') END AS renglones,
+               EXISTS (SELECT 1 FROM "CuentaPorPagarProveedor" c JOIN "PagoProveedor" g ON g."cuentaId" = c.id
+                       WHERE c."pedidoProveedorId" = p.id AND c."anuladaEn" IS NULL AND g."anuladoEn" IS NULL) AS pagado
+        FROM "PedidoProveedor" p
+      ),
+      pares AS (
+        SELECT f.*, LAG(f.id) OVER w AS id_anterior, LAG(f."createdAt") OVER w AS creado_anterior
+        FROM firmas f
+        WINDOW w AS (PARTITION BY f."proveedorId", f."creadoEnLocalId", f.renglones ORDER BY f."createdAt", f.id)
+      )
+      SELECT 'pedidos #' || a.id || ' y #' || b.id AS caso, b."creadoEnLocalId" AS ubicacion, NULL::int AS producto_local, NULL::numeric AS unidades,
+             CASE WHEN (a.estado = 'RECIBIDO' OR a."fechaRecibido" IS NOT NULL) AND (b.estado = 'RECIBIDO' OR b."fechaRecibido" IS NOT NULL)
+                  THEN b."totalReal" END AS pesos,
+             NULL::int AS puntos,
+             jsonb_build_object(
+               'proveedor', b."proveedorId", 'nacidosDeFactura', b."nacidoDeFactura",
+               'segundosEntreUnoYOtro', EXTRACT(EPOCH FROM (b."createdAt" - a."createdAt"))::int,
+               'primero', jsonb_build_object('pedido', a.id, 'estado', a.estado, 'creado', a."createdAt",
+                 'recibido', (a.estado = 'RECIBIDO' OR a."fechaRecibido" IS NOT NULL), 'pagado', a.pagado),
+               'segundo', jsonb_build_object('pedido', b.id, 'estado', b.estado, 'creado', b."createdAt",
+                 'recibido', (b.estado = 'RECIBIDO' OR b."fechaRecibido" IS NOT NULL), 'pagado', b.pagado),
+               'losDosRecibidos', (a.estado = 'RECIBIDO' OR a."fechaRecibido" IS NOT NULL) AND (b.estado = 'RECIBIDO' OR b."fechaRecibido" IS NOT NULL),
+               'losDosPagados', a.pagado AND b.pagado) AS detalle
+      FROM pares b JOIN firmas a ON a.id = b.id_anterior
+      WHERE b."createdAt" - b.creado_anterior < INTERVAL '2 minutes'`,
+  },
+  {
     clave: "S-01 remitos del 2210",
     titulo: "Los remitos cerrados de la bolsa de 78 (ficha 2210), renglón por renglón: lo que salió y lo que se leyó que llegó",
     limites: [
