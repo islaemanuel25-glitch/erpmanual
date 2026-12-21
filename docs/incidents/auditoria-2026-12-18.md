@@ -1753,6 +1753,19 @@ transacción. Se revisaron las 104 carreras con `Promise.all` de
   `enviar` espera en una compuerta después de su lectura de afuera, y ahí el
   local suma o el depósito cancela.
 
+Y había un tercer tipo, que también apareció en las 50 vueltas: exigirle a la
+máquina que una carrera libre cayera de cierto lado al menos una vez. Pasaba
+en `cierreDirectoAtomico` 6, con "hubo ventas que entraron y ventas
+rechazadas", que dio rojo en la vuelta 39. También en `carreraVentaCorte` 7,
+con "hubo ventas que entraron", y en la 8c de `pedidosEnviarCancelar`, que
+pedía al menos dos repetidos de la ruta vieja en 25 carreras libres. Las
+rondas libres ahora solo informan cómo cayeron, y lo que se exigía se fuerza:
+
+- Con el turno retenido, una venta entra, el cierre cierra y la de atrás sale
+  con `TURNO_CERRADO`.
+- Con la tabla de líneas retenida contra escrituras, la ruta vieja repite 24
+  de 25 siempre.
+
 Contraprueba de las forzadas y de los 428: sin la relectura de las líneas, sin
 mirar si el pedido está cancelado o sin invalidar la sesión, dan rojo. Las
 cinco quedaron con 50 vueltas aparte, con la versión nueva.
