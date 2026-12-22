@@ -1571,6 +1571,49 @@ detector por detector y consulta por consulta:
   producción puede pesar distinto si sus datos tienen otra forma (más versiones
   de costo, más negativos heredados). La foto de arriba lo diría.
 
+**2026-12-22, una lectura del período por ubicación (verificado en código y
+medido).** Por cada ubicación, el motor leía el período del libro tres veces: las
+cadenas con su suma de lo movido, el cierre de cada día y los efectos por origen.
+Después el contexto de los detectores lo leía dos veces más: los orígenes
+presentes y todos los movimientos. Eran cinco lecturas y ahora es una:
+`valorDelPeriodo` lee todas las filas del período con `sqlMovimientosDeCategoria`
+(opción `todos`, el origen resuelto) y saca de ahí, en `delLibroDelPeriodo`, qué
+cadenas se movieron, el cierre de cada día y los efectos. `sqlStockDelLocal`
+recibe esas cadenas (`conMovimiento`) en lugar de volver a sumarlas; la forma
+vieja se queda para el Stock Diario. Las filas que mueven cantidad viajan en el
+resultado bajo la clave `LIBRO_DEL_PERIODO` (un Symbol, así ninguna respuesta las
+serializa) y `lib/anomalias/contexto.js` las reusa sin consultar.
+
+Medido sobre la base sembrada de AUD-53 (`AUD5_ESCALA=2`, la misma antes y
+después, `aud5RendimientoAnomalias.mjs`). Antes, `MovimientoStock` se leía
+2.299.340 filas por llamada, 8,7 veces el período; ahora 1.238.892, 4,7 veces.
+La espera de la base bajó de 10,7 s a 9,4 s, y el detector
+`stock_movimiento_desproporcionado` pasó de 4,7 a 3,2-3,4 s de base. La llamada
+entera dio 14,7 s antes y 14,5-14,6 s después, con repeticiones de 12,1 a 14,7 s
+para el mismo código. En esta máquina la ganancia queda dentro del ruido. El
+motor solo, cronometrado tres vueltas por versión, dio 3,7-3,9 s antes y
+3,6-3,7 s después: trae en filas sueltas los mismos datos que antes traía
+agregados. Lo que se ahorra es la relectura del contexto.
+
+Lo que sigue leyendo el libro, y por qué no se reusó. El historial del detector
+desproporcionado, 313 mil filas, necesita los días ANTERIORES al período
+(`movimientoDiasDeHistorial`). El chequeo `stock_vs_libro`, 626 mil filas, recorre
+la tabla entera dos veces. Ninguno de los dos se puede sacar de las filas del
+período sin cambiar lo que informa.
+
+Igualdad comprobada sobre la misma base, byte a byte: el resultado completo de
+las anomalías de 90 días es idéntico, y también lo que devuelven las rutas del
+Valor del Stock para las cinco ubicaciones, 24 MB en total (el resumen, los
+productos con su valor, las transferencias y las páginas 1, 2 y última de cada
+categoría de "¿Por qué cambió?").
+
+El resultado interno del motor, el que no sale por ninguna ruta, cambió en un
+solo lugar: el orden de las partes de un mismo día. El GROUP BY viejo agrupaba
+por hash en las ubicaciones chicas, así que ese orden no era ninguno. Ahora va
+por origen y dirección, el orden que daba cuando agrupaba ordenando. Con ese
+orden normalizado, el resultado interno también da idéntico: no cambió un solo
+centavo.
+
 ### S-06 · Transacciones largas y riesgosas
 
 Enumerado con `git grep --untracked` de `$transaction(` sobre `app` y `lib` sin
