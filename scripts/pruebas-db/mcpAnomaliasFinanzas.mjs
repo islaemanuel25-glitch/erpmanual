@@ -523,7 +523,8 @@ try {
   const nuevos = new Set([...Object.values(TIPO_COMPRAS), ...Object.values(TIPO_FINANZAS)]);
   igual("un chequeo por detector nuevo, ninguno falló", [ch.datos.chequeos.filter((x) => nuevos.has(x.nombre)).length, ch.datos.chequeos.filter((x) => x.error).map((x) => x.nombre)], [nuevos.size, []]);
   const viejos = CHEQUEOS.filter((x) => !nuevos.has(x.nombre));
-  igual("los de antes son 28", viejos.length, 28);
+  // 28 hasta el 2026-12-22, que se sumó `vinculos_que_no_se_usan`.
+  igual("los que no son de compras ni de finanzas son 29", viejos.length, 29);
   const soloViejos = await ejecutarChequeos(c, { grupoId: grupo.id, chequeos: viejos });
   const sinMs = (xs) => xs.map(({ duracionMs, ...x }) => x);
   igual("y devuelven lo mismo que sin los nuevos", sinMs(ch.datos.chequeos.filter((x) => !nuevos.has(x.nombre))), sinMs(soloViejos.chequeos));
