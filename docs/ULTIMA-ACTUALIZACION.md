@@ -1,8 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-22 01:00
+**Fecha:** 2026-12-22 19:44
 
 ## Módulos modificados recientemente
+
+### proveedores
+- feat: un vínculo activo alcanza para reconocer el producto, esté o no el proveedor en la ficha
+- Archivos: 9 modificados (9 total)
 
 
 

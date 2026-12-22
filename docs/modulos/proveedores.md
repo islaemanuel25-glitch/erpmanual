@@ -1,6 +1,6 @@
 # Modulo: Proveedores
 
-**Última actualización:** 2026-12-20 02:34
+**Última actualización:** 2026-12-22 19:44
 
 ## Ubicacion
 - UI: `app/modulos/proveedores/page.jsx`
@@ -71,6 +71,7 @@ enum DiaPedido {
 ```
 
 ## Cambios recientes
+- 2026-12-22: feat: un vínculo activo alcanza para reconocer el producto, esté o no el proveedor en la ficha
 - 2026-12-20: fix: la Bitácora lee por la conexión de la transacción en curso (AUD-54)
 - 2026-12-16: fix: en `editar_renglon_recepcion` y `deshacer_edicion_renglon_recepcion` el motivo no entra en la huella de la confirmación: vale el del paso de confirmar o, si no viene, el de la previsualización
 - 2026-12-16: fix: el motor de lectura (`deducirUnidad`) prueba la caja de varios bultos —del papel ("X10", "10 cajitas", "caja de 10") o del precio, desde 4 bultos y cerrando contra el subtotal impreso— (DAB #1104: 50 y 70 cajitas en vez de 5 y 7)
