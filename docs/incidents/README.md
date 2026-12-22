@@ -50,9 +50,11 @@ Se encontró evidencia de que ocurrieron, pero no la suficiente para escribirlos
 sin inventar:
 
 - **Un vínculo de código viejo metía productos ajenos en la conciliación.** Es el
-  caso que originó `productoDelProveedorWhere` (mira `proveedor_id` y
-  `proveedor2_id`, no los vínculos de código). Citado en `CLAUDE.md` §1 como
-  justificación de la regla, pero sin commit aislado que lo muestre.
+  caso que originó `productoDelProveedorWhere` (mira los tres lugares de la
+  ficha, no los vínculos de código), en `c95eae6f`. Desde el 2026-12-22 la regla
+  es otra: un vínculo activo alcanza para que el producto participe
+  (`alcanceDeLaListaWhere`), porque exigir la ficha hacía que la recepción
+  volviera a pedir productos ya vinculados (Colombres #1157).
 - **Una fila en `ERROR` desaparecía de la lista**, dejando un problema que nadie
   podía resolver porque nadie lo veía. Lo encontró un candado en rojo. Citado en
   `CLAUDE.md` §5.

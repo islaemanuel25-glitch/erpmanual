@@ -151,10 +151,9 @@ export async function GET(req) {
       // la conciliación de listas. Dos copias no se rompen el día que se
       // escriben: se rompen el día que una cambia. Ahora es la misma función.
       //
-      // Lo que se SUMA acá y no está allá son los productos que este proveedor
-      // ya nombró con un código interno: son suyos aunque nadie haya llenado la
-      // relación, y esta pantalla los tiene que poder ofrecer. Va explícito
-      // para que se vea que es un agregado y no otra definición.
+      // Y se suman los que tienen un vínculo activo con él, igual que en la
+      // conciliación (`alcanceDeLaListaWhere`): son suyos aunque nadie haya
+      // llenado la relación.
       OR: [
         ...productoDelProveedorWhere(proveedorId).OR,
         ...(baseIdsVinculados.length ? [{ id: { in: baseIdsVinculados } }] : []),

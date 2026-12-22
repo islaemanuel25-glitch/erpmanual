@@ -85,7 +85,6 @@ export async function POST(req, context) {
       select: {
         id: true,
         estado: true,
-        proveedorId: true,
         archivoNombre: true,
         canceladaEn: true,
         terminadaEn: true,
@@ -152,11 +151,7 @@ export async function POST(req, context) {
       // El plan se arma acá adentro, con datos de esta transacción. Si la
       // lista escribió algo (`plan.items`: lo que se revierte y lo que se
       // omite), sin la previa o con una vieja no se toca nada.
-      const plan = await planDeLaImportacion(tx, {
-        importacionId,
-        grupoId,
-        proveedorId: importacion.proveedorId,
-      });
+      const plan = await planDeLaImportacion(tx, { importacionId, grupoId });
       let revertido = null;
       if (plan.items.length > 0) {
         if (!esperado) return { faltaPrevia: true, resumen: plan.resumen };

@@ -40,7 +40,7 @@ import { analizarFila } from "@/lib/proveedores/listas/confirmarPresentacion";
 import { motivoDePendiente, pendienteEnAlerta } from "@/lib/proveedores/listas/detalleSistema";
 import { filtroDeLaCola } from "@/lib/proveedores/listas/panelDecision";
 import { rangoDeLaFila } from "@/lib/proveedores/listas/vigenciaConfirmacion";
-import { alcanceDeLaListaWhere } from "@/lib/proveedores/listas/cargaErp";
+import { alcanceDeLaListaWhere, idsVinculadosDelProveedor } from "@/lib/proveedores/listas/cargaErp";
 import { filaConProductoDeBajaWhere } from "@/lib/proveedores/listas/productoDeBaja";
 import { resolveScope } from "@/lib/grupos";
 import { requirePerm } from "@/lib/authorize";
@@ -284,15 +284,16 @@ export async function GET(req, context) {
       select: { tipoCoincidencia: true, productoBaseId: true, vinculadoPorUsuarioId: true },
     });
 
-    // El universo del ERP: productos con este proveedor asociado en alguna de
-    // sus tres relaciones. Es un número del CATÁLOGO, no del archivo, y por eso
-    // se informa aparte.
+    // El universo del ERP: productos con este proveedor en la ficha o con un
+    // vínculo activo. Es un número del CATÁLOGO, no del archivo, y por eso se
+    // informa aparte.
     // Con el alcance de la lista (`alcanceDeLaListaWhere`): lo que ve la
     // ubicación donde se subió, activo y del proveedor.
     const universoWhere = alcanceDeLaListaWhere({
       grupoId,
       localId: cabecera.localOperativoId,
       proveedorId: cabecera.proveedor.id,
+      vinculados: await idsVinculadosDelProveedor(prisma, { grupoId, proveedorId: cabecera.proveedor.id }),
     });
     const productosDelProveedor = await prisma.productoBase.count({ where: universoWhere });
 

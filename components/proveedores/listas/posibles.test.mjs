@@ -133,13 +133,18 @@ test("EL CÁLCULO SACA SOLO A LOS QUE YA TIENEN VÍNCULO CON EL PROVEEDOR, CON L
   const calculo = codigoDe(CALCULO);
   // El catálogo no filtra por proveedor: solo deja afuera los vinculados.
   const catalogo = calculo.slice(calculo.indexOf("const catalogo"), calculo.indexOf("return posiblesDelProveedor"));
-  assert.match(catalogo, /id: \{ notIn: \[\.\.\.conVinculo\] \}/);
+  assert.match(catalogo, /id: \{ notIn: delProveedor\.map\(\(p\) => p\.id\) \}/);
   assert.doesNotMatch(catalogo, /proveedor_id|proveedor2_id|proveedor3_id|proveedorId/);
   assert.match(catalogo, /alcanceDeLaListaWhere\(\{ grupoId, localId \}\)/);
-  // Vinculados = sus tres lugares, con el mismo alcance, y los códigos activos.
-  assert.match(calculo, /alcanceDeLaListaWhere\(\{ grupoId, localId, proveedorId \}\)/);
-  assert.match(calculo, /productoCodigoProveedor\.findMany\(\{\s*where: \{ grupoId, proveedorId, activo: true \}/);
-  assert.match(calculo, /conVinculo = new Set\(\[\.\.\.delProveedor\.map\(\(p\) => p\.id\), \.\.\.porCodigo\.map\(\(c\) => c\.productoBaseId\)\]\)/);
+  // Del proveedor = sus tres lugares o un vínculo activo, con el alcance del
+  // motor. Desde el 2026-12-22 los vinculados vienen adentro de ese alcance y
+  // no de una consulta aparte.
+  assert.match(calculo, /vinculados = await idsVinculadosDelProveedor\(db, \{ grupoId, proveedorId \}\)/);
+  assert.match(
+    calculo,
+    /delProveedor, [^\]]*\] = await Promise\.all\(\[[\s\S]*?where: alcanceDeLaListaWhere\(\{ grupoId, localId, proveedorId, vinculados \}\)/
+  );
+  assert.doesNotMatch(calculo, /productoCodigoProveedor/);
   // La ubicación es la de la lista.
   assert.match(calculo, /localId: cab\.localOperativoId,/);
 });

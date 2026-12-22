@@ -665,9 +665,8 @@ try {
       return { origen: r.origen, productos: (r.candidatos ?? []).map((x) => Number(x.productoBaseId)).sort((a, b) => a - b) };
     };
 
-    // Un vínculo de código solo machea con un producto del proveedor
-    // (`productoDelProveedorWhere`): sin esto la cascada no ve ninguno y
-    // "machea como antes" compararía nada contra nada.
+    // Del proveedor por la ficha: así la cascada los ve también cuando su
+    // vínculo está de baja, y lo que se compara es solo el vínculo.
     await c.productoBase.updateMany({ where: { id: { in: [vodkaRojo, vodkaAzul, ginRojo, ginAzul].map((p) => p.baseId) } }, data: { proveedor_id: proveedor.id } });
 
     // ── A · el código YA ERA surtido antes de dividir ─────────────────────

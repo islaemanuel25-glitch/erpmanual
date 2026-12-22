@@ -712,6 +712,14 @@ try {
     // vinculos_a_inactivos: el vínculo apunta a la FICHA, así que el caso es el
     // unificado (ficha apagada), no X (apagado solo en una ubicación).
     S.vinculo = await c.productoCodigoProveedor.create({ data: { grupoId: grupo.id, productoBaseId: DUP.id, proveedorId: proveedor.id, codigoInterno: `${marca}-F1`, descripcionProveedor: "FIDEOS", origenAlta: "LISTA_PROVEEDOR", activo: true } });
+    // vinculos_que_no_se_usan: el producto es exclusivo de un local que no es de
+    // la empresa, así que ninguna de sus ubicaciones lo ve. Y al lado, uno
+    // exclusivo del local B: lo recibe ese local, así que no es un caso.
+    const localSuelto = await c.local.create({ data: { nombre: `${marca}-suelto`, tipo: "local" } });
+    const vincular = (p, codigo) =>
+      c.productoCodigoProveedor.create({ data: { grupoId: grupo.id, productoBaseId: p.id, proveedorId: proveedor.id, codigoInterno: `${marca}-${codigo}`, origenAlta: "VINCULACION_MANUAL", activo: true } });
+    S.vinculoSinUso = await vincular(await producto("VINAGRE DE NADIE", { extra: { creadoEnLocalId: localSuelto.id } }), "V1");
+    S.vinculoDelLocal = await vincular(await producto("VINAGRE DEL LOCAL B", { extra: { creadoEnLocalId: localB.id } }), "V2");
     // sin_precio_con_stock
     S.sinPrecio = await producto("SAL SIN PRECIO", { stock: { [localB.id]: 5 }, precio: 0 });
     // costos_fuera_de_rango: aplicada con +45 % y un rango de 0 a 10, sin elegir.
@@ -773,6 +781,7 @@ try {
     stock_negativo: (ej) => ej.some((e) => e.productoId === S.negativo.id && e.cantidad === -3),
     codigo_repetido: (ej) => ej.some((e) => e.codigo === S.rep1.codigo_barra && json(e.productoIds) === json([S.rep1.id, S.rep2.id])),
     vinculos_a_inactivos: (ej) => ej.some((e) => e.tipo === "vínculo" && e.id === S.vinculo.id),
+    vinculos_que_no_se_usan: (ej) => json(ej.map((e) => e.id)) === json([S.vinculoSinUso.id]),
     sin_precio_con_stock: (ej) => ej.some((e) => e.productoId === S.sinPrecio.id),
     costos_fuera_de_rango: (ej) => ej.some((e) => e.filaId === S.fila.id && e.variacionPct === 45),
     compras_anuladas_con_deuda: (ej) => ej.some((e) => e.cuentaId === S.cuenta.id),

@@ -13,8 +13,8 @@
 //   2. si el producto no tiene a este proveedor en ninguno de sus tres lugares
 //      —se eligió de "todo el catálogo"—, se suma en el primer lugar libre y
 //      queda anotado como sumado a esta lista, igual que el «✓ Sí» de "Pueden
-//      ser de…". Sin eso, la fila quedaría vinculada a un producto que ningún
-//      paquete muestra;
+//      ser de…". Para reconocerlo alcanza el código del paso 1; esto deja
+//      dicho en la ficha que se le compra a este proveedor;
 //   3. el renglón, con su veredicto recalculado por `conciliarFila`;
 //   4. los contadores de la importación.
 //

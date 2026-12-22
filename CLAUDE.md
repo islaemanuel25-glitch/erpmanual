@@ -12,10 +12,11 @@ firma, se cambia — con sus candados corriendo. **Nunca escribir una parecida a
 lado.**
 
 *Por qué:* dos funciones que hacen lo mismo no se rompen el día que se escriben,
-se rompen el día que una cambia. `productoDelProveedorWhere` mira los tres lugares
-—`proveedor_id`, `proveedor2_id` y `proveedor3_id`— y no los vínculos de código,
-por una razón que está escrita al
-lado: un vínculo viejo metía productos ajenos en la conciliación. Una búsqueda
+se rompen el día que una cambia. Qué productos son de un proveedor lo decide
+`alcanceDeLaListaWhere`: los que lo tienen en alguno de los tres lugares de la
+ficha —`proveedor_id`, `proveedor2_id` y `proveedor3_id`,
+`productoDelProveedorWhere`— o con un vínculo de código activo (esto último
+desde el 2026-12-22). Una búsqueda
 "parecida" en otra pantalla habría sugerido productos que el motor no considera
 del proveedor, y nadie se habría enterado hasta ver un costo mal aplicado.
 

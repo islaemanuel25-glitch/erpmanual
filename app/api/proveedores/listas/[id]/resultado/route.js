@@ -60,7 +60,7 @@ import { getDepositoIdDeGrupo, importacionDeProveedorPropioWhere } from "@/lib/v
 import { analizarFila } from "@/lib/proveedores/listas/confirmarPresentacion";
 import { baseParaHelpers } from "@/lib/proveedores/listas/conciliarLista";
 import { resolverParserDeProveedor, resolverParserPorId } from "@/lib/proveedores/listas/registro";
-import { alcanceDeLaListaWhere } from "@/lib/proveedores/listas/cargaErp";
+import { alcanceDeLaListaWhere, idsVinculadosDelProveedor } from "@/lib/proveedores/listas/cargaErp";
 import {
   ESTADO_TU_PRODUCTO,
   estadoDeTuProducto,
@@ -257,7 +257,8 @@ export async function GET(req, context) {
     const universoWhere = alcanceDeLaListaWhere({
       grupoId,
       localId: cab.localOperativoId,
-      proveedorId: cab.proveedor?.id,
+      proveedorId: cab.proveedor.id,
+      vinculados: await idsVinculadosDelProveedor(prisma, { grupoId, proveedorId: cab.proveedor.id }),
     });
     const productosActualizados = await prisma.productoBase.count({
       where: whereDelGrupo(GRUPO_PRODUCTO.ACTUALIZADO, {
@@ -296,7 +297,7 @@ export async function GET(req, context) {
     // ── TUS PRODUCTOS, CON LO QUE LES PASA ───────────────────────────────
     //
     // La revisión arranca de acá desde el 2026-10-23 (`tusProductos.js`). El
-    // universo es el MISMO de arriba —`productoDelProveedorWhere` y activos—, y
+    // universo es el MISMO de arriba (`universoWhere`), y
     // "cambia" se decide con las mismas omisiones que el número del botón de
     // aplicar: si salieran de otra consulta, una tarjeta podría decir «Cambia»
     // sobre algo que aplicar no toca.

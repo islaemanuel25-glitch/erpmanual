@@ -309,9 +309,9 @@ export async function POST(req, context) {
     // ── «✓ SÍ» DESDE "PUEDEN SER DE…": SUMAR ESTE PROVEEDOR (2026-10-24) ────
     //
     // El producto venía del resto del catálogo: no tiene a este proveedor en
-    // ninguno de sus tres lugares, y la revisión y las próximas listas salen de
-    // esos lugares (`productoDelProveedorWhere`), no del código. Así que además
-    // del código se suma el proveedor en el primer lugar LIBRE, sin quitar ni
+    // ninguno de sus tres lugares. Para reconocerlo en las próximas listas
+    // alcanza con el código; el «✓ Sí» además dice que se le compra a este
+    // proveedor, y eso va en la ficha: en el primer lugar LIBRE, sin quitar ni
     // cambiar los que ya tiene (`lugarParaSumarProveedor`). Con los tres
     // ocupados no se vincula: hacer lugar es cambiar un proveedor, y eso se
     // decide en la ficha.

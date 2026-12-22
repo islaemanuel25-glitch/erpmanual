@@ -119,11 +119,7 @@ export async function GET(req, context) {
     if (ctx.error) return ctx.error;
     const { scope, importacionId, importacion } = ctx;
 
-    const plan = await planDeLaImportacion(prisma, {
-      importacionId,
-      grupoId: scope.grupoId,
-      proveedorId: importacion.proveedorId,
-    });
+    const plan = await planDeLaImportacion(prisma, { importacionId, grupoId: scope.grupoId });
 
     return NextResponse.json({
       ok: true,
@@ -152,11 +148,7 @@ export async function POST(req, context) {
     const esperado = body?.confirmacion ?? null;
 
     const resultado = await prisma.$transaction(async (tx) => {
-      const plan = await planDeLaImportacion(tx, {
-        importacionId,
-        grupoId: scope.grupoId,
-        proveedorId: importacion.proveedorId,
-      });
+      const plan = await planDeLaImportacion(tx, { importacionId, grupoId: scope.grupoId });
       const r = plan.resumen;
 
       // La previa vieja no escribe (`difiereDeLaPrevia`).

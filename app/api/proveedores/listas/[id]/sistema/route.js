@@ -21,7 +21,7 @@ import prisma from "@/lib/prisma";
 import { resolveScope } from "@/lib/grupos";
 import { requirePerm } from "@/lib/authorize";
 import { importacionDeProveedorPropioWhere } from "@/lib/visibilidad";
-import { alcanceDeLaListaWhere } from "@/lib/proveedores/listas/cargaErp";
+import { alcanceDeLaListaWhere, idsVinculadosDelProveedor } from "@/lib/proveedores/listas/cargaErp";
 import { SITUACION_DETALLE } from "@/lib/proveedores/listas/detalleSistema";
 import { rangoDeLaFila } from "@/lib/proveedores/listas/vigenciaConfirmacion";
 
@@ -119,6 +119,7 @@ export async function GET(req, context) {
       grupoId,
       localId: importacion.localOperativoId,
       proveedorId: importacion.proveedorId,
+      vinculados: await idsVinculadosDelProveedor(prisma, { grupoId, proveedorId: importacion.proveedorId }),
     });
     const conAplicada = { filasImportacionLista: { some: { importacionId, aplicada: true } } };
     const conFila = { filasImportacionLista: { some: { importacionId } } };

@@ -148,12 +148,13 @@ async function main() {
   const config = { ...regLectura.config, recargoPct: Number(cab.recargoPct), umbralVariacionPct: Number(cab.umbralVariacionPct) };
 
   console.log(`
-UNIVERSO: ${datos.diagnostico.productosDelProveedor} productos del ERP asociados a este proveedor`);
+UNIVERSO: ${datos.diagnostico.productosDelProveedor} productos del ERP de este proveedor`);
   console.log(`  por relación → principal ${datos.diagnostico.productosPorRelacion.principal}` +
     ` · secundario ${datos.diagnostico.productosPorRelacion.secundario}` +
-    ` · terciario ${datos.diagnostico.productosPorRelacion.terciario}`);
+    ` · terciario ${datos.diagnostico.productosPorRelacion.terciario}` +
+    ` · solo por su vínculo ${datos.diagnostico.productosPorRelacion.soloPorVinculo}`);
   console.log(`  vínculos de código: ${datos.diagnostico.vinculosEnUniverso} dentro del universo, ` +
-    `${datos.diagnostico.vinculosFueraDelUniverso} descartados por apuntar afuera`);
+    `${datos.diagnostico.vinculosFueraDelUniverso} descartados por apuntar a un producto de baja o que esta ubicación no ve`);
 
   const conciliacion = conciliarLista({
     filas: filasMotor,

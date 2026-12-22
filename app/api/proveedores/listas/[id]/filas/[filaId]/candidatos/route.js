@@ -26,12 +26,11 @@
 // ── EL UNIVERSO ES EL MISMO QUE EL DE LA CONCILIACIÓN ───────────────────────
 //
 // Sale de `cargarDatosDeConciliacion`, la misma función que usa el motor. No se
-// arma un "where" parecido al lado: `productoDelProveedorWhere` tiene su propia
-// historia —mira los tres lugares de proveedor (proveedor_id, proveedor2_id y
-// proveedor3_id), no los vínculos de código, porque
-// un vínculo viejo metía productos ajenos en la conciliación— y duplicar ese
-// criterio garantiza que algún día diverjan y la pantalla sugiera productos que
-// el motor no considera del proveedor.
+// arma un "where" parecido al lado: qué productos son del proveedor —los que lo
+// tienen en alguno de los tres lugares de la ficha (proveedor_id, proveedor2_id
+// y proveedor3_id) o con un vínculo activo— lo decide `alcanceDeLaListaWhere`,
+// y duplicar ese criterio garantiza que algún día diverjan y la pantalla
+// sugiera productos que el motor no considera del proveedor.
 
 import { NextResponse } from "next/server";
 

@@ -5,7 +5,8 @@
 // Selecciona únicamente las filas que cumplen TODO a la vez:
 //   · estado LISTO_PARA_ACTUALIZAR;
 //   · coincidencia EXACTA (código interno) o por SUFIJO de 5 dígitos;
-//   · producto asociado a este proveedor en alguna de sus tres relaciones;
+//   · producto de este proveedor: en alguno de los tres lugares de su ficha o
+//     con un vínculo activo;
 //   · costo y presentación revalidados AHORA contra el producto vivo;
 //   · no aplicada.
 //
@@ -111,7 +112,8 @@ async function main() {
   });
   const porId = new Map(productos.map((p) => [p.id, p]));
 
-  // Código interno de Arcor de cada producto, para el reporte.
+  // Los vínculos activos: alcanzan para que el producto sea del proveedor, y su
+  // código va en el reporte.
   const vinculos = await prisma.productoCodigoProveedor.findMany({
     where: { grupoId: cab.grupoId, proveedorId, activo: true },
     select: { productoBaseId: true, codigoInterno: true },
@@ -123,7 +125,7 @@ async function main() {
   }
 
   const esDelProveedor = (p) =>
-    p && (p.proveedor_id === proveedorId || p.proveedor2_id === proveedorId || p.proveedor3_id === proveedorId);
+    p && (p.proveedor_id === proveedorId || p.proveedor2_id === proveedorId || p.proveedor3_id === proveedorId || codigoDe.has(p.id));
 
   const seleccionar = [];
   const descartadas = new Map(); // motivo → cantidad
@@ -139,7 +141,7 @@ async function main() {
     if (f.aplicada) { rechazo("ya aplicada"); continue; }
     if (f.estado !== ESTADO_LINEA.LISTO_PARA_ACTUALIZAR) { rechazo(`estado ${f.estado}`); continue; }
     if (!TIPOS_ACEPTADOS.has(f.tipoCoincidencia)) { rechazo(`coincidencia ${f.tipoCoincidencia}`); continue; }
-    if (!esDelProveedor(base)) { rechazo("producto sin el proveedor asociado"); continue; }
+    if (!esDelProveedor(base)) { rechazo("producto sin el proveedor en la ficha ni vínculo activo"); continue; }
 
     // Unidad DI: no aplicable por definición. Se comprueba explícitamente aunque
     // el motor ya la haya dejado fuera de LISTO, para que el criterio quede

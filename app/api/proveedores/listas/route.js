@@ -12,7 +12,7 @@ import { getDepositoIdDeGrupo, importacionDeProveedorPropioWhere } from "@/lib/v
 import { alcanzarLoYaVinculadoPorNombre } from "@/lib/proveedores/listas/loYaVinculadoPorNombre";
 import { esImportacionAbierta, paginacion } from "@/lib/proveedores/listas/persistencia";
 import { asegurarPuedenSer, filasSinProductoWhere, porConfirmarWhere } from "@/lib/proveedores/listas/puedenSer";
-import { alcanceDeLaListaWhere } from "@/lib/proveedores/listas/cargaErp";
+import { alcanceDeLaListaWhere, idsVinculadosPorProveedor } from "@/lib/proveedores/listas/cargaErp";
 import { filtroDeLaCola } from "@/lib/proveedores/listas/panelDecision";
 import { whereDelGrupo, GRUPO_PRODUCTO } from "@/lib/proveedores/listas/gruposProducto";
 import { ESTADOS_A_MEDIAS } from "@/lib/proveedores/listas/persistencia";
@@ -137,12 +137,18 @@ export async function GET(req) {
     // catálogo, así que la tapa y el detalle no pueden separarse: si cambia la
     // regla, cambian los dos.
     const depositoLocalId = await getDepositoIdDeGrupo(grupoId);
+    // Una sola consulta para todos los proveedores de la página.
+    const vinculadosDe = await idsVinculadosPorProveedor(prisma, {
+      grupoId,
+      proveedorIds: items.map((i) => i.proveedor.id),
+    });
     const conteos = await Promise.all(
       items.map(async (i) => {
         const universoWhere = alcanceDeLaListaWhere({
           grupoId,
           localId: i.localOperativoId,
-          proveedorId: i.proveedor?.id,
+          proveedorId: i.proveedor.id,
+          vinculados: vinculadosDe.get(i.proveedor.id),
         });
         const base = { universoWhere, importacionId: i.id, proveedorId: i.proveedor?.id, filtroCola: filtroDeLaCola() };
         const [listos, actualizados] = await Promise.all([
