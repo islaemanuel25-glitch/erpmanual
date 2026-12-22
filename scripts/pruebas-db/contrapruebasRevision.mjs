@@ -2828,10 +2828,41 @@ const CASOS = [
     suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
     minimo: 60,
     inyecciones: [
-      { de: "      if (!e) continue;\n", a: "      continue;\n" },
+      { de: "    if (!e) continue;\n", a: "    continue;\n" },
       { de: " && !inflados.get(m.id)?.entrada);", a: ");" },
     ],
-    esperadas: ["PEHUAMAR en el depósito sale una sola vez, por la entrada"],
+    // PEHUAMAR ya no lo prueba: su conteo hace par con la entrada por la regla
+    // de los incidentes. Éste no llega al 80 % y depende de la de inflados.
+    esperadas: ["el mismo con un conteo, D-6 a D-6: resuelto"],
+  },
+  {
+    n: "AN-42",
+    defecto: "los pares se arman solo con los anómalos del período: la corrección de un error de antes sale como ajuste excesivo",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [
+      { de: "    const libro = await movimientosDelLibro(ctx, u, delPeriodo);", a: "    const libro = await ctx.movimientos(u);" },
+    ],
+    esperadas: ["A · lomito de atún, solo el día de la corrección: una sola, la del error, resuelta, neto −$47.000", "E · y el lomito no suma pendientes"],
+  },
+  {
+    n: "AN-43",
+    defecto: "un ajuste manual que se pasó de la corrección sale resuelto y esconde un ajuste malo",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "  if (k.origen !== ORIGEN_STOCK.AJUSTE_MANUAL ||", a: "  if (true || k.origen !== ORIGEN_STOCK.AJUSTE_MANUAL ||" }],
+    esperadas: [`C · +200 y "corrección" manual de −2.000, solo el día de la corrección: un incidente, pendiente por −$3.600.000`, `C · +200 y "corrección" manual de −2.000, los dos días: un incidente, pendiente por −$3.600.000`],
+  },
+  {
+    n: "AN-44",
+    defecto: "la corrección de un error vuelve a contar como error y se come al que viene después",
+    archivo: "lib/anomalias/detectoresStock.js",
+    suite: "scripts/pruebas-db/mcpAnomaliasOperativas.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "      if (esCorreccion.has(m.id)) continue;", a: "      if (false) continue;" }],
+    esperadas: ["D · la cadena de D-6 a D-4"],
   },
   {
     n: "AN-18",

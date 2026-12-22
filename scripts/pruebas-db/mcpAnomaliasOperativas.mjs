@@ -130,12 +130,22 @@ try {
   const uAdmin = await c.usuario.create({ data: { nombre: `${marca}-adm`, email: `${marca}-adm@ci.local`, passwordHash: "x", rolId: rolTodo.id, localId: null, activo: true } });
   const uLocal = await c.usuario.create({ data: { nombre: `${marca}-loc`, email: `${marca}-loc@ci.local`, passwordHash: "x", rolId: rolStock.id, localId: ayala.id, activo: true } });
 
+  // LA CORRECCIÓN Y SU ERROR ORIGINAL (2026-12-22), en otra empresa: sus
+  // ajustes pendientes no se mezclan con los chequeos de la de arriba.
+  const grupoCorr = await c.grupo.create({ data: { nombre: `${marca}-grupo-corr` } });
+  await c.configuracionGrupo.create({ data: { grupoId: grupoCorr.id, allowNegativeStock: true } });
+  const depCorr = await c.local.create({ data: { nombre: `DEPOSITO CORR ${marca}`, es_deposito: true } });
+  const localCorr = await c.local.create({ data: { nombre: `Local corr ${marca}`, es_deposito: false } });
+  await c.grupoDeposito.create({ data: { grupoId: grupoCorr.id, localId: depCorr.id } });
+  await c.grupoLocal.create({ data: { grupoId: grupoCorr.id, localId: localCorr.id } });
+  for (const l of [depCorr, localCorr]) await c.configuracionLocal.create({ data: { localId: l.id, exigirOperador: false } });
+
   const inicio = await reloj();
   const P = {};
   const proveedor = await c.proveedor.create({ data: { nombre: `PEHUAMAR SA ${marca}` } });
-  async function producto(clave, nombre, localId, stock, { costo, precio = costo * 2, unidad = "unidad", factor = null, maximo = undefined, proveedorId = null }) {
+  async function producto(clave, nombre, localId, stock, { costo, precio = costo * 2, unidad = "unidad", factor = null, maximo = undefined, proveedorId = null, grupoId = grupo.id }) {
     const base = await c.productoBase.create({
-      data: { grupoId: grupo.id, creadoEnLocalId: localId, nombre: `${nombre} ${marca}`, unidad_medida: unidad, factor_pack: factor, precio_costo: costo, precio_venta: precio, margen: null, redondeo_100: false, activo: true, proveedor_id: proveedorId },
+      data: { grupoId, creadoEnLocalId: localId, nombre: `${nombre} ${marca}`, unidad_medida: unidad, factor_pack: factor, precio_costo: costo, precio_venta: precio, margen: null, redondeo_100: false, activo: true, proveedor_id: proveedorId },
     });
     const pl = await c.productoLocal.create({ data: { localId, baseId: base.id, activo: true } });
     const st = await c.stockLocal.create({ data: { localId, productoId: pl.id, cantidad: stock, ...(maximo !== undefined ? { stockMax: maximo } : {}) } });
@@ -145,6 +155,8 @@ try {
   // valorizable (en pruebas, el estado inicial del 27/09): el alta se escribe
   // un día antes que todo lo demás.
   await paso(`${D(-42)} 10:00:00`, () => producto("kimbies", "KIMBIES", dep.id, 1189, { costo: 10000 }));
+  const deCorr = (clave, stock, costo, localId = depCorr.id) => producto(clave, `CORR ${clave}`, localId, stock, { costo, grupoId: grupoCorr.id });
+  await paso(`${D(-42)} 11:00:00`, () => deCorr("previo", 64, 2350));
   let combo = null;
   let comboSano = null;
   await paso(`${D(-40)} 10:00:00`, async () => {
@@ -340,6 +352,79 @@ try {
     for (const [p, q] of componentes) await mover(p, -q * tartas, ORIGEN_STOCK.VENTA, String(v.id));
   }
   for (const [n, tartas] of [[-6, 1], [-5, 1], [-4, 2]]) await paso(`${D(n)} 18:00:00`, () => venderCombo(D(n), tartas));
+  // LA CORRECCIÓN Y SU ERROR ORIGINAL. Producción: el 15/12 es acá el D-7 y el
+  // 16/12 el D-6, el primer día del período por defecto de los chequeos.
+  const MANUAL = ORIGEN_STOCK.AJUSTE_MANUAL;
+  const CONTEO = ORIGEN_STOCK.AJUSTE_POR_CONTROL;
+  await paso(`${D(-42)} 12:00:00`, () => mover(P.previo, 2048, CONTEO, "C-PREVIO"));
+  await paso(`${D(-40)} 11:00:00`, async () => {
+    // A: Bahía lomito de atún (producto 1694), con sus cantidades y su costo.
+    await deCorr("lomito", 64, 2350);
+    await deCorr("cambiaCosto", 64, 2000);
+    // B: ajustes manuales grandes que no corrigen nada.
+    await deCorr("solo", 1000, 2000);
+    await deCorr("mismoSigno", 1000, 2000);
+    await deCorr("contrarioChico", 1000, 2000);
+    await deCorr("yaCorregido", 1000, 2000);
+    await deCorr("conError", 1000, 2000);
+    await deCorr("otroProducto", 1000, 2000);
+    // C: la "corrección" que se pasa, manual y por conteo.
+    await deCorr("sePasa", 3000, 2000);
+    await deCorr("sePasaConteo", 3000, 2000);
+    // D: error, corrección y nuevo error.
+    await deCorr("cadena", 100, 2000);
+    // Los inflados: con historia, y la corrección no llega al 80 % de la entrada.
+    for (const k of ["inflaManual", "inflaConteo"]) await deCorr(k, 200, 1000);
+    await deCorr("inflaDosVeces", 200, 2000);
+  });
+  // El mismo producto en otra ubicación: la misma base, otra cadena del libro.
+  await paso(`${D(-40)} 11:30:00`, async () => {
+    const pl = await c.productoLocal.create({ data: { localId: localCorr.id, baseId: P.otroProducto.baseId, activo: true } });
+    const st = await c.stockLocal.create({ data: { localId: localCorr.id, productoId: pl.id, cantidad: 100 } });
+    P.otraUbicacion = { ...P.otroProducto, plId: pl.id, stId: st.id, localId: localCorr.id };
+  });
+  for (let n = -30; n < -20; n += 1) await paso(`${D(n)} 11:00:00`, async () => {
+    for (const k of ["inflaManual", "inflaConteo", "inflaDosVeces"]) await mover(P[k], -10, ORIGEN_STOCK.VENTA, `V-${k}${n}`);
+  });
+  await paso(`${D(-12)} 11:00:00`, async () => {
+    await mover(P.yaCorregido, 400, CONTEO, "C-YA");
+    for (const k of ["inflaManual", "inflaConteo", "inflaDosVeces"]) await mover(P[k], 2000, ORIGEN_STOCK.COMPRA_PROVEEDOR, `PP-${k}`);
+  });
+  for (const n of [-11, -10, -9]) await paso(`${D(n)} 11:00:00`, async () => {
+    for (const k of ["inflaManual", "inflaConteo", "inflaDosVeces"]) await mover(P[k], -150, ORIGEN_STOCK.VENTA, `V-${k}${n}`);
+  });
+  await paso(`${D(-10)} 12:00:00`, async () => {
+    await mover(P.yaCorregido, -400, MANUAL, "AJ-YA");
+    await mover(P.mismoSigno, -300, MANUAL, "AJ-MISMO");
+    await mover(P.contrarioChico, 100, CONTEO, "C-CHICO");
+  });
+  await paso(`${D(-8)} 11:00:00`, async () => {
+    await mover(P.cadena, 400, CONTEO, "C-CADENA");
+    // La primera corrección del inflado: deja 250 de los 1.650 que tenía.
+    await mover(P.inflaDosVeces, -1400, MANUAL, "AJ-INFLA-1");
+  });
+  await paso(`${D(-7)} 10:00:00`, async () => {
+    await mover(P.lomito, 2048, CONTEO, "6");
+    await mover(P.cambiaCosto, 1000, CONTEO, "C-COSTO");
+    await mover(P.conError, 400, CONTEO, "C-ERROR");
+    await mover(P.otraUbicacion, 400, CONTEO, "C-OTRA");
+    await mover(P.sePasa, 200, CONTEO, "C-PASA");
+    await mover(P.sePasaConteo, 200, CONTEO, "C-PASA-2");
+  });
+  await paso(`${D(-7)} 11:00:00`, () => c.productoBase.update({ where: { id: P.cambiaCosto.baseId }, data: { precio_costo: 2350 } }));
+  await paso(`${D(-6)} 10:30:00`, async () => {
+    await mover(P.lomito, -2068, MANUAL, "17965");
+    await mover(P.previo, -2068, MANUAL, "AJ-PREVIO");
+    await mover(P.cambiaCosto, -1000, MANUAL, "AJ-COSTO");
+    for (const k of ["solo", "mismoSigno", "contrarioChico", "yaCorregido", "otroProducto"]) await mover(P[k], -400, MANUAL, `AJ-B-${k}`);
+    await mover(P.sePasa, -2000, MANUAL, "AJ-PASA");
+    await mover(P.sePasaConteo, -2000, CONTEO, "C-PASA-3");
+    await mover(P.cadena, -400, MANUAL, "AJ-CADENA");
+    await mover(P.inflaManual, -1560, MANUAL, "AJ-INFLA");
+    await mover(P.inflaConteo, -1560, CONTEO, "C-INFLA");
+    await mover(P.inflaDosVeces, -245, MANUAL, "AJ-INFLA-2");
+  });
+  await paso(`${D(-4)} 10:30:00`, () => mover(P.cadena, 400, MANUAL, "AJ-NUEVO"));
   // PEHUAMAR: el precio corregido.
   await paso(`${D(-1)} 10:00:00`, () => c.productoBase.update({ where: { id: P.pehuamar.baseId }, data: { precio_venta: 25500 } }));
   await reubicar(inicio);
@@ -675,7 +760,14 @@ try {
   igual("y la respuesta dice con qué umbral", conUmbral.datos?.umbralesCambiados, { negativoImpactoMinimo: 50 });
   igual("el mismo id que tendría con cualquier umbral", uno(conUmbral, TIPO_STOCK.NEGATIVO, P.grande)?.id, grande?.id);
   const sinBarra = await consultar({ localId: dep.id, umbrales: { movimientoVecesLaMediana: 10000 } });
-  igual("con movimientoVecesLaMediana 10.000, el envío de la BARRA no", de(sinBarra, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO), []);
+  // PEHUAMAR sí: con ese umbral su conteo no baja un "inflado", pero su entrada
+  // (sin historial, marcada por el impacto) hace par con él aunque sea de antes
+  // del período.
+  igual(
+    "con movimientoVecesLaMediana 10.000, el envío de la BARRA no",
+    de(sinBarra, TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO).map((a) => [a.producto.productoLocalId, a.origen.comprobante, a.estado]),
+    [[P.pehuDep.plId, "PP-INFLA", "resuelta"]]
+  );
   // Y entonces el incidente es el negativo que dejó, cerrado por el conteo:
   // tampoco sale el conteo como ajuste aparte.
   const barraNeg = de(sinBarra, TIPO_STOCK.NEGATIVO, P.barraDep);
@@ -757,6 +849,84 @@ try {
   igual("hasta el día anterior, no", (await neg({ hasta: D(-6) })).datos?.registros?.some((x) => x.id === grande.id), false);
   const chBajo = ch.datos.chequeos.find((x) => x.nombre === TIPO_COSTOS.VENTA_BAJO_COSTO);
   igual("las ventas bajo costo de PEHUAMAR cuentan como resueltas, no pendientes", [chBajo?.totalRegistros, chBajo?.resueltas], [0, 2]);
+
+  seccion("La corrección y su error original, en cualquier rango");
+  const RESUELTA = "resuelta";
+  const PENDIENTE = "pendiente";
+  const enRango = (desde, hasta, localId = depCorr.id) => consultar({ localId, fechaDesde: D(desde), fechaHasta: D(hasta) });
+  const delProducto = (r, p) => r.datos.anomalias.filter((a) => a.producto?.productoLocalId === p.plId);
+  const resumen = (a) => [a.tipo, a.origen.comprobante, a.estado, a.impactoEconomico, a.evidencia.corregidoCon?.comprobante ?? null];
+  const r77 = await enRango(-7, -7);
+  const r76 = await enRango(-7, -6);
+  const r66 = await enRango(-6, -6);
+  const r30 = await enRango(-30, 0);
+  const rotulo = new Map([[r77, "solo el día del error"], [r76, "los dos días"], [r66, "solo el día de la corrección"], [r30, "30 días"]]);
+
+  // A. El caso real: 64 → 2.112 por el conteo 6 y 2.112 → 44 por el ajuste 17965.
+  for (const r of [r77, r76, r66, r30]) {
+    igual(`A · lomito de atún, ${rotulo.get(r)}: una sola, la del error, resuelta, neto −$47.000`, delProducto(r, P.lomito).map(resumen), [[TIPO_STOCK.DIFERENCIA_INVENTARIO, "6", RESUELTA, -47000, "17965"]]);
+  }
+  igual("A · con el mismo id en los cuatro rangos", new Set([r77, r76, r66, r30].flatMap((r) => delProducto(r, P.lomito).map((a) => a.id))).size, 1);
+  igual("A · la fecha y el bruto son los del error original", delProducto(r66, P.lomito).map((a) => [a.origen.dia, a.valorRegistrado.antes, a.valorRegistrado.despues, a.evidencia.impactoBruto]), [[D(-7), 64, 2112, 4812800]]);
+  // Cada uno al costo de su día: +1.000 a $2.000 y −1.000 a $2.350.
+  for (const r of [r77, r76, r66]) igual(`cada movimiento al costo de su día, ${rotulo.get(r)}`, delProducto(r, P.cambiaCosto).map(resumen), [[TIPO_STOCK.DIFERENCIA_INVENTARIO, "C-COSTO", RESUELTA, -350000, "AJ-COSTO"]]);
+  // El error es de antes de la historia valorizable: al costo de la corrección, y lo dice.
+  for (const r of [r66, r30]) igual(`el error anterior a la historia valorizable, ${rotulo.get(r)}: al costo del día de la corrección, y lo dice`, delProducto(r, P.previo).map((a) => [...resumen(a), /costo del día de la corrección/.test(a.notaImpacto ?? "")]), [[TIPO_STOCK.DIFERENCIA_INVENTARIO, "C-PREVIO", RESUELTA, -47000, "AJ-PREVIO", true]]);
+
+  // B. Un ajuste manual grande que no corrige un error sigue pendiente.
+  const deB = { solo: "sin ningún error anterior", mismoSigno: "con uno anterior del mismo signo", contrarioChico: "con uno contrario que no era anómalo", yaCorregido: "con un error que ya había corregido otro ajuste", otroProducto: "con un error igual en otro producto y en otra ubicación" };
+  for (const [k, porque] of Object.entries(deB)) {
+    for (const r of [r66, r76, r30]) igual(`B · ajuste manual ${porque}, ${rotulo.get(r)}: pendiente`, delProducto(r, P[k]).filter((a) => a.origen.dia === D(-6)).map(resumen), [[TIPO_STOCK.AJUSTE_EXCESIVO, `AJ-B-${k}`, PENDIENTE, -800000, null]]);
+  }
+  const rOtra = await enRango(-7, -6, localCorr.id);
+  igual("B · y los errores del otro producto y de la otra ubicación siguen sin corrección", [...delProducto(r76, P.conError), ...delProducto(rOtra, P.otraUbicacion)].map((a) => [a.origen.comprobante, a.evidencia.corregidoCon ?? null]), [["C-ERROR", null], ["C-OTRA", null]]);
+
+  // C. +200 y −2.000 manual: queda uno, pendiente por lo que sobró.
+  for (const r of [r77, r76, r66]) igual(`C · +200 y "corrección" manual de −2.000, ${rotulo.get(r)}: un incidente, pendiente por −$3.600.000`, delProducto(r, P.sePasa).map((a) => [...resumen(a), a.gravedad, /se pasó/.test(a.explicacion)]), [[TIPO_STOCK.DIFERENCIA_INVENTARIO, "C-PASA", PENDIENTE, -3600000, "AJ-PASA", "alta", true]]);
+  for (const r of [r77, r76, r66]) igual(`C · si lo corrige un conteo, resuelto como siempre, ${rotulo.get(r)}`, delProducto(r, P.sePasaConteo).map(resumen), [[TIPO_STOCK.DIFERENCIA_INVENTARIO, "C-PASA-2", RESUELTA, -3600000, "C-PASA-3"]]);
+
+  // D. Error (D-8), corrección (D-6) y nuevo error (D-4), cortada en cada punto.
+  const primero = [TIPO_STOCK.DIFERENCIA_INVENTARIO, "C-CADENA", RESUELTA, 0, "AJ-CADENA"];
+  const nuevo = [TIPO_STOCK.AJUSTE_EXCESIVO, "AJ-NUEVO", PENDIENTE, 800000, null];
+  for (const [desde, hasta, esperado] of [
+    [-9, -3, [primero, nuevo]], [-8, -8, [primero]], [-8, -7, [primero]], [-8, -6, [primero]], [-8, -4, [primero, nuevo]], [-7, -7, []],
+    [-7, -6, [primero]], [-7, -4, [primero, nuevo]], [-6, -6, [primero]], [-6, -5, [primero]], [-6, -4, [primero, nuevo]], [-5, -5, []], [-5, -4, [nuevo]], [-4, -4, [nuevo]], [-3, 0, []],
+  ]) {
+    const r = await enRango(desde, hasta);
+    igual(`D · la cadena de D${desde} a D${hasta}`, delProducto(r, P.cadena).map(resumen).sort((a, b) => b[0].localeCompare(a[0])), [...esperado].sort((a, b) => b[0].localeCompare(a[0])));
+  }
+
+  // La BARRA con el envío del D-7 afuera y el conteo del D-3 adentro: el envío,
+  // resuelto, y ni el conteo ni el negativo que quedó en el medio.
+  const barraCortada = await consultar({ localId: dep.id, fechaDesde: D(-6), fechaHasta: D(-1) });
+  igual(
+    "la BARRA de D-6 a D-1: una sola, el envío de antes, resuelto por el conteo",
+    barraCortada.datos.anomalias.filter((a) => a.producto?.productoLocalId === P.barraDep.plId).map((a) => [a.tipo, a.id, a.estado, a.impactoEconomico]),
+    [[TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO, barra.id, "resuelta", barra.impactoEconomico]]
+  );
+  igual("y el negativo heredado no la cuenta en su resumen", JSON.stringify(de(barraCortada, TIPO_STOCK.NEGATIVO)).includes("BARRA TREMBLAY"), false);
+
+  // Los inflados cuya corrección no llega al 80 % de la entrada: la misma
+  // regla de lo que queda sin compensar, y una sola vez en cualquier rango.
+  const ajustesDe = (r, p) => delProducto(r, p).filter((a) => a.tipo !== TIPO_STOCK.NEGATIVO).map(resumen);
+  for (const [desde, hasta] of [[-12, -6], [-6, -6], [-30, 0]]) {
+    const r = await enRango(desde, hasta);
+    igual(`inflado con corrección manual que quedó corta, D${desde} a D${hasta}: pendiente por los 440 que quedaron`, ajustesDe(r, P.inflaManual), [[TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO, "PP-inflaManual", PENDIENTE, 440000, "AJ-INFLA"]]);
+    igual(`el mismo con un conteo, D${desde} a D${hasta}: resuelto`, ajustesDe(r, P.inflaConteo), [[TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO, "PP-inflaConteo", RESUELTA, 440000, "C-INFLA"]]);
+  }
+  // La entrada la corrigió el primero; el segundo no se la lleva otra vez.
+  const laEntrada = [TIPO_STOCK.MOVIMIENTO_DESPROPORCIONADO, "PP-inflaDosVeces", PENDIENTE, 1200000, "AJ-INFLA-1"];
+  const elSegundo = [TIPO_STOCK.AJUSTE_EXCESIVO, "AJ-INFLA-2", PENDIENTE, -490000, null];
+  for (const [desde, hasta, esperado] of [[-12, -7, [laEntrada]], [-12, -6, [elSegundo, laEntrada]], [-8, -6, [elSegundo, laEntrada]], [-6, -6, [elSegundo]], [-30, 0, [elSegundo, laEntrada]]]) {
+    igual(`una entrada la corrige un solo ajuste, D${desde} a D${hasta}`, ajustesDe(await enRango(desde, hasta), P.inflaDosVeces).sort((a, b) => a[0].localeCompare(b[0])), esperado);
+  }
+  igual("ninguna anomalía repetida en ningún rango", [r77, r76, r66, r30].map((r) => r.datos.anomalias.length - new Set(r.datos.anomalias.map((a) => a.id)).size), [0, 0, 0, 0]);
+
+  // E. Los chequeos de salud, cuyo período empieza el día de la corrección.
+  const chCorr = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: depCorr.id, chequeo: TIPO_STOCK.AJUSTE_EXCESIVO, tamanioPagina: 200 });
+  igual("E · el chequeo mira desde el día de la corrección", chCorr.datos?.periodoDeLasAnomalias?.desde ?? chCorr.datos?.periodo?.desde, D(-6));
+  igual("E · y el lomito no suma pendientes", (chCorr.datos?.registros ?? []).filter((x) => x.productoId === P.lomito.baseId).length, 0);
+  igual("E · el ajuste manual sin error anterior, sí", (chCorr.datos?.registros ?? []).filter((x) => x.productoId === P.solo.baseId).length, 1);
 
   seccion("Solo lectura");
   igual("ninguna tabla cambió (salvo el registro de llamadas del MCP)", Object.entries(await huella()).filter(([t, h]) => antes[t] !== h).map(([t]) => t), []);
