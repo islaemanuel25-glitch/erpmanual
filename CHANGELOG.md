@@ -1,5 +1,10 @@
 # Changelog
 
+## [2026-12-22] - Actualización: 
+
+### Modificado
+
+
 ## [2026-12-21] - Actualización: pos-ventas
 
 ### Modificado
