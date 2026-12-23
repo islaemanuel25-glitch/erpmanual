@@ -352,6 +352,29 @@ try {
     for (const [p, q] of componentes) await mover(p, -q * tartas, ORIGEN_STOCK.VENTA, String(v.id));
   }
   for (const [n, tartas] of [[-6, 1], [-5, 1], [-4, 2]]) await paso(`${D(n)} 18:00:00`, () => venderCombo(D(n), tartas));
+  // VARIOS ERRORES Y UNA CORRECCIÓN. Los siete primeros son de Mini unidas
+  // (octubre), con sus cantidades de antes y después; los errores van acá entre
+  // el D-10 y el D-8 y la corrección el D-6, para poder pedirlos por separado.
+  // `errores` y `correcciones`: [día, delta]. `habitual`: lo que se vende por día.
+  const VARIOS = {
+    pechuga: { stock: -0.543, costo: 2000, errores: [[-9, 987], [-9, 540]], ventas: [[-8, -0.6]], correcciones: [[-6, -1525.857]] },
+    chisitos265: { stock: 0, costo: 2000, errores: [[-10, 265], [-9, 265], [-9, 265], [-8, 190]], correcciones: [[-6, -984.015]] },
+    acanaladas: { stock: 0, costo: 2000, errores: [[-10, 840], [-9, 420], [-8, 160]], correcciones: [[-6, -1418.58]] },
+    papas: { stock: 0, costo: 2000, errores: [[-9, 7500], [-8, 2510]], correcciones: [[-6, -10010]] },
+    jamon: { stock: 0, costo: 2000, errores: [[-9, 160], [-8, 160]], correcciones: [[-6, -320]] },
+    aceitunas: { stock: 2317.13, costo: 2000, habitual: 1.5, errores: [[-9, 500]], correcciones: [[-6, -2799.93]] },
+    chisitos400: { stock: -18.881, costo: 2000, errores: [[-8, 18881]], correcciones: [[-6, -18862119], [-5, 18843256.881]] },
+    // G. Lo que tiene que seguir pendiente.
+    elTercero: { stock: 1000, costo: 2000, errores: [[-9, 400], [-8, 300]], correcciones: [[-6, -400]] },
+    dosYSePasa: { stock: 3000, costo: 2000, errores: [[-9, 200], [-8, 200]], correcciones: [[-6, -2000]] },
+    dosYOtro: { stock: 1000, costo: 2000, errores: [[-9, 200], [-8, 200]], correcciones: [[-6, -400]], nuevo: [-4, 300] },
+    // Baja a cero desde un stock normal: lo que sacó de más no venía inflado.
+    vacia: { stock: 260, costo: 5000, habitual: 10, errores: [[-9, 400]], correcciones: [[-6, -560]] },
+    // La corrección se da por buena (sobran 400 sobre 10.000), pero dejó −300.
+    dejaNegativo: { stock: 100, costo: 2000, errores: [[-9, 10000]], correcciones: [[-6, -10400]] },
+    // Lo que se pasó lo devuelve otro que también se pasa.
+    rebota: { stock: 3000, costo: 2000, errores: [[-9, 200]], correcciones: [[-6, -1200], [-5, 3000]] },
+  };
   // LA CORRECCIÓN Y SU ERROR ORIGINAL. Producción: el 15/12 es acá el D-7 y el
   // 16/12 el D-6, el primer día del período por defecto de los chequeos.
   const MANUAL = ORIGEN_STOCK.AJUSTE_MANUAL;
@@ -377,6 +400,29 @@ try {
     for (const k of ["inflaManual", "inflaConteo"]) await deCorr(k, 200, 1000);
     await deCorr("inflaDosVeces", 200, 2000);
   });
+  // F y G: varios errores y una corrección (`VARIOS`, más abajo).
+  await paso(`${D(-40)} 11:15:00`, async () => {
+    for (const [k, x] of Object.entries(VARIOS)) await deCorr(k, x.stock, x.costo);
+  });
+  for (let n = -30; n < -20; n += 1) await paso(`${D(n)} 11:15:00`, async () => {
+    for (const [k, x] of Object.entries(VARIOS)) if (x.habitual) await mover(P[k], -x.habitual, ORIGEN_STOCK.VENTA, `V-${k}${n}`);
+  });
+  const deVarios = [];
+  for (const [k, x] of Object.entries(VARIOS)) {
+    x.errores.forEach(([dia, d], i) => deVarios.push([dia, k, d, `E${i + 1}-${k}`, MANUAL]));
+    (x.ventas ?? []).forEach(([dia, d]) => deVarios.push([dia, k, d, `V-${k}`, ORIGEN_STOCK.VENTA]));
+    x.correcciones.forEach(([dia, d], i) => deVarios.push([dia, k, d, `K${i + 1}-${k}`, MANUAL]));
+    if (x.nuevo) deVarios.push([x.nuevo[0], k, x.nuevo[1], `N-${k}`, MANUAL]);
+  }
+  // Los de un día, en el orden en que están escritos, cada uno en su minuto.
+  const losDelDia = async (n) => {
+    const cola = deVarios.filter(([dia]) => dia === n);
+    for (let i = 0; i < cola.length; i += 1) {
+      const [, k, d, ref, origen] = cola[i];
+      await paso(`${D(n)} 08:${String(i).padStart(2, "0")}:00`, () => mover(P[k], d, origen, ref));
+    }
+  };
+  for (let n = -10; n <= -4; n += 1) await losDelDia(n);
   // El mismo producto en otra ubicación: la misma base, otra cadena del libro.
   await paso(`${D(-40)} 11:30:00`, async () => {
     const pl = await c.productoLocal.create({ data: { localId: localCorr.id, baseId: P.otroProducto.baseId, activo: true } });
@@ -921,6 +967,55 @@ try {
     igual(`una entrada la corrige un solo ajuste, D${desde} a D${hasta}`, ajustesDe(await enRango(desde, hasta), P.inflaDosVeces).sort((a, b) => a[0].localeCompare(b[0])), esperado);
   }
   igual("ninguna anomalía repetida en ningún rango", [r77, r76, r66, r30].map((r) => r.datos.anomalias.length - new Set(r.datos.anomalias.map((a) => a.id)).size), [0, 0, 0, 0]);
+
+  // F. Los siete casos de Mini unidas: varios errores y un ajuste que los cierra.
+  const incidente = (a) => [a.tipo, a.origen.comprobante, a.estado, a.impactoEconomico, a.evidencia.impactoBruto ?? null, (a.evidencia.otrosErrores ?? []).map((x) => x.comprobante), [a.evidencia.corregidoCon, ...(a.evidencia.tambienCorregidoCon ?? [])].filter(Boolean).map((x) => x.comprobante)];
+  const suma = (xs) => xs.reduce((t, [, d]) => t + d, 0);
+  const aPesosDe = (x, d) => Math.round(d * x.costo * 100) / 100;
+  const delGrupo = (k, estado, { errores = VARIOS[k].errores, correcciones = VARIOS[k].correcciones } = {}) => [
+    TIPO_STOCK.AJUSTE_EXCESIVO, `E1-${k}`, estado, aPesosDe(VARIOS[k], suma(errores) + suma(correcciones)), aPesosDe(VARIOS[k], suma(errores)),
+    errores.slice(1).map((_, i) => `E${i + 2}-${k}`), correcciones.map((_, i) => `K${i + 1}-${k}`),
+  ];
+  const idsDeF = new Map();
+  const RANGOS_F = [[-30, 0, "completo"], [-10, -8, "solo los errores"], [-8, -8, "solo el último día de errores"], [-6, -6, "solo la corrección"], [-6, -5, "la corrección y lo que siguió"], [-7, -7, "un día sin ninguno"]];
+  for (const [desde, hasta, cual] of RANGOS_F) {
+    const r = await enRango(desde, hasta);
+    for (const k of ["pechuga", "chisitos265", "acanaladas", "papas", "jamon", "aceitunas", "chisitos400"]) {
+      const tiene = [...VARIOS[k].errores, ...VARIOS[k].correcciones].some(([dia]) => dia >= desde && dia <= hasta);
+      const salen = delProducto(r, P[k]);
+      igual(`F · ${k}, ${cual}: ${tiene ? "una sola, resuelta" : "nada"}`, salen.map(incidente), tiene ? [delGrupo(k, RESUELTA)] : []);
+      for (const a of salen) idsDeF.set(k, (idsDeF.get(k) ?? new Set()).add(a.id));
+    }
+    igual(`F · ${cual}: ninguna repetida`, r.datos.anomalias.length - new Set(r.datos.anomalias.map((a) => a.id)).size, 0);
+  }
+  igual("F · cada uno con el mismo id en todos los rangos", [...idsDeF].map(([k, ids]) => [k, ids.size]), ["pechuga", "chisitos265", "acanaladas", "papas", "jamon", "aceitunas", "chisitos400"].map((k) => [k, 1]));
+  const rF = await enRango(-5, -5);
+  igual("F · chisitos400, solo el día del segundo arreglo: el mismo", delProducto(rF, P.chisitos400).map(incidente), [delGrupo("chisitos400", RESUELTA)]);
+  const cuatro = delProducto(await enRango(-30, 0), P.chisitos265)[0];
+  igual("F · cada error en la evidencia con su antes y su después", (cuatro?.evidencia.otrosErrores ?? []).map((x) => [Number.isInteger(x.movimientoId), x.antes, x.despues]), [[true, 265, 530], [true, 530, 795], [true, 795, 985]]);
+
+  // G. Lo que no cierra sigue pendiente.
+  const suelto = (ref, impacto) => [TIPO_STOCK.AJUSTE_EXCESIVO, ref, PENDIENTE, impacto, null, [], []];
+  const porOrigen = (xs) => xs.map(incidente).sort((a, b) => a[1].localeCompare(b[1]));
+  for (const [desde, hasta, cual] of [[-30, 0, "completo"], [-9, -9, "solo el primer error"], [-8, -8, "solo el segundo"], [-6, -6, "solo la corrección"]]) {
+    const r = await enRango(desde, hasta);
+    const cae = (dia) => dia >= desde && dia <= hasta;
+    igual(`G · +400, +300 y −400, ${cual}: el +300 sigue pendiente`, porOrigen(delProducto(r, P.elTercero)), [
+      ...(cae(-9) || cae(-6) ? [delGrupo("elTercero", RESUELTA, { errores: [[-9, 400]] })] : []),
+      ...(cae(-8) ? [suelto("E2-elTercero", 600000)] : []),
+    ]);
+    igual(`G · +200, +200 y −2.000, ${cual}: un incidente, pendiente por el neto`, delProducto(r, P.dosYSePasa).map(incidente), [delGrupo("dosYSePasa", PENDIENTE)]);
+    igual(`G · dos errores, su corrección y uno nuevo, ${cual}`, porOrigen(delProducto(r, P.dosYOtro)), [delGrupo("dosYOtro", RESUELTA), ...(cae(-4) ? [suelto("N-dosYOtro", 600000)] : [])]);
+    igual(`G · la corrección que vació un stock normal, ${cual}: pendiente`, delProducto(r, P.vacia).map(incidente), cae(-8) && !cae(-9) ? [] : [delGrupo("vacia", PENDIENTE)]);
+    igual(`G · el segundo arreglo también se pasó, ${cual}: pendiente`, delProducto(r, P.rebota).map(incidente), cae(-8) && !cae(-9) ? [] : [delGrupo("rebota", PENDIENTE)]);
+  }
+  for (const [desde, hasta] of [[-30, 0], [-6, -6]]) {
+    igual(`G · una corrección buena que dejó el stock en −300, D${desde} a D${hasta}: el incidente resuelto y el negativo, pendiente`, porOrigen(delProducto(await enRango(desde, hasta), P.dejaNegativo)).map((x) => x.slice(0, 4)), [
+      [TIPO_STOCK.AJUSTE_EXCESIVO, "E1-dejaNegativo", RESUELTA, -800000],
+      [TIPO_STOCK.NEGATIVO, "K1-dejaNegativo", PENDIENTE, -600000],
+    ]);
+  }
+  igual("G · solo el error nuevo", delProducto(await enRango(-4, -4), P.dosYOtro).map(incidente), [suelto("N-dosYOtro", 600000)]);
 
   // E. Los chequeos de salud, cuyo período empieza el día de la corrección.
   const chCorr = await mcp.porElMcp("ejecutar_chequeos_salud", uAdmin, { localId: depCorr.id, chequeo: TIPO_STOCK.AJUSTE_EXCESIVO, tamanioPagina: 200 });
