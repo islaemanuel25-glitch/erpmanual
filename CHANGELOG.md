@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-23] - Actualización: proveedores
+
+### Modificado
+- **proveedores**: feat: un vínculo activo alcanza para reconocer el producto, esté o no el proveedor en la ficha
+
+
 ## [2026-12-22] - Actualización: 
 
 ### Modificado
