@@ -38,7 +38,9 @@ function textoEn(cuerpo, desde) {
   const fin = cuerpo.indexOf(0, desde);
   return { texto: cuerpo.toString("utf8", desde, fin), sigue: fin + 1 };
 }
-const esLectura = (sql) => /^\s*(select|with)\b/i.test(sql);
+// `SELECT 1` es Prisma probando una conexión que estuvo quieta más de 15 s:
+// depende del reloj y no de la app, así que no cuenta como lectura.
+const esLectura = (sql) => /^\s*(select|with)\b/i.test(sql) && !/^\s*select 1\s*$/i.test(sql);
 
 /**
  * Dice si cada sentencia que corre UNA conexión es una lectura. Con la caché de

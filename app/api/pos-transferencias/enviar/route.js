@@ -7,13 +7,14 @@ import { getGrupoIdDeLocal } from "@/lib/grupos";
 import { toUnidades, validarEnvio, esFiambreFijo, piezasToKg, sueltosParaCongelar } from "@/lib/conversiones/stock";
 import { esComboBase } from "@/lib/combos/guards";
 import { crearTransferencia } from "@/lib/transferencias/crearTransferencia";
+import { OPCIONES_TX_RECEPCION, productosDelLocalPorBase } from "@/lib/transferencias/recepcionServidor";
 import { DESCONTAR_Y_TRANSITO } from "@/lib/transferencias/politicasStock";
 import { comoViene } from "@/lib/unidades/reglaDeUnidades";
 import { ESTADO_PEDIDO, sinCancelados } from "@/lib/pedidos/estados";
 import { bloquearParDelPedido, bloquearFilaDelPedido } from "@/lib/pedidos/bloqueoDelPedido";
 import { descartarLoPorAceptar, MOTIVO_DESCARTE_POR_ACEPTAR } from "@/lib/pedidos/loPorAceptar";
 import { cantidadQueViaja, estaRevisada } from "@/lib/pedidos/revisionDeLinea";
-import { esDepositoDelPedido, mensajeNoEstaEnElCatalogo, productoDelDeposito } from "@/lib/pedidos/depositosDelPedido";
+import { esDepositoDelPedido, mensajeNoEstaEnElCatalogo } from "@/lib/pedidos/depositosDelPedido";
 import {
   PRESENTACION,
   agrupa,
@@ -302,8 +303,16 @@ export async function POST(req) {
     for (const item of items) {
       const resolvio = estaRevisada(item.detalle) ? item.detalle.resueltoPorDepositoId : null;
       item.depositoId = resolvio ?? pos.origenId;
+    }
+    // Los de cada depósito, en una sola lectura para todos sus renglones.
+    const delOtroDeposito = new Map();
+    for (const id of new Set(items.map((i) => i.depositoId))) {
+      if (id === pos.origenId) continue;
+      delOtroDeposito.set(id, await productosDelLocalPorBase(prisma, id, items.filter((i) => i.depositoId === id).map((i) => i.baseId)));
+    }
+    for (const item of items) {
       if (item.depositoId === pos.origenId) continue;
-      const propio = await productoDelDeposito(prisma, item.depositoId, item.baseId);
+      const propio = delOtroDeposito.get(item.depositoId).get(item.baseId);
       if (!propio) {
         const deposito = await prisma.local.findUnique({ where: { id: item.depositoId }, select: { nombre: true } });
         return NextResponse.json(
@@ -311,7 +320,7 @@ export async function POST(req) {
           { status: 409 }
         );
       }
-      item.productoLocalOrigen = propio;
+      item.productoLocalOrigen = { ...propio, base: item.baseQueVa };
     }
     // El origen primero: su transferencia es la que la respuesta devuelve en
     // `item`, como cuando había una sola.
@@ -473,7 +482,7 @@ export async function POST(req) {
       await descartarLoPorAceptar(tx, pos.id, MOTIVO_DESCARTE_POR_ACEPTAR.ENVIADO);
 
       return nuevas;
-    });
+    }, OPCIONES_TX_RECEPCION);
     const [transferencia] = transferencias;
 
     return NextResponse.json({

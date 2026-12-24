@@ -32,11 +32,14 @@ process.env.DATABASE_URL = consultas.url;
 
 const { default: prismaDeLaApp } = await import("../../lib/prisma.js");
 const { crearProductoVendible } = await import("./fixturePos.mjs");
+const { loEscrito: leerLoEscrito, conFallaForzada } = await import("./lib/escritoEnTransferencias.mjs");
 const { sembrarDepositoYMini } = await import("./lib/ventaInternaConRecepcion.mjs");
 
 const requerir = (t, cond, d = "") => { if (!cond) { process.exitCode = 1; throw new Error(`requisito: ${t} — ${d}`); } };
 const S = await sembrarDepositoYMini(c, { marca: "ci-grande", requerir });
 await c.configuracionLocal.update({ where: { localId: S.dep.id }, data: { allowNegativeStock: false } });
+
+const loEscrito = () => leerLoEscrito(c);
 
 const STOCK = 1000;
 const productos = [];
@@ -71,20 +74,6 @@ const stockDe = async (localId, baseId) => {
   const f = await c.stockLocal.findFirst({ where: { localId, producto: { baseId } }, select: { cantidad: true, enTransito: true } });
   return f && { cantidad: Number(f.cantidad), enTransito: Number(f.enTransito) };
 };
-
-const HORA = /^(createdAt|updatedAt|instante|fecha\w*|hora\w*|\w+(At|En))$/;
-/** Todo lo que una recepción puede escribir, sin las horas. */
-async function loEscrito() {
-  const salida = {};
-  for (const tabla of [
-    "StockLocal", "ProductoLocal", "Transferencia", "TransferenciaDetalle", "AuditoriaStock", "MovimientoStock",
-    "CostoUbicacionVersion", "Venta", "VentaDetalle", "VentaPago", "VentaCorreccion", "MovimientoCuenta",
-  ]) {
-    const filas = await c.$queryRawUnsafe(`SELECT to_jsonb(t) AS f FROM "${tabla}" t ORDER BY t`);
-    salida[tabla] = filas.map(({ f }) => Object.fromEntries(Object.entries(f).filter(([k]) => !HORA.test(k))));
-  }
-  return salida;
-}
 
 /** Cada renglón movió el stock UNA vez: el origen pierde lo recibido y el mini lo suma. */
 async function elStockQuedoBien(antes, renglones, cantidad, sinDeclarar) {
@@ -149,13 +138,9 @@ test("si falla en el último renglón no queda nada escrito, y después se puede
   const { transf } = await listaParaConfirmar("falla", 15, 3, nuevos[3]);
   const ultimo = Math.max(...transf.detalle.map((d) => d.id));
   const previo = await loEscrito();
-  await c.$executeRawUnsafe(`CREATE FUNCTION recepcion_falla() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'falla forzada'; END $$ LANGUAGE plpgsql`);
-  await c.$executeRawUnsafe(`CREATE TRIGGER recepcion_falla BEFORE UPDATE ON "TransferenciaDetalle" FOR EACH ROW WHEN (OLD."id" = ${ultimo}) EXECUTE FUNCTION recepcion_falla()`);
-  try {
+  await conFallaForzada(c, { tabla: "TransferenciaDetalle", cuando: `OLD."id" = ${ultimo}` }, async () => {
     assert.equal((await S.confirmarRecepcion(transf)).status, 500, "la falla forzada tenía que cortar la confirmación");
-  } finally {
-    await c.$executeRawUnsafe(`DROP TRIGGER recepcion_falla ON "TransferenciaDetalle"`);
-  }
+  });
   assert.deepEqual(await loEscrito(), previo, "quedó algo escrito de una recepción que falló");
   await confirmarContando(transf);
   await elStockQuedoBien(antes, 15, 3, nuevos[3]);

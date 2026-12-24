@@ -35,6 +35,7 @@ export async function sembrarDepositoYMini(c, { marca, requerir }) {
     lineaRecepcion: await import("../../../app/api/transferencias/linea-recepcion/route.js"),
     cancelar: await import("../../../app/api/transferencias/cancelar/route.js"),
     anular: await import("../../../app/api/pos-ventas/venta/[id]/anular/route.js"),
+    enviar: await import("../../../app/api/pos-transferencias/enviar/route.js"),
   };
   const json = (x) => JSON.stringify(x, (_, v) => (typeof v === "bigint" ? String(v) : v));
   const n = (x) => (x === null || x === undefined ? null : Number(x));
@@ -210,6 +211,10 @@ export async function sembrarDepositoYMini(c, { marca, requerir }) {
       cuerpo: { transferenciaId: transf.id, motivo }, contexto: enDep, extraCookie: pinDep,
     });
 
+  /** "Enviar al local": el depósito despacha el pedido. */
+  const enviarPedido = (posId) =>
+    comoPantalla(uDep, R.enviar, "POST", "/api/pos-transferencias/enviar", { cuerpo: { posId }, contexto: enDep, extraCookie: pinDep });
+
   /** Anular la venta desde el POS del depósito. */
   const anularVenta = (venta, motivo = "Prueba de anulación") =>
     comoPantalla(uDep, R.anular, "POST", `/api/pos-ventas/venta/${venta.id}/anular`, {
@@ -225,7 +230,7 @@ export async function sembrarDepositoYMini(c, { marca, requerir }) {
 
   return {
     grupo, dep, local, uDep, uLocal, lista, cliente, productos, linea, vender,
-    recibirConFaltante, recibirContando, confirmarRecepcion, agregarAlRecibir, cancelarRemito, anularVenta,
+    recibirConFaltante, recibirContando, confirmarRecepcion, agregarAlRecibir, cancelarRemito, enviarPedido, anularVenta,
     transferenciaDe, leerUsuario, ORIGEN,
   };
 }

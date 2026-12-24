@@ -151,9 +151,20 @@ las mismas 29 que con 15 renglones. Lo que queda por renglón son escrituras. Lo
 prueba `scripts/pruebas-db/recepcionGrande.mjs`, que cuenta lecturas y no
 cronometra; lo escrito es idéntico al de antes en las doce tablas comparadas.
 
-Con todo en 0 la confirmación termina en `cancelarRemito`, que sigue leyendo dos
-veces por renglón (`renglonesDeLaCancelacion`). La usa también
-`transferencias/cancelar`, con el tope de 5 s. No se tocó.
+## Cancelar y enviar una transferencia — medido el 2026-12-24
+
+El mismo defecto, antes de que fallara en producción. `transferencias/cancelar`
+(y la recepción con todo en 0, que termina en el mismo `cancelarRemito`) y
+`pos-transferencias/enviar` leían por renglón con el tope de 5 s. Ahora leen de
+una sola vez con `productosDelLocalPorBase` y usan `OPCIONES_TX_RECEPCION`; los
+productos que el destino no tiene se dan de alta juntos (`crearTransferencia`,
+que también usa la venta interna).
+
+Lecturas con 150 renglones, antes y ahora: enviar 431 y 31; cancelar el remito
+de una venta 366 y 38; cancelar el de un pedido 288 y 20; todo en 0, 340 y 42.
+Las de ahora son las mismas con 15 renglones. Lo prueba
+`scripts/pruebas-db/cancelarYEnviarGrande.mjs`; lo escrito es idéntico al de
+antes en las trece tablas comparadas.
 
 ## Lo que NO mide todavía, y por qué — inferido del código, sin medir
 

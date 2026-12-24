@@ -39,13 +39,14 @@ import { requirePerm } from "@/lib/authorize";
 import { getContextoActivo } from "@/lib/contexto";
 // Qué renglón vuelve al origen, cuál se crea y cuál se saltea: una sola regla,
 // que también lee la previsualización del MCP.
-import { renglonesDeLaCancelacion, avisosDeLosRenglones } from "@/lib/transferencias/renglonesDeLaCancelacion";
+import { renglonesDeLaCancelacion, productosEnElOrigen, avisosDeLosRenglones } from "@/lib/transferencias/renglonesDeLaCancelacion";
 import {
   puedeCancelarTransferencia,
   resumenDeLaCancelacion,
   CODIGOS_CANCELAR,
   ESTADOS_CANCELABLES,
 } from "@/lib/transferencias/cancelarTransferencia";
+import { OPCIONES_TX_RECEPCION } from "@/lib/transferencias/recepcionServidor";
 import { cancelarRemito, SELECT_TRANSFERENCIA_A_CANCELAR, MENSAJE_YA_PROCESADA } from "@/lib/transferencias/cancelarRemito";
 
 const j = (body, status = 200) => NextResponse.json(body, { status });
@@ -109,7 +110,7 @@ export async function GET(req) {
 
     // Los renglones, con la MISMA regla que va a escribir: el producto que no
     // está en el origen se lista como "se crea", y lo que no vuelve, como tal.
-    const renglones = await renglonesDeLaCancelacion(prisma, t);
+    const renglones = renglonesDeLaCancelacion(t, await productosEnElOrigen(prisma, t));
 
     return j({
       ok: true,
@@ -172,14 +173,16 @@ export async function POST(req) {
     // al origen, la venta anulada, el remito Cancelado y el pedido del local.
     // La versión de la venta es la que se evaluó acá: si otro la corrigió
     // mientras tanto, no se anula a ciegas.
-    const resultado = await prisma.$transaction((tx) =>
-      cancelarRemito(tx, {
-        transferenciaId: t.id,
-        desde: ESTADOS_CANCELABLES,
-        usuarioId: auth.session.id ?? null,
-        motivo,
-        versionVenta: t.venta?.version,
-      })
+    const resultado = await prisma.$transaction(
+      (tx) =>
+        cancelarRemito(tx, {
+          transferenciaId: t.id,
+          desde: ESTADOS_CANCELABLES,
+          usuarioId: auth.session.id ?? null,
+          motivo,
+          versionVenta: t.venta?.version,
+        }),
+      OPCIONES_TX_RECEPCION
     );
 
     return j({ ok: true, ...resultado });
