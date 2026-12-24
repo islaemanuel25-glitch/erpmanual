@@ -137,6 +137,24 @@ conciliación en cada clic (~0,4 s por clic sobre 300 renglones), y una
 elección guardada queda aunque nadie confirme: es a propósito, para que la
 hoja sobreviva a un refresco. No se tocó.
 
+## Confirmar la recepción de una transferencia — medido el 2026-12-24
+
+`transferencias/confirmar-recepcion` venció en producción el 2026-12-23 (5.022
+ms contra los 5.000 de Prisma): leía tres veces por renglón adentro de la
+transacción, y una más por cada sobrante cuando el origen no permite stock
+negativo. Ahora lee los productos y el stock de las dos puntas de una sola vez,
+y el tope quedó escrito (`OPCIONES_TX_RECEPCION`: 30 s, `maxWait` 10 s). No
+puede pasar de la mitad del margen de 60 s de Azul Chat (`frontera.test.mjs`).
+
+Con 150 renglones, 30 diferencias y un producto agregado: de 525 lecturas a 29,
+las mismas 29 que con 15 renglones. Lo que queda por renglón son escrituras. Lo
+prueba `scripts/pruebas-db/recepcionGrande.mjs`, que cuenta lecturas y no
+cronometra; lo escrito es idéntico al de antes en las doce tablas comparadas.
+
+Con todo en 0 la confirmación termina en `cancelarRemito`, que sigue leyendo dos
+veces por renglón (`renglonesDeLaCancelacion`). La usa también
+`transferencias/cancelar`, con el tope de 5 s. No se tocó.
+
 ## Lo que NO mide todavía, y por qué — inferido del código, sin medir
 
 Leído en el código, sin correrlo al máximo; queda para la próxima tanda:

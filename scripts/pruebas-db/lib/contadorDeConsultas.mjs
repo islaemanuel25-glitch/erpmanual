@@ -13,7 +13,9 @@
 //   · sentencias: los mensajes Execute ('E') y Query ('Q') que manda el cliente
 //     —una por sentencia que Postgres corre, con caché de sentencias o sin ella—;
 //   · filas: los DataRow ('D') que devuelve Postgres —las filas que el cliente
-//     recibió, que es lo que cuesta cargar un universo—.
+//     recibió, que es lo que cuesta cargar un universo—;
+//   · lecturas: de esas sentencias, las que son un SELECT (2026-12-24). Sirve
+//     para afirmar que leer no crece con los renglones aunque escribir sí.
 // No depende de las estadísticas de Postgres, que se publican tarde y se
 // comparten entre sesiones, ni del reloj.
 //
@@ -28,6 +30,34 @@ const PEDIDO_GSS = 80877104;
 const EXECUTE = 0x45;
 const QUERY = 0x51;
 const DATA_ROW = 0x44;
+const PARSE = 0x50;
+const BIND = 0x42;
+
+/** El texto que termina en un byte cero, desde `desde`, y dónde sigue el mensaje. */
+function textoEn(cuerpo, desde) {
+  const fin = cuerpo.indexOf(0, desde);
+  return { texto: cuerpo.toString("utf8", desde, fin), sigue: fin + 1 };
+}
+const esLectura = (sql) => /^\s*(select|with)\b/i.test(sql);
+
+/**
+ * Dice si cada sentencia que corre UNA conexión es una lectura. Con la caché de
+ * sentencias, Execute no lleva el SQL: se lo busca por el nombre que le puso
+ * Parse y que ató el Bind anterior.
+ */
+function lecturasDeLaConexion(alLeer) {
+  const preparadas = new Map();
+  let atada = false;
+  return (tipo, cuerpo) => {
+    if (tipo === PARSE) {
+      const nombre = textoEn(cuerpo, 0);
+      preparadas.set(nombre.texto, esLectura(textoEn(cuerpo, nombre.sigue).texto));
+    } else if (tipo === BIND) {
+      const portal = textoEn(cuerpo, 0);
+      atada = preparadas.get(textoEn(cuerpo, portal.sigue).texto) === true;
+    } else if (tipo === EXECUTE ? atada : tipo === QUERY && esLectura(textoEn(cuerpo, 0).texto)) alLeer();
+  };
+}
 
 /**
  * Lee un flujo del protocolo de Postgres y avisa el tipo de cada mensaje.
@@ -55,7 +85,7 @@ function lector({ empiezaSinTipo, alMensaje, alError }) {
       if (pendiente.length < 5) return;
       const total = 1 + pendiente.readInt32BE(1);
       if (pendiente.length < total) return;
-      alMensaje(pendiente[0]);
+      alMensaje(pendiente[0], pendiente.subarray(5, total));
       pendiente = pendiente.subarray(total);
     }
   };
@@ -67,7 +97,7 @@ function lector({ empiezaSinTipo, alMensaje, alError }) {
  */
 export async function contadorDeConsultas(url) {
   const destino = new URL(url);
-  const totales = { sentencias: 0, filas: 0 };
+  const totales = { sentencias: 0, filas: 0, lecturas: 0 };
   const enCurso = new Set();
   const servidor = net.createServer((cliente) => {
     const base = net.connect(Number(destino.port || 5432), destino.hostname);
@@ -78,9 +108,13 @@ export async function contadorDeConsultas(url) {
       cliente.destroy();
       base.destroy();
     };
+    const mirarLecturas = lecturasDeLaConexion(() => { totales.lecturas++; });
     const ida = lector({
       empiezaSinTipo: true,
-      alMensaje: (tipo) => { if (tipo === EXECUTE || tipo === QUERY) totales.sentencias++; },
+      alMensaje: (tipo, cuerpo) => {
+        if (tipo === EXECUTE || tipo === QUERY) totales.sentencias++;
+        mirarLecturas(tipo, cuerpo);
+      },
       alError: cortar,
     });
     const vuelta = lector({

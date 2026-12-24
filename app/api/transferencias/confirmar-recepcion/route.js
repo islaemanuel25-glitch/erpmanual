@@ -15,14 +15,17 @@ import {
 } from "@/lib/transferencias/recepcion";
 import {
   asegurarProductoEnElLocal,
+  basesDeLosDetalles,
   cargarDetallesDeRecepcion,
   escalaDeRecepcion,
   esPiezaParaRecepcion,
   pesoPiezaParaRecepcion,
   ErrorRecepcion,
+  OPCIONES_TX_RECEPCION,
   estadoAdmiteRecepcion,
   originalesSinRevisar,
   planificarRecepcion,
+  productosDelLocalPorBase,
   puedeRecibir,
   reclamarOFallar,
 } from "@/lib/transferencias/recepcionServidor";
@@ -78,23 +81,13 @@ const MENSAJE_STOCK_INSUFICIENTE =
  */
 async function faltantesDeExcedente(db, { origenId, detalles, planes }) {
   const faltantes = [];
+  const conExcedente = detalles.filter((d) => planes.get(d.id)?.excedenteUnidades > 0);
+  if (conExcedente.length === 0) return faltantes;
+  const delOrigen = await productosDelLocalPorBase(db, origenId, basesDeLosDetalles(conExcedente));
 
-  for (const d of detalles) {
+  for (const d of conExcedente) {
     const plan = planes.get(d.id);
-    if (!plan || plan.excedenteUnidades <= 0) continue;
-
-    const productoOrigen = await db.productoLocal.findUnique({
-      where: { localId_baseId: { localId: origenId, baseId: d.producto.base.id } },
-      select: { id: true },
-    });
-    const stock = productoOrigen
-      ? await db.stockLocal.findUnique({
-          where: { localId_productoId: { localId: origenId, productoId: productoOrigen.id } },
-          select: { cantidad: true },
-        })
-      : null;
-
-    const disponible = Number(stock?.cantidad || 0);
+    const disponible = Number(delOrigen.get(d.producto.base.id)?.stock[0]?.cantidad || 0);
     if (plan.excedenteUnidades > disponible) {
       faltantes.push({
         productoNombre: d.producto.base.nombre || d.producto.nombre || "N/A",
@@ -133,23 +126,21 @@ async function faltantesDeExcedente(db, { origenId, detalles, planes }) {
  * ve lo que dejó el primero. Validar los dos contra el stock inicial dejaría que
  * la suma lo atravesara.
  *
- * `updateMany` no devuelve la fila, así que el valor nuevo se relee para la
- * auditoría. Con `minimoRequerido = 0` no hay nada que guardar y se usa el
- * `update` de siempre, que ya la devuelve.
+ * La auditoría necesita el valor nuevo y las dos escrituras lo devuelven: la
+ * condicional es `updateManyAndReturn`, así no hace falta releer la fila. Con
+ * `minimoRequerido = 0` no hay nada que guardar y se usa el `update` de siempre.
  */
 async function descontarConGuardia(tx, { localId, productoId, datos, minimoRequerido, nombre }) {
-  const donde = { localId_productoId: { localId, productoId } };
-
   if (!(minimoRequerido > 0)) {
-    return tx.stockLocal.update({ where: donde, data: datos });
+    return tx.stockLocal.update({ where: { localId_productoId: { localId, productoId } }, data: datos });
   }
 
-  const r = await tx.stockLocal.updateMany({
+  const [actualizado] = await tx.stockLocal.updateManyAndReturn({
     where: { localId, productoId, cantidad: { gte: minimoRequerido } },
     data: datos,
   });
 
-  if (r.count === 0) {
+  if (!actualizado) {
     throw new ErrorRecepcion(
       "STOCK_INSUFICIENTE",
       `${MENSAJE_STOCK_INSUFICIENTE} (${nombre}: hacen falta ${fmt(minimoRequerido)} unidades)`,
@@ -157,7 +148,7 @@ async function descontarConGuardia(tx, { localId, productoId, datos, minimoReque
     );
   }
 
-  return tx.stockLocal.findUnique({ where: donde });
+  return actualizado;
 }
 
 export async function POST(req) {
@@ -483,6 +474,15 @@ export async function POST(req) {
       // entra, como siempre.
       const recibidoParaVenta = [];
 
+      // ── LOS PRODUCTOS DE LAS DOS PUNTAS, DE UNA SOLA VEZ ────────────────
+      //
+      // Se leían adentro del bucle, tres consultas por renglón, y con más de
+      // cien renglones la transacción vencía. Van acá, después del lock, y no
+      // deciden cantidades: dicen qué filas hay.
+      const baseIds = basesDeLosDetalles(detalles);
+      const productosDestino = await productosDelLocalPorBase(tx, transferencia.destinoId, baseIds);
+      const productosOrigen = await productosDelLocalPorBase(tx, transferencia.origenId, baseIds);
+
       for (const d of detalles) {
         // Defensa: los combos no tienen stock físico, no se procesan aquí.
         if (esComboBase(d.producto.base)) continue;
@@ -564,6 +564,7 @@ export async function POST(req) {
         const { productoLocal: productoDestino } = await asegurarProductoEnElLocal(tx, {
           localId: transferencia.destinoId,
           producto: d.producto,
+          existentes: productosDestino,
         });
 
         // ============================================================
@@ -615,14 +616,7 @@ export async function POST(req) {
         // ============================================================
         const { enviadaUnidades, ajusteOrigenUnidades } = plan;
 
-        const productoOrigen = await tx.productoLocal.findUnique({
-          where: {
-            localId_baseId: {
-              localId: transferencia.origenId,
-              baseId: d.producto.base.id,
-            },
-          },
-        });
+        const productoOrigen = productosOrigen.get(d.producto.base.id);
 
         // Antes esto era un `if (productoOrigen)`: sin fila de origen no se
         // limpiaba el tránsito y nadie se enteraba. Con devolución de por medio
@@ -634,16 +628,7 @@ export async function POST(req) {
           );
         }
 
-        const stockOrigen = await tx.stockLocal.findUnique({
-          where: {
-            localId_productoId: {
-              localId: transferencia.origenId,
-              productoId: productoOrigen.id,
-            },
-          },
-        });
-
-        if (!stockOrigen) {
+        if (productoOrigen.stock.length === 0) {
           throw new ErrorRecepcion(
             "STOCK_ORIGEN_NO_ENCONTRADO",
             `El producto "${d.producto.base.nombre || d.producto.nombre || productoOrigen.id}" no tiene stock registrado en el local de origen. No se puede confirmar la recepción sin poder ajustar su stock.`
@@ -733,7 +718,10 @@ export async function POST(req) {
               accion,
               transferenciaId,
               transferenciaDetalleId: d.id,
-              cantidadAnterior: Number(stockOrigen.cantidad),
+              // Lo que había es lo que quedó menos lo que se acaba de mover.
+              // Sale de la escritura y no de la lectura del principio: entre
+              // las dos pudo haber una venta, u otro renglón del mismo producto.
+              cantidadAnterior: Number(origenActualizado.cantidad.minus(ajusteOrigenUnidades)),
               cantidadNueva: Number(origenActualizado.cantidad),
               // Enviado y recibido van en la PRESENTACIÓN del remito —"5 CAJÓN
               // x8 + 7 unidades sueltas"— y el movimiento en unidades de stock.
@@ -813,7 +801,7 @@ export async function POST(req) {
         grupoId: grupoOrigenId,
       });
       return null;
-    });
+    }, OPCIONES_TX_RECEPCION);
 
     // Con todo en 0 el remito quedó Cancelado: se dice, para que quien llamó
     // no lo lea como "Recibida".
