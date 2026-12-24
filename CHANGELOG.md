@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-24] - Actualización: transferencias
+
+### Modificado
+- **transferencias**: fix: confirmar una transferencia grande ya no vence el tope de 5 segundos
+
+
 ## [2026-12-23] - Actualización: proveedores
 
 ### Modificado

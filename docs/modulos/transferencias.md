@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-21 10:35
+**Última actualización:** 2026-12-24 02:13
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,7 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-24: fix: confirmar una transferencia grande ya no vence el tope de 5 segundos
 - 2026-12-21: fix: AUD-57, crear un pedido a proveedor dos veces deja uno solo
 - 2026-12-21: fix: AUD-60/61/25 — el saldo de puntos no queda negativo y la anulación no se rechaza por los puntos
 - 2026-12-21: fix: los candados que cuentan migraciones y la historia de septiembre de INC-0016, con AUD-56
