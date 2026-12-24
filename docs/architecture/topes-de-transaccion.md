@@ -166,6 +166,29 @@ Las de ahora son las mismas con 15 renglones. Lo prueba
 `scripts/pruebas-db/cancelarYEnviarGrande.mjs`; lo escrito es idéntico al de
 antes en las trece tablas comparadas.
 
+## Recibir una compra a proveedor desde la pantalla — medido el 2026-12-24
+
+Tampoco había fallado. El cierre de la pantalla (`cerrarLaRecepcion`, en
+`compras-proveedor/recibir/[id]`) corría con el tope de 5 s de Prisma; ahora usa
+`OPCIONES_TX_CIERRE_CON_PRECIOS`, el mismo del chat (30 s, a lo sumo la mitad
+del margen de 60 s de Azul Chat: `frontera.test.mjs`).
+
+Lecturas del cierre con 150 renglones, antes y ahora: en el depósito 593 y 81;
+en un local 788 y 80. Las de ahora son las mismas con 15 renglones. Eran dos
+cosas:
+
+- En un local, el producto del local y su costo se leían por renglón. Ahora
+  salen de `precargarCostoReal`, igual que en el depósito. La ubicación que el
+  local no tiene se crea al llegar a su renglón (lo que no vino no se da de
+  alta) y se anota en la precarga con `conSuUbicacion`.
+- En los dos, la Bitácora leía cada producto antes de cada cambio de costo.
+  Ahora esos "antes" se leen juntos (`precargarAntes`, en el interceptor); solo
+  cambia para quien lo pide. Adentro de una sesión de prueba del chat la captura
+  de la prueba sigue leyendo fila por fila.
+
+Lo prueba `scripts/pruebas-db/compraGrande.mjs`; lo escrito es idéntico al de
+antes en las catorce tablas comparadas, con la Bitácora y los libros.
+
 ## Lo que NO mide todavía, y por qué — inferido del código, sin medir
 
 Leído en el código, sin correrlo al máximo; queda para la próxima tanda:

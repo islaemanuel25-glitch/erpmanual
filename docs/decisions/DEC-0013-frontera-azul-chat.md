@@ -284,11 +284,11 @@ de Azul Chat.
 **El margen de 60 s.** `fechaRecepcion` se escribe con el reloj del proceso
 ANTES del commit, así que dos confirmaciones concurrentes pueden hacerse
 visibles al revés de sus fechas; un cursor que pasara la más vieja antes de su
-commit la perdería para siempre. La transacción usa el timeout por defecto de
-Prisma (5 s), así que la capacidad devuelve solo `fechaRecepcion <= ahora − 60
+commit la perdería para siempre. La transacción tiene un tope de 30 s
+(`OPCIONES_TX_RECEPCION`, desde el 2026-12-24), así que la capacidad devuelve solo `fechaRecepcion <= ahora − 60
 s` y lo informa en `hasta`. Supone una sola instancia del ERP (o relojes
-alineados) y que nadie suba ese timeout: lo vigilan `frontera.test.mjs` (el
-margen, el filtro, una sola transacción sin `timeout` en
+alineados) y que nadie suba ese tope: lo vigilan `frontera.test.mjs` (el
+margen, el filtro, una sola transacción con esa constante en
 `confirmar-recepcion`, ningún otro escritor de `fechaRecepcion`) y
 `transferenciasEventos.test.mjs` (C: a los 30 s no sale; D: a los 60 s sale
 una sola vez).
@@ -373,13 +373,14 @@ canceló.
 - `solicitadoAt`: un `update` suelto, sin transacción interactiva; visible en
   milisegundos.
 - `fechaEnvio`: la escriben dos transacciones, `pos-transferencias/enviar`
-  (timeout por defecto de Prisma, 5 s) y la venta interna de
+  (`OPCIONES_TX_RECEPCION`, 30 s) y la venta interna de
   `pos-ventas/crear` (`LIMITES_TRANSACCION_DEL_LOCAL`, 30 s). 60 s es el doble
   del timeout más largo.
-- `canceladaEn`: la transacción de `transferencias/cancelar`, 5 s.
+- `canceladaEn`: la transacción de `transferencias/cancelar`, 30 s con la misma
+  constante.
 
 `frontera.test.mjs` fija cada supuesto: un solo escritor por columna, los dos
-llamadores de `crearTransferencia`, una transacción sin timeout propio en
+llamadores de `crearTransferencia`, una transacción con esa constante en
 `enviar` y en `cancelar`, ninguna en `solicitar`, y `2 ×
 LIMITES_TRANSACCION_DEL_LOCAL.timeout <= margen`. Con su contraprueba.
 

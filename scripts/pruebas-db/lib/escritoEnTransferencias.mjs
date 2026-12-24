@@ -1,15 +1,17 @@
-// LO QUE COMPARTEN LAS PRUEBAS DE TRANSFERENCIAS GRANDES (2026-12-24):
-// `recepcionGrande.mjs` y `cancelarYEnviarGrande.mjs`.
+// LO QUE COMPARTEN LAS PRUEBAS DE OPERACIONES GRANDES (2026-12-24):
+// `recepcionGrande.mjs`, `cancelarYEnviarGrande.mjs` y, con sus propias
+// tablas, `compraGrande.mjs`.
 
 const HORA = /^(createdAt|updatedAt|instante|fecha\w*|hora\w*|\w+(At|En))$/;
 
 /** Todo lo que una transferencia puede escribir al enviarse, recibirse o cancelarse, sin las horas. */
-export async function loEscrito(c) {
+const DE_UNA_TRANSFERENCIA = [
+  "StockLocal", "ProductoLocal", "Transferencia", "TransferenciaDetalle", "PosTransferencia", "AuditoriaStock", "MovimientoStock",
+  "CostoUbicacionVersion", "Venta", "VentaDetalle", "VentaPago", "VentaCorreccion", "MovimientoCuenta",
+];
+export async function loEscrito(c, tablas = DE_UNA_TRANSFERENCIA) {
   const salida = {};
-  for (const tabla of [
-    "StockLocal", "ProductoLocal", "Transferencia", "TransferenciaDetalle", "PosTransferencia", "AuditoriaStock", "MovimientoStock",
-    "CostoUbicacionVersion", "Venta", "VentaDetalle", "VentaPago", "VentaCorreccion", "MovimientoCuenta",
-  ]) {
+  for (const tabla of tablas) {
     const filas = await c.$queryRawUnsafe(`SELECT to_jsonb(t) AS f FROM "${tabla}" t ORDER BY t`);
     salida[tabla] = filas.map(({ f }) => Object.fromEntries(Object.entries(f).filter(([k]) => !HORA.test(k))));
   }

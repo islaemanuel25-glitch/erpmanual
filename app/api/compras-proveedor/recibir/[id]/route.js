@@ -4,7 +4,7 @@ import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { subtotalLinea } from "@/lib/compras-proveedor/calculoPedido";
-import { costoLineaAMaestro, actualizarCostoRealProducto, precargarCostoReal } from "@/lib/compras-proveedor/costoMaestro";
+import { costoLineaAMaestro, actualizarCostoRealProducto, precargarCostoReal, conSuUbicacion } from "@/lib/compras-proveedor/costoMaestro";
 import { bultosEnFraccion, comoViene, escalaDelCosto } from "@/lib/unidades/reglaDeUnidades";
 import { esFiambreFijoEnUbicacion, elDepositoCuentaPorKilo, seRecibeEnKilos, sueltosParaCongelar, toUnidades } from "@/lib/conversiones/stock";
 import { kilosQueFacturaElRenglon } from "@/lib/compras-proveedor/comprobante/precioDeLinea";
@@ -62,7 +62,7 @@ import { PERMISO_REGISTRAR_PAGOS, PERMISO_VER_FINANZAS, leerFechaOpcional } from
 import { urlDeCuentaPorPagar } from "@/lib/finanzas/contextoFinanzas";
 import { crearNotificacion } from "@/lib/notificaciones/crearNotificacion";
 import { getStore } from "@/lib/auditoria/contexto";
-import { escribirOperacionPendiente } from "@/lib/auditoria/interceptor";
+import { escribirOperacionPendiente, precargarAntes } from "@/lib/auditoria/interceptor";
 import {
   EleccionRechazada,
   aceptarPreciosEnLote,
@@ -145,14 +145,13 @@ async function respuestaDelCierre(pedidoId, { repetido = false, decisionesDeCost
 // línea. Para el depósito es el mismo que ya trae la línea. Para un local, busca
 // —o crea, heredando precios del PL de origen— el ProductoLocal de ese local para
 // la misma base, de modo que el stock entre en el local y no en el depósito.
-async function resolverProductoLocalDestino(tx, ownerLocalId, depositoId, det, base) {
+// No lee la base: las ubicaciones de cada producto ya están en `precarga`, y la
+// que crea se anota ahí, para que otra línea del mismo producto la encuentre.
+async function resolverProductoLocalDestino(tx, ownerLocalId, depositoId, det, base, precarga) {
   if (Number(ownerLocalId) === Number(depositoId)) return det.productoLocalId;
+  const existing = precarga.get(det.productoLocalId).ubicaciones.find((u) => u.localId === Number(ownerLocalId));
+  if (existing) return conSuUbicacion(precarga, det.productoLocalId, existing);
   const baseId = base.id;
-  const existing = await tx.productoLocal.findUnique({
-    where: { localId_baseId: { localId: ownerLocalId, baseId } },
-    select: { id: true },
-  });
-  if (existing) return existing.id;
   const src = det.producto; // ProductoLocal del depósito (origen de precios)
   const created = await tx.productoLocal.create({
     data: {
@@ -165,7 +164,16 @@ async function resolverProductoLocalDestino(tx, ownerLocalId, depositoId, det, b
     },
     select: { id: true },
   });
-  return created.id;
+  // Lo que la propagación del costo mira de una ubicación: sin recargo fijo,
+  // la regla es el margen.
+  return conSuUbicacion(precarga, det.productoLocalId, {
+    id: created.id,
+    localId: Number(ownerLocalId),
+    margen: src?.margen ?? null,
+    precio_venta: src?.precio_venta ?? null,
+    reglaPrecio: "MARGEN_PORCENTUAL",
+    recargoFijoUnidad: null,
+  });
 }
 
 // ── LAS ELECCIONES DE PRECIO, EN LA MISMA TRANSACCIÓN QUE EL CIERRE ────────
@@ -179,7 +187,8 @@ async function resolverProductoLocalDestino(tx, ownerLocalId, depositoId, det, b
 // campo, las elecciones se guardan en lote (`aceptarPreciosEnLote`, con los
 // controles de esa misma ruta) y el cierre corre después, todo adentro de UNA
 // transacción con su tope (`OPCIONES_TX_CIERRE_CON_PRECIOS`): o entra todo o
-// no entra nada. Sin el campo —la pantalla— el cierre es el de siempre.
+// no entra nada. Sin el campo —la pantalla— el cierre es el de siempre, con
+// su propia transacción y el mismo tope.
 export async function POST(req, contexto) {
   const crudo = await req.clone().json().catch(() => ({}));
   const conElecciones = crudo?.decisionesDePrecio !== undefined && crudo?.decisionesDePrecio !== null;
@@ -947,12 +956,17 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
       //
       // `actualizarCostoRealProducto` leía cuatro veces por producto: con 300
       // renglones que cambian el costo eran 1.200 idas a la base adentro de
-      // esta transacción, ~1,9 s. Solo cuando el que recibe es el depósito:
-      // un local puede crear su ubicación del producto en este mismo bucle
-      // (`resolverProductoLocalDestino`) y la precarga no la vería.
-      const precargaDelCosto = Number(ownerLocalId) === Number(pedido.depositoId)
-        ? await precargarCostoReal(tx, pedido.detalles.map((d) => d.productoLocalId))
-        : null;
+      // esta transacción, ~1,9 s. También cuando recibe un local (2026-12-24):
+      // de acá sale su ubicación de cada producto. La que no existe se crea al
+      // llegar a su línea —no antes: lo que no vino no se da de alta— y se
+      // anota en la precarga (`resolverProductoLocalDestino`).
+      const precargaDelCosto = await precargarCostoReal(tx, pedido.detalles.map((d) => d.productoLocalId));
+      // Y lo que la Bitácora lee de cada producto antes de cada cambio.
+      const leidos = [...precargaDelCosto.values()];
+      await precargarAntes({
+        ProductoBase: [...new Set(leidos.map((l) => l.pl.baseId))],
+        ProductoLocal: [...new Set(leidos.flatMap((l) => l.ubicaciones.map((u) => u.id)))],
+      });
 
       for (const det of pedido.detalles) {
         // ── LO QUE NADIE CONTÓ NO ENTRA AL STOCK ──────────────────────────
@@ -1189,7 +1203,7 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
 
         // ProductoLocal de la ubicación DESTINO (dueña del pedido).
         const plDestino = await resolverProductoLocalDestino(
-          tx, ownerLocalId, pedido.depositoId, det, base
+          tx, ownerLocalId, pedido.depositoId, det, base, precargaDelCosto
         );
 
         await tx.stockLocal.upsert({
@@ -1575,7 +1589,7 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
           select: { id: true, cuentaId: true },
         });
       }
-    });
+    }, OPCIONES_TX_CIERRE_CON_PRECIOS);
 
     // ── LA CAMPANITA, UNA POR RECEPCIÓN ──────────────────────────────────
     //
