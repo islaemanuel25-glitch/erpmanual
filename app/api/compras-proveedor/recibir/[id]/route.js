@@ -236,6 +236,10 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
         // precio: "Paty cobra X y tu precio es Y" dice más que "el proveedor".
         proveedor: { select: { id: true, nombre: true } },
         detalles: {
+          // En el orden en que se cargaron: con un producto en dos renglones,
+          // el costo que queda es el del último. Sin orden, el que Postgres
+          // devolviera último.
+          orderBy: { id: "asc" },
           include: {
             producto: {
               include: {

@@ -44,6 +44,11 @@ const TABLAS = [
 ];
 const PERMISOS = ["compras.ver", "compras.crear", "compras.recibir", PERMISO_REGISTRAR_PAGOS];
 
+if (!process.env.AUTH_SECRET) {
+  process.exitCode = 1;
+  throw new Error("falta AUTH_SECRET: la prueba firma sus sesiones");
+}
+
 // ── LA SIEMBRA ─────────────────────────────────────────────────────────────
 
 const rol = await c.rol.create({ data: { nombre: "ci-compra-grande", permisos: PERMISOS } });
@@ -129,6 +134,10 @@ async function compraEnviada(tanda, renglones, dueno) {
 
 /** Cierra por la ruta. La Bitácora se vuelca a mano (en un script no hay `after()`), y sin contarla: corre después de la respuesta. */
 const cerrar = (compra) => conAuditoriaPropia(async () => {
+  // El primer renglón se editó después de cargarlo: Postgres lo devuelve último
+  // si no se le pide un orden, y el costo del producto repetido sería el suyo.
+  await c.$executeRawUnsafe(`UPDATE "PedidoProveedorDetalle" SET "cantidad" = "cantidad" WHERE "id" = ${compra.lineas[0].detalleId}`);
+  await c.$executeRawUnsafe(`ANALYZE "PedidoProveedorDetalle"`);
   const antes = consultas.contar();
   const res = await recibir(
     new Request(`http://ci/api/compras-proveedor/recibir/${compra.id}`, {

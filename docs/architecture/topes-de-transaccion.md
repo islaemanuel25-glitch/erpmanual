@@ -189,6 +189,11 @@ cosas:
 Lo prueba `scripts/pruebas-db/compraGrande.mjs`; lo escrito es idéntico al de
 antes en las catorce tablas comparadas, con la Bitácora y los libros.
 
+Al probarlo apareció un defecto anterior: los renglones del pedido se leían sin
+orden, y con un producto en dos renglones de distinto costo quedaba el del que
+Postgres devolviera último (reproducido sobre `4cd6a94`). Ahora se leen en el
+orden en que se cargaron y queda el del último.
+
 ## Lo que NO mide todavía, y por qué — inferido del código, sin medir
 
 Leído en el código, sin correrlo al máximo; queda para la próxima tanda:
