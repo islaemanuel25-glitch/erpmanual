@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-21 14:59
+**Última actualización:** 2026-12-25 23:34
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-25: fix: reintentar "Al depósito" o "Retiro del dueño" no saca la plata dos veces
 - 2026-12-21: fix: cada tipo de bloqueo consultivo tiene su espacio de claves (AUD-59)
 - 2026-12-21: fix: AUD-60/61/25 — el saldo de puntos no queda negativo y la anulación no se rechaza por los puntos
 - 2026-12-21: fix: el costo del renglón de venta lo pone el servidor, desde la ficha (AUD-56)

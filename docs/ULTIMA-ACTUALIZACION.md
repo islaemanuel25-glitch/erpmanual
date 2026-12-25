@@ -1,8 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-25 16:14
+**Fecha:** 2026-12-25 23:34
 
 ## Módulos modificados recientemente
+
+### pos-ventas
+- fix: reintentar "Al depósito" o "Retiro del dueño" no saca la plata dos veces
+- Archivos: 1 modificados (1 total)
 
 ### proveedores
 - fix: aplicar una lista le pone a cada local el precio de su margen o su recargo
