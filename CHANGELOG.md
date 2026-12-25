@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-25] - Actualización: proveedores
+
+### Modificado
+- **proveedores**: fix: aplicar una lista le pone a cada local el precio de su margen o su recargo
+
+
 ## [2026-12-24] - Actualización: transferencias
 
 ### Modificado
