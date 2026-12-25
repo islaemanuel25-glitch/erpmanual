@@ -1732,6 +1732,39 @@ const CASOS = [
       "y no salió nada de la caja",
     ],
   },
+  {
+    n: "TP-2",
+    defecto: "Al depósito y Retiro del dueño: el reintento saca la plata otra vez",
+    archivo: "lib/caja/pagarDesdeElPosServer.js",
+    suite: "scripts/pruebas-db/pagarDesdeElPos.mjs",
+    minimo: 40,
+    // Como estaba: ni se busca la clave ni se guarda (con la clave guardada, el
+    // índice único frena el duplicado con un 500).
+    inyecciones: [
+      { de: "if (!SOLO_MOVIMIENTO.includes(tipo)) return null;", a: "return null;" },
+      { de: "    hastaElEfectivoDelTurno: true,\n    idempotencyKey: clave,\n", a: "    hastaElEfectivoDelTurno: true,\n" },
+    ],
+    esperadas: [
+      "AL_DEPOSITO: el reintento deja un solo movimiento",
+      "AL_DEPOSITO: el esperado baja una sola vez",
+      "AL_DEPOSITO: a la vez, un solo movimiento",
+      "RETIRO_DUENO: el reintento deja un solo movimiento",
+      "RETIRO_DUENO: el esperado baja una sola vez",
+      "RETIRO_DUENO: a la vez, un solo movimiento",
+    ],
+  },
+  {
+    n: "TP-3",
+    defecto: "Pagar rechaza por caja cerrada el reintento de un pago que ya entró",
+    archivo: "app/api/pos-ventas/pagar/route.js",
+    suite: "scripts/pruebas-db/pagarDesdeElPos.mjs",
+    minimo: 40,
+    inyecciones: [{ de: "turno ? await pagoYaRegistrado(prisma, intento) : null", a: "null" }],
+    esperadas: [
+      "AL_DEPOSITO: con la caja cerrada, el reintento contesta que ya entró",
+      "RETIRO_DUENO: con la caja cerrada, el reintento contesta que ya entró",
+    ],
+  },
   // ── EL POS NO VENDE INACTIVOS (2026-12-08) ──────────────────────────────
   {
     n: "DG-1",

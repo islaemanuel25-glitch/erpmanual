@@ -22,7 +22,7 @@ import { identidadParaOperar } from "@/lib/caja/identidadCajaServer";
 import { bloquearTurno } from "@/lib/caja/cierreRelevoServer";
 import { LIMITES_TRANSACCION_DEL_LOCAL } from "@/lib/pos-ventas/candadoDelLocal";
 import { SELECT_TURNO, rechazoDelTurno } from "@/lib/caja/turnoParaMover";
-import { esRechazoDePagar, leerPedidoDePago, pagarDesdeElPos } from "@/lib/caja/pagarDesdeElPosServer";
+import { esRechazoDePagar, leerPedidoDePago, pagarDesdeElPos, pagoYaRegistrado } from "@/lib/caja/pagarDesdeElPosServer";
 import { CATEGORIA_SUELDOS } from "@/lib/caja/tipoEgreso";
 import { CATEGORIA_CONSUMO_PERSONAL } from "@/lib/pos-ventas/consumoPersonal";
 import { categoriasDeGasto } from "@/lib/finanzas/gastosServer";
@@ -115,10 +115,21 @@ export async function POST(req) {
       ? await prisma.turno.findUnique({ where: { id: turnoId }, select: SELECT_TURNO })
       : null;
     const rechazo = rechazoDelTurno(turno, localId, c.identidad);
-    if (rechazo) return NextResponse.json(rechazo.cuerpo, { status: rechazo.status });
+    const intento = { ...pedido, turnoId, session };
+    if (rechazo) {
+      // Un reintento puede llegar después de que la caja se cerró: el pago que
+      // ya entró se contesta como hecho, no se rechaza como nuevo.
+      const yaRegistrado = turno ? await pagoYaRegistrado(prisma, intento) : null;
+      if (yaRegistrado) return NextResponse.json({ ok: true, ...yaRegistrado });
+      return NextResponse.json(rechazo.cuerpo, { status: rechazo.status });
+    }
 
     const resultado = await prisma.$transaction(async (tx) => {
       await bloquearTurno(tx, turnoId);
+      // Con el turno tomado, dos envíos del mismo intento quedan en fila y el
+      // segundo encuentra el movimiento del primero.
+      const yaRegistrado = await pagoYaRegistrado(tx, intento);
+      if (yaRegistrado) return { pago: yaRegistrado };
       const vigente = await tx.turno.findUnique({ where: { id: turnoId }, select: SELECT_TURNO });
       const rechazoVigente = rechazoDelTurno(vigente, localId, c.identidad);
       if (rechazoVigente) return { rechazo: rechazoVigente };

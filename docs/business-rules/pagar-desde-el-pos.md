@@ -64,6 +64,13 @@ Desde 2026-10-15. Regla de Emanuel, no se discute.
   sección 11; contraprueba TP-1]. Finanzas no lo pide. La pantalla muestra
   "Hay $X" con la misma función y apaga el botón con la misma regla
   (`lib/caja/topeDeEfectivo.js`) [CÓDIGO].
+- **El mismo pago reintentado sale una sola vez** (2026-12-25 para Al depósito y
+  Retiro del dueño; los otros tres ya lo hacían con la clave en su tabla). El
+  movimiento guarda la clave del intento y `pagoYaRegistrado` la busca con el
+  turno tomado, antes de `rechazoDelTurno`: contesta el pago original aunque la
+  caja ya se haya cerrado. Misma clave con otros datos, 409; claves distintas
+  son dos pagos [CÓDIGO] [VERIFICADO: `pagarDesdeElPos.mjs` sección 12;
+  contrapruebas TP-2 y TP-3].
 - La pantalla (2026-10-16): encabezado con "‹", título y "✕"; el IMPORTE arriba
   y centrado; "Sale de tu caja #N · Hay $X" (en rojo si no alcanza); los campos
   del tipo con `SunmiSelectAdv` y su buscador; "Pagar $X". Consumo del

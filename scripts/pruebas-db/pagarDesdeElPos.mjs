@@ -491,6 +491,75 @@ async function casos(f) {
   igual("y la caja queda en cero", await hay(), 0);
   const nada = await pagar(f, { tipo: "RETIRO_DUENO", monto: "0,01", idempotencyKey: clave() });
   igual("con la caja en cero, ni un centavo", nada.status, 409);
+
+  seccion("12 · Al depósito y Retiro del dueño: el reintento no saca la plata otra vez");
+  // Una caja nueva: la de arriba quedó en cero. Se cierra primero, porque un
+  // operador tiene una sola abierta.
+  await prisma.turno.update({ where: { id: f.turno.id }, data: { cierre: new Date() } });
+  const turno = await prisma.turno.create({
+    data: { localId: f.local.id, vendedorId: f.cajero.u.id, operadorId: f.op.id, montoInicial: 10000, apertura: new Date() },
+  });
+  const g = { ...f, turno };
+  const cuantos = async () => (await movimientosDelTurno(g)).length;
+  const hechos = {};
+  for (const tipo of ["AL_DEPOSITO", "RETIRO_DUENO"]) {
+    const [movsAntes, habia] = [await cuantos(), await esperado(g)];
+    const cuerpo = { tipo, monto: "1000", idempotencyKey: clave() };
+    const primero = await pagar(g, cuerpo);
+    const reintento = await pagar(g, cuerpo);
+    igual(`${tipo}: el reintento contesta el pago original`, [primero.repetido, reintento.status, reintento.ok, reintento.repetido, reintento.cajaMovimientoId], [false, 200, true, true, primero.cajaMovimientoId]);
+    igual(`${tipo}: el reintento deja un solo movimiento`, (await cuantos()) - movsAntes, 1);
+    igual(`${tipo}: el esperado baja una sola vez`, await esperado(g), habia - 1000);
+    hechos[tipo] = { cuerpo, id: primero.cajaMovimientoId };
+
+    // A la vez: otra sesión retiene el turno hasta que los dos están en la fila.
+    const antesDeLosDos = await cuantos();
+    const alaVez = { tipo, monto: "500", idempotencyKey: clave() };
+    const fila = await retenerFila(prisma, (tx) => tx.$queryRaw`SELECT id FROM "Turno" WHERE id = ${turno.id} FOR UPDATE`);
+    let envios;
+    try {
+      envios = [pagar(g, alaVez), pagar(g, alaVez)];
+      igual(`${tipo}: los dos envíos esperan el turno`, await esperarEnFila(prisma, 2), 2);
+    } finally {
+      await fila.soltar();
+    }
+    const juntos = await Promise.all(envios);
+    igual(`${tipo}: a la vez, los dos contestan bien y uno es el repetido`, [juntos.map((r) => r.status), juntos.filter((r) => r.repetido).length], [[200, 200], 1]);
+    igual(`${tipo}: a la vez, un solo movimiento`, (await cuantos()) - antesDeLosDos, 1);
+
+    const antesDeIguales = await cuantos();
+    await pagar(g, { tipo, monto: "700", idempotencyKey: clave() });
+    await pagar(g, { tipo, monto: "700", idempotencyKey: clave() });
+    igual(`${tipo}: mismo importe con claves distintas son dos pagos`, (await cuantos()) - antesDeIguales, 2);
+  }
+  const antesDeConflictos = await cuantos();
+  const deDeposito = hechos.AL_DEPOSITO.cuerpo;
+  igual("la misma clave con otro importe → 409", (await pagar(g, { ...deDeposito, monto: "1001" })).status, 409);
+  igual("la misma clave con el otro tipo → 409", (await pagar(g, { ...deDeposito, tipo: "RETIRO_DUENO" })).status, 409);
+  igual("sin clave → 400, como siempre", (await pagar(g, { tipo: "AL_DEPOSITO", monto: "1" })).status, 400);
+  igual("y nada de eso movió la caja", await cuantos(), antesDeConflictos);
+
+  await prisma.turno.update({ where: { id: turno.id }, data: { cierre: new Date() } });
+  for (const [tipo, { cuerpo, id }] of Object.entries(hechos)) {
+    const tarde = await pagar(g, cuerpo);
+    igual(`${tipo}: con la caja cerrada, el reintento contesta que ya entró`, [tarde.status, tarde.ok, tarde.repetido, tarde.cajaMovimientoId], [200, true, true, id]);
+  }
+  igual("un pago nuevo con la caja cerrada se rechaza", (await pagar(g, { tipo: "AL_DEPOSITO", monto: "1", idempotencyKey: clave() })).status, 400);
+
+  // La caja se cierra con el reintento ya esperando el turno: lo decide la
+  // comprobación de adentro de la transacción.
+  await prisma.turno.update({ where: { id: turno.id }, data: { cierre: null } });
+  const cerrando = await retenerFila(prisma, (tx) => tx.turno.update({ where: { id: turno.id }, data: { cierre: new Date() } }));
+  let enElMedio;
+  try {
+    enElMedio = pagar(g, deDeposito);
+    igual("el reintento espera al cierre", await esperarEnFila(prisma, 1), 1);
+  } finally {
+    await cerrando.soltar();
+  }
+  const cruzado = await enElMedio;
+  igual("si el cierre le gana, contesta que ya entró", [cruzado.status, cruzado.repetido, cruzado.cajaMovimientoId], [200, true, hechos.AL_DEPOSITO.id]);
+  igual("y con la caja cerrada no se creó nada", await cuantos(), antesDeConflictos);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

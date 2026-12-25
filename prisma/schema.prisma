@@ -3592,10 +3592,12 @@ model CajaMovimiento {
   /// Idempotencia del Caja +/− a mano (AUD-24, 2026-12-18): el modal del POS
   /// manda una clave por intento y la reusa en el reintento; dos POST con la
   /// misma clave en el mismo turno son un solo movimiento (se devuelve el ya
-  /// registrado). Mismo patrón que `MovimientoCuenta.idempotencyKey`. Null en
-  /// los movimientos que crean el retiro, los pagos y el cierre —que tienen su
-  /// clave en su propia tabla— y en todo lo anterior a la columna: Postgres no
-  /// compara nulos en un índice único.
+  /// registrado). Mismo patrón que `MovimientoCuenta.idempotencyKey`. También
+  /// la llevan "Al depósito" y "Retiro del dueño" de "Pagar" (2026-12-25), que
+  /// no tienen otra fila que ésta. Null en los movimientos que crean el retiro,
+  /// los demás pagos y el cierre —que tienen su clave en su propia tabla— y en
+  /// todo lo anterior a la columna: Postgres no compara nulos en un índice
+  /// único.
   idempotencyKey String?
   createdAt DateTime @default(now())
 
