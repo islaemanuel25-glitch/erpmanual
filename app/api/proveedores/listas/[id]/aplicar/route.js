@@ -49,7 +49,6 @@ import { MARCA_REGLA_DE_UNIDADES } from "@/lib/unidades/reglaDeUnidades";
 import { resolverParserPorId } from "@/lib/proveedores/listas/registro";
 import { alertasDeFila, presentacionDe } from "@/lib/proveedores/listas/alertas";
 import {
-  MODO_PRECIO_VENTA,
   modoPrecioVentaValido,
   resolverModoPrecioVenta,
   revalidarFila,
@@ -57,7 +56,7 @@ import {
   CAMPOS_PRODUCTO_PARA_REVALIDAR,
   ventaParaModo,
   debeActualizarOverride,
-  debeActualizarVentaOverride,
+  ventaDeLaUbicacion,
   resumirAplicacion,
   textoOmision,
   RESULTADO_FILA,
@@ -470,6 +469,8 @@ export async function POST(req, context) {
       // precios de Arcor.
       const escrituras = { ProductoBase: [], ProductoLocal: [], ImportacionListaFila: [] };
       const ordenDeEscritura = [];
+      // Los locales a los que un renglón de esta tanda ya les escribió el precio.
+      const conVentaEscrita = new Set();
       const escribir = (modelo, id, data) => {
         escrituras[modelo].push({ id, data });
         ordenDeEscritura.push({ modelo, id });
@@ -518,24 +519,19 @@ export async function POST(req, context) {
         // mano para un local es una decisión de esa ubicación y esta
         // herramienta no la borra. Y si NO se toca el costo del local, tampoco
         // se le recalcula la venta: sería derivarla de un costo que no cambió.
+        //
+        // Qué precio le toca a cada local lo decide `ventaDeLaUbicacion`. Con el
+        // producto en dos renglones manda el último, así que si ése deja el
+        // precio como estaba hay que devolver el que puso el anterior.
         for (const ov of overridesPorBase.get(base.id) ?? []) {
           if (!debeActualizarOverride(ov.precio_costo, costoAnterior)) continue;
           const dataLocal = { precio_costo: costoNuevo };
-          if (modoPrecioVenta === MODO_PRECIO_VENTA.RECALCULAR_POR_MARGEN) {
-            const margenLocal = ov.margen !== null && ov.margen !== undefined ? ov.margen : base.margen;
-            const ventaLocal = ventaParaModo({
-              modo: modoPrecioVenta,
-              costo: costoNuevo,
-              margenConfigurado: margenLocal,
-              redondeo100: base.redondeo_100 === true,
-              reglaPrecio: ov.reglaPrecio,
-              recargoFijoUnidad: ov.recargoFijoUnidad,
-              unidadMedida: base.unidad_medida,
-              factorPack: base.factor_pack,
-            });
-            if (ventaLocal.aplica && debeActualizarVentaOverride(ov.precio_venta, ventaAnteriorMaestra)) {
-              dataLocal.precio_venta = ventaLocal.precioFinal;
-            }
+          const ventaLocal = ventaDeLaUbicacion({ modo: modoPrecioVenta, costoNuevo, ubicacion: ov, base });
+          if (ventaLocal.aplica) {
+            dataLocal.precio_venta = ventaLocal.precioFinal;
+            conVentaEscrita.add(ov.id);
+          } else if (conVentaEscrita.has(ov.id)) {
+            dataLocal.precio_venta = ov.precio_venta;
           }
           escribir("ProductoLocal", ov.id, dataLocal);
         }

@@ -76,6 +76,14 @@ Corolario del mismo archivo: `precio_costo: baseData.precio_costo ?? undefined`
 Si una ubicación no tiene margen configurado, **el precio no se toca** y se
 devuelve en `sinMargen` con la bandera `bajoCosto` (`:117-127`).
 
+**Aplicar una lista de proveedor** decide lo mismo en `ventaDeLaUbicacion`
+(`lib/proveedores/listas/aplicacion.js`), con dos diferencias a propósito: sin
+regla propia, un precio distinto al de la ficha no se pisa; y si el costo no baja,
+la regla del local no le baja el precio. Deshacer y Cancelar devuelven a cada
+local el precio que tenía, leído de `PrecioVentaVersion` con la operación
+`lista:<id>` (`lib/proveedores/listas/reversion.js`). Prueba contra la base:
+`scripts/pruebas-db/listaPrecioPorLocal.mjs`.
+
 **[ACCIDENTE POSIBLE]** — quien la llama solo escribe esa bandera en la consola
 (`app/api/productos/editar/[id]/route.js:122-129`). Un producto que quedó vendiéndose
 por debajo del costo se informa a un log que nadie mira.
