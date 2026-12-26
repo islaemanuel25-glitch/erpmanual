@@ -2444,10 +2444,10 @@ const CASOS = [
   {
     n: "MC-10",
     defecto: "la propuesta en bultos se redondea para abajo",
-    archivo: "lib/mcp/herramientasCompras.js",
+    archivo: "lib/compras-proveedor/sugeridoDeCompra.js",
     suite: "scripts/pruebas-db/mcpComprasYRecepcion.mjs",
     minimo: 30,
-    inyecciones: [{ de: "    const bultos = Math.ceil(falta / factor - 1e-9);", a: "    const bultos = Math.floor(falta / factor);" }],
+    inyecciones: [{ de: "cantidad: Math.ceil(exacta - 1e-9)", a: "cantidad: Math.floor(exacta)" }],
     esperadas: ["el agua: 50 − 5 − 12 pendientes = 33, redondeado a 3 bultos (36)"],
   },
   {
