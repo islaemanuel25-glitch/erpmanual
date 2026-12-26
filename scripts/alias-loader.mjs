@@ -39,7 +39,7 @@ delete process.env.GROQ_API_KEY;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // ESM exige extensión explícita; el alias del proyecto se escribe sin ella.
-const EXTENSIONES = ["", ".js", ".mjs", ".jsx", path.join("", "index.js")];
+const EXTENSIONES = ["", ".js", ".mjs", ".jsx", "/index.js"];
 
 // Subpaths de Next que el bundler resuelve solo y Node ESM no: al importarlos
 // desde una ruta de app/ en una prueba, Node busca el directorio y falla.
