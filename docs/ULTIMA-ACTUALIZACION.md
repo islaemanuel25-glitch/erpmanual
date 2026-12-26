@@ -1,15 +1,19 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-26 01:22
+**Fecha:** 2026-12-26 03:23
 
 ## Módulos modificados recientemente
 
-### pos-ventas
-- fix: reintentar "Al depósito" o "Retiro del dueño" no saca la plata dos veces
+### productos
+- fix: el pedido a proveedor sugiere en la unidad en que se compra
 - Archivos: 1 modificados (1 total)
 
-### proveedores
-- fix: aplicar una lista le pone a cada local el precio de su margen o su recargo
+### pos-ventas
+- fix: una venta anulada no se puede corregir
+- Archivos: 6 modificados (6 total)
+
+### reportes-ventas
+- fix: una venta anulada no se puede corregir
 - Archivos: 1 modificados (1 total)
 
 
