@@ -8,6 +8,7 @@ import { alcanceEdicionProducto } from "@/lib/productos/propiedadCosto";
 import { cambioElPrecioEfectivo } from "@/lib/productos/revisionDePrecio";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { ORIGEN_PRECIO, declararContextoDePrecio, operacionDelMasivo } from "@/lib/precios/contextoDePrecio";
+import { MODOS_DE_VENTA } from "@/lib/precios/renglonesDeActualizacion";
 import {
   MODO_PRECIO_VENTA,
   debeActualizarOverride,
@@ -62,7 +63,7 @@ export async function POST(req) {
       return NextResponse.json({ ok: false, error: "metodo inválido" }, { status: 400 });
     }
 
-    if (!["KEEP_VENTA", "RECALC_BY_MARGIN", "SET_VENTA"].includes(pricingMode)) {
+    if (!MODOS_DE_VENTA.includes(pricingMode)) {
       return NextResponse.json({ ok: false, error: "pricingMode inválido" }, { status: 400 });
     }
 
@@ -73,6 +74,15 @@ export async function POST(req) {
     if (items.length > 5000) {
       return NextResponse.json({ ok: false, error: "Demasiados items (máx 5000)" }, { status: 400 });
     }
+
+    // Cada item puede traer su propio modo (un Excel mezcla precios a mano y
+    // costos solos); el que no lo trae usa el de la tanda. Uno inválido rechaza
+    // la tanda entera, antes de escribir.
+    const modoDelItem = (item) => item?.pricingMode ?? pricingMode;
+    if (!items.every((item) => MODOS_DE_VENTA.includes(modoDelItem(item)))) {
+      return NextResponse.json({ ok: false, error: "pricingMode inválido en un item" }, { status: 400 });
+    }
+    const modosUsados = MODOS_DE_VENTA.filter((modo) => items.some((item) => modoDelItem(item) === modo));
 
     const proveedorIdParaUpdate = esMargenMasivo
       ? proveedorId && proveedorId > 0
@@ -287,7 +297,7 @@ export async function POST(req) {
           const ventaLocal = local.precio_venta ? Number(local.precio_venta) : null;
           const data = {};
 
-          if (pricingMode === "RECALC_BY_MARGIN" && !esMargenMasivo && tieneReglaPropia(local)) {
+          if (modoDelItem(item) === "RECALC_BY_MARGIN" && !esMargenMasivo && tieneReglaPropia(local)) {
             // ── CON MARGEN O RECARGO PROPIO, EL PRECIO SALE DE SU REGLA ─────
             //
             // La misma decisión que al aplicar una lista de proveedor. Antes
@@ -408,7 +418,7 @@ export async function POST(req) {
             saltados,
             campos: [
               { label: "Método", antes: null, despues: metodo },
-              { label: "Precio de venta", antes: null, despues: pricingMode },
+              { label: "Precio de venta", antes: null, despues: modosUsados.join(" y ") },
               { label: "Proveedor", antes: null, despues: proveedor?.nombre ?? (proveedorIdParaUpdate ? `#${proveedorIdParaUpdate}` : "Todos") },
               { label: "Productos aplicados", antes: null, despues: String(applied) },
               ...(soloVenta ? [{ label: "Solo precio de venta del local", antes: null, despues: String(soloVenta) }] : []),

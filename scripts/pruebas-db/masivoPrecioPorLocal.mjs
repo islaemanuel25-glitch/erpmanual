@@ -25,6 +25,7 @@ const { getStore, conAuditoriaPropia } = await import("../../lib/auditoria/conte
 const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../lib/mcp/servidorMcp.js");
 const { leerUsuario } = await import("../../lib/mcp/oauthServidor.js");
 const { cookiesDelUsuario } = await import("../../lib/mcp/rutaDelErp.js");
+const { modoDeLaTanda, renglonDeExcel, renglonDeFila } = await import("../../lib/precios/renglonesDeActualizacion.js");
 const R = {
   preview: await import("../../app/api/productos/precios/preview/route.js"),
   apply: await import("../../app/api/productos/precios/apply/route.js"),
@@ -235,6 +236,84 @@ try {
   const { margen40: _suyoAntes, ...restoAntes } = antesLocal;
   igual("la ficha y los demás no se mueven", resto, restoAntes);
   igual("el suyo cambia de precio y no de costo", suyo, [1000, 2100]);
+
+  // ── LA PANTALLA ACTUALIZACIÓN DE PRECIOS (2026-12-26) ─────────────────────
+  //
+  // Los productos los contesta `preview`, los renglones los arma el módulo que
+  // usa la pantalla y los escribe `apply`: el mismo recorrido, sin navegador.
+  const cargarEnPantalla = async (local) => {
+    const r = await llamar(R.preview, "/api/productos/precios/preview", {
+      proveedorId: proveedor.id, metodo: "AUMENTO", pricingMode: "KEEP_VENTA", increase: { kind: "PCT", value: 0 },
+    }, local);
+    return new Map(r.items.map((i) => [i.productoBaseId, i]));
+  };
+  const aplicarPantalla = async (cuerpo, local) => {
+    const r = await llamar(R.apply, "/api/productos/precios/apply", { proveedorId: proveedor.id, ...cuerpo }, local);
+    requerir("se aplica", r.ok === true && r.applied === cuerpo.items.length, json(r).slice(0, 300));
+    return `masivo:${r.updateId}`;
+  };
+  /** Pestaña Proveedor: se escribe el costo nuevo en la fila y se aplica. */
+  async function pestanaProveedor(p, costoNuevo, local) {
+    const i = (await cargarEnPantalla(local)).get(p.baseId);
+    const renglon = renglonDeFila({
+      productoBaseId: i.productoBaseId, compraActual: i.costoAnterior, ventaActual: i.ventaAnterior,
+      margen: i.margen, redondeo100: i.redondeo100, compraNueva: String(costoNuevo),
+    });
+    const operacion = await aplicarPantalla({ metodo: "AUMENTO", pricingMode: "RECALC_BY_MARGIN", items: [renglon] }, local);
+    return { operacion, seVe: renglon.ventaNueva };
+  }
+
+  seccion("Pantalla, pestaña Proveedor: margen 30, costo de 780 a 820");
+  const pant = await producto("Pantalla margen", { precio_costo: 780, precio_venta: 1100, margen: 30 }, {
+    margen30: { margen: 30, precio_venta: 900 },
+    aMano: { precio_venta: 950 },
+  });
+  const antesPant = await estado(pant);
+  const rPant = await pestanaProveedor(pant, 820);
+  igual("ficha y local en 1.100; el precio a mano no cambia", await estado(pant), { ficha: [820, 1100], margen30: [820, 1100], aMano: [820, 950] });
+  igual("lo que se ve es lo que se guarda en la ficha", rPant.seVe, (await estado(pant)).ficha[1]);
+  await deshacer(rPant.operacion);
+  igual("deshacer", await estado(pant), antesPant);
+
+  seccion("Pantalla, pestaña Proveedor: producto sin margen");
+  const sinMargen = await producto("Pantalla sin margen", { precio_costo: 1000, precio_venta: 1500, margen: null }, {
+    comoLaFicha: { precio_venta: 1500 },
+  });
+  const rSin = await pestanaProveedor(sinMargen, 1200);
+  igual("la venta queda en 1.500", await estado(sinMargen), { ficha: [1200, 1500], comoLaFicha: [1200, 1500] });
+  igual("y es la que se ve", rSin.seVe, 1500);
+
+  seccion("Pantalla desde un local, sobre un producto del depósito");
+  const pantLocal = await producto("Pantalla desde un local", FICHA, { margen40: UBICACIONES.margen40, comoLaFicha: UBICACIONES.comoLaFicha });
+  await pestanaProveedor(pantLocal, 1500, locales[0]);
+  igual("solo el precio de ese local", await estado(pantLocal), { ficha: [1000, 1300], margen40: [1000, 2100], comoLaFicha: [1000, 1300] });
+
+  seccion("Pantalla, pestaña Excel: un renglón a mano y otro solo con el costo");
+  const UN_LOCAL = { margen40: { margen: 40, precio_venta: 1400 }, comoLaFicha: { precio_venta: 1300 } };
+  const xMano = await producto("Excel a mano", FICHA, UN_LOCAL);
+  const xCosto = await producto("Excel costo", FICHA, UN_LOCAL);
+  const antesExcel = [await estado(xMano), await estado(xCosto)];
+  const enPantalla = await cargarEnPantalla();
+  const renglones = [
+    renglonDeExcel({ compra_nueva: 1500, venta_nueva: 2000 }, enPantalla.get(xMano.baseId)),
+    renglonDeExcel({ compra_nueva: 1600, venta_nueva: "" }, enPantalla.get(xCosto.baseId)),
+  ];
+  const deExcel = { metodo: "XLSX", pricingMode: modoDeLaTanda(renglones), items: renglones };
+
+  const cuantas = () => c.precioUpdate.count({ where: { grupoId: grupo.id } });
+  const antesInvalido = await cuantas();
+  const rInvalido = await llamar(R.apply, "/api/productos/precios/apply", {
+    proveedorId: proveedor.id, ...deExcel, items: [renglones[0], { ...renglones[1], pricingMode: "CUALQUIERA" }],
+  });
+  igual("un modo inválido en un item rechaza la tanda", [rInvalido.ok, rInvalido.error], [false, "pricingMode inválido en un item"]);
+  igual("sin escribir nada", [await estado(xMano), await estado(xCosto), await cuantas()], [...antesExcel, antesInvalido]);
+
+  const opExcel = await aplicarPantalla(deExcel);
+  igual("una sola operación", await cuantas(), antesInvalido + 1);
+  igual("el de a mano queda en 2.000", await estado(xMano), { ficha: [1500, 2000], margen40: [1500, 1400], comoLaFicha: [1500, 2000] });
+  igual("el otro sale de su margen", await estado(xCosto), { ficha: [1600, 2100], margen40: [1600, 2300], comoLaFicha: [1600, 2100] });
+  await deshacer(opExcel);
+  igual("deshacerla devuelve los dos", [await estado(xMano), await estado(xCosto)], antesExcel);
 } catch (e) {
   fallas.push(`[${seccionActual}] excepción: ${e?.stack ?? e}`);
   console.log(`  ✗ excepción: ${e?.message ?? e}`);

@@ -91,6 +91,13 @@ ficha, no cambia. Sin regla propia, y en los otros modos, sigue lo de siempre: e
 precio de la ficha y solo si tenía el anterior. Deshacer usa la operación
 `masivo:<id>`. Prueba contra la base: `scripts/pruebas-db/masivoPrecioPorLocal.mjs`.
 
+**La pantalla Actualización de precios** arma sus renglones en
+`lib/precios/renglonesDeActualizacion.js`, con la misma cuenta que la vista previa
+(`ventaConCostoNuevo`): sin margen queda la venta que había. La pestaña Proveedor
+manda `RECALC_BY_MARGIN`. En la de Excel cada renglón lleva su `pricingMode`: con
+`venta_nueva` es a mano (`SET_VENTA`) y con solo `compra_nueva` sale del margen. Es
+una sola operación, y un modo inválido en un renglón la rechaza entera.
+
 **[ACCIDENTE POSIBLE]** — quien la llama solo escribe esa bandera en la consola
 (`app/api/productos/editar/[id]/route.js:122-129`). Un producto que quedó vendiéndose
 por debajo del costo se informa a un log que nadie mira.

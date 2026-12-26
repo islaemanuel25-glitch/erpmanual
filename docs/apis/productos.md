@@ -156,6 +156,9 @@ Aplica cambios en transaccion. Crea PrecioUpdate + PrecioUpdateItem y actualiza 
 
 **Metodos validos:** MANUAL, AUMENTO, XLSX, SCAN, REGLAS, PEGADO
 
+Cada item puede llevar su propio `pricingMode`; sin el vale el de la tanda. Uno
+invalido rechaza la tanda entera (400), sin escribir nada.
+
 **Response:**
 ```json
 {

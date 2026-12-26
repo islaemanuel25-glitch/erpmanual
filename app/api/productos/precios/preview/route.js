@@ -3,10 +3,7 @@ import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { resolveScope } from "@/lib/grupos";
-import {
-  precioDesdeMargen,
-  hayReglaAutomatica,
-} from "@/lib/precios/precioDesdeMargen";
+import { precioDesdeMargen, ventaConCostoNuevo } from "@/lib/precios/precioDesdeMargen";
 import { redondear100 } from "@/lib/precios/redondeo";
 import { antesEnLaUbicacion, operaEnUnLocal } from "@/lib/precios/antesEnLaUbicacion";
 import { getDepositoIdDeGrupo } from "@/lib/visibilidad";
@@ -265,12 +262,12 @@ export async function POST(req) {
         // Única fórmula del ERP, desde el margen CONFIGURADO. Antes un margen
         // ausente se leía como 0 y proponía venta = costo, borrando el precio.
         // Sin margen no hay regla automática: la venta anterior se respeta.
-        const { aplica, precioFinal } = precioDesdeMargen({
+        ventaNueva = ventaConCostoNuevo({
           costo: costoNuevo,
-          margenConfigurado: hayReglaAutomatica(antes.margen) ? antes.margen : null,
-          redondeo100: p.redondeo_100 === true,
+          margen: antes.margen,
+          redondeo100: p.redondeo_100,
+          ventaActual: ventaAnterior,
         });
-        if (aplica) ventaNueva = precioFinal;
       } else if (p.redondeo_100) {
         // Los otros modos (KEEP_VENTA / SET_VENTA) siguen redondeando el precio
         // que traen; RECALC ya salió redondeado del helper.
@@ -284,6 +281,8 @@ export async function POST(req) {
         nombre: p.nombre,
         codigoBarra: p.codigo_barra || null,
         margen: antes.margen !== null ? Number(antes.margen) : null,
+        // Con el margen, lo que la pantalla necesita para calcular la venta.
+        redondeo100: p.redondeo_100 === true,
         costoAnterior,
         costoNuevo,
         ventaAnterior,

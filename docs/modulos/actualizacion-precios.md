@@ -15,7 +15,8 @@ Actualizacion masiva de precios de compra y venta por proveedor. Dos metodos: ed
 - Seleccionar proveedor y cargar productos
 - Definir % de aumento global o por producto individual
 - Calculo en tiempo real: compraNueva = compraActual * (1 + %/100)
-- Calculo de venta: ventaNueva = compraNueva * (1 + margen/100)
+- Calculo de venta: la del margen, con el redondeo a 100 de la ficha; sin margen queda la que tenia (`lib/precios/renglonesDeActualizacion.js`)
+- Se aplica con `RECALC_BY_MARGIN`: cada local con regla propia toma el precio de su regla
 - Precios formateados como $ 1.234,56
 - Aplicar cambios al servidor
 
@@ -24,6 +25,7 @@ Actualizacion masiva de precios de compra y venta por proveedor. Dos metodos: ed
 - Subir XLSX modificado
 - Matcheo automatico por codigo de barra
 - Preview de cambios antes de aplicar
+- Renglon con `venta_nueva`: precio a mano (`SET_VENTA`). Con solo `compra_nueva`: sale del margen (`RECALC_BY_MARGIN`). Todo en una sola operacion
 - Aplicar cambios desde Excel
 
 ## Dependencias

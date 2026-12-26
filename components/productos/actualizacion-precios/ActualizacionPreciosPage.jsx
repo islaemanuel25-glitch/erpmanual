@@ -16,6 +16,7 @@ import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
 import useVersionGuard from "@/hooks/useVersionGuard";
 import AvisoVersionNueva from "@/components/version/AvisoVersionNueva";
+import { modoDeLaTanda, renglonDeExcel, renglonDeFila, round2 } from "@/lib/precios/renglonesDeActualizacion";
 import * as XLSX from 'xlsx';
 
 // ---------------------------------------------------------------------------
@@ -38,15 +39,6 @@ function calcCompraNueva(compraActual, pct) {
   const p = parseFloat(pct);
   if (isNaN(p)) return null;
   return compraActual * (1 + p / 100);
-}
-
-function calcVentaNueva(compraNueva, margen) {
-  if (compraNueva == null) return null;
-  return compraNueva * (1 + (margen || 0) / 100);
-}
-
-function round2(n) {
-  return Math.round(n * 100) / 100;
 }
 
 const PAGE_SIZES = [25, 50, 100];
@@ -201,7 +193,8 @@ export default function ActualizacionPreciosPage() {
           codigoBarra: p.codigoBarra || "",
           compraActual: p.costoAnterior,
           ventaActual: p.ventaAnterior,
-          margen: p.margen ?? 0,
+          margen: p.margen,
+          redondeo100: p.redondeo100,
           pct: "",
           compraNueva: "",
           editadoPor: null,
@@ -272,13 +265,9 @@ export default function ActualizacionPreciosPage() {
     });
   };
 
-  // Productos con cambios reales
+  // Productos con cambios reales: los renglones que se mandan a aplicar
   const itemsConCambios = useMemo(
-    () =>
-      filas.filter((f) => {
-        const cn = parseFloat(f.compraNueva);
-        return !isNaN(cn) && cn > 0 && cn !== f.compraActual;
-      }),
+    () => filas.map(renglonDeFila).filter(Boolean),
     [filas]
   );
 
@@ -312,17 +301,7 @@ export default function ActualizacionPreciosPage() {
       return;
     }
 
-    const items = itemsConCambios.map((f) => {
-      const cn = parseFloat(f.compraNueva);
-      const vn = calcVentaNueva(cn, f.margen);
-      return {
-        productoBaseId: f.productoBaseId,
-        costoAnterior: f.compraActual,
-        costoNuevo: round2(cn),
-        ventaAnterior: f.ventaActual,
-        ventaNueva: round2(vn),
-      };
-    });
+    const items = itemsConCambios;
 
     if (!items.length) {
       setErrorMsg("No hay productos con cambios para aplicar.");
@@ -347,7 +326,7 @@ export default function ActualizacionPreciosPage() {
         body: JSON.stringify({
           proveedorId: Number(proveedorId),
           metodo: "AUMENTO",
-          pricingMode: "SET_VENTA",
+          pricingMode: "RECALC_BY_MARGIN",
           items,
           localId: contexto?.localId || null,
         }),
@@ -479,19 +458,9 @@ export default function ActualizacionPreciosPage() {
 
         const product = productsByBarcode.get(barcode);
         if (product) {
-          const compraNueva = Number(row.compra_nueva) || product.costoAnterior;
-          const ventaNueva =
-            Number(row.venta_nueva) ||
-            calcVentaNueva(compraNueva, product.margen ?? 0);
-
           matched.push({
-            productoBaseId: product.productoBaseId,
             nombre: product.nombre,
-            codigoBarra: barcode,
-            compraActual: product.costoAnterior,
-            compraNueva: round2(compraNueva),
-            ventaActual: product.ventaAnterior,
-            ventaNueva: round2(ventaNueva),
+            ...renglonDeExcel(row, product),
           });
         } else {
           notFound.push(barcode);
@@ -530,13 +499,7 @@ export default function ActualizacionPreciosPage() {
     setErrorMsg("");
     setSuccessMsg("");
 
-    const items = excelPreview.map((p) => ({
-      productoBaseId: p.productoBaseId,
-      costoAnterior: p.compraActual,
-      costoNuevo: p.compraNueva,
-      ventaAnterior: p.ventaActual,
-      ventaNueva: p.ventaNueva,
-    }));
+    const items = excelPreview.map(({ nombre: _nombre, ...renglon }) => renglon);
 
     const invalid = items.find((it) => it.costoNuevo <= 0);
     if (invalid) {
@@ -556,7 +519,7 @@ export default function ActualizacionPreciosPage() {
         body: JSON.stringify({
           proveedorId: Number(excelProveedorId),
           metodo: "XLSX",
-          pricingMode: "SET_VENTA",
+          pricingMode: modoDeLaTanda(items),
           items,
           localId: contexto?.localId || null,
         }),
@@ -856,8 +819,7 @@ export default function ActualizacionPreciosPage() {
                   >
                     {visibleFilas.map((f, localIdx) => {
                       const globalIdx = (page - 1) * pageSize + localIdx;
-                      const cn = parseFloat(f.compraNueva);
-                      const vn = !isNaN(cn) ? calcVentaNueva(cn, f.margen) : null;
+                      const vn = renglonDeFila(f)?.ventaNueva;
                       const isPct = f.editadoPor === "porcentaje";
                       const isPrecio = f.editadoPor === "precio";
                       return (
@@ -1039,13 +1001,13 @@ export default function ActualizacionPreciosPage() {
                           {p.nombre}
                         </td>
                         <td className="px-2 py-1.5 text-right whitespace-nowrap">
-                          {formatPrecio(p.compraActual)}
+                          {formatPrecio(p.costoAnterior)}
                         </td>
                         <td className="px-2 py-1.5 text-right whitespace-nowrap">
-                          {formatPrecio(p.compraNueva)}
+                          {formatPrecio(p.costoNuevo)}
                         </td>
                         <td className="px-2 py-1.5 text-right whitespace-nowrap">
-                          {formatPrecio(p.ventaActual)}
+                          {formatPrecio(p.ventaAnterior)}
                         </td>
                         <td className="px-2 py-1.5 text-right whitespace-nowrap">
                           {formatPrecio(p.ventaNueva)}
