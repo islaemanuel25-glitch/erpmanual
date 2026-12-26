@@ -2986,6 +2986,52 @@ const CASOS = [
     }],
     esperadas: ["ningún problema en la caja"],
   },
+  // ── El día se corta con la hora de Argentina (2026-12-26) ────────────────
+  {
+    n: "DA-1",
+    defecto: "el Panel corta el día con la hora del servidor",
+    archivo: "app/api/dashboard/resumen/route.js",
+    suite: "scripts/pruebas-db/cortesDelDiaArgentino.mjs",
+    minimo: 10,
+    inyecciones: [{ de: "const hoy = inicioDiaArgentina(hoyArgentinaISO());", a: "const hoy = new Date(); hoy.setHours(0, 0, 0, 0);" }],
+    esperadas: ["Panel 21:30: la de las 10 y la de las 21:15, items y comisión pendiente del mismo día"],
+  },
+  {
+    n: "DA-2",
+    defecto: "Ganancia de compras corta el día con la hora del servidor",
+    archivo: "app/api/compras-proveedor/ganancia/route.js",
+    suite: "scripts/pruebas-db/cortesDelDiaArgentino.mjs",
+    minimo: 10,
+    inyecciones: [
+      { de: "= inicioDiaArgentina(desde);", a: '= new Date(desde + "T00:00:00");' },
+      { de: "= finDiaArgentina(hasta);", a: '= new Date(hasta + "T23:59:59.999");' },
+    ],
+    esperadas: ["Ganancia: entra la compra de las 22 y no la de las 22 del día anterior"],
+  },
+  {
+    n: "DA-3",
+    defecto: "el ranking de clientes corta el día con la hora del servidor",
+    archivo: "app/api/clientes/analytics/ranking/route.js",
+    suite: "scripts/pruebas-db/cortesDelDiaArgentino.mjs",
+    minimo: 10,
+    inyecciones: [
+      { de: "inicioDiaArgentina(fromStr)", a: 'new Date(fromStr + "T00:00:00")' },
+      { de: "finDiaArgentina(toStr)", a: 'new Date(toStr + "T23:59:59.999")' },
+    ],
+    esperadas: ["Ranking: entra la venta de las 22 y no la de las 22 del día anterior"],
+  },
+  {
+    n: "DA-4",
+    defecto: "la Bitácora corta el día con la hora del servidor",
+    archivo: "app/api/auditoria/listar/route.js",
+    suite: "scripts/pruebas-db/cortesDelDiaArgentino.mjs",
+    minimo: 10,
+    inyecciones: [
+      { de: "inicioDiaArgentina(desde)", a: "new Date(desde)" },
+      { de: "finDiaArgentina(hasta)", a: "new Date(new Date(hasta).setHours(23, 59, 59, 999))" },
+    ],
+    esperadas: ["Bitácora: entra lo de las 22 y no lo de las 22 del día anterior"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El

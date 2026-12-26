@@ -5,6 +5,7 @@ import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { PERMISO_VER_VENTAS_DEL_DIA } from "@/lib/rbac/permisosDelOperador";
 import { getContextoActivo } from "@/lib/contexto";
+import { hoyArgentinaISO, inicioDiaArgentina } from "@/lib/fechas/rangoArgentina";
 import { estadoFinanciero } from "@/lib/pos-ventas/comisionPendiente";
 
 export async function GET(req) {
@@ -35,8 +36,9 @@ export async function GET(req) {
 
     const localId = contexto.localId;
 
-    const hoy = new Date();
-    hoy.setHours(0, 0, 0, 0);
+    // El día arranca a las 00:00 de Argentina, no del proceso: en producción
+    // corre en UTC, y "Ventas hoy" volvía a cero a las 21.
+    const hoy = inicioDiaArgentina(hoyArgentinaISO());
 
     // Ventas del día: cantidad y total
     const aggVentas = await prisma.venta.aggregate({

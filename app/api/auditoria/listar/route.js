@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requirePerm } from "@/lib/authorize";
+import { finDiaArgentina, inicioDiaArgentina } from "@/lib/fechas/rangoArgentina";
 
 // Bitácora de auditoría central. Gobernada por el permiso "auditoria.ver".
 // NO se scopea por local: quien tiene el permiso ve TODO, de todos los locales.
@@ -26,17 +27,13 @@ export async function GET(req) {
     const hasta = sp.get("hasta");
     if (desde || hasta) {
       where.createdAt = {};
-      if (desde) {
-        const d = new Date(desde);
-        if (!Number.isNaN(d.getTime())) where.createdAt.gte = d;
-      }
-      if (hasta) {
-        const h = new Date(hasta);
-        if (!Number.isNaN(h.getTime())) {
-          h.setHours(23, 59, 59, 999);
-          where.createdAt.lte = h;
-        }
-      }
+      // Días de Argentina, no del proceso (que en producción corre en UTC). Una
+      // fecha inválida se ignora, como siempre: ese extremo queda sin límite.
+      const legible = (f) => f && !Number.isNaN(new Date(f).getTime());
+      const d = legible(desde) ? inicioDiaArgentina(desde) : null;
+      const h = legible(hasta) ? finDiaArgentina(hasta) : null;
+      if (d) where.createdAt.gte = d;
+      if (h) where.createdAt.lte = h;
     }
     const localId = posInt("localId");
     if (localId) where.localId = localId;

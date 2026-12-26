@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { checkPerm, PERMISOS_LEER_CLIENTES } from "@/lib/authorize";
 import { whereVentaComercial } from "@/lib/ventas/filtroVentaComercial";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
+import { finDiaArgentina, inicioDiaArgentina } from "@/lib/fechas/rangoArgentina";
 
 export async function GET(req) {
   try {
@@ -44,10 +45,12 @@ export async function GET(req) {
     const fromStr = searchParams.get("from");
     const toStr = searchParams.get("to");
 
-    const from = fromStr ? new Date(fromStr + "T00:00:00") : defaultFrom;
-    const to = toStr ? new Date(toStr + "T23:59:59.999") : now;
+    const from = fromStr ? inicioDiaArgentina(fromStr) : defaultFrom;
+    const to = toStr ? finDiaArgentina(toStr) : now;
 
-    if (isNaN(from.getTime()) || isNaN(to.getTime())) {
+    // Los límites leen solo los primeros 10 caracteres; una fecha con algo
+    // atrás sigue siendo inválida acá, como siempre.
+    if (!from || !to || [fromStr, toStr].some((f) => f && f.length !== 10)) {
       return NextResponse.json(
         { ok: false, error: "Formato de fecha inválido (YYYY-MM-DD)" },
         { status: 400 }

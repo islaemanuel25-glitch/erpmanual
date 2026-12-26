@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { finDiaArgentina, inicioDiaArgentina } from "@/lib/fechas/rangoArgentina";
 
 export async function GET(req) {
   try {
@@ -31,10 +32,12 @@ export async function GET(req) {
       );
     }
 
-    const fechaDesde = new Date(desde + "T00:00:00");
-    const fechaHasta = new Date(hasta + "T23:59:59.999");
+    const fechaDesde = inicioDiaArgentina(desde);
+    const fechaHasta = finDiaArgentina(hasta);
 
-    if (isNaN(fechaDesde.getTime()) || isNaN(fechaHasta.getTime())) {
+    // Los límites leen solo los primeros 10 caracteres; una fecha con algo
+    // atrás sigue siendo inválida acá, como siempre.
+    if (!fechaDesde || !fechaHasta || desde.length !== 10 || hasta.length !== 10) {
       return NextResponse.json(
         { ok: false, error: "Fechas inválidas" },
         { status: 400 }
