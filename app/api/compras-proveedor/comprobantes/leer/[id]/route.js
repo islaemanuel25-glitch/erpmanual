@@ -29,6 +29,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { comprobantesDeLaUbicacion } from "@/lib/compras/scope";
 import { queHacerLectura } from "@/lib/compras-proveedor/comprobante/lector";
 import { armarCadena, leerConCadena } from "@/lib/compras-proveedor/comprobante/lector/cadena";
 import { escalarAlModeloGrande } from "@/lib/compras-proveedor/comprobante/lector/escalada";
@@ -137,9 +138,9 @@ export async function POST(req, { params }) {
     }
 
     // El alcance va en el WHERE, no en un chequeo después: así un comprobante de
-    // otro grupo no existe, en vez de existir y estar prohibido.
+    // otra ubicación no existe, en vez de existir y estar prohibido.
     const comprobante = await prisma.comprobanteProveedor.findFirst({
-      where: { id: comprobanteId, grupoId },
+      where: await comprobantesDeLaUbicacion(prisma, ctx, { id: comprobanteId }),
       select: SELECT_DEL_COMPROBANTE,
     });
     if (!comprobante) {
@@ -952,7 +953,7 @@ export async function GET(req, { params }) {
     if (ctx.error) {
       return NextResponse.json({ ok: false, error: ctx.error }, { status: ctx.status });
     }
-    const { session, grupoId } = ctx;
+    const { session } = ctx;
 
     const perm = checkPerm(session, "compras.recibir");
     if (!perm.ok) {
@@ -966,7 +967,7 @@ export async function GET(req, { params }) {
     }
     // El alcance va en el WHERE: uno de otro grupo no existe.
     const fila = await prisma.comprobanteProveedor.findFirst({
-      where: { id: comprobanteId, grupoId },
+      where: await comprobantesDeLaUbicacion(prisma, ctx, { id: comprobanteId }),
       select: { lecturaEnCursoDesde: true, ultimaLectura: true },
     });
     if (!fila) {

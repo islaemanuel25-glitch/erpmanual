@@ -24,6 +24,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { comprobantesDeLaUbicacion } from "@/lib/compras/scope";
 import { puedenUnirse } from "@/lib/compras-proveedor/comprobante/pantalla";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { TEXTO_PAPEL_DIVIDIDO } from "@/lib/compras-proveedor/recepcion/renglonDividido";
@@ -34,7 +35,7 @@ export async function POST(req) {
     if (ctx.error) {
       return NextResponse.json({ ok: false, error: ctx.error }, { status: ctx.status });
     }
-    const { grupoId, session } = ctx;
+    const { session } = ctx;
 
     const perm = checkPerm(session, "compras.recibir");
     if (!perm.ok) {
@@ -51,7 +52,8 @@ export async function POST(req) {
     }
 
     const comprobantes = await prisma.comprobanteProveedor.findMany({
-      where: { id: { in: ids }, grupoId },
+      // Lo de otra ubicación no se trae: falta uno y no se une ninguno.
+      where: await comprobantesDeLaUbicacion(prisma, ctx, { id: { in: ids } }),
       select: {
         id: true,
         proveedorId: true,

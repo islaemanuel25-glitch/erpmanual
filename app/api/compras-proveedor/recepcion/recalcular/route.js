@@ -26,6 +26,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { pedidoDeLaUbicacion } from "@/lib/compras/scope";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { agruparLasHojasDelPapel } from "@/lib/compras-proveedor/comprobante/fusionarHojas";
 import { vincularContraElPedido } from "@/lib/compras-proveedor/comprobante/vincularContraElPedido";
@@ -49,10 +50,7 @@ export async function POST(req) {
         { status: 400 }
       );
     }
-    const pedido = await prisma.pedidoProveedor.findFirst({
-      where: { id: pedidoId, grupoId },
-      select: { id: true, estado: true, proveedorId: true },
-    });
+    const pedido = await pedidoDeLaUbicacion(prisma, pedidoId, { grupoId, localId }, { estado: true, proveedorId: true });
     if (!pedido) return NextResponse.json({ ok: false, error: "No existe ese pedido." }, { status: 404 });
     if (pedido.estado !== "ENVIADO") return NextResponse.json({ ok: true, fusiones: [], vinculadas: [] });
 

@@ -30,6 +30,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { pedidoDeLaUbicacion } from "@/lib/compras/scope";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { resolverLineaDelPapel } from "@/lib/compras-proveedor/comprobante/resolverLineaDelPapel";
 import { filasDeIdentidad, METODO_DETECCION } from "@/lib/proveedores/identidad/servicioIdentidad";
@@ -67,7 +68,8 @@ export async function POST(req) {
     }
 
     // El alcance va en el WHERE: una línea de otro grupo no existe.
-    const detalle = Number.isFinite(pedidoDetalleId)
+    const pedidoPropio = await pedidoDeLaUbicacion(prisma, pedidoId, { grupoId, localId });
+    const detalle = pedidoPropio && Number.isFinite(pedidoDetalleId)
       ? await prisma.pedidoProveedorDetalle.findFirst({
           where: { id: pedidoDetalleId, pedido: { id: pedidoId, grupoId } },
           select: { id: true, pedido: { select: { id: true, estado: true } } },
@@ -135,6 +137,7 @@ export async function POST(req) {
     if (body?.unidadElegida) {
       const { linea } = await resolverLineaDelPapel(prisma, {
         grupoId,
+        localId,
         lineaId: body?.lineaId,
         pedidoId,
         textoCrudo: body?.textoCrudo,
@@ -200,6 +203,7 @@ export async function POST(req) {
     if (Number.isInteger(unidadesPorFacturada) && unidadesPorFacturada > 1) {
       const { linea } = await resolverLineaDelPapel(prisma, {
         grupoId,
+        localId,
         lineaId: body?.lineaId,
         pedidoId,
         textoCrudo: body?.textoCrudo,

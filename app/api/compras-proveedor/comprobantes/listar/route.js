@@ -12,6 +12,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { comprobantesDeLaUbicacion, pedidoDeLaUbicacion } from "@/lib/compras/scope";
 import { resumenDeLista } from "@/lib/compras-proveedor/comprobante/pantalla";
 import { productosDelPapel } from "@/lib/compras-proveedor/comprobante/cobertura";
 import { armarCadena } from "@/lib/compras-proveedor/comprobante/lector/cadena";
@@ -31,7 +32,7 @@ export async function GET(req) {
     if (ctx.error) {
       return NextResponse.json({ ok: false, error: ctx.error }, { status: ctx.status });
     }
-    const { grupoId, session } = ctx;
+    const { grupoId, localId, session } = ctx;
 
     const perm = checkPerm(session, "compras.ver");
     if (!perm.ok) {
@@ -50,12 +51,11 @@ export async function GET(req) {
     }
 
     const items = await prisma.comprobanteProveedor.findMany({
-      // El alcance va en el WHERE: un comprobante de otro grupo no existe.
-      where: {
-        grupoId,
+      // El alcance va en el WHERE: un comprobante de otra ubicación no existe.
+      where: await comprobantesDeLaUbicacion(prisma, { grupoId, localId }, {
         ...(pedidoId ? { pedidoId } : {}),
         ...(proveedorId ? { proveedorId } : {}),
-      },
+      }),
       orderBy: { createdAt: "desc" },
       select: {
         id: true,
@@ -173,16 +173,14 @@ export async function GET(req) {
     // pantalla. Acá queda el tamaño del pedido, para el encabezado.
     let cobertura = null;
     if (pedidoId) {
-      const totalPedido = await prisma.pedidoProveedorDetalle.count({ where: { pedidoId } });
+      // El pedido de otra ubicación cuenta cero, como el que no existe.
+      const pedido = await pedidoDeLaUbicacion(prisma, pedidoId, { grupoId, localId }, { nacidoDeFactura: true });
+      const totalPedido = pedido ? await prisma.pedidoProveedorDetalle.count({ where: { pedidoId } }) : 0;
       // ── EL PEDIDO NACIDO DE UNA FACTURA SE CUENTA CONTRA EL PAPEL ───────
       //
       // Sus líneas salen de los renglones que se pudieron atar, así que
       // "N de N llegaron" es verdad siempre. Lo que se dice es cuántos
       // productos del papel ya tienen producto (`productosDelPapel`).
-      const pedido = await prisma.pedidoProveedor.findFirst({
-        where: { id: pedidoId, grupoId },
-        select: { nacidoDeFactura: true },
-      });
       const vivos = conFotos.filter((x) => x.estado !== "ANULADO");
       cobertura = {
         totalPedido,

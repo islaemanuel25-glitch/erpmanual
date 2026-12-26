@@ -135,14 +135,15 @@ test("LA RUTA ESCRIBE LAS TRES COLUMNAS, Y DESMARCAR LAS BORRA", () => {
   // (`RENGLON_VIGENTE`): el original de una división no se marca, se marcan
   // sus partes. Se afirman las dos cosas juntas, el filtro y el grupo.
   //
-  // Desde el 2026-12-11 el where del id vive en `dondeVaElId`, que comparten
-  // la búsqueda de uno (`resolverLineaDelPapel`) y la de muchos
-  // (`resolverLineasDelPapel`, el cierre del chat): se afirma el filtro y el
-  // grupo ahí, y que las DOS consultas por id lo usen.
-  assert.match(resolutor, /function dondeVaElId\(\{ grupoId, hayPedido, pedido \}\) \{\s*return \{ \.\.\.RENGLON_VIGENTE, comprobante: \{ grupoId,/);
-  assert.match(resolutor, /findFirst\(\{\s*where: \{ id, \.\.\.dondeVaElId\(\{ grupoId, hayPedido, pedido \}\) \}/);
-  assert.match(resolutor, /findMany\(\{ where: \{ id: \{ in: ids \}, \.\.\.dondeVaElId\(\{ grupoId, hayPedido, pedido \}\) \}/);
-  assert.match(resolutor, /where: \{ \.\.\.RENGLON_VIGENTE, comprobante: \{ grupoId, pedidoId: pedido \} \}/);
+  // Desde el 2026-12-26 el where vive en `renglonesDeLaUbicacion` —el filtro y
+  // los papeles de esta ubicación, con su grupo adentro— y lo usan las tres
+  // consultas: la de uno, la de muchos (el cierre del chat) y el reemplazo.
+  assert.match(resolutor, /await comprobantesDeLaUbicacion\(\s*prisma,\s*\{ grupoId, localId \}/);
+  assert.match(resolutor, /return \{ \.\.\.RENGLON_VIGENTE, comprobante: \{ \.\.\.papeles, \.\.\.delPedido \} \};/);
+  assert.match(resolutor, /findFirst\(\{ where: \{ id, \.\.\.donde \}/);
+  assert.match(resolutor, /findMany\(\{ where: \{ id: \{ in: ids \}, \.\.\.donde \}/);
+  assert.match(resolutor, /findMany\(\{\s*where: donde,/);
+  assert.equal((resolutor.match(/await renglonesDeLaUbicacion\(/g) ?? []).length, 2);
   assert.match(ruta, /checkPerm\(session, "compras\.recibir"\)/);
 });
 

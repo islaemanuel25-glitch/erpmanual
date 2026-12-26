@@ -35,7 +35,7 @@ import {
   textoDeLaAsociacion,
   yaEsDelProveedor,
 } from "@/lib/compras-proveedor/comprobante/asociarAlProveedor";
-import { resolverLineaDelPapel } from "@/lib/compras-proveedor/comprobante/resolverLineaDelPapel";
+import { NO_ES_DE_ESTE_PEDIDO, resolverLineaDelPapel } from "@/lib/compras-proveedor/comprobante/resolverLineaDelPapel";
 import { lecturaRecordadaDelAltaDesdeElPapel } from "@/lib/compras-proveedor/altaDesdeElPapel";
 import { bultoQueMandoElAlta, lecturaRecordadaDelAlta } from "@/lib/proveedores/listas/costoDelAltaDesdeLaLista";
 import { codigoCompartidoDeVerdad } from "@/lib/proveedores/identidad/codigoCompartido";
@@ -55,13 +55,14 @@ import {
  *
  * @returns `{ linea }` o `{ rechazo }`, la respuesta ya armada.
  */
-async function lineaQueSePuedeVincular({ grupoId, lineaId, body }) {
-  // El alcance por relación: una línea de otro grupo no existe. Y el
+async function lineaQueSePuedeVincular({ grupoId, localId, lineaId, body }) {
+  // El alcance por relación: una línea de otra ubicación no existe. Y el
   // renglón se encuentra aunque el papel se haya vuelto a leer, que es lo
   // que dejaba a esta ruta contestando "No existe esa línea." sobre un
   // renglón que la pantalla estaba mostrando.
   const { linea, motivo: motivoDeLaLinea } = await resolverLineaDelPapel(prisma, {
     grupoId,
+    localId,
     lineaId,
     pedidoId: body?.pedidoId,
     textoCrudo: body?.textoCrudo,
@@ -143,8 +144,17 @@ export async function POST(req) {
       );
     }
 
-    const { linea, rechazo } = await lineaQueSePuedeVincular({ grupoId, lineaId, body });
+    const { linea, rechazo } = await lineaQueSePuedeVincular({ grupoId, localId, lineaId, body });
     if (rechazo) return rechazo;
+
+    // La línea del pedido, si la mandan, tiene que ser del pedido de este papel.
+    const lineaDelPedido =
+      pedidoDetalleId && linea.comprobante.pedidoId
+        ? await prisma.pedidoProveedorDetalle.findFirst({ where: { id: pedidoDetalleId, pedidoId: linea.comprobante.pedidoId }, select: { id: true } })
+        : null;
+    if (pedidoDetalleId && !lineaDelPedido) {
+      return NextResponse.json({ ok: false, error: NO_ES_DE_ESTE_PEDIDO, queHacer: NO_ES_DE_ESTE_PEDIDO }, { status: 409 });
+    }
 
     // El producto tiene que existir EN ESTE GRUPO y tener fila en esta
     // ubicación: el vínculo apunta a `productoLocalId`, que es por local.
@@ -532,7 +542,7 @@ export async function DELETE(req) {
     if (!Number.isFinite(lineaId)) {
       return NextResponse.json({ ok: false, error: "Falta el producto del papel." }, { status: 400 });
     }
-    const { linea, rechazo } = await lineaQueSePuedeVincular({ grupoId, lineaId, body });
+    const { linea, rechazo } = await lineaQueSePuedeVincular({ grupoId, localId, lineaId, body });
     if (rechazo) return rechazo;
 
     // ── EL PRODUCTO QUE LA PANTALLA MUESTRA, CON LAS PIEZAS DE LA PANTALLA ──

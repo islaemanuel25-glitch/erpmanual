@@ -39,6 +39,7 @@ import { unlink } from "node:fs/promises";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { comprobantesDeLaUbicacion } from "@/lib/compras/scope";
 import { sePuedeBorrar, MOTIVO_NO_BORRAR } from "@/lib/compras-proveedor/comprobante/borrado";
 import { deshacerDivisionesDelComprobante } from "@/lib/compras-proveedor/recepcion/dividirRenglon";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
@@ -67,9 +68,9 @@ export async function DELETE(req, { params }) {
     // recepción que se confirma en este instante espera al borrado o lo
     // encuentra hecho, y un borrado que llega después la encuentra RECIBIDO.
     const resultado = await prisma.$transaction(async (tx) => {
-      // El alcance va en el WHERE: uno de otro grupo no existe.
+      // El alcance va en el WHERE: uno de otra ubicación no existe.
       const comprobante = await tx.comprobanteProveedor.findFirst({
-        where: { id: comprobanteId, grupoId },
+        where: await comprobantesDeLaUbicacion(tx, { grupoId, localId }, { id: comprobanteId }),
         select: {
           id: true, pedidoId: true,
           _count: { select: { lineas: true } },

@@ -279,8 +279,9 @@ export default function ExplicacionDelPapel({ proveedorId, comprobanteId = null,
     setMensaje(null);
     setProductos(null);
     const p = prop[t] ?? null;
-    if (p?.lectura && p?.explicacion) {
-      setLectura(p.lectura);
+    if (p?.explicacion) {
+      // Sin lectura si salió del papel de otra ubicación: se prueba con uno propio.
+      setLectura(p.lectura ?? null);
       setExplicacion(p.explicacion);
       setPropuesta({ comprobanteId: p.comprobanteId ?? null });
     } else {

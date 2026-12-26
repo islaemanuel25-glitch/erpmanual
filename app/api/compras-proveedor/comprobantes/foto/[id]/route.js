@@ -29,6 +29,7 @@ import { readFile, open } from "node:fs/promises";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { comprobantesDeLaUbicacion } from "@/lib/compras/scope";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { giroDeLaFoto, giroTotal } from "@/lib/imagen/orientacionExif";
 
@@ -36,7 +37,7 @@ export async function GET(req, { params }) {
   try {
     const ctx = await resolveLocalAndGrupo(req);
     if (ctx.error) return NextResponse.json({ ok: false, error: ctx.error }, { status: ctx.status });
-    const { grupoId, session } = ctx;
+    const { session } = ctx;
 
     const perm = checkPerm(session, ["compras.ver", "compras.recibir"]);
     if (!perm.ok) return NextResponse.json({ ok: false, error: perm.error }, { status: perm.status });
@@ -51,7 +52,7 @@ export async function GET(req, { params }) {
     const orden = Number(new URL(req.url).searchParams.get("orden") || 1);
 
     const archivo = await prisma.comprobanteArchivo.findFirst({
-      where: { comprobante: { id: comprobanteId, grupoId }, orden },
+      where: { comprobante: await comprobantesDeLaUbicacion(prisma, ctx, { id: comprobanteId }), orden },
       select: { id: true, ubicacion: true, mime: true, nombre: true, giroGrados: true },
     });
     if (!archivo?.ubicacion) {
@@ -158,7 +159,7 @@ export async function POST(req, { params }) {
   try {
     const ctx = await resolveLocalAndGrupo(req);
     if (ctx.error) return NextResponse.json({ ok: false, error: ctx.error }, { status: ctx.status });
-    const { grupoId, session } = ctx;
+    const { session } = ctx;
 
     const perm = checkPerm(session, ["compras.ver", "compras.recibir"]);
     if (!perm.ok) return NextResponse.json({ ok: false, error: perm.error }, { status: perm.status });
@@ -182,7 +183,7 @@ export async function POST(req, { params }) {
     // El alcance va en el WHERE, igual que al servir la imagen: una foto de
     // otro grupo no existe, en vez de existir y estar prohibida.
     const actualizadas = await prisma.comprobanteArchivo.updateMany({
-      where: { comprobante: { id: comprobanteId, grupoId }, orden },
+      where: { comprobante: await comprobantesDeLaUbicacion(prisma, ctx, { id: comprobanteId }), orden },
       data: { giroGrados: giro },
     });
     if (!actualizadas.count) {

@@ -41,6 +41,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { comprobantesDeLaUbicacion } from "@/lib/compras/scope";
 import { pasarPorLaPuerta, ESTADO } from "@/lib/compras-proveedor/comprobante/lector/puerta";
 import { comprobanteConLaMismaIdentidad, textoDeDuplicado } from "@/lib/compras-proveedor/comprobante/facturaRepetida";
 import { guardarLaLectura, procesarLoGuardado } from "@/lib/compras-proveedor/comprobante/guardarLaLectura";
@@ -92,6 +93,12 @@ export async function POST(req) {
     }
 
     // ── SIN DUPLICADOS ─────────────────────────────────────────────────
+    //
+    // Se busca en toda la empresa. Si la repetida es de otra ubicación, frena
+    // igual y solo dice que ya está cargada: ni su número, ni su pedido, ni
+    // sus renglones.
+    // (La huella de un papel sin número ya lleva la ubicación adentro.)
+    const esDeEstaUbicacion = async (id) => (await comprobantesDeLaUbicacion(prisma, { grupoId, localId }, { id })).id.in.length > 0;
     const suPedido = (c) =>
       c?.pedidoId ? prisma.pedidoProveedor.findFirst({ where: { id: c.pedidoId, grupoId }, select: { estado: true } }) : null;
     let existente = null;
@@ -125,6 +132,7 @@ export async function POST(req) {
     }
     const totales = { papel: cierre.totalPapel, calculado: cierre.calculado, diferencia: cierre.diferencia, renglones: cierre.sumaRenglones, impuestos: cierre.impuestos };
     if (existente) {
+      if (!(await esDeEstaUbicacion(existente.id))) return no(409, textoDeDuplicado(null), { motivo: "DUPLICADO" });
       if (confirmada) {
         return no(409, `${comoSeDice} Esa recepción ya se confirmó: no se vuelve a preparar.`, {
           motivo: "YA_CONFIRMADA",
@@ -187,6 +195,7 @@ export async function POST(req) {
     if (duplicado) {
       await prisma.comprobanteProveedor.delete({ where: { id: comprobante.id } });
       creadoId = null;
+      if (!(await esDeEstaUbicacion(duplicado.id))) return no(409, textoDeDuplicado(null), { motivo: "DUPLICADO" });
       return no(409, textoDeDuplicado(duplicado), { motivo: "DUPLICADO", comprobanteId: duplicado.id, pedidoId: duplicado.pedidoId ?? null });
     }
     // Sin la consulta a la IA: en este camino no se llama a Gemini.

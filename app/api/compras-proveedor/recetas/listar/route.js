@@ -11,6 +11,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { comprobantesDeLaUbicacion } from "@/lib/compras/scope";
 import { resumenDeExplicaciones, rotuloDelTipo } from "@/lib/compras-proveedor/comprobante/explicacionPorTipo";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 
@@ -67,7 +68,8 @@ export async function GET(req) {
     // releer al guardar, y verlo antes de entrar ayuda a decidir por cuál empezar.
     const sinConfirmar = await prisma.comprobanteProveedor.groupBy({
       by: ["proveedorId"],
-      where: { grupoId, confirmadoEn: null, estado: { not: "ANULADO" }, imagenBorradaEn: null },
+      // Los de esta ubicación, que son los que ofrece releer `explicacion`.
+      where: await comprobantesDeLaUbicacion(prisma, ctx, { confirmadoEn: null, estado: { not: "ANULADO" }, imagenBorradaEn: null }),
       _count: { _all: true },
     });
     const porConfirmar = new Map(sinConfirmar.map((x) => [x.proveedorId, x._count._all]));

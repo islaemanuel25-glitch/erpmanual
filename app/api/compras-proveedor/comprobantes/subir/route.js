@@ -37,6 +37,7 @@ import { writeFile } from "node:fs/promises";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { comprobantesDeLaUbicacion, pedidoDeLaUbicacion } from "@/lib/compras/scope";
 import {
   exigirAlmacen,
   inspeccionarAlmacen,
@@ -136,6 +137,10 @@ export async function POST(req) {
       if (!porCargar) {
         return NextResponse.json({ ok: false, error: perm.error }, { status: perm.status });
       }
+    } else if (pedidoId && !(await pedidoDeLaUbicacion(prisma, pedidoId, { grupoId, localId }))) {
+      // Sin esto el papel quedaba colgado de un pedido de otra ubicación, o de
+      // uno que no existe.
+      return NextResponse.json({ ok: false, error: "No existe ese pedido." }, { status: 404 });
     }
 
     const archivos = form.getAll("archivos").filter((f) => f && typeof f.arrayBuffer === "function");
@@ -193,7 +198,7 @@ export async function POST(req) {
     let comprobanteAgrupado = null;
     if (comprobanteExistenteId) {
       const existente = await prisma.comprobanteProveedor.findFirst({
-        where: { id: comprobanteExistenteId, grupoId },
+        where: await comprobantesDeLaUbicacion(prisma, { grupoId, localId }, { id: comprobanteExistenteId }),
         select: { id: true, estado: true, _count: { select: { archivos: true } } },
       });
       if (!existente) {

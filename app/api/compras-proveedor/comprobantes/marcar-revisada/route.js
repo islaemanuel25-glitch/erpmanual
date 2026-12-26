@@ -86,6 +86,7 @@ export async function POST(req) {
     // estaba ahí.
     const { linea, motivo: motivoDeLaLinea } = await resolverLineaDelPapel(prisma, {
       grupoId,
+      localId,
       lineaId,
       pedidoId: body?.pedidoId,
       textoCrudo: body?.textoCrudo,

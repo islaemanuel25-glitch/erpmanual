@@ -388,8 +388,9 @@ test("LA FOTO SE SIRVE POR LA RUTA NUEVA, CON EL MISMO PERMISO", () => {
   }
   assert.match(codigoDe(VISOR), /\/api\/compras-proveedor\/comprobantes\/foto\//);
   const foto = codigoDe("app/api/compras-proveedor/comprobantes/foto/[id]/route.js");
-  // El alcance va en el WHERE: un comprobante de otro grupo no existe.
-  assert.match(foto, /comprobante: \{ id: comprobanteId, grupoId \}/);
+  // El alcance va en el WHERE: un comprobante de otra ubicación no existe. Las
+  // dos: servir la foto y guardar cómo se giró.
+  assert.equal((foto.match(/comprobante: await comprobantesDeLaUbicacion\(prisma, ctx, \{ id: comprobanteId \}\)/g) ?? []).length, 2);
   assert.match(foto, /checkPerm\(session, \["compras\.ver", "compras\.recibir"\]\)/);
 });
 

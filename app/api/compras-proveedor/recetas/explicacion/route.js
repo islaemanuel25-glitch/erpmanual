@@ -29,6 +29,7 @@ import { readFile } from "node:fs/promises";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { comprobantesDeLaUbicacion } from "@/lib/compras/scope";
 import { armarCadena, leerConCadena } from "@/lib/compras-proveedor/comprobante/lector/cadena";
 import { rotuloDelTipo, tipoDePapel } from "@/lib/compras-proveedor/comprobante/explicacionPorTipo";
 import { ofrecerRelectura } from "@/lib/compras-proveedor/comprobante/relecturaTrasReceta";
@@ -80,19 +81,19 @@ function explicacionPropuesta(respuestas) {
  * sería explicar un papel y guardar la explicación para otro distinto.
  *
  * El id llega por la barra de direcciones, así que el alcance va en el WHERE
- * —grupo y proveedor— y no en un chequeo posterior: un comprobante ajeno no
- * existe, en vez de existir y estar prohibido.
+ * —ubicación y proveedor— y no en un chequeo posterior: un comprobante ajeno no
+ * existe, en vez de existir y estar prohibido. La receta sigue siendo una sola
+ * para toda la empresa; el papel con el que se prueba, no.
  */
-async function papelDePrueba({ grupoId, proveedorId, comprobanteId = null }) {
+async function papelDePrueba({ grupoId, localId, proveedorId, comprobanteId = null }) {
   const c = await prisma.comprobanteProveedor.findFirst({
-    where: {
-      grupoId,
+    where: await comprobantesDeLaUbicacion(prisma, { grupoId, localId }, {
       proveedorId,
       estado: { not: "ANULADO" },
       imagenBorradaEn: null,
       archivos: { some: {} },
       ...(Number.isFinite(comprobanteId) && comprobanteId > 0 ? { id: comprobanteId } : {}),
-    },
+    }),
     orderBy: { id: "desc" },
     select: {
       id: true,
@@ -157,7 +158,7 @@ export async function GET(req) {
       where: { grupoId_proveedorId: { grupoId, proveedorId } },
       select: { variacionNormalPct: true },
     });
-    const papel = await papelDePrueba({ grupoId, proveedorId, comprobanteId });
+    const papel = await papelDePrueba({ grupoId, localId: ctx.localId, proveedorId, comprobanteId });
 
     // ── UNA EXPLICACIÓN CONFIRMADA POR TIPO DE PAPEL ────────────────────
     //
@@ -179,6 +180,10 @@ export async function GET(req) {
       orderBy: { tipoComprobante: "asc" },
       select: { tipoComprobante: true, respuestas: true, lectura: true, comprobanteId: true, creadaEn: true },
     });
+    const idsDeOrigen = pendientes.map((p) => p.comprobanteId).filter((id) => id != null);
+    const origenes = new Set(
+      idsDeOrigen.length ? (await comprobantesDeLaUbicacion(prisma, ctx, { id: { in: idsDeOrigen } })).id.in : []
+    );
 
     return NextResponse.json({
       ok: true,
@@ -196,8 +201,10 @@ export async function GET(req) {
           tipoComprobante: p.tipoComprobante,
           rotulo: rotuloDelTipo(p.tipoComprobante),
           explicacion: explicacionPropuesta(p.respuestas),
-          lectura: p.lectura,
-          comprobanteId: p.comprobanteId,
+          // La explicación es de toda la empresa; la lectura trae los costos de
+          // un papel, que son de su ubicación.
+          lectura: origenes.has(p.comprobanteId) ? p.lectura : null,
+          comprobanteId: origenes.has(p.comprobanteId) ? p.comprobanteId : null,
           creadaEn: p.creadaEn,
         })),
       // Si el modelo grande está disponible, leer sin explicación no es leer a
@@ -258,6 +265,7 @@ export async function POST(req) {
       }
       const papel = await papelDePrueba({
         grupoId,
+        localId: ctx.localId,
         proveedorId,
         comprobanteId: Number(body?.comprobanteId),
       });
@@ -419,8 +427,9 @@ export async function POST(req) {
     // cuántas entran en la cuota del día. Lo usaba también la receta de
     // impuestos, que se borró con el código de formato (segunda parte de #165).
     // Escribir acá una búsqueda parecida al lado habría sido la regla 1 otra vez.
+    // Solo los de esta ubicación: los de otra no los puede leer.
     const comprobantes = await prisma.comprobanteProveedor.findMany({
-      where: { grupoId, proveedorId },
+      where: await comprobantesDeLaUbicacion(prisma, ctx, { proveedorId }),
       select: { id: true, estado: true, confirmadoEn: true, imagenBorradaEn: true },
     });
 

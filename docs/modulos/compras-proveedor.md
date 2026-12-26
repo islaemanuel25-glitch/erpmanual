@@ -94,7 +94,18 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
 - **Un local que compra un producto del depósito no toca ningún costo** —
   `costoMaestro.js:105-112`, vía `puedeEditarCosto`. Es DEC-0002 aplicada acá.
 - **Alcance por grupo Y por ubicación dueña** — `lib/compras/scope.js`,
-  `ownerLocalIdDePedido` (6) y `pedidoEnAlcance` (13).
+  `ownerLocalIdDePedido` y `pedidoEnAlcance`.
+- **Los papeles son de la ubicación de su pedido** (desde 2026-12-26): un
+  comprobante es de la ubicación dueña de su pedido y, si no tiene pedido, de su
+  `localOperativoId` (`comprobanteEnAlcance`, `comprobantesDeLaUbicacion` y
+  `pedidoDeLaUbicacion`, en `lib/compras/scope.js`). Desde otra ubicación, toda
+  ruta de comprobantes, de recepción y de conciliación contesta lo mismo que con
+  un número inexistente. Siguen siendo de toda la empresa la receta de lectura
+  del proveedor y el control de factura repetida, que avisa sin mostrar la ajena
+  en `desde-datos`. Lo cuidan
+  `app/api/compras-proveedor/losPapelesSonDeSuUbicacion.test.mjs` (una ruta
+  nueva sin la regla) y `scripts/pruebas-db/papelesPorUbicacion.mjs` (cada
+  puerta, contra Postgres). **[VERIFICADO]**
 - **Lo que una línea sumó al stock queda congelado en la línea** (desde
   2026-09-25): `PedidoProveedorDetalle.stockIngresado` es la misma variable que
   `recibir/[id]` pasa al `increment` de `StockLocal`, y `stockIngresadoUnidad`

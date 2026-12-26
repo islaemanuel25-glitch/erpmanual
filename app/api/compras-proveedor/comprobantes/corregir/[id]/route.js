@@ -36,6 +36,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
+import { comprobantesDeLaUbicacion } from "@/lib/compras/scope";
 import { pasarPorLaPuerta } from "@/lib/compras-proveedor/comprobante/lector/puerta";
 import {
   lecturaDesdeLoGuardado,
@@ -99,9 +100,9 @@ const SELECT_COMPROBANTE = {
   },
 };
 
-async function traerComprobante({ grupoId, id }) {
+async function traerComprobante({ grupoId, localId, id }) {
   return prisma.comprobanteProveedor.findFirst({
-    where: { id, grupoId },
+    where: await comprobantesDeLaUbicacion(prisma, { grupoId, localId }, { id }),
     select: SELECT_COMPROBANTE,
   });
 }
@@ -110,7 +111,7 @@ export async function GET(req, { params }) {
   try {
     const ctx = await resolveLocalAndGrupo(req);
     if (ctx.error) return NextResponse.json({ ok: false, error: ctx.error }, { status: ctx.status });
-    const { grupoId, session } = ctx;
+    const { grupoId, localId, session } = ctx;
 
     const perm = checkPerm(session, ["compras.ver", "compras.recibir"]);
     if (!perm.ok) return NextResponse.json({ ok: false, error: perm.error }, { status: perm.status });
@@ -121,7 +122,7 @@ export async function GET(req, { params }) {
       return NextResponse.json({ ok: false, error: "id requerido" }, { status: 400 });
     }
 
-    const c = await traerComprobante({ grupoId, id: comprobanteId });
+    const c = await traerComprobante({ grupoId, localId, id: comprobanteId });
     if (!c) return NextResponse.json({ ok: false, error: "No existe ese comprobante." }, { status: 404 });
 
     return NextResponse.json({
@@ -148,7 +149,7 @@ export async function POST(req, { params }) {
   try {
     const ctx = await resolveLocalAndGrupo(req);
     if (ctx.error) return NextResponse.json({ ok: false, error: ctx.error }, { status: ctx.status });
-    const { grupoId, session } = ctx;
+    const { grupoId, localId, session } = ctx;
 
     const perm = checkPerm(session, "compras.recibir");
     if (!perm.ok) return NextResponse.json({ ok: false, error: perm.error }, { status: perm.status });
@@ -161,7 +162,7 @@ export async function POST(req, { params }) {
 
     const body = await req.json().catch(() => ({}));
 
-    const c = await traerComprobante({ grupoId, id: comprobanteId });
+    const c = await traerComprobante({ grupoId, localId, id: comprobanteId });
     if (!c) return NextResponse.json({ ok: false, error: "No existe ese comprobante." }, { status: 404 });
 
     // ── LO QUE SE PUEDE CAMBIAR: CANTIDAD E IMPORTE, O "NO VINO" ─────────
