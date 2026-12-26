@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-26 12:24
+**Última actualización:** 2026-12-26 16:43
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-26: fix: Actualización de precios calcula la venta con el margen y la regla de cada local
 - 2026-12-26: fix: el masivo de costos le pone a cada local el precio de su margen o su recargo
 - 2026-12-26: fix: el pedido a proveedor sugiere en la unidad en que se compra
 - 2026-12-18: fix: la venta del depósito cuenta piezas con el predicado único (AUD-31)
