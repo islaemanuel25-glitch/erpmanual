@@ -84,6 +84,13 @@ local el precio que tenía, leído de `PrecioVentaVersion` con la operación
 `lista:<id>` (`lib/proveedores/listas/reversion.js`). Prueba contra la base:
 `scripts/pruebas-db/listaPrecioPorLocal.mjs`.
 
+**La actualización masiva de costos** (`app/api/productos/precios/apply/route.js`,
+`RECALC_BY_MARGIN`) usa la misma `ventaDeLaUbicacion` en los locales con margen o
+recargo propio, desde el 2026-12-26. Un local con costo propio, distinto al de la
+ficha, no cambia. Sin regla propia, y en los otros modos, sigue lo de siempre: el
+precio de la ficha y solo si tenía el anterior. Deshacer usa la operación
+`masivo:<id>`. Prueba contra la base: `scripts/pruebas-db/masivoPrecioPorLocal.mjs`.
+
 **[ACCIDENTE POSIBLE]** — quien la llama solo escribe esa bandera en la consola
 (`app/api/productos/editar/[id]/route.js:122-129`). Un producto que quedó vendiéndose
 por debajo del costo se informa a un log que nadie mira.

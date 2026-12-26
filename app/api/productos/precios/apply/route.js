@@ -8,6 +8,12 @@ import { alcanceEdicionProducto } from "@/lib/productos/propiedadCosto";
 import { cambioElPrecioEfectivo } from "@/lib/productos/revisionDePrecio";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { ORIGEN_PRECIO, declararContextoDePrecio, operacionDelMasivo } from "@/lib/precios/contextoDePrecio";
+import {
+  MODO_PRECIO_VENTA,
+  debeActualizarOverride,
+  tieneReglaPropia,
+  ventaDeLaUbicacion,
+} from "@/lib/proveedores/listas/aplicacion";
 import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 import { seedAuditoria } from "@/lib/auditoria/contexto";
 
@@ -148,6 +154,11 @@ export async function POST(req) {
             // Para la Bitácora: el nombre y el costo de ANTES, leídos de la base.
             nombre: true,
             precio_costo: true,
+            // Los que `ventaDeLaUbicacion` necesita de la ficha.
+            margen: true,
+            redondeo_100: true,
+            unidad_medida: true,
+            factor_pack: true,
           },
         });
         if (!baseInfo || baseInfo.grupoId !== grupoId) {
@@ -257,10 +268,18 @@ export async function POST(req) {
           throw new Error(`Producto ${productoBaseId} fuera de alcance`);
         }
 
-        // Sincronizar ProductoLocal solo si el precio local coincide con el anterior
+        // Sincronizar ProductoLocal: con regla propia, el precio de su regla; sin
+        // ella, solo si el precio local coincide con el anterior.
         const locales = await tx.productoLocal.findMany({
           where: { baseId: productoBaseId },
-          select: { id: true, precio_costo: true, precio_venta: true },
+          select: {
+            id: true,
+            precio_costo: true,
+            precio_venta: true,
+            margen: true,
+            reglaPrecio: true,
+            recargoFijoUnidad: true,
+          },
         });
 
         for (const local of locales) {
@@ -268,17 +287,40 @@ export async function POST(req) {
           const ventaLocal = local.precio_venta ? Number(local.precio_venta) : null;
           const data = {};
 
-          // Actualizar solo si no tiene override o si el override coincide con el anterior
-          if (costoLocal === null || Math.abs(costoLocal - costoAnterior) < 0.01) {
+          if (pricingMode === "RECALC_BY_MARGIN" && !esMargenMasivo && tieneReglaPropia(local)) {
+            // ── CON MARGEN O RECARGO PROPIO, EL PRECIO SALE DE SU REGLA ─────
+            //
+            // La misma decisión que al aplicar una lista de proveedor. Antes
+            // solo se le copiaba el precio de la ficha, y nada más que si ya
+            // tenía ése: en masivo:28 (2026-12-21) un local con margen 30 pasó
+            // de costo 780 a 820 y siguió vendiendo a 900.
+            //
+            // El "antes" es la ficha leída de la base, no el del pedido. Con un
+            // costo propio, distinto al de la ficha, no se le toca nada.
+            if (!debeActualizarOverride(local.precio_costo, baseInfo.precio_costo)) continue;
             data.precio_costo = costoNuevo;
+            const venta = ventaDeLaUbicacion({
+              modo: MODO_PRECIO_VENTA.RECALCULAR_POR_MARGEN,
+              costoNuevo,
+              ubicacion: local,
+              base: baseInfo,
+            });
+            if (venta.aplica) data.precio_venta = venta.precioFinal;
+          } else {
+            // Actualizar solo si no tiene override o si el override coincide con el anterior
+            if (costoLocal === null || Math.abs(costoLocal - costoAnterior) < 0.01) {
+              data.precio_costo = costoNuevo;
+            }
+            if (ventaLocal === null || Math.abs(ventaLocal - ventaAnterior) < 0.01) {
+              data.precio_venta = ventaNueva;
+            }
           }
-          if (ventaLocal === null || Math.abs(ventaLocal - ventaAnterior) < 0.01) {
-            data.precio_venta = ventaNueva;
+
+          if (data.precio_venta !== undefined) {
             // ── DOS CONDICIONES, Y HACEN FALTA LAS DOS ─────────────────────
             //
-            // La primera es el `if` de arriba: decide si este local RECIBE el
-            // precio nuevo. Un local con override propio distinto del anterior
-            // no lo recibe —conserva el suyo— así que nadie revisó su precio.
+            // La primera es si este local RECIBE un precio nuevo, que se decidió
+            // arriba. El que conserva el suyo no: nadie revisó su precio.
             //
             // La segunda es ésta: aunque lo reciba, si el importe es el MISMO
             // que ya tenía no hay nada que revisar. Faltaba, y por eso un
@@ -296,7 +338,7 @@ export async function POST(req) {
             // que ya no estaba en la base. `ventaEnLaFicha` se leyó arriba,
             // antes del `updateMany` que acaba de pisarla.
             //
-            // El `if` de arriba sigue usando `ventaAnterior` a propósito: ésa es
+            // Sin regla propia se sigue usando `ventaAnterior` a propósito: ésa es
             // la condición de "este override coincide con lo que la tanda creía",
             // que es una decisión sobre la TANDA y no sobre el estado de la base.
             // Cambiarla movería a qué locales se les aplica el precio, que es
@@ -305,7 +347,7 @@ export async function POST(req) {
               cambioElPrecioEfectivo({
                 overrideAnterior: ventaLocal,
                 baseAnterior: ventaEnLaFicha,
-                nuevo: ventaNueva,
+                nuevo: data.precio_venta,
               })
             ) {
               data.precioRevisadoAt = new Date();
