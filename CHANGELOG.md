@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026-12-26] - Actualización: pos-ventas, proveedores
+
+### Modificado
+- **pos-ventas**: fix: reintentar "Al depósito" o "Retiro del dueño" no saca la plata dos veces
+- **proveedores**: fix: aplicar una lista le pone a cada local el precio de su margen o su recargo
+
+
 ## [2026-12-25] - Actualización: proveedores
 
 ### Modificado
