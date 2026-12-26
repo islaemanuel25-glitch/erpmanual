@@ -1,8 +1,16 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-26 12:24
+**Fecha:** 2026-12-26 14:37
 
 ## Módulos modificados recientemente
+
+### auditoria
+- fix: el Panel, Ganancia de compras, el ranking y la Bitácora cortan el día en Argentina
+- Archivos: 1 modificados (1 total)
+
+### dashboard
+- fix: el Panel, Ganancia de compras, el ranking y la Bitácora cortan el día en Argentina
+- Archivos: 1 modificados (1 total)
 
 ### productos
 - fix: el masivo de costos le pone a cada local el precio de su margen o su recargo, fix: el pedido a proveedor sugiere en la unidad en que se compra
