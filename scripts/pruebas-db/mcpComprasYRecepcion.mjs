@@ -744,6 +744,45 @@ try {
   }
 
   // ═════════════════════════════════════════════════════════════════════════
+  seccion("D.2 · La pantalla y el chat sugieren lo mismo, en la unidad en que se compra");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    // 2026-12-26: con sueltos se dividía solo por el pack (200 donde faltaban
+    // 10 cartones) y el fiambre fijo del depósito tomaba piezas como kilos.
+    const prov3 = await c.proveedor.create({ data: { nombre: `${marca}-Cigarrera`, creadoEnLocalId: dep.id } });
+    const delProv3 = async (nombre, opciones, ficha = {}) => {
+      const p = await producto(nombre, { ...opciones, ubicaciones: [dep, localA] });
+      await c.productoBase.update({ where: { id: p.baseId }, data: { proveedor_id: prov3.id, ...ficha } });
+      return p.baseId;
+    };
+    const cartones = { tipo: "pack", costo: 10000 };
+    const conSueltos = await delProv3("CIGARRILLO CON SUELTOS", { ...cartones, stock: 400, min: 1000, max: 2400 }, { factor_pack: 10, sueltos_por_unidad: 20 });
+    const sinSueltos = await delProv3("CIGARRILLO SIN SUELTOS", { ...cartones, stock: 20, min: 50, max: 120 }, { factor_pack: 10 });
+    const fijo = await delProv3("PALETA FIJA", { tipo: "fiambre", costo: 8000, stock: 2, min: 5, max: 20 }, { pesoReferenciaKg: 4.5, pesoEsFijo: true, modoVentaDeposito: "PIEZA" });
+    const pack = await delProv3("AGUA x12", { tipo: "pack", stock: 24, min: 36, max: 120 });
+    const unidad = await delProv3("VELA", { tipo: "unidad", stock: 3, min: 5, max: 10 });
+    const ids = [conSueltos, sinSueltos, fijo, pack, unidad];
+
+    const { GET } = await import("../../app/api/compras-proveedor/productos/route.js");
+    for (const [donde, quien, contexto, esperado] of [
+      ["el depósito", uDep, enDep, [10, 10, 18, 8, 7]],
+      ["un local", uA, enA, [10, 10, 4, 8, 7]],
+    ]) {
+      const p = await comoPantalla(quien, { GET }, "GET", `/api/compras-proveedor/productos?proveedorId=${prov3.id}`, { contexto });
+      requerir(`el catálogo responde en ${donde}`, p.status === 200 && p.ok, json(p));
+      const chat = await herramienta("consultar_faltantes_proveedor", quien, { localId: contexto.localId, proveedorId: prov3.id });
+      requerir(`el chat responde en ${donde}`, !chat.error, chat.texto);
+      const enPantalla = ids.map((id) => p.items.find((x) => x.baseId === id)?.sugerido);
+      const enChat = ids.map((id) => chat.datos.productos.find((x) => x.productoId === id));
+      igual(`la pantalla en ${donde}`, enPantalla, esperado);
+      igual(`y el chat, lo mismo`, enChat.map((x) => x?.propuesta?.cantidad), esperado);
+      igual("cada stock dice en qué está contado", enChat.map((x) => x?.escalaDelStock), ["sueltos", "unidades", contexto.esDeposito ? "piezas" : "kilos", "unidades", "unidades"]);
+      const cig = p.items.find((x) => x.baseId === conSueltos);
+      igual("el stock, el mínimo y el máximo del cigarrillo, en cartones", [cig.stockActual, cig.stockMin, cig.stockMax, cig.bajoMin], [2, 5, 12, true]);
+    }
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
   seccion("E · Cuenta corriente con el proveedor");
   // ═════════════════════════════════════════════════════════════════════════
   {

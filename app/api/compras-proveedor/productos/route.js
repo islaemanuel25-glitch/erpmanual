@@ -5,7 +5,7 @@ import { productoDelProveedorWhere } from "@/lib/proveedores/listas/cargaErp";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { productoVisibleWhere } from "@/lib/visibilidad";
 import { checkPerm } from "@/lib/authorize";
-import { bultosYSueltas } from "@/lib/unidades/reglaDeUnidades";
+import { stockYSugeridoDelCatalogo } from "@/lib/compras-proveedor/sugeridoDeCompra";
 import {
   condicionesDeNombre,
   esBusquedaPorCodigo,
@@ -201,6 +201,8 @@ export async function GET(req) {
             categoria: { select: { id: true, nombre: true } },
             unidad_medida: true,
             factor_pack: true,
+            sueltos_por_unidad: true,
+            modoVentaDeposito: true,
             modo_pedido: true,
             precio_costo: true,
             precio_venta: true,
@@ -230,50 +232,13 @@ export async function GET(req) {
     // que poder decir que el catálogo vino cortado. La pantalla no lo lee.
     const total = productosLocal.length < TOPE_DEL_CATALOGO ? productosLocal.length : await prisma.productoLocal.count({ where: whereProductos });
 
-    const todos = productosLocal.map((pl) => {
-      const st = pl.stock[0] || null;
-      const cantidadRaw = Number(st?.cantidad ?? 0);
-      const stockMinRaw = st?.stockMin != null ? Number(st.stockMin) : null;
-      const stockMaxRaw = st?.stockMax != null ? Number(st.stockMax) : null;
+    // El depósito cuenta el fiambre fijo en piezas; un local, en kilos.
+    const ubicacion = await prisma.local.findUnique({ where: { id: ubicacionDelPedido }, select: { es_deposito: true } });
+    const esDeposito = ubicacion?.es_deposito === true;
 
-      const sinParametros = stockMinRaw == null || stockMaxRaw == null;
+    const todos = productosLocal.map((pl) => {
       const factorPack = Number(pl.base.factor_pack) || 1;
       const modoCompra = pl.base.modoCompraProveedor || "BULTO";
-
-      // En depósito el stock se guarda en UNIDADES (igual que en reposición).
-      // Para BULTO (pack/cajón) debemos expresar todo en bultos en esta pantalla,
-      // sin tocar kg/fiambre (modoCompra UNIDAD).
-      let stockActual = cantidadRaw;
-      let stockMin = stockMinRaw;
-      let stockMax = stockMaxRaw;
-      let faltante = 0;
-      let sugerido = 0;
-      let pesoRefKg = null;
-
-      if (modoCompra === "UNIDAD") {
-        // FIAMBRE: stock en KG, pedido en unidades (piezas). No tocar.
-        faltante = sinParametros ? 0 : Math.max(0, (stockMax ?? 0) - stockActual);
-
-        const pesoRef = Number(pl.base.pesoReferenciaKg || 0);
-        const pesoProm = Number(pl.base.pesoPromedioKg || 0);
-        pesoRefKg = pl.base.pesoEsFijo ? pesoRef : (pesoProm || pesoRef || 1);
-
-        sugerido = faltante > 0 ? Math.ceil(faltante / pesoRefKg) : 0;
-      } else {
-        // BULTO (pack/cajón): DB tiene cantidad/stockMin/stockMax en UNIDADES.
-        // Convertir a bultos para mostrar y calcular (igual que en reposición).
-        // Los bultos completos, con la partición de la pieza única (tanda 17).
-        if (factorPack > 1) {
-          const completos = (u) => bultosYSueltas({ unidades: u, factor: factorPack }).completos;
-          stockActual = completos(cantidadRaw);
-          stockMin = stockMinRaw != null ? completos(stockMinRaw) : null;
-          stockMax = stockMaxRaw != null ? completos(stockMaxRaw) : null;
-        }
-        faltante = sinParametros ? 0 : Math.max(0, (stockMax ?? 0) - stockActual);
-        sugerido = faltante;
-      }
-
-      const bajoMin = !sinParametros && stockActual < (stockMin ?? 0);
 
       return {
         productoLocalId: pl.id,
@@ -292,21 +257,12 @@ export async function GET(req) {
         modoCompra,
         precio_costo: pl.base.precio_costo,
         precio_venta: pl.base.precio_venta,
-        stockActual,
-        stockMin,
-        stockMax,
-        // Los mismos tres en la unidad del stock, sin pasar a bultos enteros
-        // (2026-12-10): `consultar_faltantes_proveedor` del chat descuenta lo
-        // pedido y no recibido en unidades y recién redondea al final. La
-        // pantalla no los lee.
-        stockUnidades: cantidadRaw,
-        stockMinUnidades: stockMinRaw,
-        stockMaxUnidades: stockMaxRaw,
-        faltante,
-        sugerido,
-        sinParametros,
-        bajoMin,
-        pesoRefKg,
+        // El stock, los límites y el sugerido: la misma cuenta que usa el chat.
+        ...stockYSugeridoDelCatalogo({ base: pl.base, stock: pl.stock[0] ?? null, esDeposito }),
+        // Lo que `propuestaDeCompra` del chat necesita para hacer esa cuenta.
+        esDeposito,
+        modoVentaDeposito: pl.base.modoVentaDeposito ?? null,
+        sueltos_por_unidad: pl.base.sueltos_por_unidad ?? null,
         pesoEsFijo: pl.base.pesoEsFijo ?? false,
         pesoReferenciaKg: pl.base.pesoReferenciaKg ? Number(pl.base.pesoReferenciaKg) : null,
         pesoPromedioKg: pl.base.pesoPromedioKg ? Number(pl.base.pesoPromedioKg) : null,
