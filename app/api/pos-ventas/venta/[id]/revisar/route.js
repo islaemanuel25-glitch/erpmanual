@@ -70,9 +70,9 @@ export async function POST(req, { params }) {
     const bloqTransf = bloqueoCorreccion(venta);
     if (bloqTransf) return j({ ok: false, error: bloqTransf.error, code: bloqTransf.code }, bloqTransf.status);
 
-    // REGLA CENTRAL: turno original abierto (fail-closed).
+    // REGLA CENTRAL: venta sin anular y turno original abierto (fail-closed).
     const turno = estadoTurnoCorreccion(venta);
-    if (!turno.turnoAbierto) {
+    if (turno.motivoBloqueo) {
       return j({ ok: false, code: turno.motivoBloqueo, error: mensajeBloqueoTurno(turno.motivoBloqueo) ?? "El turno original no puede verificarse: la corrección completa está bloqueada." }, 409);
     }
 

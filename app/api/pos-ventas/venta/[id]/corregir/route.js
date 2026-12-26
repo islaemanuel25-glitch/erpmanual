@@ -124,8 +124,9 @@ export async function POST(req, { params }) {
       });
 
       const venta = await cargarVentaOriginal(tx, ventaId);
+      // Con la venta tomada: si una anulación entró antes, acá ya se ve.
       const turno = estadoTurnoCorreccion(venta);
-      if (!turno.turnoAbierto) { const e = new Error(mensajeBloqueoTurno(turno.motivoBloqueo) ?? "El turno original no puede verificarse."); e.status = 409; e.code = turno.motivoBloqueo; throw e; }
+      if (turno.motivoBloqueo) { const e = new Error(mensajeBloqueoTurno(turno.motivoBloqueo) ?? "El turno original no puede verificarse."); e.status = 409; e.code = turno.motivoBloqueo; throw e; }
       if ((venta.version ?? 0) !== expectedVersion) { const e = new Error("La venta cambió desde que la abriste."); e.status = 409; e.code = "conflicto_version"; throw e; }
       const ventana = estadoVentanaCorreccion(venta);
       if (ventana.fueraDeVentana) { const e = new Error(`Fuera de la ventana de corrección (${ventana.diasTranscurridos} días).`); e.status = 409; e.code = "fuera_de_ventana"; throw e; }

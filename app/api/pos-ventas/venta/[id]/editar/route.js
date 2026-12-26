@@ -16,7 +16,7 @@ import { enBetaCorreccionCompleta, COD_FLAG_OFF, MSG_FLAG_OFF } from "@/lib/pos-
 import {
   cargarVentaOriginal, estadoTurnoCorreccion, detallesParaMotor,
   cargarMapsProductos, enriquecerReconstruccion, estadoReconstruccionUI,
-  COD_TURNO_CERRADO, mensajeBloqueoTurno,
+  mensajeBloqueoTurno,
 } from "@/lib/pos-ventas/correccionCompletaServer";
 import { modoDeLineaGuardada } from "@/lib/pos-ventas/lineaSuelta";
 import { recargosDelLocal } from "@/lib/ofertas/servidor";
@@ -54,12 +54,11 @@ export async function GET(req, { params }) {
     // Config de producto por línea (para reconstruir baseStock/modalidad en el editor).
     const { infoMap, baseStockMap } = await cargarMapsProductos(prisma, detMotor.map((d) => d.productoBaseId));
 
-    // Motivo de bloqueo (prioridad: turno cerrado > sin turno > fuera de ventana).
-    let motivoBloqueo = null;
-    if (!turno.turnoAbierto) motivoBloqueo = turno.motivoBloqueo || COD_TURNO_CERRADO;
-    else if (ventana.fueraDeVentana) motivoBloqueo = "fuera_de_ventana";
+    // Motivo de bloqueo (prioridad: anulada > turno > fuera de ventana).
+    let motivoBloqueo = turno.motivoBloqueo;
+    if (!motivoBloqueo && ventana.fueraDeVentana) motivoBloqueo = "fuera_de_ventana";
 
-    const puedeCorregirCompleta = turno.turnoAbierto && ventana.dentroDeVentana;
+    const puedeCorregirCompleta = !turno.motivoBloqueo && ventana.dentroDeVentana;
 
     const lineas = venta.detalles.map((d) => {
       const dm = detMotor.find((x) => x.id === d.id);

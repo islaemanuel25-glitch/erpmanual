@@ -16,6 +16,8 @@ import { checkPerm } from "@/lib/authorize";
 import { getGrupoIdDeLocal } from "@/lib/grupos";
 import { bloqueoCorreccion } from "@/lib/ventas-internas/integracionVenta";
 import { CANAL, origenDelMovimiento } from "@/lib/caja/origenDelMovimiento";
+import { ESPACIO_DE_BLOQUEO, tomarBloqueo } from "@/lib/bloqueos/claveDeBloqueo";
+import { bloqueoPorVentaAnulada } from "@/lib/pos-ventas/correccionCompletaServer";
 import {
   esVentaFiada,
   estadoVentanaCorreccion,
@@ -63,7 +65,7 @@ export async function POST(req, { params }) {
       select: {
         id: true, numero: true, localId: true, turnoId: true, fecha: true,
         total: true, esFiado: true, clienteId: true, observaciones: true,
-        referenciaInterna: true, version: true, operadorId: true,
+        referenciaInterna: true, version: true, operadorId: true, anuladaEn: true,
         pagos: { select: { medio: true } },
         cliente: { select: { id: true, nombre: true } },
         transferencia: { select: { id: true, estado: true } },
@@ -80,6 +82,9 @@ export async function POST(req, { params }) {
     if (!session.esAdmin && venta.localId !== Number(session.localId)) {
       return j({ ok: false, error: "Venta no encontrada" }, 404);
     }
+
+    const anulada = bloqueoPorVentaAnulada(venta);
+    if (anulada) return j({ ok: false, error: anulada.error, code: anulada.code }, anulada.status);
 
     // Ventana de 30 días.
     const ventana = estadoVentanaCorreccion(venta);
@@ -132,6 +137,15 @@ export async function POST(req, { params }) {
 
     // ---- Transacción: corrección + versionado optimista + libro + bitácora ----
     const resultado = await prisma.$transaction(async (tx) => {
+      // La venta tomada, con el mismo candado que la anulación y la corrección
+      // completa, y la anulación mirada de nuevo: pudo entrar entre la lectura
+      // de arriba y acá.
+      await tomarBloqueo(tx, ESPACIO_DE_BLOQUEO.VENTA, ventaId);
+      const anuladaAhora = bloqueoPorVentaAnulada(
+        await tx.venta.findUnique({ where: { id: ventaId }, select: { anuladaEn: true } })
+      );
+      if (anuladaAhora) throw Object.assign(new Error(anuladaAhora.error), anuladaAhora);
+
       // Snapshot DESPUÉS (proyección de los cambios sobre el estado actual).
       const nuevoClienteNombre = prep.cambiaCliente
         ? (prep.cambios.clienteId == null ? null : clienteNuevo?.nombre ?? null)
@@ -220,7 +234,7 @@ export async function POST(req, { params }) {
       });
 
       return { correccionId: correccion.id, versionNueva: expectedVersion + 1 };
-    });
+    }, { timeout: 20000 });
 
     return j({
       ok: true,
@@ -235,6 +249,7 @@ export async function POST(req, { params }) {
         409
       );
     }
+    if (error?.status) return j({ ok: false, error: error.message, code: error.code }, error.status);
     console.error("Error en corregir-simple:", error);
     return j({ ok: false, error: "Error interno" }, 500);
   }

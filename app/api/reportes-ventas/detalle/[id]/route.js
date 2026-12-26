@@ -5,7 +5,7 @@ import { checkPerm } from "@/lib/authorize";
 import { lineasPagoTicket, esPagoDividido } from "@/lib/pos-ventas/pagos";
 import { esVentaFiada, estadoVentanaCorreccion } from "@/lib/pos-ventas/correccion";
 import { enBetaCorreccionCompleta } from "@/lib/pos-ventas/correccionBeta";
-import { estadoTurnoCorreccion } from "@/lib/pos-ventas/correccionCompletaServer";
+import { bloqueoPorVentaAnulada, estadoTurnoCorreccion } from "@/lib/pos-ventas/correccionCompletaServer";
 import { veredictoAnulacionVentaComun } from "@/lib/pos-ventas/reversionVenta";
 import { descriptorDeposito } from "@/lib/reportes-ventas/modoLineaDeposito";
 import { cuentaDeUnaVenta } from "@/lib/reportes-ventas/cuentaDeUnaVenta";
@@ -222,12 +222,10 @@ export async function GET(req, { params }) {
     // La MISMA regla que aplica la corrección al guardar: si el botón la leyera de
     // otro lado, ofrecería una corrección que el servidor después rechaza.
     const turno = estadoTurnoCorreccion(venta);
-    const turnoAbierto = turno.turnoAbierto;
     let motivoCompleta = null;
     if (!permiteCompleta) motivoCompleta = "sin_permiso";
     else if (!enBeta) motivoCompleta = "flag_no_habilitado";
-    else if (!venta.turnoId) motivoCompleta = "sin_turno_original";
-    else if (!turnoAbierto) motivoCompleta = turno.motivoBloqueo;
+    else if (turno.motivoBloqueo) motivoCompleta = turno.motivoBloqueo;
     else if (ventana.fueraDeVentana) motivoCompleta = "fuera_de_ventana";
 
     // Última corrección aplicada (para el bloque "Venta corregida" del ticket:
@@ -265,12 +263,13 @@ export async function GET(req, { params }) {
       diasTranscurridos: Number.isFinite(ventana.diasTranscurridos) ? ventana.diasTranscurridos : null,
       diasRestantes: ventana.diasRestantes,
       dentroDeVentana: ventana.dentroDeVentana,
-      // SIMPLE: habilitada si hay permiso y está dentro de la ventana.
-      puedeCorregirSimple: permiteSimple && ventana.dentroDeVentana,
-      // COMPLETA (Fase B): flag beta + permiso + turno original ABIERTO + ventana.
-      puedeCorregirCompleta: permiteCompleta && enBeta && turnoAbierto && ventana.dentroDeVentana,
+      // SIMPLE: habilitada si hay permiso, está dentro de la ventana y la venta
+      // no está anulada (la misma función con que la rechaza su ruta).
+      puedeCorregirSimple: permiteSimple && ventana.dentroDeVentana && !bloqueoPorVentaAnulada(venta),
+      // COMPLETA (Fase B): flag beta + permiso + sin anular + turno original ABIERTO + ventana.
+      puedeCorregirCompleta: permiteCompleta && enBeta && !turno.motivoBloqueo && ventana.dentroDeVentana,
       motivoCompletaDeshabilitada: motivoCompleta,
-      turnoAbierto,
+      turnoAbierto: turno.turnoAbierto,
       puedeCorregirTurnoCerrado: permiteTurnoCerrado,
     };
 
