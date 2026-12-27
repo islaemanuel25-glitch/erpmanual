@@ -4,6 +4,7 @@ import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { resolveScope } from "@/lib/grupos";
 import { datosDeLaListaDePrecios } from "@/lib/productos/listaDePreciosServer";
+import { filtrosBaseDelCatalogo } from "@/lib/productos/whereCatalogo";
 import { armarListaDePreciosPdf } from "@/lib/pdf/listaDePreciosPdf";
 import * as XLSX from "xlsx";
 
@@ -101,8 +102,9 @@ export async function POST(req) {
       });
     }
 
-    // Filtro base
-    const where = { grupoId };
+    // Los productos que existen para esta ubicación, igual que el catálogo y la
+    // lista en PDF: lo exclusivo de otro local no sale. Activos e inactivos.
+    const where = { AND: filtrosBaseDelCatalogo({ grupoId, localId }) };
     if (proveedorId) where.proveedor_id = proveedorId;
     if (categoriaId) where.categoria_id = categoriaId;
 

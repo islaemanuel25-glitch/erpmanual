@@ -10,7 +10,7 @@ import {
   validarUnicidadCodigos,
 } from "@/lib/productos/validarCodigosBarra";
 import { esComboBase } from "@/lib/combos/guards";
-import { puedeEditarCosto, puedeEditarBaseProducto } from "@/lib/productos/propiedadCosto";
+import { alcanceEdicionProducto, puedeEditarCosto, puedeEditarBaseProducto } from "@/lib/productos/propiedadCosto";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 
@@ -219,6 +219,11 @@ export async function POST(req) {
             });
             // Pertenencia al grupo del importador (cierra el hueco cross-grupo del update de la base).
             if (!baseActual || baseActual.grupoId !== grupoId) {
+              throw new Error("Producto fuera de tu alcance");
+            }
+            // Lo exclusivo de otro local tampoco: sin esto se le creaba una ficha
+            // acá, con el productoBaseId que mandara el cuerpo.
+            if (alcanceEdicionProducto(localId, baseActual.creadoEnLocalId, depositoLocalId) === "deny") {
               throw new Error("Producto fuera de tu alcance");
             }
             if (esComboBase(baseActual)) {

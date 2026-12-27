@@ -12,6 +12,7 @@ import {
   bloquearCodigosDelGrupo,
   validarUnicidadCodigos,
 } from "@/lib/productos/validarCodigosBarra";
+import { alcanceEdicionProducto, mensajeProductoAjeno } from "@/lib/productos/propiedadCosto";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 
@@ -21,7 +22,7 @@ export async function POST(req) {
     if (scope.error) {
       return NextResponse.json({ ok: false, error: scope.error }, { status: scope.status });
     }
-    const { grupoId, session } = scope;
+    const { grupoId, localId, session } = scope;
 
     const perm = checkPerm(session, "productos.editar");
     if (!perm.ok) return NextResponse.json({ ok: false, error: perm.error }, { status: perm.status });
@@ -43,6 +44,12 @@ export async function POST(req) {
     });
     if (!base) {
       return NextResponse.json({ ok: false, error: "Producto no encontrado en el grupo" }, { status: 404 });
+    }
+
+    // Lo sube su dueño y nadie más, tampoco el administrador parado en otra
+    // ubicación. Lo que ya es del depósito no es ajeno: sigue siendo un no-op.
+    if (alcanceEdicionProducto(localId, base.creadoEnLocalId, depositoId) === "deny") {
+      return NextResponse.json({ ok: false, error: mensajeProductoAjeno() }, { status: 403 });
     }
 
     // Guard combos: un combo es exclusivo del local que lo creó y no tiene stock
