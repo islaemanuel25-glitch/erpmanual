@@ -1,6 +1,6 @@
 # Módulo: Reportes de Ventas
 
-**Última actualización:** 2026-12-26 03:23
+**Última actualización:** 2026-12-27 15:58
 **Archivos principales:** `app/modulos/reportes-ventas/*`, `components/reportes-ventas/*`, `app/api/reportes-ventas/*`, `lib/reportes-ventas/*`
 
 ## Descripción
@@ -168,6 +168,7 @@ Flujo migrado a páginas reales y desplegado en producción. El detalle muestra 
 - El descriptor `deposito` devuelve `modo: null` para líneas legacy sin `cantidadStock`; evaluar si vale reconstruirlo o dejarlo neutro de forma definitiva
 
 ## Cambios recientes
+- 2026-12-27: fix(pos): el historial dice lo que se cobró y corregir no acepta un cliente de otro local
 - 2026-12-26: fix: una venta anulada no se puede corregir
 - 2026-12-21: test: candados unitarios sin márgenes de reloj
 - 2026-12-17: feat: consultar_ventas pagina y filtra por producto el detalle de una venta
