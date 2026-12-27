@@ -5,8 +5,8 @@ import SunmiCard from "@/components/sunmi/SunmiCard";
 import { horaAR } from "@/lib/fechas/formatearFechaHora";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiInput from "@/components/sunmi/SunmiInput";
-import SunmiSelectAdv from "@/components/sunmi/SunmiSelectAdv";
-import { lineasPagoTicket, esPagoDividido } from "@/lib/pos-ventas/pagos";
+import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelectAdv";
+import { lineasPagoTicket, esPagoDividido, importePagadoCon } from "@/lib/pos-ventas/pagos";
 import { comisionEsExacta, TEXTO_PENDIENTE } from "@/lib/pos-ventas/comisionPendiente";
 import { snapshotServicioTicket } from "@/lib/pos-ventas/servicios";
 
@@ -50,6 +50,9 @@ export default function HistorialDia({
   puedeVerTodosCajeros = false,
 }) {
   const [ventas, setVentas] = useState([]);
+  // El medio con que se buscaron ESTAS ventas, no el del selector: el selector
+  // cambia antes de tocar Buscar y la lista sigue siendo la de antes.
+  const [medioBuscado, setMedioBuscado] = useState("TODAS");
   const [loading, setLoading] = useState(true);
   const [detalle, setDetalle] = useState(null);
 
@@ -79,6 +82,7 @@ export default function HistorialDia({
       const data = await res.json();
       if (data.ok) {
         setVentas(data.items || []);
+        setMedioBuscado(filtroFormaPago);
 
         // Derivar cajeros únicos (solo en primera carga sin filtro vendedor)
         if (!filtroVendedorId && puedeVerTodosCajeros) {
@@ -106,7 +110,7 @@ export default function HistorialDia({
   // Re-fetch al cambiar filtros (con debounce implícito por user action)
   const handleBuscar = () => cargar();
 
-  const totalVendido = ventas.reduce((s, v) => s + Number(v.total), 0);
+  const totalVendido = ventas.reduce((s, v) => s + importePagadoCon(v, medioBuscado), 0);
 
   const formatTurno = (v) => {
     if (!v.turnoId || !v.turno) return "—";
@@ -137,8 +141,12 @@ export default function HistorialDia({
           <SunmiSelectAdv
             value={filtroFormaPago}
             onChange={(val) => setFiltroFormaPago(val)}
-            options={FORMAS_PAGO}
-          />
+          >
+            {/* Las opciones van como hijos: con `options` se abría vacío. */}
+            {FORMAS_PAGO.map((f) => (
+              <SunmiSelectOption key={f.value} value={f.value}>{f.label}</SunmiSelectOption>
+            ))}
+          </SunmiSelectAdv>
           {puedeVerTodosCajeros && (
             <SunmiSelectAdv
               value={filtroVendedorId}
@@ -212,7 +220,7 @@ export default function HistorialDia({
                   <div className="flex items-center gap-3 shrink-0">
                     <div className="text-right">
                       <div className="text-sm font-bold sunmi-text-accent">
-                        ${formatPrecio(Number(v.total))}
+                        ${formatPrecio(importePagadoCon(v, medioBuscado))}
                       </div>
                     </div>
                   </div>
