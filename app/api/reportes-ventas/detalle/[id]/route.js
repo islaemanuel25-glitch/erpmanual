@@ -90,7 +90,6 @@ export async function GET(req, { params }) {
         // Mismo orden que el ticket del POS (`lib/pos-ventas/ventaParaTicket.js`).
         pagos: { select: { medio: true, monto: true, comision: true, neto: true }, orderBy: { id: "asc" } },
         detalles: {
-          orderBy: { id: "asc" },
           select: {
             id: true,
             // La ficha del renglón: el chat filtra el detalle por producto
@@ -127,6 +126,7 @@ export async function GET(req, { params }) {
               },
             },
           },
+          orderBy: { id: "asc" },
         },
       },
     });
