@@ -18,6 +18,12 @@ el workflow llegó a su última línea. Cualquier otra cosa sale con **1 y es
 ROJO**: token que falta, GitHub que no contesta, una corrida que no termina en
 15 minutos, un log ilegible. No hay "no se pudo comprobar".
 
+**Un error de red pasajero del navegador se reintenta**: hasta 3 veces, con 5
+segundos entre medio, y cada fallo queda escrito en el log (`intento 1 de 3: …`)
+aunque después pase. La lista es cerrada y está en
+`scripts/lib/sondaNavegador.mjs`. Si fallan los tres es ROJO. Un certificado
+vencido, de otro sitio o sin firma válida es ROJO en el primer intento.
+
 En el VPS no se instala nada: el cliente es un solo archivo que usa `fetch` de
 Node, y `/deploy` lo corre con `git show origin/main:scripts/sonda-externa.mjs`,
 sin mover el árbol de producción.

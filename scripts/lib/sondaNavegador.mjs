@@ -108,6 +108,54 @@ export function webSocketDeLaSalida(texto) {
   return m ? m[1] : null;
 }
 
+// ── UNA NAVEGACIÓN PERDIDA NO ES PRODUCCIÓN CAÍDA ─────────────────────────
+//
+// Las corridas 51498718420, 52000035319, 52057802202 y 52058180574 dieron ROJO
+// con producción sana: el curl de "ANTES de medir" había contestado la versión
+// correcta segundos antes, y el Chrome recién arrancado falló en su única
+// navegación con ERR_CONNECTION_CLOSED o ERR_CERT_VERIFIER_CHANGED. Dos de ellas
+// frenaron un despliegue. El curl ya tenía 3 intentos; el navegador, uno.
+//
+// La lista es CERRADA. ERR_CERT_VERIFIER_CHANGED dice que Chrome cambió su
+// verificador a mitad de la conexión, no que el certificado esté mal: los que
+// dicen eso —vencido, de otro sitio, sin firma válida— no están acá y son ROJO
+// en el primer intento.
+const ERRORES_PASAJEROS = new Set([
+  "net::ERR_CERT_VERIFIER_CHANGED",
+  "net::ERR_NETWORK_CHANGED",
+  "net::ERR_CONNECTION_CLOSED",
+  "net::ERR_CONNECTION_RESET",
+  "net::ERR_TIMED_OUT",
+  "net::ERR_CONNECTION_TIMED_OUT",
+]);
+
+export const INTENTOS_DE_NAVEGACION = 3;
+export const ESPERA_ENTRE_INTENTOS_MS = 5_000;
+
+/** ¿Este `errorText` de `Page.navigate` es de los que se van solos? Igualdad exacta. */
+export function esErrorPasajero(errorText) {
+  return ERRORES_PASAJEROS.has(errorText);
+}
+
+/**
+ * Navega hasta `INTENTOS_DE_NAVEGACION` veces, y solo repite ante un error
+ * pasajero. Devuelve el último `errorText` —`null` si cargó— y cuántos intentos
+ * hizo; el veredicto lo da la sonda.
+ *
+ * Cada fallo se avisa, aunque después pase. El aviso NO empieza con `ROJO · `:
+ * `veredictoDelLog` toma cualquier línea que empiece así como un rojo, y una
+ * sonda que se recuperó saldría roja igual.
+ */
+export async function navegarConReintentos({ navegar, esperar, avisar }) {
+  for (let intento = 1; ; intento++) {
+    const errorText = (await navegar())?.errorText || null;
+    if (!errorText) return { errorText: null, intentos: intento };
+    avisar(`  intento ${intento} de ${INTENTOS_DE_NAVEGACION}: el navegador no cargó la página (${errorText})`);
+    if (intento >= INTENTOS_DE_NAVEGACION || !esErrorPasajero(errorText)) return { errorText, intentos: intento };
+    await esperar(ESPERA_ENTRE_INTENTOS_MS);
+  }
+}
+
 /**
  * La clase `WebSocket` con que se habla con el navegador: la global si el Node
  * la trae, y si no, la del paquete `ws`.

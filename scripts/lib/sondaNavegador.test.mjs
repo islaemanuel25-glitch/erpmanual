@@ -9,11 +9,15 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import {
   EDGE_POR_DEFECTO,
   argumentosDelNavegador,
+  esErrorPasajero,
+  navegarConReintentos,
   opcionesDeLaSonda,
   resolverWebSocket,
   webSocketDeLaSalida,
@@ -162,6 +166,124 @@ test("la sonda espera la línea del navegador, con tope largo, y ya no cuenta in
   assert.ok(src.includes("ROJO · NO SE PUEDE MEDIR: el navegador del runner no arrancó"));
   assert.ok(src.includes("NO RESPONDE: ${navegacion.errorText}"), "un destino caído tiene que ser ROJO con su motivo");
   assert.ok(TOPE_ARRANQUE_MS >= 60_000, "el tope es para no colgar, no la espera");
+});
+
+// ── UN ERROR PASAJERO SE REINTENTA; UNO DE VERDAD, NO ─────────────────────
+//
+// Cuatro corridas dieron ROJO con producción sana porque el navegador tenía un
+// solo intento (el detalle está en `sondaNavegador.mjs`).
+
+const PASAJEROS = [
+  "net::ERR_CERT_VERIFIER_CHANGED",
+  "net::ERR_NETWORK_CHANGED",
+  "net::ERR_CONNECTION_CLOSED",
+  "net::ERR_CONNECTION_RESET",
+  "net::ERR_TIMED_OUT",
+  "net::ERR_CONNECTION_TIMED_OUT",
+];
+const DEFINITIVOS = [
+  "net::ERR_CERT_DATE_INVALID",
+  "net::ERR_CERT_AUTHORITY_INVALID",
+  "net::ERR_CERT_COMMON_NAME_INVALID",
+  "net::ERR_NAME_NOT_RESOLVED",
+];
+
+/** Navegación simulada: contesta un error por vez y, agotados, carga. */
+async function navegarCon(errores) {
+  const cola = [...errores];
+  const esperas = [];
+  const avisos = [];
+  let navegaciones = 0;
+  const r = await navegarConReintentos({
+    navegar: async () => {
+      navegaciones += 1;
+      const errorText = cola.shift();
+      return errorText ? { frameId: "f", errorText } : { frameId: "f" };
+    },
+    esperar: async (ms) => void esperas.push(ms),
+    avisar: (l) => avisos.push(l),
+  });
+  return { ...r, navegaciones, esperas, avisos };
+}
+
+test("qué errores son pasajeros: esos seis, por igualdad, y ninguno más", () => {
+  for (const e of PASAJEROS) assert.equal(esErrorPasajero(e), true, e);
+  for (const e of [...DEFINITIVOS, "net::ERR_CONNECTION_REFUSED", "net::ERR_TIMED_OUT_X", "", undefined, null]) {
+    assert.equal(esErrorPasajero(e), false, String(e));
+  }
+});
+
+test("un error pasajero y después carga: sigue, y el intento fallido queda escrito", async () => {
+  for (const e of PASAJEROS) {
+    const r = await navegarCon([e]);
+    assert.equal(r.errorText, null, e);
+    assert.equal(r.navegaciones, 2);
+    assert.deepEqual(r.esperas, [5000]);
+    assert.equal(r.avisos.length, 1);
+    assert.ok(r.avisos[0].includes(e));
+  }
+});
+
+test("tres errores pasajeros: tres intentos y ni uno más, con el último error", async () => {
+  const r = await navegarCon(["net::ERR_CONNECTION_CLOSED", "net::ERR_CONNECTION_RESET", "net::ERR_TIMED_OUT"]);
+  assert.equal(r.errorText, "net::ERR_TIMED_OUT");
+  assert.equal(r.intentos, 3);
+  assert.equal(r.navegaciones, 3);
+  assert.deepEqual(r.esperas, [5000, 5000]);
+  assert.equal(r.avisos.length, 3);
+});
+
+test("certificado inválido o nombre que no resuelve: un solo intento, sin esperar", async () => {
+  for (const e of DEFINITIVOS) {
+    const r = await navegarCon([e]);
+    assert.equal(r.errorText, e);
+    assert.equal(r.navegaciones, 1, e);
+    assert.deepEqual(r.esperas, []);
+  }
+});
+
+// La sonda ENTERA, como la corre el workflow, con un navegador de mentira que
+// habla CDP: lo que las pruebas de arriba no ven es si ella usa la respuesta.
+const SIN_SIMULADO = process.platform === "win32" && "el simulado se lanza por su shebang";
+
+function correrLaSonda(navegaciones) {
+  const aqui = (ruta) => fileURLToPath(new URL(ruta, import.meta.url));
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [
+        aqui("../sonda-cascada.mjs"),
+        ...["--base", "https://operix.cloud", "--puerto-cdp", "0"],
+        ...["--edge", aqui("./navegadorSimulado.mjs")],
+      ],
+      { env: { ...process.env, NAVEGACIONES: navegaciones.join(",") }, timeout: 60_000 },
+      (error, stdout) =>
+        error && typeof error.code !== "number" ? reject(error) : resolve({ codigo: error?.code ?? 0, stdout })
+    );
+  });
+}
+
+test("la sonda entera: falla una vez, carga, mide y da VERDE sin ninguna línea ROJO", { skip: SIN_SIMULADO }, async () => {
+  const r = await correrLaSonda(["net::ERR_CERT_VERIFIER_CHANGED"]);
+  assert.equal(r.codigo, 0, r.stdout);
+  assert.match(r.stdout, /intento 1 de 3: .*net::ERR_CERT_VERIFIER_CHANGED/);
+  assert.match(r.stdout, /^VERDE · /m);
+  // El cliente de /deploy toma cualquier línea que empiece así como un rojo.
+  assert.doesNotMatch(r.stdout, /^ROJO · /m);
+});
+
+test("la sonda entera: tres fallas es ROJO y no mide, aunque un cuarto intento cargaría", { skip: SIN_SIMULADO }, async () => {
+  const r = await correrLaSonda(["net::ERR_CONNECTION_CLOSED", "net::ERR_CONNECTION_CLOSED", "net::ERR_CONNECTION_RESET"]);
+  assert.equal(r.codigo, 1, r.stdout);
+  assert.match(r.stdout, /^ROJO · https:\/\/operix\.cloud\/login NO RESPONDE: net::ERR_CONNECTION_RESET \(3 intentos\)$/m);
+  assert.doesNotMatch(r.stdout, /^VERDE · /m);
+});
+
+test("la sonda entera: certificado vencido es ROJO en el primer intento", { skip: SIN_SIMULADO }, async () => {
+  const r = await correrLaSonda(["net::ERR_CERT_DATE_INVALID"]);
+  assert.equal(r.codigo, 1, r.stdout);
+  assert.match(r.stdout, /^ROJO · .*net::ERR_CERT_DATE_INVALID \(1 intento\)$/m);
+  assert.doesNotMatch(r.stdout, /intento 2/);
 });
 
 function require_sep() {

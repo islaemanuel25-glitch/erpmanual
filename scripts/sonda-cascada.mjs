@@ -78,6 +78,7 @@ import { spawn } from "node:child_process";
 import {
   TOPE_ARRANQUE_MS,
   argumentosDelNavegador,
+  navegarConReintentos,
   opcionesDeLaSonda,
   resolverWebSocket,
   webSocketDeLaSalida,
@@ -235,13 +236,22 @@ await send("Runtime.enable");
 
 const destino = String(BASE) + String(RUTA);
 console.log(`sonda de cascada — ${destino}`);
-const navegacion = await send("Page.navigate", { url: destino });
+// Hasta 3 intentos, y solo ante errores de red que se van solos: ver
+// `navegarConReintentos` en `lib/sondaNavegador.mjs`.
+const navegacion = await navegarConReintentos({
+  navegar: () => send("Page.navigate", { url: destino }),
+  esperar: sleep,
+  avisar: (linea) => console.log(linea),
+});
 // Un destino que no responde vuelve acá con `errorText` (net::ERR_…). Sin esto,
 // la sonda esperaba 20 s la hoja y decía "la hoja no tiene .sunmi-btn-base", que
 // apunta al CSS cuando lo que pasa es que no hay nadie del otro lado.
-if (navegacion?.errorText) {
+if (navegacion.errorText) {
   console.log("");
-  console.log(`ROJO · ${destino} NO RESPONDE: ${navegacion.errorText}`);
+  console.log(
+    `ROJO · ${destino} NO RESPONDE: ${navegacion.errorText} ` +
+      `(${navegacion.intentos} ${navegacion.intentos === 1 ? "intento" : "intentos"})`
+  );
   console.log("  El navegador no pudo cargar la página, así que no hay hoja que medir.");
   cerrar();
   process.exit(1);
