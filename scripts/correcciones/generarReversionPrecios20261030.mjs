@@ -48,7 +48,7 @@ export const ROTULOS_DE_PRECIO = ["precio_venta", "margen", "reglaPrecio", "reca
 /**
  * Cuánto después de `aplicadaEn` puede quedar escrita en la bitácora una
  * aplicación de lista: la transacción de aplicar tiene un tope de 300 s
- * (`TX_APLICAR` en app/api/proveedores/listas/[id]/aplicar/route.js) y la
+ * (`OPCIONES_TX_LISTA_ENTERA` en lib/proveedores/listas/persistencia.js) y la
  * bitácora se escribe al terminar el request.
  */
 export const VENTANA_LISTA_MINUTOS = 10;

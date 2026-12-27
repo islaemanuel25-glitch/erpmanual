@@ -29,6 +29,7 @@ import { getDepositoIdDeGrupo, importacionDeProveedorPropioWhere } from "@/lib/v
 import { resolverParserPorId } from "@/lib/proveedores/listas/registro";
 import { OPCIONES_TX, esImportacionAbierta } from "@/lib/proveedores/listas/persistencia";
 import { recalcularContadores } from "@/lib/proveedores/listas/contadores";
+import { tomarLista } from "@/lib/proveedores/listas/tomarLista";
 import {
   CAMPOS_CABECERA_PARA_EL_MOTOR,
   CAMPOS_PRODUCTO_PARA_EL_MOTOR,
@@ -161,6 +162,7 @@ export async function POST(req, context) {
     });
 
     await prisma.$transaction(async (tx) => {
+      await tomarLista(tx, importacionId);
       await persistirIdentidad(tx, identidad);
 
       if (lectura) {

@@ -35,7 +35,8 @@ import prisma from "@/lib/prisma";
 import { resolveScope } from "@/lib/grupos";
 import { requirePerm } from "@/lib/authorize";
 import { importacionDeProveedorPropioWhere } from "@/lib/visibilidad";
-import { OPCIONES_TX, esImportacionRevertible } from "@/lib/proveedores/listas/persistencia";
+import { OPCIONES_TX_LISTA_ENTERA, esImportacionRevertible } from "@/lib/proveedores/listas/persistencia";
+import { tomarLista } from "@/lib/proveedores/listas/tomarLista";
 // Leer, previsualizar y escribir la reversión vive en `revertirEnLaBase.js`
 // desde que cancelar una lista aplicada también deshace (2026-10-24): las dos
 // rutas escriben con la misma función.
@@ -45,7 +46,14 @@ import {
   omitidosDelPlan,
   planDeLaImportacion,
   respuestaDePrevia,
+  tomarLoAplicado,
 } from "@/lib/proveedores/listas/revertirEnLaBase";
+
+const yaCerrada = () =>
+  NextResponse.json(
+    { ok: false, error: "Esta lista ya está cerrada (terminada o cancelada), así que no se puede deshacer." },
+    { status: 409 }
+  );
 
 /** La cabecera, con la guarda de grupo y la de proveedor propio. */
 async function cargarImportacion(db, { importacionId, grupoId, propia }) {
@@ -96,16 +104,7 @@ async function contexto(req, context) {
   // deshizo lo aplicado. Esta misma previa es la que muestra "Cancelar la
   // lista", así que cancelar llega exactamente hasta donde llega deshacer.
   if (!esImportacionRevertible(importacion.estado)) {
-    return {
-      error: NextResponse.json(
-        {
-          ok: false,
-          error:
-            "Esta lista ya está cerrada (terminada o cancelada), así que no se puede deshacer.",
-        },
-        { status: 409 }
-      ),
-    };
+    return { error: yaCerrada() };
   }
 
   return { scope, importacionId, importacion };
@@ -148,6 +147,10 @@ export async function POST(req, context) {
     const esperado = body?.confirmacion ?? null;
 
     const resultado = await prisma.$transaction(async (tx) => {
+      // La lista y sus productos, tomados antes de armar el plan: lo que se
+      // decide acá es lo que hay al escribir.
+      if (!esImportacionRevertible(await tomarLista(tx, importacionId))) return { cerrada: true };
+      await tomarLoAplicado(tx, importacionId);
       const plan = await planDeLaImportacion(tx, { importacionId, grupoId: scope.grupoId });
       const r = plan.resumen;
 
@@ -206,8 +209,9 @@ export async function POST(req, context) {
         escrito,
         omitidos: omitidosDelPlan(plan),
       };
-    }, OPCIONES_TX);
+    }, OPCIONES_TX_LISTA_ENTERA);
 
+    if (resultado.cerrada) return yaCerrada();
     if (resultado.conflicto) {
       return NextResponse.json(
         {

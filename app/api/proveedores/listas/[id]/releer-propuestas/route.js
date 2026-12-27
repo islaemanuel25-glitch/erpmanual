@@ -66,6 +66,7 @@ import {
   motorParaEstaLista,
 } from "@/lib/proveedores/listas/vincularConUnaFila";
 import { recalcularContadores } from "@/lib/proveedores/listas/contadores";
+import { tomarLista } from "@/lib/proveedores/listas/tomarLista";
 import { modoDeImportacion, MODO_LISTA } from "@/lib/proveedores/listas/modoDeLaLista";
 import { cargarLecturasRecordadas, conLoRecordado } from "@/lib/proveedores/listas/cajaRecordada";
 
@@ -233,6 +234,7 @@ export async function POST(req, context) {
     let quedaronParaRevisar = 0;
 
     await prisma.$transaction(async (tx) => {
+      await tomarLista(tx, importacionId);
       for (const fila of filas) {
         const producto = fila.productoBaseId === null ? null : motorPorId.get(fila.productoBaseId);
         if (!producto) continue;

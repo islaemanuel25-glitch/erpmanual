@@ -26,6 +26,7 @@ import { requirePerm } from "@/lib/authorize";
 import { importacionDeProveedorPropioWhere } from "@/lib/visibilidad";
 import { esImportacionAbierta, OPCIONES_TX } from "@/lib/proveedores/listas/persistencia";
 import { recalcularContadores } from "@/lib/proveedores/listas/contadores";
+import { tomarLista } from "@/lib/proveedores/listas/tomarLista";
 import { clavesDeCodigo } from "@/lib/proveedores/listas/normalizarCodigo";
 import { intentarRecalcularPuedenSer } from "@/lib/proveedores/listas/puedenSer";
 import {
@@ -157,6 +158,7 @@ async function deshacer({ grupoId, importacionId, cab, productoBaseId }) {
   const lugar = LUGARES_DE_PROVEEDOR.includes(sumado.lugarDelProveedor) ? sumado.lugarDelProveedor : null;
 
   await prisma.$transaction(async (tx) => {
+    await tomarLista(tx, importacionId);
     for (const f of filas) {
       await desactivarCodigo(tx, {
         grupoId,

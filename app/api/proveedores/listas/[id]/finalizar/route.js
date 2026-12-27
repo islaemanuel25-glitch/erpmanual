@@ -26,6 +26,7 @@ import {
   esImportacionSinCerrar,
   OPCIONES_TX,
 } from "@/lib/proveedores/listas/persistencia";
+import { tomarLista } from "@/lib/proveedores/listas/tomarLista";
 
 export async function POST(req, context) {
   try {
@@ -75,11 +76,7 @@ export async function POST(req, context) {
     const usuarioId = Number(session?.id ?? session?.userId) || null;
 
     const salida = await prisma.$transaction(async (tx) => {
-      const actual = await tx.importacionListaProveedor.findUnique({
-        where: { id: importacionId },
-        select: { estado: true },
-      });
-      if (!esImportacionSinCerrar(actual.estado)) return { carrera: true };
+      if (!esImportacionSinCerrar(await tomarLista(tx, importacionId))) return { carrera: true };
 
       // Las pendientes quedan sin resultado a propósito: nadie decidió sobre
       // ellas, y marcarlas como omitidas diría que se evaluaron.

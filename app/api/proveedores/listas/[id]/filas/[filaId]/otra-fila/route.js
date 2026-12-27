@@ -49,6 +49,7 @@ import {
 } from "@/lib/proveedores/listas/conciliarLista";
 import { filaAPersistir, OPCIONES_TX, esImportacionAbierta } from "@/lib/proveedores/listas/persistencia";
 import { recalcularContadores } from "@/lib/proveedores/listas/contadores";
+import { tomarLista } from "@/lib/proveedores/listas/tomarLista";
 import { modoDeImportacion } from "@/lib/proveedores/listas/modoDeLaLista";
 import { cargarSurtidosDelProveedor } from "@/lib/proveedores/listas/cargaErp";
 import { rechazoPorSurtido } from "@/lib/proveedores/listas/vincularFilaSinProducto";
@@ -306,6 +307,7 @@ export async function POST(req, context) {
     // código.
     if (noEstaEnLaLista) {
       await prisma.$transaction(async (tx) => {
+        await tomarLista(tx, importacionId);
         await desactivarCodigo(tx, {
           grupoId,
           proveedorId: cab.proveedorId,
@@ -372,6 +374,7 @@ export async function POST(req, context) {
     });
 
     await prisma.$transaction(async (tx) => {
+      await tomarLista(tx, importacionId);
       // 1. El código viejo deja de apuntar a este producto.
       await desactivarCodigo(tx, {
         grupoId,

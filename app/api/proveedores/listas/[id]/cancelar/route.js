@@ -48,14 +48,16 @@ import { requirePerm } from "@/lib/authorize";
 import { importacionDeProveedorPropioWhere } from "@/lib/visibilidad";
 import {
   ESTADO_IMPORTACION,
-  OPCIONES_TX,
+  OPCIONES_TX_LISTA_ENTERA,
   esImportacionCancelable,
 } from "@/lib/proveedores/listas/persistencia";
+import { tomarLista } from "@/lib/proveedores/listas/tomarLista";
 import {
   difiereDeLaPrevia,
   escribirReversion,
   omitidosDelPlan,
   planDeLaImportacion,
+  tomarLoAplicado,
 } from "@/lib/proveedores/listas/revertirEnLaBase";
 
 export async function POST(req, context) {
@@ -136,21 +138,20 @@ export async function POST(req, context) {
     const resultado = await prisma.$transaction(async (tx) => {
       // Chequeo repetido DENTRO de la transacción: entre la lectura de afuera y
       // esta escritura alguien pudo aplicarla desde otra pestaña, y cancelar
-      // una aplicada dejaría el registro diciendo algo falso.
-      const actual = await tx.importacionListaProveedor.findUnique({
-        where: { id: importacionId },
-        select: { estado: true },
-      });
-      if (actual.estado === ESTADO_IMPORTACION.CANCELADA) return { yaCancelada: true };
+      // una aplicada dejaría el registro diciendo algo falso. Con la cabecera
+      // tomada, el estado que se lee ya no cambia.
+      const estado = await tomarLista(tx, importacionId);
+      if (estado === ESTADO_IMPORTACION.CANCELADA) return { yaCancelada: true };
       // El MISMO predicado que afuera, no una lista de estados escrita otra vez:
       // dos copias de esta regla se separan el día que alguien agregue un estado,
       // y la de adentro de la transacción es la que decide.
-      if (!esImportacionCancelable(actual.estado)) return { carrera: true, estado: actual.estado };
+      if (!esImportacionCancelable(estado)) return { carrera: true, estado };
 
       // ── LO APLICADO SE DESHACE, CON LA PREVIA QUE SE VIO ──────────────
       // El plan se arma acá adentro, con datos de esta transacción. Si la
       // lista escribió algo (`plan.items`: lo que se revierte y lo que se
       // omite), sin la previa o con una vieja no se toca nada.
+      await tomarLoAplicado(tx, importacionId);
       const plan = await planDeLaImportacion(tx, { importacionId, grupoId });
       let revertido = null;
       if (plan.items.length > 0) {
@@ -175,7 +176,7 @@ export async function POST(req, context) {
       });
 
       return { desmarcadas: count, revertido, omitidos: revertido ? omitidosDelPlan(plan) : [] };
-    }, OPCIONES_TX);
+    }, OPCIONES_TX_LISTA_ENTERA);
 
     if (resultado.faltaPrevia || resultado.conflicto) {
       return NextResponse.json(

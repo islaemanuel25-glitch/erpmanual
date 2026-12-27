@@ -36,7 +36,7 @@ import prisma from "@/lib/prisma";
 import { resolveScope } from "@/lib/grupos";
 import { requirePerm } from "@/lib/authorize";
 import { getDepositoIdDeGrupo, importacionDeProveedorPropioWhere } from "@/lib/visibilidad";
-import { ESTADO_IMPORTACION, esImportacionAbierta } from "@/lib/proveedores/listas/persistencia";
+import { ESTADO_IMPORTACION, OPCIONES_TX_LISTA_ENTERA, esImportacionAbierta } from "@/lib/proveedores/listas/persistencia";
 import { MARCA_REGLA_DE_UNIDADES } from "@/lib/unidades/reglaDeUnidades";
 // LA CONFIGURACIÓN SALE DEL PARSER CON EL QUE SE LEYÓ ESTA LISTA, NO DE ARCOR.
 //
@@ -70,8 +70,10 @@ import { MODO_LISTA, modoDeImportacion } from "@/lib/proveedores/listas/modoDeLa
 import { cargarLecturasRecordadas, conLoRecordado } from "@/lib/proveedores/listas/cajaRecordada";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { ORIGEN_PRECIO, declararContextoDePrecio, operacionDeLaLista } from "@/lib/precios/contextoDePrecio";
-import { escribirEnLote } from "@/lib/proveedores/listas/escrituraEnLote";
-import { leerAntesParaAuditar, registrarEscriturasEnLote, registrarEnBitacora } from "@/lib/auditoria/interceptor";
+import { conSuAuditoria, escribirEnLote } from "@/lib/proveedores/listas/escrituraEnLote";
+import { tomarLista } from "@/lib/proveedores/listas/tomarLista";
+import { tomarFichasYUbicaciones } from "@/lib/productos/tomarProductos";
+import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 import { seedAuditoria } from "@/lib/auditoria/contexto";
 
 /** Un Decimal de Prisma como número, o null. Null no es cero: es "sin cargar". */
@@ -81,10 +83,11 @@ function numeroONull(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-// Una corrida grande escribe miles de filas. El default de 5 s de Prisma no
-// alcanza ni de lejos; el de la persistencia (60 s) tampoco para una lista
-// entera. Se sube solo acá, donde la transacción es inherentemente larga.
-const TX_APLICAR = { maxWait: 20000, timeout: 300000 };
+const listaCerrada = () =>
+  NextResponse.json(
+    { ok: false, error: "La importación está cerrada: no se pueden aplicar más filas." },
+    { status: 409 }
+  );
 
 /** Resultado ya guardado de una corrida anterior. No toca nada. */
 async function resultadoPrevio(importacionId) {
@@ -354,12 +357,7 @@ export async function POST(req, context) {
       });
     }
 
-    if (!esImportacionAbierta(importacion.estado)) {
-      return NextResponse.json(
-        { ok: false, error: "La importación está cerrada: no se pueden aplicar más filas." },
-        { status: 409 }
-      );
-    }
+    if (!esImportacionAbierta(importacion.estado)) return listaCerrada();
 
     // La propiedad del costo depende de DÓNDE se opera. Aplicar desde una
     // ubicación distinta de la que concilió cambiaría en silencio qué productos
@@ -399,13 +397,11 @@ export async function POST(req, context) {
       await declararContextoDePrecio(tx, { origen: ORIGEN_PRECIO.LISTA_PROVEEDOR, operacion: operacionDeLaLista(importacionId), usuarioId });
 
       // Idempotencia dentro de la transacción: dos pedidos simultáneos que
-      // hayan pasado el chequeo de afuera no pueden escribir los dos.
-      const cab = await tx.importacionListaProveedor.findUnique({
-        where: { id: importacionId },
-        select: { estado: true },
-      });
-      if (!esImportacionAbierta(cab.estado)) {
-        return { carrera: true };
+      // hayan pasado el chequeo de afuera no pueden escribir los dos. Con la
+      // cabecera tomada, el segundo espera y lee lo que dejó el primero.
+      const estado = await tomarLista(tx, importacionId);
+      if (!esImportacionAbierta(estado)) {
+        return estado === ESTADO_IMPORTACION.APLICADA ? { carrera: true } : { cerrada: true };
       }
 
       const filas = await tx.importacionListaFila.findMany({
@@ -418,6 +414,10 @@ export async function POST(req, context) {
       }
 
       const baseIds = [...new Set(filas.map((f) => f.productoBaseId).filter((x) => x !== null))];
+      // Tomadas antes de leerlas (2026-12-27): un costo que alguien cambió en el
+      // medio ya está en lo que se lee, y `revalidarFila` omite la fila; el que
+      // llega después espera. Antes se pisaba sin decir nada.
+      await tomarFichasYUbicaciones(tx, baseIds);
       const productos = await tx.productoBase.findMany({
         where: { id: { in: baseIds }, grupoId },
         // Los campos que `revalidarFila` mira, en un solo lugar. El producto dado
@@ -592,29 +592,12 @@ export async function POST(req, context) {
 
       // ── Las escrituras del bucle, en lote, con su auditoría ──────────────
       //
-      // Los "antes" se leen juntos y por la conexión de esta transacción, como
-      // los lee la extensión de auditoría antes de cada `update` (AUD-54: sin
-      // pedir una segunda conexión al pool); los "después", juntos y
-      // adentro, que es lo que devolvía cada `update`. Y se registran en el
-      // orden del bucle: el buffer queda como quedaba escribiendo de a una.
-      const antes = {
-        ProductoBase: await leerAntesParaAuditar("ProductoBase", [...new Set(escrituras.ProductoBase.map((e) => e.id))]),
-        ProductoLocal: await leerAntesParaAuditar("ProductoLocal", [...new Set(escrituras.ProductoLocal.map((e) => e.id))]),
-      };
-      await escribirEnLote(tx, "ProductoBase", escrituras.ProductoBase, ahora);
-      await escribirEnLote(tx, "ProductoLocal", escrituras.ProductoLocal, ahora);
-      await escribirEnLote(tx, "ImportacionListaFila", escrituras.ImportacionListaFila, ahora);
-      if (antes.ProductoBase || antes.ProductoLocal) {
-        const despuesDe = async (delegado, lista) => {
-          const ids = [...new Set(lista.map((e) => e.id))];
-          if (ids.length === 0) return new Map();
-          return new Map((await delegado.findMany({ where: { id: { in: ids } } })).map((f) => [f.id, f]));
-        };
-        registrarEscriturasEnLote(ordenDeEscritura, antes, {
-          ProductoBase: await despuesDe(tx.productoBase, escrituras.ProductoBase),
-          ProductoLocal: await despuesDe(tx.productoLocal, escrituras.ProductoLocal),
-        });
-      }
+      // En el orden del bucle (`conSuAuditoria`).
+      await conSuAuditoria(tx, ordenDeEscritura, async () => {
+        await escribirEnLote(tx, "ProductoBase", escrituras.ProductoBase, ahora);
+        await escribirEnLote(tx, "ProductoLocal", escrituras.ProductoLocal, ahora);
+        await escribirEnLote(tx, "ImportacionListaFila", escrituras.ImportacionListaFila, ahora);
+      });
 
       // Las omitidas se marcan por grupo de motivo: son pocos motivos y muchas
       // filas. `aplicada` queda en false a propósito — omitir no es aplicar.
@@ -731,11 +714,13 @@ export async function POST(req, context) {
       });
 
       return { resumen, detalle, pendientes, vinculosGuardados, bitacoraId: fila.id };
-    }, TX_APLICAR);
+    }, OPCIONES_TX_LISTA_ENTERA);
     // Las filas de los productos (las escribe el flush, después de la
     // respuesta) quedan vinculadas a la de la operación.
     if (salida.bitacoraId) seedAuditoria({ bitacoraOperacionId: salida.bitacoraId });
 
+    // La cancelaron o la terminaron mientras se aplicaba: lo mismo que afuera.
+    if (salida.cerrada) return listaCerrada();
     if (salida.carrera) {
       return NextResponse.json({
         ok: true,

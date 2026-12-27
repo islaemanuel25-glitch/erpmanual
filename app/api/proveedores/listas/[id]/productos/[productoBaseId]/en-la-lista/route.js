@@ -45,6 +45,7 @@ import {
 } from "@/lib/proveedores/listas/conciliarLista";
 import { filaAPersistir, OPCIONES_TX, esImportacionAbierta } from "@/lib/proveedores/listas/persistencia";
 import { recalcularContadores } from "@/lib/proveedores/listas/contadores";
+import { tomarLista } from "@/lib/proveedores/listas/tomarLista";
 import {
   candidatasConPuntaje,
   whereDeBusquedaDeRenglones,
@@ -370,6 +371,7 @@ export async function POST(req, context) {
     });
 
     await prisma.$transaction(async (tx) => {
+      await tomarLista(tx, importacionId);
       // 1. Los códigos viejos de este producto con este proveedor se apagan.
       //    Desde acá no se sabe cuál era el equivocado —el producto no apareció
       //    en la lista, así que ninguno de ellos está en este archivo— y dejar

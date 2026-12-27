@@ -6,13 +6,13 @@
 //
 // El candado de esta tanda son dos corridas: `--comparar` contra una huella
 // sacada con el código de antes (`git stash` de `app` y `lib`, `--guardar`,
-// y de vuelta), y `--limites` con `--escala 1` y `--escala 2`.
+// y de vuelta), y `--limites` con `--escala 1` y `--escala 5`.
 //
 // ── QUÉ MIDE ───────────────────────────────────────────────────────────────
 //
 // Emanuel, 2026-11-25, lista de Arcor de unos 970 renglones: "Tarda muchísimo.
 // Desde que carga la lista, y después tarda en aplicar los cambios también."
-// Este arnés arma una lista de ese tamaño y mide los tres momentos llamando a
+// Este arnés arma una lista de ese tamaño y mide los cuatro momentos llamando a
 // los handlers REALES de las rutas, con sesión firmada y el contexto de
 // auditoría sembrado como en un pedido de verdad:
 //
@@ -21,6 +21,8 @@
 //                tarjeta sola, `GET resultado?productos=` —lo que pide la
 //                pantalla desde el 2026-11-25; antes releía el resultado entero—.
 //   · APLICAR  — `POST aplicar` de las seleccionadas, y la relectura.
+//   · DESHACER — `POST revertir`, con un producto y un local cambiados a mano
+//                después de aplicar (desde el 2026-12-27).
 //
 // De cada uno: segundos, cantidad de sentencias que llegaron a la base
 // (`pg_stat_statements`, que cuenta también las lecturas de la auditoría) y
@@ -90,7 +92,14 @@ const FUERA = 100 * ESCALA; // fuera de rango: para revisar
 // tocar 39, aplicar 58 y 59— más un margen chico: lo que suba de acá es una
 // consulta nueva por renglón o por producto, y eso es lo que hay que ver.
 // Antes de esta tanda eran 51, 39 y 2.057 —aplicar crecía con cada precio—.
-const TECHO = Object.freeze({ abrir: 60, toque: 45, aplicar: 66 });
+//
+// El 2026-12-27 aplicar suma tres —tomar la lista, las fichas y las ubicaciones
+// antes de leerlas— y entra DESHACER. Medidos con la escala 1 y la 5 —933
+// productos y 986 renglones aplicados y deshechos—: aplicar 64 y 71, deshacer
+// 23 y 29. Lo que va de una a la otra es un UPDATE más cada 500 filas
+// (`FILAS_POR_SENTENCIA`), no uno por producto: deshacer de a uno pedía 2.094
+// y 10.465, y tardaba 10,2 s donde ahora tarda 0,7.
+const TECHO = Object.freeze({ abrir: 60, toque: 45, aplicar: 76, deshacer: 34 });
 
 function cookieDe(usuario, localId, grupoId) {
   return `erpazul_sesion=${jwt.sign(
@@ -340,6 +349,24 @@ async function estadoDeLaBase({ grupoId, importacionId, productoIds }) {
   });
 }
 
+/**
+ * Aplicar y deshacer leen los locales sin pedir un orden: el de la base cambia
+ * de una corrida a otra con el mismo código, y eso no es una diferencia.
+ */
+const sinOrden = (filas) => [...filas].sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+
+/** El Libro de Precios de Venta: cada versión, por producto y ubicación, en orden. */
+async function historiaDePrecios({ grupoId, importacionId }) {
+  return normalizar(await prisma.$queryRawUnsafe(
+    `SELECT p.nombre, l.nombre AS local, v."precioAntes"::text AS antes, v."precioDespues"::text AS despues,
+       v.origen::text AS origen, replace(COALESCE(v.operacion, ''), $2, '#') AS operacion
+     FROM "PrecioVentaVersion" v JOIN "ProductoBase" p ON p.id = v."productoBaseId"
+     LEFT JOIN "ProductoLocal" pl ON pl.id = v."productoLocalId" LEFT JOIN "Local" l ON l.id = pl."localId"
+     WHERE p."grupoId" = $1 ORDER BY p.nombre, l.nombre NULLS FIRST, v.version`,
+    grupoId, String(importacionId)
+  ));
+}
+
 /** Lo que registró la auditoría en el pedido: por modelo y entidad, el antes y el después. */
 function auditoriaDe(store, nombres) {
   const buffer = store?.__auditBuffer ?? new Map();
@@ -369,6 +396,7 @@ async function main() {
   const { GET: resultado } = await import("../../app/api/proveedores/listas/[id]/resultado/route.js");
   const { POST: seleccion } = await import("../../app/api/proveedores/listas/[id]/seleccion/route.js");
   const { POST: aplicar } = await import("../../app/api/proveedores/listas/[id]/aplicar/route.js");
+  const revertir = await import("../../app/api/proveedores/listas/[id]/revertir/route.js");
 
   console.log(`\n=== RENDIMIENTO DE UNA LISTA DE PROVEEDOR (${SUFIJO}) ===\n`);
   const { grupo, dep, admin, arcor, bytes } = await sembrar();
@@ -445,19 +473,40 @@ async function main() {
     if (!releeTrasAplicar) return [a];
     return [a, await llamar(resultado, pedido(`${BASE}/${IMP}/resultado`, A), ctxId(IMP))];
   });
-  const auditoria = auditoriaDe(storeAplicar, nombres);
+  const auditoria = sinOrden(auditoriaDe(storeAplicar, nombres));
   // Lo que la pantalla ve después de aplicar: el resultado entero, fuera de la
   // medición —la pantalla puede no pedirlo así, pero tiene que dar lo mismo—.
   contextoDelPedido();
   const trasAplicar = (await llamar(resultado, pedido(`${BASE}/${IMP}/resultado`, A), ctxId(IMP))).json;
 
+  const baseTrasAplicar = await estadoDeLaBase({ grupoId: grupo.id, importacionId: IMP, productoIds });
+
+  // ── DESHACER, con ventas cambiadas a mano en el medio ──
+  // Una en la ficha y una en un local: deshacer devuelve el costo y las deja.
+  const cambiado = await prisma.productoBase.findFirst({ where: { grupoId: grupo.id, nombre: { startsWith: "ZZRL 0003" } }, select: { id: true } });
+  await prisma.productoBase.update({ where: { id: cambiado.id }, data: { precio_venta: 7777 } });
+  const enUnLocal = await prisma.productoLocal.findFirst({
+    where: { base: { grupoId: grupo.id, nombre: { startsWith: "ZZRL 0005" } } }, orderBy: { localId: "asc" }, select: { id: true },
+  });
+  await prisma.productoLocal.update({ where: { id: enUnLocal.id }, data: { precio_venta: 8888 } });
+  contextoDelPedido();
+  const previa = (await llamar(revertir.GET, pedido(`${BASE}/${IMP}/revertir`, A), ctxId(IMP))).json;
+  const { revierten, ventasQueSeTocan, omitidos } = previa.resumen;
+  const storeDeshacer = contextoDelPedido();
+  const des = await medir("deshacer", async () => [
+    await llamar(revertir.POST, pedido(`${BASE}/${IMP}/revertir`, A, { confirmacion: { revierten, ventasQueSeTocan, omitidos } }), ctxId(IMP)),
+  ]);
+  if (des.respuestas[0]?.ok !== true) throw new Error(`deshacer falló: ${JSON.stringify(des.respuestas[0]).slice(0, 400)}`);
+  const auditoriaDeshacer = sinOrden(auditoriaDe(storeDeshacer, nombres));
+
   // ── Informe ──
-  for (const m of [abrir, toque, apl]) {
+  for (const m of [abrir, toque, apl, des]) {
     console.log(
       `${m.nombre.padEnd(8)} ${m.segundos.toFixed(2).padStart(6)} s   ${String(m.sentencias).padStart(5)} sentencias   ${(m.bytes / 1024).toFixed(0).padStart(5)} KB`
     );
   }
   console.log(`\naplicadas: ${apl.respuestas[0]?.resumen?.aplicadas}, omitidas: ${apl.respuestas[0]?.resumen?.omitidas}`);
+  console.log(`deshechos: ${des.respuestas[0].escrito.productos} productos, ${des.respuestas[0].escrito.filas} renglones`);
 
   // ── Huella ──
   const huella = {
@@ -465,8 +514,12 @@ async function main() {
     trasElToque: normalizar(trasElToque),
     aplicar: normalizar(apl.respuestas[0]),
     trasAplicar: normalizar(trasAplicar),
-    base: await estadoDeLaBase({ grupoId: grupo.id, importacionId: IMP, productoIds }),
+    base: baseTrasAplicar,
     auditoria,
+    deshacer: normalizar(des.respuestas[0]),
+    trasDeshacer: await estadoDeLaBase({ grupoId: grupo.id, importacionId: IMP, productoIds }),
+    preciosTrasDeshacer: await historiaDePrecios({ grupoId: grupo.id, importacionId: IMP }),
+    auditoriaDeshacer,
   };
   let fallas = 0;
   // EL TOQUE SIN RELEER DA LO MISMO QUE RELEER. Con el código de antes la ruta
@@ -497,7 +550,7 @@ async function main() {
     }
   }
   if (LIMITES) {
-    for (const m of [abrir, toque, apl]) {
+    for (const m of [abrir, toque, apl, des]) {
       const ok = m.sentencias <= TECHO[m.nombre];
       console.log(`${ok ? "OK   " : "FALLA"} ${m.nombre}: ${m.sentencias} sentencias, techo ${TECHO[m.nombre]}`);
       if (!ok) fallas++;

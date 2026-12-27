@@ -11,6 +11,7 @@ import {
   localesQueQuedanRevisados,
 } from "@/lib/productos/revisionDePrecio";
 import { esComboBase } from "@/lib/combos/guards";
+import { tomarFichas } from "@/lib/productos/tomarProductos";
 import {
   campoDelError,
   modoPedidoValido,
@@ -130,7 +131,10 @@ function detectarCambioFichaMaestra(baseData, base) {
 // `origen` permite pisar el origen del precio de una escritura: la propagación
 // recalcula la venta por margen y queda RECALCULO_MARGEN, con la misma
 // operación que el resto de la edición.
-function escritorDePrecio(contexto) {
+//
+// Cada una toma la ficha antes que las ubicaciones, como aplicar una lista: sin
+// eso, dos ubicaciones escritas en otro orden se cruzaban con ella.
+function escritorDePrecio(contexto, baseId) {
   return (escribir, { origen = contexto.origen } = {}) =>
     prisma.$transaction(
       async (tx) => {
@@ -140,6 +144,7 @@ function escritorDePrecio(contexto) {
           await declararOrigenDeCosto(tx, { origen: ORIGEN_COSTO.EDICION_PRODUCTO });
         }
         await declararContextoDePrecio(tx, { ...contexto, origen });
+        await tomarFichas(tx, [baseId]);
         return escribir(tx);
       },
       { timeout: 30000 }
@@ -188,7 +193,7 @@ async function syncFromBaseToLocales(baseId, { precioCosto, activo }, escribir) 
   }
 
   if (activo !== undefined) {
-    await prisma.productoLocal.updateMany({ where: { baseId }, data: { activo: Boolean(activo) } });
+    await escribir((tx) => tx.productoLocal.updateMany({ where: { baseId }, data: { activo: Boolean(activo) } }));
   }
 
   return propagacion;
@@ -250,7 +255,8 @@ export async function PUT(req, context) {
     // el libro de costos (ver `escritorDePrecio`).
     const store = getStore();
     const escribir = escritorDePrecio(
-      contextoDelEditor({ usuarioId: session.id, origenDelPedido: store?.origen ?? null, operacionDePrecio: store?.operacionDePrecio ?? null })
+      contextoDelEditor({ usuarioId: session.id, origenDelPedido: store?.origen ?? null, operacionDePrecio: store?.operacionDePrecio ?? null }),
+      baseId
     );
 
     // ── PROPIEDAD DEL COSTO ──────────────────────────────────────────────
@@ -759,10 +765,12 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
   });
 
   if (idsRevisados.length > 0) {
-    await prisma.productoLocal.updateMany({
-      where: { id: { in: idsRevisados } },
-      data: { precioRevisadoAt: new Date() },
-    });
+    await escribir((tx) =>
+      tx.productoLocal.updateMany({
+        where: { id: { in: idsRevisados } },
+        data: { precioRevisadoAt: new Date() },
+      })
+    );
   }
 
   // La regla de precio es POR UBICACIÓN, así que se guarda solo en la del dueño que

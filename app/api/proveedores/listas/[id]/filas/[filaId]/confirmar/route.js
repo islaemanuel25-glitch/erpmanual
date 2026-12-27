@@ -35,6 +35,7 @@ import { puedeEditarCosto } from "@/lib/productos/propiedadCosto";
 import { esComboBase } from "@/lib/combos/guards";
 import { OPCIONES_TX } from "@/lib/proveedores/listas/persistencia";
 import { recalcularContadores } from "@/lib/proveedores/listas/contadores";
+import { tomarLista } from "@/lib/proveedores/listas/tomarLista";
 import { rangoValido } from "@/lib/proveedores/listas/rangoAumento";
 import { resolverParserDeProveedor } from "@/lib/proveedores/listas/registro";
 import {
@@ -237,6 +238,7 @@ export async function POST(req, context) {
     const ahora = new Date();
 
     const salida = await prisma.$transaction(async (tx) => {
+      await tomarLista(tx, importacionId);
       // Se revalida dentro: entre leer y escribir la fila pudo aplicarse desde
       // otra pestaña, y confirmar sobre algo aplicado lo desharía.
       const actual = await tx.importacionListaFila.findUnique({
