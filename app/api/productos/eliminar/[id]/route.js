@@ -8,6 +8,8 @@ import { alcanceEdicionProducto, mensajeProductoAjeno } from "@/lib/productos/pr
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 
+const ERROR_TIENE_HISTORIAL = "No se puede eliminar: tiene movimientos/historial";
+
 export async function DELETE(req, context) {
   try {
     const session = getUsuarioSession(req);
@@ -73,7 +75,7 @@ export async function DELETE(req, context) {
 
       if (tieneTransferencias) {
         return NextResponse.json(
-          { ok: false, error: "No se puede eliminar: tiene movimientos/historial" },
+          { ok: false, error: ERROR_TIENE_HISTORIAL },
           { status: 400 }
         );
       }
@@ -86,7 +88,7 @@ export async function DELETE(req, context) {
 
       if (tienePOS) {
         return NextResponse.json(
-          { ok: false, error: "No se puede eliminar: tiene movimientos/historial" },
+          { ok: false, error: ERROR_TIENE_HISTORIAL },
           { status: 400 }
         );
       }
@@ -117,6 +119,10 @@ export async function DELETE(req, context) {
     return NextResponse.json({ ok: true });
 
   } catch (error) {
+    // Una venta, un pedido a proveedor o un combo: los frena la clave foránea.
+    if (error?.code === "P2003") {
+      return NextResponse.json({ ok: false, error: ERROR_TIENE_HISTORIAL }, { status: 400 });
+    }
     console.error("ERROR productos/eliminar:", error);
 
     // ✅ Respuesta JSON garantizada
