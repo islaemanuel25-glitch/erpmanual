@@ -8,6 +8,7 @@ import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelectAdv";
 import { lineasPagoTicket, esPagoDividido, importePagadoCon } from "@/lib/pos-ventas/pagos";
 import { comisionEsExacta, TEXTO_PENDIENTE } from "@/lib/pos-ventas/comisionPendiente";
+import { cajeroDeVenta, cajerosDeVentas } from "@/lib/pos-ventas/cajeroDeVenta";
 import { snapshotServicioTicket } from "@/lib/pos-ventas/servicios";
 
 function fmt(n) {
@@ -59,10 +60,10 @@ export default function HistorialDia({
   // Filtros
   const [filtroNumero, setFiltroNumero] = useState("");
   const [filtroFormaPago, setFiltroFormaPago] = useState("TODAS");
-  const [filtroVendedorId, setFiltroVendedorId] = useState("");
+  const [filtroCajero, setFiltroCajero] = useState(""); // la `clave` de un cajero
   const [filtroSoloConTurno, setFiltroSoloConTurno] = useState(false);
 
-  // Cajeros derivados de ventas (para select)
+  // Los cajeros del día, para el selector. Salen de una carga sin filtros.
   const [cajeros, setCajeros] = useState([]);
 
   const cargar = useCallback(async () => {
@@ -72,7 +73,8 @@ export default function HistorialDia({
       const params = new URLSearchParams();
       if (filtroNumero) params.set("numero", filtroNumero);
       if (filtroFormaPago !== "TODAS") params.set("formaPago", filtroFormaPago);
-      if (filtroVendedorId) params.set("vendedorId", filtroVendedorId);
+      const cajero = cajeros.find((c) => c.clave === filtroCajero);
+      if (cajero) params.set(cajero.filtro, String(cajero.id));
       if (filtroSoloConTurno) params.set("soloConTurno", "true");
 
       const res = await fetch(
@@ -84,23 +86,16 @@ export default function HistorialDia({
         setVentas(data.items || []);
         setMedioBuscado(filtroFormaPago);
 
-        // Derivar cajeros únicos (solo en primera carga sin filtro vendedor)
-        if (!filtroVendedorId && puedeVerTodosCajeros) {
-          const map = new Map();
-          (data.items || []).forEach((v) => {
-            if (v.vendedor?.id && !map.has(v.vendedor.id)) {
-              map.set(v.vendedor.id, v.vendedor.nombre || v.vendedor.email || `#${v.vendedor.id}`);
-            }
-          });
-          setCajeros(Array.from(map, ([id, nombre]) => ({ id, nombre })));
-        }
+        // Con cualquier filtro la lista de ventas viene recortada, y los cajeros
+        // que quedaron afuera desaparecerían del selector.
+        if (!params.toString()) setCajeros(cajerosDeVentas(data.items || []));
       }
     } catch {
       // silencioso
     } finally {
       setLoading(false);
     }
-  }, [localId, filtroNumero, filtroFormaPago, filtroVendedorId, filtroSoloConTurno, puedeVerTodosCajeros]);
+  }, [localId, filtroNumero, filtroFormaPago, filtroCajero, filtroSoloConTurno, cajeros]);
 
   // Carga inicial
   useEffect(() => {
@@ -149,16 +144,14 @@ export default function HistorialDia({
           </SunmiSelectAdv>
           {puedeVerTodosCajeros && (
             <SunmiSelectAdv
-              value={filtroVendedorId}
-              onChange={(val) => setFiltroVendedorId(val)}
-              options={[
-                { value: "", label: "Todos los cajeros" },
-                ...cajeros.map((c) => ({
-                  value: String(c.id),
-                  label: c.nombre,
-                })),
-              ]}
-            />
+              value={filtroCajero}
+              onChange={(val) => setFiltroCajero(val)}
+            >
+              <SunmiSelectOption value="">Todos los cajeros</SunmiSelectOption>
+              {cajeros.map((c) => (
+                <SunmiSelectOption key={c.clave} value={c.clave}>{c.nombre}</SunmiSelectOption>
+              ))}
+            </SunmiSelectAdv>
           )}
           <label className="flex items-center gap-2 text-sm cursor-pointer">
             <input
@@ -226,7 +219,7 @@ export default function HistorialDia({
                   </div>
                 </div>
                 <div className="flex gap-3 mt-0.5 text-[10px] sunmi-text-muted">
-                  <span>{v.vendedor?.nombre || v.vendedor?.email || "-"}</span>
+                  <span>{cajeroDeVenta(v)?.nombre || "-"}</span>
                   <span>{formatTurno(v)}</span>
                 </div>
               </div>
@@ -255,7 +248,7 @@ export default function HistorialDia({
 
             {/* Info cajero y turno */}
             <div className="flex gap-4 mb-3 text-xs sunmi-text-muted">
-              <span>Cajero: {detalle.vendedor?.nombre || detalle.vendedor?.email || "-"}</span>
+              <span>Cajero: {cajeroDeVenta(detalle)?.nombre || "-"}</span>
               <span>Turno: {formatTurno(detalle)}</span>
             </div>
 

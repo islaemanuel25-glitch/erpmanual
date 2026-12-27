@@ -5,6 +5,7 @@ import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { requirePerm } from "@/lib/authorize";
 import { getRangoArgentina, hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import { identidadParaMirar } from "@/lib/caja/identidadCajaServer";
+import { condicionDeOperario } from "@/lib/reportes-ventas/franjaHoraria";
 import { condicionDeMedio } from "@/lib/reportes-ventas/resumenVentas";
 import { SELECT_VENTA_PARA_TICKET, armarVentaParaTicket } from "@/lib/pos-ventas/ventaParaTicket";
 
@@ -32,9 +33,6 @@ export async function GET(req) {
     const numero = params.get("numero");
     const formaPago = params.get("formaPago");
     const soloConTurno = params.get("soloConTurno") === "true";
-    let vendedorId = params.get("vendedorId")
-      ? Number(params.get("vendedorId"))
-      : null;
 
     // Scope: solo sus ventas si no tiene turnos.ver_todos ni es admin.
     //
@@ -43,10 +41,20 @@ export async function GET(req) {
     // operadores. Sin operador, las de la cuenta, como siempre.
     const puedeVerTodos =
       session.esAdmin || session.permisos.includes("turnos.ver_todos");
-    let operadorPropio = null;
+    let deQuien = {};
     if (!puedeVerTodos) {
-      vendedorId = session.id;
-      operadorPropio = (await identidadParaMirar(req, session, { localId })).operadorId;
+      const { operadorId } = await identidadParaMirar(req, session, { localId });
+      deQuien = operadorId != null ? { operadorId } : { vendedorId: session.id };
+    } else {
+      // Un cajero elegido en el selector: el operador, o la cuenta con las
+      // ventas que hizo sin operador (las otras ya son de cada operador).
+      const operario = condicionDeOperario(params.get("operadorId"));
+      if (!operario.ok) {
+        return NextResponse.json({ ok: false, error: operario.error }, { status: 400 });
+      }
+      const vendedorId = Number(params.get("vendedorId"));
+      if (operario.condicion) deQuien = operario.condicion;
+      else if (vendedorId) deQuien = { vendedorId, operadorId: null };
     }
 
     // Ventas del día en hora Argentina. El contenedor corre en UTC; con
@@ -58,13 +66,8 @@ export async function GET(req) {
     const where = {
       localId,
       fecha: { gte: fechaInicio, lte: fechaFin },
+      ...deQuien,
     };
-
-    if (operadorPropio != null) {
-      where.operadorId = operadorPropio;
-    } else if (vendedorId) {
-      where.vendedorId = vendedorId;
-    }
 
     if (numero) {
       where.numero = Number(numero);
@@ -86,9 +89,11 @@ export async function GET(req) {
       where: whereVentaComercial(where),
       orderBy: { fecha: "desc" },
       ...(limit && { take: limit }),
-      // La misma forma que `venta/[id]`, más el turno y el email del vendedor.
+      // La misma forma que `venta/[id]`, más el turno, el operador y el
+      // email del vendedor.
       select: {
         ...SELECT_VENTA_PARA_TICKET,
+        operador: { select: { id: true, nombre: true } },
         turnoId: true,
         turno: {
           select: {
@@ -105,6 +110,7 @@ export async function GET(req) {
       return {
         ...venta,
         vendedor: venta.vendedor ? { ...venta.vendedor, email: v.vendedor.email } : null,
+        operador: v.operador,
         turnoId: v.turnoId,
         turno: v.turno,
       };

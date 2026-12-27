@@ -9,6 +9,9 @@
 // de la lista y ninguno trae plata de otro medio; elegir otro medio en el
 // selector sin tocar Buscar no mueve ningún importe; y el selector tiene
 // opciones —le llegaban por `options`, que la pieza no lee, y se abría vacío—.
+//
+// Y el selector de cajeros: ofrece los operadores del PIN y la cuenta con las
+// ventas sin operador, elegir uno pide lo suyo, y filtrar no lo achica.
 
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -27,33 +30,40 @@ const { createRoot } = await import("react-dom/client");
 const { armarVentaParaTicket } = await import("@/lib/pos-ventas/ventaParaTicket");
 const { default: HistorialDia } = await import("@/components/pos-ventas/HistorialDia.jsx");
 
-const venta = (id, total, formaPago, pagos) => ({
+const BELEN = { id: 11, nombre: "Belen" };
+const TIFFANY = { id: 12, nombre: "Tiffany" };
+const venta = (id, total, formaPago, pagos, operador) => ({
   ...armarVentaParaTicket({
     id, numero: id, fecha: "2026-12-27T15:00:00.000Z", total, subtotal: total, formaPago, esFiado: formaPago === "fiado",
     detalles: [], pagos: pagos.map(([medio, monto]) => ({ medio, monto, comision: 0, neto: monto })),
-    vendedor: { id: 1, nombre: "Ana" },
+    vendedor: { id: 1, nombre: "Minimarket unidas" },
   }),
+  operador,
   turnoId: null,
   turno: null,
 });
-const MIXTA = venta(1, 3000, "mixto", [["EFECTIVO", 1200], ["MERCADOPAGO", 1800]]);
-const EFECTIVO = venta(2, 500, "efectivo", [["EFECTIVO", 500]]);
-const MP = venta(3, 900, "mercadopago", [["MERCADOPAGO", 900]]);
-/** Lo que contesta `historial-dia` para cada `formaPago`. */
+const MIXTA = venta(1, 3000, "mixto", [["EFECTIVO", 1200], ["MERCADOPAGO", 1800]], BELEN);
+const EFECTIVO = venta(2, 500, "efectivo", [["EFECTIVO", 500]], TIFFANY);
+const MP = venta(3, 900, "mercadopago", [["MERCADOPAGO", 900]], null);
+/** Lo que contesta `historial-dia` para cada `formaPago`, antes de mirar el cajero. */
 const RESPUESTAS = { TODAS: [MIXTA, EFECTIVO, MP], efectivo: [MIXTA, EFECTIVO], mercadopago: [MIXTA, MP] };
 
 let raiz = null;
 let pedidos = [];
-async function montar() {
+let ultimo = null; // los parámetros del último pedido
+async function montar(props = {}) {
   pedidos = [];
   globalThis.fetch = async (url) => {
-    const medio = new URL(url, "http://localhost").searchParams.get("formaPago") ?? "TODAS";
+    ultimo = Object.fromEntries(new URL(url, "http://localhost").searchParams);
+    const { formaPago: medio = "TODAS", operadorId, vendedorId } = ultimo;
     pedidos.push(medio);
-    return { ok: true, json: async () => ({ ok: true, items: RESPUESTAS[medio] }) };
+    const items = RESPUESTAS[medio].filter((v) =>
+      operadorId ? String(v.operador?.id) === operadorId : vendedorId ? !v.operador && String(v.vendedor.id) === vendedorId : true);
+    return { ok: true, json: async () => ({ ok: true, items }) };
   };
   document.body.innerHTML = "<div></div>";
   raiz = createRoot(document.body.firstChild);
-  await act(async () => raiz.render(React.createElement(HistorialDia, { localId: 1, onCerrar() {}, onReimprimir() {} })));
+  await act(async () => raiz.render(React.createElement(HistorialDia, { localId: 1, onCerrar() {}, onReimprimir() {}, ...props })));
   await act(async () => {});
 }
 afterEach(async () => {
@@ -63,9 +73,10 @@ afterEach(async () => {
 
 const tocar = (nodo) => act(async () => { nodo.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })); });
 const boton = (texto) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === texto);
+const opciones = () => [...document.querySelectorAll(".sunmi-select-dropdown .cursor-pointer")];
 async function elegir(actual, medio) {
   await tocar(boton(actual));
-  const opcion = [...document.querySelectorAll(".sunmi-select-dropdown .cursor-pointer")].find((o) => o.textContent.trim() === medio);
+  const opcion = opciones().find((o) => o.textContent.trim() === medio);
   assert.ok(opcion, `el selector no ofrece "${medio}"`);
   await tocar(opcion);
 }
@@ -95,4 +106,74 @@ test("al abrir la venta se ve entera, con sus dos pagos", async () => {
   await tocar([...document.querySelectorAll(".sunmi-row-hover")].find((x) => x.textContent.includes("#1")));
   const detalle = document.body.textContent;
   for (const importe of ["3.000,00", "1.200,00", "1.800,00"]) assert.ok(detalle.includes(importe), `falta ${importe}`);
+});
+
+// ── LOS CAJEROS ────────────────────────────────────────────────────────────
+
+const renglones = () => [...document.querySelectorAll(".sunmi-row-hover")].map((x) => x.textContent);
+/** Abre el selector de cajeros, lee lo que ofrece y lo cierra. */
+async function ofrecidos(actual) {
+  await tocar(boton(actual));
+  const textos = opciones().map((o) => o.textContent.trim());
+  await tocar(boton(actual));
+  return textos;
+}
+const TODOS = ["Todos los cajeros", "Belen", "Tiffany", "Minimarket unidas"];
+
+test("cajeros: ofrece a los operadores y a la cuenta sin operador, y elegir uno pide lo suyo", async () => {
+  await montar({ puedeVerTodosCajeros: true });
+  assert.deepEqual(await ofrecidos("Todos los cajeros"), TODOS);
+
+  await elegir("Todos los cajeros", "Tiffany");
+  await tocar(boton("Buscar"));
+  assert.deepEqual(ultimo, { operadorId: "12" });
+  assert.equal(renglones().length, 1);
+  assert.match(renglones()[0], /#2.*Tiffany/);
+  assert.deepEqual(await ofrecidos("Tiffany"), TODOS, "elegir un cajero achicó la lista");
+
+  await elegir("Tiffany", "Minimarket unidas");
+  await tocar(boton("Buscar"));
+  assert.deepEqual(ultimo, { vendedorId: "1" });
+  assert.equal(renglones().length, 1);
+  assert.match(renglones()[0], /#3.*Minimarket unidas/);
+
+  await elegir("Minimarket unidas", "Todos los cajeros");
+  await tocar(boton("Buscar"));
+  assert.deepEqual(ultimo, {});
+  assert.equal(renglones().length, 3);
+});
+
+test("cajeros: filtrar por medio o por número no achica la lista", async () => {
+  await montar({ puedeVerTodosCajeros: true });
+  await elegir("Todas", "Efectivo");
+  await tocar(boton("Buscar"));
+  assert.equal(renglones().length, 2);
+  assert.deepEqual(await ofrecidos("Todos los cajeros"), TODOS);
+
+  await elegir("Efectivo", "Todas");
+  const numero = document.querySelector('input[type="number"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(numero, "2");
+    numero.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  RESPUESTAS.TODAS = [EFECTIVO]; // lo que contesta la ruta con ese número
+  try {
+    await tocar(boton("Buscar"));
+  } finally {
+    RESPUESTAS.TODAS = [MIXTA, EFECTIVO, MP];
+  }
+  assert.deepEqual(ultimo, { numero: "2" });
+  assert.equal(renglones().length, 1);
+  assert.deepEqual(await ofrecidos("Todos los cajeros"), TODOS);
+});
+
+test("cajeros: el renglón y el detalle dicen el operador, y sin operador la cuenta", async () => {
+  await montar();
+  assert.equal(boton("Todos los cajeros"), undefined, "sin ver todo no hay selector");
+  for (const [i, nombre] of ["Belen", "Tiffany", "Minimarket unidas"].entries()) {
+    assert.ok(renglones()[i].includes(nombre), renglones()[i]);
+    await tocar(document.querySelectorAll(".sunmi-row-hover")[i]);
+    assert.ok(document.body.textContent.includes(`Cajero: ${nombre}`), nombre);
+    await tocar([...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Cerrar").at(-1));
+  }
 });

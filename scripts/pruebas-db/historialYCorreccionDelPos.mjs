@@ -21,7 +21,8 @@ import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 const prisma = await crearClientePrisma({ nivel: ESCRITURA });
 const { test, before, after, afterEach } = await import("node:test");
 const assert = (await import("node:assert/strict")).default;
-const { montarLocalPos, abrirCaja, otroOperador, stockDe, pedido, leer, sesionDe } = await import("./lib/aud2Fixture.mjs");
+const { montarLocalPos, abrirCaja, otroOperador, stockDe, pedido, leer, sesionDe, SECRETO } = await import("./lib/aud2Fixture.mjs");
+const jwt = (await import("jsonwebtoken")).default;
 const { crearProductoVendible } = await import("./fixturePos.mjs");
 const { ticketDeVenta } = await import("../../lib/pos-ventas/ventaParaTicket.js");
 const { armarHtmlTicketTermico } = await import("../../lib/pos-ventas/imprimirTicketTermico.js");
@@ -170,9 +171,10 @@ for (const [nombre, [crear, loQueDice]] of Object.entries(VENTAS)) {
     const una = await leer(await R.venta.GET(pedido(`http://ci/api/pos-ventas/venta/${id}`, f.quien, null, "GET"), params(id)));
     assert.equal(una.ok, true, una.error);
 
-    // Lo que el historial suma: el turno y el email del vendedor.
-    const { turnoId: t, turno, vendedor: { email, ...vendedor }, ...comercial } = item;
+    // Lo que el historial suma: el turno, el operador y el email del vendedor.
+    const { turnoId: t, turno, operador, vendedor: { email, ...vendedor }, ...comercial } = item;
     assert.deepEqual([t, turno.id, email], [turnoId, turnoId, f.cuenta.email]);
+    assert.deepEqual(operador, { id: f.op.id, nombre: f.op.nombre });
     assert.deepEqual({ ...comercial, vendedor }, una.venta);
 
     const reporte = await leer(await R.detalle.GET(pedido(`http://ci/api/reportes-ventas/detalle/${id}`, f.quien, null, "GET"), params(id)));
@@ -194,6 +196,49 @@ test("un cajero sin permiso de ver todo ve solo lo suyo, también filtrando por 
     assert.deepEqual(await ids(otro), [suya], `el segundo, filtro "${filtro}"`);
   }
   assert.equal((await historial(adminEnElLocal)).filter((v) => v.id === mia || v.id === suya).length, 2);
+});
+
+// ── LOS CAJEROS DEL SELECTOR ───────────────────────────────────────────────
+
+test("dos operadores en la misma cuenta y una venta sin operador: cada opción trae solo lo suyo, y nadie ve lo ajeno pidiéndolo", async () => {
+  const g = await montarLocalPos(prisma, { marca: clave("cajeros"), stock: 1000, precioVenta: PRECIO, permisos: PERMISOS });
+  const segundo = await otroOperador(prisma, g, "segundo");
+  const segundoId = (await prisma.operadorLocal.findFirst({ where: { nombre: `${g.local.nombre}-segundo` } })).id;
+  // La misma cuenta, como dueño del local y sin PIN: vende sin operador.
+  const conSesion = (permisos, extra = {}) => ({
+    sesion: jwt.sign({ id: g.cuenta.id, nombre: g.cuenta.nombre, email: g.cuenta.email, localId: g.local.id, permisos, ...extra }, SECRETO(), { expiresIn: "1h" }),
+  });
+  const dueno = conSesion(PERMISOS, { esDuenoLocal: true });
+  const veTodo = conSesion([...PERMISOS, "turnos.ver_todos"]);
+
+  const ventaDe = async (quien) => {
+    const turno = await abrirCaja(prisma, g, quien);
+    const v = await leer(await R.vender.POST(pedido("http://ci/api/pos-ventas/crear", quien, {
+      clientTxnId: clave("v"), localId: g.local.id, turnoId: turno, clienteId: null, formaPago: "EFECTIVO", pagos: [{ medio: "EFECTIVO", monto: PRECIO }],
+      items: [{ productoBaseId: g.producto.baseId, nombre: "Producto", precio: PRECIO, cantidad: 1, precioCosto: 600, esServicio: false, importeBaseServicio: null, subtotalFijado: null }],
+    })));
+    assert.equal(v.ok, true, `${v.status} ${v.error ?? ""}`);
+    return v.ventaId;
+  };
+  const delPrimero = await ventaDe(g.quien);
+  const delSegundo = await ventaDe(segundo);
+  const deLaCuenta = await ventaDe(dueno);
+  const enBase = await prisma.venta.findMany({ where: { localId: g.local.id }, orderBy: { id: "asc" }, select: { vendedorId: true, operadorId: true } });
+  assert.deepEqual(enBase, [g.op.id, segundoId, null].map((operadorId) => ({ vendedorId: g.cuenta.id, operadorId })));
+
+  const ids = async (quien, filtro) => (await historial(quien, filtro)).map((v) => v.id).sort((a, b) => a - b);
+  assert.deepEqual(await ids(veTodo, ""), [delPrimero, delSegundo, deLaCuenta]);
+  assert.deepEqual(await ids(veTodo, `?operadorId=${g.op.id}`), [delPrimero]);
+  assert.deepEqual(await ids(veTodo, `?operadorId=${segundoId}`), [delSegundo]);
+  assert.deepEqual(await ids(veTodo, `?vendedorId=${g.cuenta.id}`), [deLaCuenta]);
+  assert.deepEqual(await ids(veTodo, `?operadorId=${segundoId}&formaPago=mercadopago`), []);
+
+  // Sin permiso de ver todo, los dos filtros se ignoran.
+  for (const filtro of ["", `?operadorId=${segundoId}`, `?vendedorId=${g.cuenta.id}`, "?operadorId=x"]) {
+    assert.deepEqual(await ids(g.quien, filtro), [delPrimero], `filtro "${filtro}"`);
+  }
+  const malo = await leer(await R.historial.GET(pedido("http://ci/api/pos-ventas/historial-dia?operadorId=x", veTodo, null, "GET")));
+  assert.equal(malo.status, 400);
 });
 
 // ── EL CLIENTE DE UNA VENTA QUE SE CORRIGE ─────────────────────────────────
