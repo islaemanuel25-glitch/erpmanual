@@ -49,6 +49,8 @@ export async function POST(req) {
 
     const perm = checkPerm(session, "clientes.crear");
     if (!perm.ok) return NextResponse.json({ ok: false, error: perm.error }, { status: perm.status });
+    // Pisar un cliente que ya existe es editarlo: lo pide cada renglón "update".
+    const puedeEditar = checkPerm(session, "clientes.editar").ok;
 
     const body = await req.json();
     const { decisions, filasData } = body;
@@ -162,6 +164,12 @@ export async function POST(req) {
           if (!existe) {
             errores++;
             detalle.push({ row, action: "error", error: "Cliente no encontrado en este local" });
+            continue;
+          }
+
+          if (!puedeEditar) {
+            errores++;
+            detalle.push({ row, action: "error", nombre, error: "Este cliente ya existe y no tenés permiso para editarlo." });
             continue;
           }
 
