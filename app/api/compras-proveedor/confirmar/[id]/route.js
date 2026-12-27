@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { pedidoEnAlcance } from "@/lib/compras/scope";
+import { cambiarEstadoDelPedido } from "@/lib/compras-proveedor/cambiarEstadoDelPedido";
 
 export async function POST(req, { params }) {
   try {
@@ -55,15 +56,17 @@ export async function POST(req, { params }) {
       );
     }
 
-    const updated = await prisma.pedidoProveedor.update({
-      where: { id: pedidoId },
-      data: {
-        estado: "CONFIRMADO",
-        fechaConfirmado: new Date(),
-      },
+    const cambio = await cambiarEstadoDelPedido(prisma, {
+      pedidoId,
+      desde: "BORRADOR",
+      data: { estado: "CONFIRMADO", fechaConfirmado: new Date() },
+      accion: "confirmar",
     });
+    if (!cambio.ok) {
+      return NextResponse.json({ ok: false, error: cambio.error, estado: cambio.estado }, { status: cambio.status });
+    }
 
-    return NextResponse.json({ ok: true, item: updated });
+    return NextResponse.json({ ok: true, item: cambio.pedido });
   } catch (err) {
     console.error("Error compras-proveedor/confirmar:", err);
     return NextResponse.json(

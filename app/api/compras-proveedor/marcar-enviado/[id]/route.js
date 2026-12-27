@@ -5,6 +5,7 @@ import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { crearNotificacion } from "@/lib/notificaciones/crearNotificacion";
 import { pedidoEnAlcance, ownerLocalIdDePedido } from "@/lib/compras/scope";
+import { cambiarEstadoDelPedido } from "@/lib/compras-proveedor/cambiarEstadoDelPedido";
 
 export async function POST(req, { params }) {
   try {
@@ -58,13 +59,15 @@ export async function POST(req, { params }) {
       );
     }
 
-    const updated = await prisma.pedidoProveedor.update({
-      where: { id: pedidoId },
-      data: {
-        estado: "ENVIADO",
-        fechaEnviado: new Date(),
-      },
+    const cambio = await cambiarEstadoDelPedido(prisma, {
+      pedidoId,
+      desde: "CONFIRMADO",
+      data: { estado: "ENVIADO", fechaEnviado: new Date() },
+      accion: "marcar como enviado",
     });
+    if (!cambio.ok) {
+      return NextResponse.json({ ok: false, error: cambio.error, estado: cambio.estado }, { status: cambio.status });
+    }
 
     // Notificación interna AISLADA a la ubicación dueña del pedido (no al grupo).
     // Solo la ven usuarios cuya ubicación activa == dueña Y con permiso compras.ver.
@@ -82,7 +85,7 @@ export async function POST(req, { params }) {
       entidadId: pedidoId,
     });
 
-    return NextResponse.json({ ok: true, item: updated });
+    return NextResponse.json({ ok: true, item: cambio.pedido });
   } catch (err) {
     console.error("Error compras-proveedor/marcar-enviado:", err);
     return NextResponse.json(
