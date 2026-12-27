@@ -1,16 +1,16 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-27 01:07
+**Fecha:** 2026-12-27 02:29
 
 ## Módulos modificados recientemente
+
+### productos
+- fix(productos): importar y eliminar solo tocan lo de la ubicación del usuario, fix(productos): el Excel, su vuelta y subir al depósito respetan de quién es el producto
+- Archivos: 6 modificados (6 total)
 
 ### stock
 - refactor(stock): se borran las dos altas de producto desde stock, sin uso
 - Archivos: 2 modificados (2 total)
-
-### productos
-- fix(productos): el Excel, su vuelta y subir al depósito respetan de quién es el producto
-- Archivos: 3 modificados (3 total)
 
 
 
