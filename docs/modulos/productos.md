@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-27 02:29
+**Última actualización:** 2026-12-27 12:56
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-27: fix(productos): eliminar un producto ya vendido dice por qué no se puede
 - 2026-12-27: fix(productos): importar y eliminar solo tocan lo de la ubicación del usuario
 - 2026-12-27: fix(productos): el Excel, su vuelta y subir al depósito respetan de quién es el producto
 - 2026-12-26: fix: Actualización de precios calcula la venta con el margen y la regla de cada local
