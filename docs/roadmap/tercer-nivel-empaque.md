@@ -173,7 +173,9 @@ sus dos bloques `DO`).
 - **La vuelta del stock:** `cantidadDeStockEnLaEscalaDeHoy` (en el embudo)
   convierte del N de la venta al de hoy. La usan `deltaDeDevolucion` (anular y
   cancelar transferencia) y `reconstruirConsumoOriginal` (corregir, editar,
-  revisar). Ventas viejas sin N congelado = 1.
+  revisar). Ventas viejas sin N congelado = 1. Lo que no congela el N —anular una
+  recepción y deshacer un puesto en cero— lo saca de `ReinterpretacionDeStock`
+  con `lib/stock/libro/sueltosDeEntonces.js` (2026-12-27).
 - `buscar-producto` del POS devuelve `sueltosPorUnidad`, `precioVentaSuelto` y
   `precioCostoSuelto`, con la misma pieza que cobra. Null en todo producto hoy.
 - `detectarEscalaContradictoria` conoce el suelto (costo de unidad en línea
