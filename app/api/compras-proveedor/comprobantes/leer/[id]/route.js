@@ -46,7 +46,7 @@ import {
   achicarTodas,
   resumenDelAchicado,
 } from "@/lib/compras-proveedor/comprobante/lector/achicarFoto";
-import { textoDeDuplicado } from "@/lib/compras-proveedor/comprobante/facturaRepetida";
+import { avisoDeRepetida } from "@/lib/compras-proveedor/comprobante/facturaRepetida";
 import { guardarLaLectura, procesarLoGuardado } from "@/lib/compras-proveedor/comprobante/guardarLaLectura";
 import {
   estadoDeLaFalla,
@@ -703,18 +703,19 @@ export async function POST(req, { params }) {
         porQuePaso: resultado.porQuePaso ?? null,
       });
       if (yaEsta) {
+        const { propia, texto } = await avisoDeRepetida(prisma, { grupoId, localId: ctx.localId }, yaEsta);
         return NextResponse.json(
           {
             ok: false,
             motivo: "YA_ESTA_CARGADA",
-            duplicadoDe: yaEsta.id,
-            error: textoDeDuplicado(yaEsta),
+            ...(propia ? { duplicadoDe: yaEsta.id } : {}),
+            error: texto,
             // El mensaje completo va TAMBIÉN en `queHacer` porque es el campo
             // que la pantalla prefiere. Con el hecho en `error` y la acción en
             // `queHacer`, lo que se leía era "No se agregó dos veces" a secas,
             // sin decir cuál factura ni contra cuál chocó.
             queHacer:
-              textoDeDuplicado(yaEsta) +
+              texto +
               " No se agregó dos veces. Si era la misma, borrá esta foto; si es otra factura, " +
               "revisá el número impreso.",
             reintentaSola: false,

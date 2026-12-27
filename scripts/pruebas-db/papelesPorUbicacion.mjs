@@ -14,7 +14,9 @@
 // rutas necesitan (ubicaciones, usuarios, productos y el pedido vacío).
 //
 // Sin clave de Gemini a propósito: `leer` del dueño llega hasta "no hay lector"
-// (503) y no gasta nada; el ajeno no llega ni ahí.
+// (503) y no gasta nada; el ajeno no llega ni ahí. En la sección 5 `leer` corre
+// entero, con el `fetch` del proceso reemplazado por una respuesta fija: tampoco
+// sale a la red.
 
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
@@ -22,7 +24,7 @@ const c = await crearClientePrisma({ nivel: ESCRITURA });
 if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-papeles-por-ubicacion-0123456789";
 process.env.MCP_HABILITADO = "1";
 process.env.MCP_ESCRITURA = "1";
-for (const k of Object.keys(process.env)) if (/GEMINI|GOOGLE_API/.test(k)) delete process.env[k];
+for (const k of Object.keys(process.env)) if (/GEMINI|GOOGLE_API|COMPROBANTE_LECTOR/.test(k)) delete process.env[k];
 
 const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
 const { tmpdir } = await import("node:os");
@@ -54,6 +56,7 @@ const R = {
   correccion: await import(`${API}/recepcion/correccion/route.js`),
   editar: await import(`${API}/recepcion/editar-renglon/route.js`),
   reprocesar: await import(`${API}/recepcion/reprocesar-macheo/route.js`),
+  recibir: await import(`${API}/recibir/[id]/route.js`),
   explicacion: await import(`${API}/recetas/explicacion/route.js`),
   recetas: await import(`${API}/recetas/listar/route.js`),
 };
@@ -105,7 +108,7 @@ async function huella() {
 const queCambio = (a, b) => Object.keys(a).filter((t) => a[t] !== b[t]);
 
 const marca = `ci-ubicacion-${Date.now()}`;
-const mcp = clienteDelMcp(c, { prefijo: marca, dosPasos: new Set(["anular_pedido_proveedor", "borrar_recepcion_preparada"]) });
+const mcp = clienteDelMcp(c, { prefijo: marca, dosPasos: new Set(["anular_pedido_proveedor", "borrar_recepcion_preparada", "confirmar_recepcion"]) });
 let almacen = null;
 
 try {
@@ -180,11 +183,11 @@ try {
     n += 1;
     return new File([Buffer.from([0xff, 0xd8, 0xff, 0xe0, n % 256, n >> 8, Date.now() % 251])], `foto-${n}.jpg`, { type: "image/jpeg" });
   };
-  const subir = (quien, campos) => {
+  const subir = (quien, campos, foto = archivo()) => {
     const form = new FormData();
     form.append("proveedorId", String(proveedor.id));
     for (const [k, v] of Object.entries(campos)) form.append(k, String(v));
-    form.append("archivos", archivo());
+    form.append("archivos", foto);
     return llamar(quien, R.subir, "POST", { form });
   };
 
@@ -385,6 +388,62 @@ try {
     await c.comprobanteProveedor.update({ where: { id: t.comprobanteId }, data: { confirmadoEn: null } });
     const propia = await llamar(A, R.desdeDatos, "POST", { cuerpo: { proveedorId: proveedor.id, datos: t.datos, soloVerificar: true } });
     igual("A recibe la suya, con sus renglones", [propia.datos.yaEstaba, propia.datos.pedidoId, propia.datos.renglones?.length], [true, t.pedidoId, 2]);
+
+    // ── AL LEER UNA FOTO ──────────────────────────────────────────────────
+    //
+    // Google contesta esta factura, siempre la misma: la ruta corre entera.
+    const { datos } = t;
+    const google = {
+      identidad: { tipo: datos.tipo, puntoVenta: datos.puntoVenta, numero: datos.numero, fecha: datos.fecha },
+      lineasEnElPapel: 2, hayTotalImpreso: true, discriminaImpuestos: false, pie: { total: datos.total }, explicacion: "El importe ya es lo que se paga.",
+      lineas: datos.renglones.map((r) => ({ codigoProveedor: r.codigoProveedor, descripcion: r.descripcion, cantidad: r.cantidad, precioImpreso: r.precioUnitario, importeImpreso: r.subtotal, costoFinal: r.subtotal, tipo: "MERCADERIA" })),
+    };
+    async function leerLaFoto(quien) {
+      const p = await papelConFoto(quien, { suelto: true });
+      const deAntes = { fetch: globalThis.fetch, prohibida: process.env.IA_PROHIBIR_RED };
+      globalThis.fetch = async () =>
+        Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: json(google) }] } }], usageMetadata: {} });
+      Object.assign(process.env, { COMPROBANTE_LECTOR: "gemini", GEMINI_API_KEY: "de-mentira", IA_PROHIBIR_RED: "0" });
+      try {
+        const params = { id: String(p.comprobanteId) };
+        const r = await llamar(quien, R.leer, "POST", { params, cuerpo: {} });
+        requerir("arranca la lectura", r.datos.leyendo === true, json(r));
+        for (let i = 0; i < 200; i += 1) {
+          const como = await llamar(quien, R.leer, "GET", { params });
+          if (!como.datos.leyendo) return { ...como, comprobanteId: p.comprobanteId };
+          await new Promise((listo) => setTimeout(listo, 50));
+        }
+        throw new Error("la lectura no terminó");
+      } finally {
+        globalThis.fetch = deAntes.fetch;
+        delete process.env.GEMINI_API_KEY;
+        delete process.env.COMPROBANTE_LECTOR;
+        if (deAntes.prohibida === undefined) delete process.env.IA_PROHIBIR_RED;
+        else process.env.IA_PROHIBIR_RED = deAntes.prohibida;
+      }
+    }
+    const NO_DOS_VECES = " No se agregó dos veces. Si era la misma, borrá esta foto; si es otra factura, revisá el número impreso.";
+    const delAviso = ({ datos: d }) => [d.motivo, d.error, d.queHacer, "duplicadoDe" in d];
+    for (const quien of [B, D]) {
+      igual(`leer: ${quien.nombre} solo sabe que ya está`, delAviso(await leerLaFoto(quien)), ["YA_ESTA_CARGADA", "Esta factura ya está cargada.", `Esta factura ya está cargada.${NO_DOS_VECES}`, false]);
+    }
+    const enA = await leerLaFoto(A);
+    ok("leer: a A se le nombra su pedido", enA.datos.motivo === "YA_ESTA_CARGADA" && enA.datos.error.includes(`#${t.pedidoId}`) && enA.datos.queHacer === enA.datos.error + NO_DOS_VECES, json(enA));
+    igual("leer: y cuál es", enA.datos.duplicadoDe, t.comprobanteId);
+
+    // ── AL SUBIR EL MISMO ARCHIVO ─────────────────────────────────────────
+    const foto = archivo();
+    requerir("A sube la foto", (await subir(A, {}, foto)).datos.ok === true);
+    const { id: deA } = await c.comprobanteProveedor.findFirst({ where: { grupoId: grupo.id }, orderBy: { id: "desc" }, select: { id: true } });
+    const repetir = async (quien) => {
+      const r = await subir(quien, {}, foto);
+      const uno = [...(r.datos.resultados ?? []), ...(r.datos.items ?? [])].find((x) => x.codigo === "YA_SUBIDO");
+      return [uno?.queHacer, uno?.comprobanteId];
+    };
+    const antesDeRepetir = await c.comprobanteProveedor.count();
+    for (const quien of [B, D]) igual(`subir: ${quien.nombre}, sin el número`, await repetir(quien), ["Esta factura ya está cargada. No se agregó dos veces.", null]);
+    igual("subir: A, como siempre", await repetir(A), ["No hace falta subirlo de nuevo: ya está en la lista.", deA]);
+    igual("subir: no se agregó ninguno", await c.comprobanteProveedor.count(), antesDeRepetir);
   }
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -412,6 +471,61 @@ try {
     ok("B no anula el pedido de A", anulaB.error, anulaB.texto);
     const anulado = await mcp.enDos("anular_pedido_proveedor", A.usuario, { pedido: t.pedidoId, localId: localA.id });
     igual("A lo anula", [anulado.hecho?.error, (await c.pedidoProveedor.findUnique({ where: { id: t.pedidoId } })).estado], [false, "ANULADO"]);
+
+    // Confirmar con la misma factura cargada en otro lado. Preparar ya la
+    // frena, así que la repetida entra como quedaron las viejas: el mismo
+    // número con el punto de venta escrito sin ceros.
+    const cargada = await papelLeido(A);
+    const confirmarRepetida = async (quien) => {
+      const suya = await papelLeido(quien);
+      await c.comprobanteProveedor.update({ where: { id: suya.comprobanteId }, data: { puntoVenta: "1", numero: cargada.datos.numero } });
+      const antes = await huella();
+      const r = await mcp.herramienta("confirmar_recepcion", quien.usuario, { recepcion: suya.pedidoId, localId: quien.local.id });
+      const cambiadas = queCambio(antes, await huella()).filter((x) => /Pedido|Comprobante|Stock|Producto/.test(x));
+      await c.comprobanteProveedor.update({ where: { id: suya.comprobanteId }, data: { puntoVenta: null, numero: null } });
+      return { texto: r.texto, cambiadas };
+    };
+    const enB = await confirmarRepetida(B);
+    ok("confirmar por chat: B solo sabe que ya está", /está duplicada\. Esta factura ya está cargada\./.test(enB.texto) && !enB.texto.includes(`#${cargada.pedidoId}`) && !enB.texto.includes(cargada.datos.numero), enB.texto);
+    const enA = await confirmarRepetida(A);
+    ok("confirmar por chat: a A se le nombra su pedido", /está duplicada/.test(enA.texto) && enA.texto.includes(`#${cargada.pedidoId}`), enA.texto);
+    igual("confirmar por chat: no se movió nada", [enB.cambiadas, enA.cambiadas], [[], []]);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("7 · Sin costo propio contra el cual comparar, no se decide el precio");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    const SIN_PEDIDO = "Este papel no está en ningún pedido, así que no hay costo tuyo contra el cual compararlo.";
+    const NO_ESTA = "Este producto no está en el pedido, así que no hay costo tuyo contra el cual compararlo.";
+    const decidir = (handler, t, decision, extra = {}) =>
+      llamar(A, handler, "POST", { cuerpo: { lineaId: t.lineaId, pedidoId: t.pedidoId, textoCrudo: t.texto, decision, ...extra } });
+    async function rechaza(rotulo, texto, pedir) {
+      const antes = await huella();
+      const r = await pedir();
+      igual(`${rotulo}: 409 con su motivo`, [r.status, r.datos.ok, r.datos.queHacer], [409, false, texto]);
+      igual(`${rotulo}: nada escrito`, queCambio(antes, await huella()), []);
+    }
+    const suelto = await papelLeido(A, { suelto: true });
+    const fuera = await papelLeido(A);
+    await c.pedidoProveedorDetalle.delete({ where: { id: fuera.detalleId } });
+    for (const decision of ["ACEPTA_FACTURA", "DEJA_EL_MIO"]) {
+      for (const [ruta, handler] of [["aceptar", R.aceptar], ["marcar revisada", R.marcar]]) {
+        await rechaza(`papel sin pedido · ${ruta} · ${decision}`, SIN_PEDIDO, () => decidir(handler, suelto, decision, { unidad: "UNIDAD" }));
+        await rechaza(`producto que no está en el pedido · ${ruta} · ${decision}`, NO_ESTA, () => decidir(handler, fuera, decision));
+      }
+      await rechaza(`producto que no está en el pedido · al cerrar · ${decision}`, `La elección 1: ${NO_ESTA}`, () =>
+        llamar(A, R.recibir, "POST", {
+          params: { id: String(fuera.pedidoId) },
+          cuerpo: { recibidos: {}, decisionesDePrecio: [{ lineaId: fuera.lineaId, textoCrudo: fuera.texto, decision }] },
+        }));
+
+      const bueno = await papelLeido(A);
+      const costo = async () => Number((await c.pedidoProveedorDetalle.findUnique({ where: { id: bueno.detalleId } })).precioCosto);
+      const antes = await costo();
+      const r = await decidir(R.aceptar, bueno, decision);
+      igual(`en un papel con pedido, ${decision} como siempre`, [r.status, r.datos.ok, (await costo()) !== antes], [200, true, decision === "ACEPTA_FACTURA"]);
+    }
   }
 } catch (e) {
   fallas.push(`[${seccionActual}] excepción: ${e?.stack ?? e}`);

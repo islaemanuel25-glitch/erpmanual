@@ -85,10 +85,28 @@ test("las compartidas que cuentan como control, lo hacen", () => {
   }
 });
 
-test("la receta prueba y ofrece releer solo papeles de esta ubicación, y desde-datos no muestra la repetida ajena", () => {
-  for (const ruta of ["recetas/explicacion", "recetas/listar", "comprobantes/desde-datos"]) {
+test("la receta prueba y ofrece releer solo papeles de esta ubicación", () => {
+  for (const ruta of ["recetas/explicacion", "recetas/listar"]) {
     assert.match(sinComentarios(leer(`app/api/compras-proveedor/${ruta}/route.js`)), /await comprobantesDeLaUbicacion\(prisma,/, ruta);
   }
+});
+
+test("el aviso de factura repetida lo decide una sola función, y mira la ubicación", () => {
+  const DUENA = "lib/compras-proveedor/comprobante/facturaRepetida.js";
+  assert.ok(usa(bloques(sinComentarios(leer(DUENA))), "avisoDeRepetida", REGLA), "avisoDeRepetida dejó de mirar la ubicación");
+  for (const archivo of [
+    "app/api/compras-proveedor/comprobantes/leer/[id]/route.js",
+    "app/api/compras-proveedor/comprobantes/subir/route.js",
+    "app/api/compras-proveedor/comprobantes/desde-datos/route.js",
+    "lib/mcp/herramientasCompras.js",
+  ]) {
+    assert.match(sinComentarios(leer(archivo)), /await avisoDeRepetida\(/, archivo);
+  }
+  // Quien arme el texto por su cuenta vuelve a nombrar el pedido de otro local.
+  const porFuera = execFileSync("git", ["grep", "-l", "--untracked", "textoDeDuplicado(", "--", "app", "lib", ":!*.test.mjs"], { cwd: RAIZ, encoding: "utf8" })
+    .split("\n")
+    .filter((a) => a && a !== DUENA && llama(sinComentarios(leer(a)), "textoDeDuplicado"));
+  assert.deepEqual(porFuera, []);
 });
 
 test("el candado ve una ruta que busca solo por grupo, y no lo engaña un comentario", () => {

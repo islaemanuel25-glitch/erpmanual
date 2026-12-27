@@ -44,6 +44,7 @@ import {
   traducirErrorDeEscritura,
   AlmacenNoDisponible,
 } from "@/lib/compras-proveedor/comprobante/almacenDisco";
+import { avisoDeRepetida } from "@/lib/compras-proveedor/comprobante/facturaRepetida";
 import { calcularVencimiento } from "@/lib/compras-proveedor/comprobante/retencionImagen";
 import {
   LIMITES_COMPROBANTE,
@@ -188,7 +189,13 @@ export async function POST(req) {
           select: { hash: true, comprobanteId: true },
         })
       : [];
-    const hashRepetido = new Map(yaEstaban.map((c) => [c.hash, c.comprobanteId]));
+    // Frena sea de quien sea; el número se dice solo si el papel es de esta
+    // ubicación. Si está en las dos, vale el propio.
+    const hashRepetido = new Map();
+    for (const { hash, comprobanteId } of yaEstaban) {
+      if (hashRepetido.get(hash)?.propia) continue;
+      hashRepetido.set(hash, { comprobanteId, ...(await avisoDeRepetida(prisma, { grupoId, localId }, { id: comprobanteId })) });
+    }
 
     // ── 5. Un comprobante para todas, o uno por foto ─────────────────────
     //
@@ -224,15 +231,18 @@ export async function POST(req) {
         continue;
       }
 
-      if (hashRepetido.has(a.hash)) {
+      const repetida = hashRepetido.get(a.hash);
+      if (repetida) {
         resultados.push({
           indice: i,
           nombre: a.nombre,
           ok: false,
           codigo: "YA_SUBIDO",
           error: "Este archivo ya se había subido para este proveedor.",
-          queHacer: "No hace falta subirlo de nuevo: ya está en la lista.",
-          comprobanteId: hashRepetido.get(a.hash),
+          queHacer: repetida.propia
+            ? "No hace falta subirlo de nuevo: ya está en la lista."
+            : `${repetida.texto} No se agregó dos veces.`,
+          comprobanteId: repetida.propia ? repetida.comprobanteId : null,
         });
         continue;
       }

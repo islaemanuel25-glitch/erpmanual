@@ -101,11 +101,16 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   `pedidoDeLaUbicacion`, en `lib/compras/scope.js`). Desde otra ubicación, toda
   ruta de comprobantes, de recepción y de conciliación contesta lo mismo que con
   un número inexistente. Siguen siendo de toda la empresa la receta de lectura
-  del proveedor y el control de factura repetida, que avisa sin mostrar la ajena
-  en `desde-datos`. Lo cuidan
+  del proveedor y el control de factura repetida, que frena igual pero de una de
+  otra ubicación solo dice que ya está cargada: al leer, al subir, al preparar y
+  al confirmar por el chat lo decide `avisoDeRepetida` (2026-12-27). Lo cuidan
   `app/api/compras-proveedor/losPapelesSonDeSuUbicacion.test.mjs` (una ruta
   nueva sin la regla) y `scripts/pruebas-db/papelesPorUbicacion.mjs` (cada
   puerta, contra Postgres). **[VERIFICADO]**
+- **Sin línea en el pedido no se decide el precio** (2026-12-27): ni aceptar el
+  del papel ni dejar el propio, en un papel sin pedido o con un producto que no
+  está en el pedido. Contesta 409 con el motivo y no guarda la decisión
+  (`aceptarPrecioServer.js`; vale para la ruta, marcar revisada y el cierre).
 - **Lo que una línea sumó al stock queda congelado en la línea** (desde
   2026-09-25): `PedidoProveedorDetalle.stockIngresado` es la misma variable que
   `recibir/[id]` pasa al `increment` de `StockLocal`, y `stockIngresadoUnidad`
