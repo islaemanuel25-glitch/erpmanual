@@ -5,6 +5,8 @@ import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { requirePerm } from "@/lib/authorize";
 import { getRangoArgentina, hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import { identidadParaMirar } from "@/lib/caja/identidadCajaServer";
+import { condicionDeMedio } from "@/lib/reportes-ventas/resumenVentas";
+import { SELECT_VENTA_PARA_TICKET, armarVentaParaTicket } from "@/lib/pos-ventas/ventaParaTicket";
 
 export async function GET(req) {
   try {
@@ -68,8 +70,10 @@ export async function GET(req) {
       where.numero = Number(numero);
     }
 
+    // Por los pagos y no por la columna: una venta con dos medios guarda
+    // "mixto" y tiene que aparecer en cada uno. La regla de Reportes de ventas.
     if (formaPago && formaPago !== "TODAS") {
-      where.formaPago = formaPago;
+      Object.assign(where, condicionDeMedio(formaPago));
     }
 
     if (soloConTurno) {
@@ -82,26 +86,10 @@ export async function GET(req) {
       where: whereVentaComercial(where),
       orderBy: { fecha: "desc" },
       ...(limit && { take: limit }),
+      // La misma forma que `venta/[id]`, más el turno y el email del vendedor.
       select: {
-        id: true,
-        numero: true,
-        fecha: true,
-        subtotal: true,
-        descuento: true,
-        total: true,
-        formaPago: true,
+        ...SELECT_VENTA_PARA_TICKET,
         turnoId: true,
-        detalles: {
-          select: {
-            nombre: true,
-            cantidad: true,
-            precio: true,
-            subtotal: true,
-          },
-        },
-        vendedor: {
-          select: { id: true, nombre: true, email: true },
-        },
         turno: {
           select: {
             id: true,
@@ -112,7 +100,17 @@ export async function GET(req) {
       },
     });
 
-    return NextResponse.json({ ok: true, items: ventas });
+    const items = ventas.map((v) => {
+      const venta = armarVentaParaTicket(v);
+      return {
+        ...venta,
+        vendedor: venta.vendedor ? { ...venta.vendedor, email: v.vendedor.email } : null,
+        turnoId: v.turnoId,
+        turno: v.turno,
+      };
+    });
+
+    return NextResponse.json({ ok: true, items });
   } catch (error) {
     console.error("Error historial dia:", error);
     return NextResponse.json(

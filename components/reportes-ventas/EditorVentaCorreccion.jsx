@@ -393,7 +393,7 @@ export default function EditorVentaCorreccion({ ventaId, onVolver, onCorregido }
   async function buscarCliente(q) {
     setBuscaCli(q);
     if (!q || q.length < 2) { setResCli([]); return; }
-    try { const r = await fetch(`/api/clientes/buscar?q=${encodeURIComponent(q)}`, { credentials: "include" }); const d = await r.json(); setResCli((d.items || []).slice(0, 6)); } catch { setResCli([]); }
+    try { const r = await fetch(`/api/clientes/buscar?q=${encodeURIComponent(q)}&localId=${data.venta.local.id}`, { credentials: "include" }); const d = await r.json(); setResCli((d.items || []).slice(0, 6)); } catch { setResCli([]); }
   }
 
   // --- Buscar producto extra (debounced) — mismo patrón que Recibir mercadería ---

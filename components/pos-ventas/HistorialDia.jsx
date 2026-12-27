@@ -355,51 +355,7 @@ export default function HistorialDia({
               <SunmiButton
                 color="cyan"
                 onClick={() => {
-                  if (onReimprimir) {
-                    onReimprimir({
-                      numero: detalle.numero,
-                      fecha: detalle.fecha,
-                      items: detalle.detalles.map((d) => ({
-                        nombre: d.nombre,
-                        precio: Number(d.precio),
-                        cantidad: d.cantidad,
-                        // Snapshot de servicio para el desglose en la reimpresión.
-                        esServicio: d.esServicio,
-                        importeBaseServicio: d.importeBaseServicio,
-                        recargoServicioPct: d.recargoServicioPct,
-                        recargoServicioImporte: d.recargoServicioImporte,
-                        // Snapshot de la oferta de aquel día. `precio` ya es lo
-                        // cobrado, así que el papel cierra; esto deja decir
-                        // además cuánto se ahorró.
-                        precioNormal: d.precioNormal,
-                        ofertaNombre: d.ofertaNombre,
-                        descuentoPromocional: d.descuentoPromocional,
-                      })),
-                      subtotal: Number(detalle.subtotal),
-                      descuento: Number(detalle.descuento),
-                      total: Number(detalle.total),
-                      // La condición comercial CONGELADA de esa venta. No se
-                      // vuelve a resolver contra las ofertas vigentes hoy: la
-                      // reimpresión tiene que dar el mismo papel que el original.
-                      descuentoPromocional: Number(detalle.descuentoPromocional) || 0,
-                      recargoPagoPct: Number(detalle.recargoPagoPct) || 0,
-                      recargoPagoImporte: Number(detalle.recargoPagoImporte) || 0,
-                      recargoPagoMedio: detalle.recargoPagoMedio || null,
-                      formaPago: detalle.formaPago,
-                      // Snapshot de tenders para el desglose en la reimpresión.
-                      pagos: Array.isArray(detalle.pagos) ? detalle.pagos : null,
-                      comisionBancaria: detalle.comisionBancaria ?? 0,
-                      netoRecibido: detalle.netoRecibido ?? Number(detalle.total),
-                      // Viaja al ticket: sin esto la reimpresión volvería a
-                      // imprimir una comisión de $0 que nadie cobró. Y como
-                      // `comisionEsExacta` falla cerrado, omitirlo haría que
-                      // TODA reimpresión dijera "pendiente".
-                      comisionPendiente: detalle.comisionPendiente === true,
-                      cliente: detalle.cliente?.nombre
-                        ? { nombre: detalle.cliente.nombre }
-                        : null,
-                    });
-                  }
+                  onReimprimir?.(detalle);
                   setDetalle(null);
                 }}
                 className="flex-1 text-sm"

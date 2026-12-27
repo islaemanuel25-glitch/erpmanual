@@ -86,6 +86,7 @@ import { useBajadaDePagina } from "@/app/context/AccionDePaginaContext";
 import { descuentoPorPuntos } from "@/lib/pos-ventas/puntos";
 import { esLaMismaLinea, topeDeLineaDelCarrito } from "@/lib/pos-ventas/lineaSuelta";
 import { textoDeStockEnTresNiveles } from "@/lib/stock/presentacion";
+import { ticketDeVenta } from "@/lib/pos-ventas/ventaParaTicket";
 
 const MENSAJE_CANTIDAD_NO_DISPONIBLE =
   "No se pudo completar la venta con la cantidad solicitada. Actualizá el carrito e intentá nuevamente.";
@@ -107,6 +108,12 @@ function mensajeErrorVenta(data, fallback, mostrarStock = false) {
     return MENSAJE_CANTIDAD_NO_DISPONIBLE;
   }
   return data?.error || fallback;
+}
+
+/** La reimpresión de una venta del historial, con el mismo papel que Reportes de ventas. */
+async function reimprimirVenta(venta) {
+  const { default: imprimirTicketTermico } = await import("@/lib/pos-ventas/imprimirTicketTermico");
+  imprimirTicketTermico(ticketDeVenta(venta), 58, { copia: true });
 }
 
 export default function PosVentasPage() {
@@ -2481,26 +2488,7 @@ export default function PosVentasPage() {
                     </span>
                     <span className="sunmi-pos-muted">#{v.numero}</span>
                     <button
-                      onClick={async () => {
-                        const { default: imprimirTicketTermico } = await import(
-                          "@/lib/pos-ventas/imprimirTicketTermico"
-                        );
-                        imprimirTicketTermico({
-                          numero: v.numero,
-                          fecha: v.fecha,
-                          items: (v.detalles || []).map((d) => ({
-                            nombre: d.nombre,
-                            precio: Number(d.precio),
-                            cantidad: d.cantidad,
-                          })),
-                          subtotal: Number(v.subtotal),
-                          descuento: Number(v.descuento),
-                          total: Number(v.total),
-                          formaPago: v.formaPago,
-                          vendedor: v.vendedor?.nombre || "-",
-                          localNombre,
-                        });
-                      }}
+                      onClick={() => reimprimirVenta(v)}
                       className="text-[10px] sunmi-pos-btn-secondary px-2 py-0.5 rounded"
                     >
                       Reimprimir
@@ -2699,16 +2687,7 @@ export default function PosVentasPage() {
           localId={localActual}
           puedeVerTodosCajeros={esAdminPos || permisosPos.includes("turnos.ver_todos")}
           onCerrar={() => setMostrarHistorial(false)}
-          onReimprimir={async (venta) => {
-            const { default: imprimirTicketTermico } = await import(
-              "@/lib/pos-ventas/imprimirTicketTermico"
-            );
-            imprimirTicketTermico({
-              ...venta,
-              vendedor: me?.nombre || "-",
-              localNombre,
-            });
-          }}
+          onReimprimir={reimprimirVenta}
         />
       )}
 

@@ -17,6 +17,7 @@ import SunmiCard from "@/components/sunmi/SunmiCard";
 import CintaVentaAnulada from "@/components/reportes-ventas/CintaVentaAnulada";
 import PanelAnularVenta from "@/components/reportes-ventas/PanelAnularVenta";
 import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
+import { ticketDeVenta } from "@/lib/pos-ventas/ventaParaTicket";
 
 function num(v) {
   const n = Number(v);
@@ -25,20 +26,13 @@ function num(v) {
 
 // Construye el objeto `venta` que consumen los generadores de ticket, desde el
 // detalle histórico. copia=true agrega la marca de reimpresión.
-function construirTicket(venta) {
+//
+// Lo comercial lo arma `ticketDeVenta`, la misma pieza que el historial del POS;
+// acá se suma lo que solo este detalle sabe.
+export function construirTicket(venta) {
+  const ticket = ticketDeVenta({ ...venta, ...venta.totales });
   return {
-    localNombre: venta.local?.nombre || "POS Ventas",
-    numero: venta.numero,
-    fecha: venta.fecha, // fecha ORIGINAL (histórica)
-    vendedor: venta.vendedor?.nombre || "-",
-    cliente: venta.cliente
-      ? {
-          nombre: venta.cliente.nombre,
-          documento: venta.cliente.documento || null,
-          telefono: venta.cliente.telefono || null,
-          direccion: venta.cliente.direccion || null,
-        }
-      : null,
+    ...ticket,
     // Origen: el comprobante lo etiqueta "Depósito"/"Local" según este flag. Si el
     // detalle no lo informa queda undefined y el PDF no afirma el tipo.
     origenEsDeposito: venta.local?.esDeposito,
@@ -46,31 +40,9 @@ function construirTicket(venta) {
     correccion: venta.correccion
       ? { corregida: !!venta.correccion.corregida, version: venta.correccion.version }
       : null,
-    items: (venta.detalles || []).map((d) => ({
-      nombre: d.nombre,
-      cantidad: num(d.cantidad),
-      precio: num(d.precio),
-      esServicio: !!d.esServicio,
-      importeBaseServicio: d.importeBaseServicio != null ? num(d.importeBaseServicio) : null,
-      recargoServicioPct: d.recargoServicioPct != null ? num(d.recargoServicioPct) : null,
-      recargoServicioImporte: d.recargoServicioImporte != null ? num(d.recargoServicioImporte) : null,
-      // Modo de depósito (Pack/Unidad/Pieza) para el comprobante. Ya viene resuelto
-      // por el endpoint; el PDF no infiere nada.
-      deposito: d.deposito || null,
-    })),
-    subtotal: num(venta.totales?.subtotal),
-    descuento: num(venta.totales?.descuento),
-    total: num(venta.totales?.total),
-    comisionBancaria: num(venta.totales?.comisionBancaria),
-    netoRecibido: num(venta.totales?.netoRecibido),
-    // El ticket necesita saberlo para no imprimir una comisión de $0 que nadie
-    // cobró. `comisionEsExacta` falla cerrado, así que si esto no viajara toda
-    // reimpresión diría "pendiente".
-    comisionPendiente: venta.totales?.comisionPendiente === true,
-    formaPago: venta.formaPago,
-    esFiado: venta.esFiado,
-    // Snapshot de tenders para el desglose de pagos del ticket.
-    pagos: (venta.pagos || []).map((p) => ({ medio: p.medio, monto: num(p.monto) })),
+    // Modo de depósito (Pack/Unidad/Pieza) para el comprobante. Ya viene resuelto
+    // por el endpoint; el PDF no infiere nada.
+    items: ticket.items.map((item, i) => ({ ...item, deposito: venta.detalles[i].deposito || null })),
   };
 }
 
@@ -387,7 +359,7 @@ function FormularioCorreccionSimple({ venta, busy, setBusy, onCancel, onSaved, o
     setBuscando(q);
     if (!q || q.length < 2) { setResultados([]); return; }
     try {
-      const res = await fetch(`/api/clientes/buscar?q=${encodeURIComponent(q)}`, { credentials: "include" });
+      const res = await fetch(`/api/clientes/buscar?q=${encodeURIComponent(q)}&localId=${venta.local?.id}`, { credentials: "include" });
       const data = await res.json();
       setResultados(data.ok ? (data.items || []).slice(0, 8) : []);
     } catch {

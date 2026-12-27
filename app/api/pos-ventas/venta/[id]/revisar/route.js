@@ -17,6 +17,7 @@ import { estadoVentanaCorreccion, esVentaFiada } from "@/lib/pos-ventas/correcci
 import { evaluarCorreccion } from "@/lib/pos-ventas/motorCorreccion";
 import { enBetaCorreccionCompleta, COD_FLAG_OFF, MSG_FLAG_OFF } from "@/lib/pos-ventas/correccionBeta";
 import { bloqueoCorreccion } from "@/lib/ventas-internas/integracionVenta";
+import { clienteDeLaCorreccion } from "@/lib/pos-ventas/clienteDeLaCorreccion";
 import {
   cargarVentaOriginal, estadoTurnoCorreccion, detallesParaMotor,
   resolverLineasCorregidas, leerStockActual, enriquecerReconstruccion,
@@ -153,8 +154,11 @@ export async function POST(req, { params }) {
     // Si pasa a FIADO, exige cliente (no se puede fiar a consumidor final).
     const advertencias = [...evalr.advertencias];
     if (esFiadoDespues && clienteDespues == null) advertencias.push({ tipo: "fiado_sin_cliente", detalle: "Una venta fiada requiere cliente." });
+    // El mismo control que hace `corregir`: se avisa acá, antes de confirmar.
+    const clienteOk = await clienteDeLaCorreccion(prisma, { clienteId: clienteDespues, clienteDeLaVenta: venta.clienteId, localId: venta.localId, grupoId });
+    if (!clienteOk.ok) advertencias.push({ tipo: clienteOk.code, detalle: clienteOk.error });
 
-    const puedeConfirmar = evalr.puedeConfirmar && !(esFiadoDespues && clienteDespues == null);
+    const puedeConfirmar = evalr.puedeConfirmar && clienteOk.ok && !(esFiadoDespues && clienteDespues == null);
 
     return j({
       ok: true,

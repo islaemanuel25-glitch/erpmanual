@@ -59,6 +59,11 @@ export async function GET(req, { params }) {
         esFiado: true,
         // La cuenta del celular (`cuentaDeUnaVenta`): el recargo que se cobró.
         recargoPagoImporte: true,
+        // Y lo que el ticket necesita para decir por qué el total no es el
+        // subtotal: con qué medio y qué porcentaje, y el ahorro por ofertas.
+        recargoPagoPct: true,
+        recargoPagoMedio: true,
+        descuentoPromocional: true,
         // Corrección de ventas (flags/versionado + campos descriptivos).
         version: true,
         corregida: true,
@@ -82,8 +87,10 @@ export async function GET(req, { params }) {
         // es_deposito: necesario para saber si la línea se vendió en un depósito
         // (Pack/Unidad suelta solo aplica ahí).
         local: { select: { id: true, nombre: true, es_deposito: true } },
-        pagos: { select: { medio: true, monto: true, comision: true, neto: true } },
+        // Mismo orden que el ticket del POS (`lib/pos-ventas/ventaParaTicket.js`).
+        pagos: { select: { medio: true, monto: true, comision: true, neto: true }, orderBy: { id: "asc" } },
         detalles: {
+          orderBy: { id: "asc" },
           select: {
             id: true,
             // La ficha del renglón: el chat filtra el detalle por producto
@@ -153,6 +160,10 @@ export async function GET(req, { params }) {
       // esto es `true`. Viaja adentro de `totales` porque es lo que consumen
       // tanto el detalle del admin como la reimpresión del ticket.
       comisionPendiente: venta.comisionPendiente === true,
+      descuentoPromocional: num(venta.descuentoPromocional).toFixed(2),
+      recargoPagoPct: num(venta.recargoPagoPct),
+      recargoPagoImporte: num(venta.recargoPagoImporte).toFixed(2),
+      recargoPagoMedio: venta.recargoPagoMedio ?? null,
     };
     if (verCostos) {
       totales.costoTotal = num(venta.costoTotal).toFixed(2);

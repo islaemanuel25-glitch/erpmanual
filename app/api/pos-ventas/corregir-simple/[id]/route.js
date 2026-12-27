@@ -15,6 +15,7 @@ import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { getGrupoIdDeLocal } from "@/lib/grupos";
 import { bloqueoCorreccion } from "@/lib/ventas-internas/integracionVenta";
+import { clienteDeLaCorreccion } from "@/lib/pos-ventas/clienteDeLaCorreccion";
 import { CANAL, origenDelMovimiento } from "@/lib/caja/origenDelMovimiento";
 import { ESPACIO_DE_BLOQUEO, tomarBloqueo } from "@/lib/bloqueos/claveDeBloqueo";
 import { bloqueoPorVentaAnulada } from "@/lib/pos-ventas/correccionCompletaServer";
@@ -112,17 +113,14 @@ export async function POST(req, { params }) {
       return j({ ok: false, error: "No hay cambios para aplicar.", code: "sin_cambios" }, 400);
     }
 
-    // Validar cliente nuevo (existe y pertenece al grupo del local de la venta).
+    // El cliente nuevo tiene que ser del local de la venta. El mismo control que
+    // la corrección completa.
     const grupoId = await getGrupoIdDeLocal(venta.localId);
     let clienteNuevo = null;
-    if (prep.cambiaCliente && prep.cambios.clienteId != null) {
-      clienteNuevo = await prisma.cliente.findFirst({
-        where: { id: prep.cambios.clienteId, grupoId: grupoId ?? undefined },
-        select: { id: true, nombre: true },
-      });
-      if (!clienteNuevo) {
-        return j({ ok: false, error: "El cliente seleccionado no existe en este grupo.", code: "cliente_invalido" }, 400);
-      }
+    if (prep.cambiaCliente) {
+      const clienteOk = await clienteDeLaCorreccion(prisma, { clienteId: prep.cambios.clienteId, clienteDeLaVenta: venta.clienteId, localId: venta.localId, grupoId });
+      if (!clienteOk.ok) return j({ ok: false, error: clienteOk.error, code: clienteOk.code }, clienteOk.status);
+      clienteNuevo = clienteOk.cliente;
     }
 
     // ¿El turno original está cerrado? (informativo para la corrección simple: no

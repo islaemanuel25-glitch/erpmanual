@@ -1,13 +1,33 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { checkPerm, PERMISOS_LEER_CLIENTES } from "@/lib/authorize";
-import { resolveGrupo } from "@/lib/grupos";
+import { getGrupoIdDeLocal, grupoEfectivoDelAdmin, resolveGrupo, resolveScope } from "@/lib/grupos";
 import { INCLUDE_CLIENTE_DEL_POS, alcanceDeClientesDelPos, textoDeClientesDelPos } from "@/lib/clientes/clienteDelPos";
+
+/**
+ * El alcance de la búsqueda. Con `localId` explícito —la caja, y las pantallas
+ * que corrigen una venta, que mandan el local de ESA venta— es ese local, y
+ * tiene que ser del grupo: a un administrador `resolveGrupo` le contestaba el
+ * que tuviera activo. Sin él, el de siempre: busca por grupo solo si el
+ * administrador no tiene local.
+ */
+async function alcanceDeLaBusqueda(req) {
+  const pedido = Number(req.nextUrl.searchParams.get("localId"));
+  if (!Number.isInteger(pedido) || pedido <= 0) return resolveGrupo(req, false);
+  const scope = await resolveScope(req, { explicitLocalId: pedido });
+  if (scope.error) return scope;
+  // El grupo del administrador sale de dónde está parado y no del local que
+  // pide: `resolveScope` lo deduce del pedido y daría siempre el mismo.
+  const grupoPropio = scope.session.esAdmin ? await grupoEfectivoDelAdmin(req, scope.session) : scope.grupoId;
+  if ((await getGrupoIdDeLocal(scope.localId)) !== grupoPropio) {
+    return { error: "Local fuera de tu alcance.", status: 403 };
+  }
+  return scope;
+}
 
 export async function GET(req) {
   try {
-    // localId opcional: permite buscar por grupoId solo (admin sin local)
-    const scope = await resolveGrupo(req, false);
+    const scope = await alcanceDeLaBusqueda(req);
     if (scope.error) {
       return NextResponse.json({ ok: false, error: scope.error }, { status: scope.status });
     }

@@ -28,6 +28,7 @@ import { resolverTenders } from "@/lib/pos-ventas/modalidadesDeMedio";
 import { recargosDelLocal } from "@/lib/ofertas/servidor";
 import { enBetaCorreccionCompleta, COD_FLAG_OFF, MSG_FLAG_OFF } from "@/lib/pos-ventas/correccionBeta";
 import { bloqueoCorreccion } from "@/lib/ventas-internas/integracionVenta";
+import { clienteDeLaCorreccion } from "@/lib/pos-ventas/clienteDeLaCorreccion";
 import {
   cargarVentaOriginal, estadoTurnoCorreccion, detallesParaMotor, resolverLineasCorregidas,
   lockStockActual, aplicarDeltaStock, ajustarCuentaCorriente, ajustarPuntosCorreccion, puntosVigentesDeLaVenta,
@@ -130,6 +131,8 @@ export async function POST(req, { params }) {
       if ((venta.version ?? 0) !== expectedVersion) { const e = new Error("La venta cambió desde que la abriste."); e.status = 409; e.code = "conflicto_version"; throw e; }
       const ventana = estadoVentanaCorreccion(venta);
       if (ventana.fueraDeVentana) { const e = new Error(`Fuera de la ventana de corrección (${ventana.diasTranscurridos} días).`); e.status = 409; e.code = "fuera_de_ventana"; throw e; }
+      const clienteOk = await clienteDeLaCorreccion(tx, { clienteId: clienteDespues, clienteDeLaVenta: venta.clienteId, localId, grupoId });
+      if (!clienteOk.ok) { const e = new Error(clienteOk.error); e.status = clienteOk.status; e.code = clienteOk.code; throw e; }
 
       // Resolver líneas + plan de consumo (server-authoritative).
       //
