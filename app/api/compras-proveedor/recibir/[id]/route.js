@@ -27,6 +27,7 @@ import {
   cantidadesNegativas,
 } from "@/lib/compras-proveedor/fronteraCosto";
 import { esComboBase } from "@/lib/combos/guards";
+import { tomarFichas } from "@/lib/productos/tomarProductos";
 import { unidadFisicaDelIngreso } from "@/lib/compras-proveedor/stockIngresado";
 import { unidadesFisicasDe } from "@/lib/transferencias/recepcion";
 import { laCantidadCuadraDeLaFila } from "@/lib/compras-proveedor/laCantidadCuadraConElPrecio";
@@ -944,6 +945,24 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
       });
       if (vigente?.estado !== "ENVIADO") throw new CierreYaHecho();
 
+      // ── LAS FICHAS, TOMADAS, Y LOS SUELTOS DE AHORA (2026-12-27) ────────
+      //
+      // El pedido se leyó antes de abrir la transacción: si en el medio alguien
+      // cargaba los sueltos de un producto, lo que entraba se convertía con los
+      // viejos y el stock quedaba mal. Tomadas las fichas, ese cambio espera a
+      // que se termine de recibir, o ya entró y acá se lee.
+      //
+      // Después el stock de esos productos, en el orden en que lo toma una
+      // venta (`lib/combos/ventaConsumo.js`): de a uno, en el orden de los
+      // renglones, se podía cruzar con ella.
+      const baseIds = [...new Set(pedido.detalles.map((d) => d.producto?.base?.id).filter(Boolean))];
+      await tomarFichas(tx, baseIds);
+      await tx.$queryRaw`SELECT s."id" FROM "StockLocal" s JOIN "ProductoLocal" p ON p."id" = s."productoId" WHERE s."localId" = ${ownerLocalId} AND p."baseId" = ANY(${baseIds}::int[]) ORDER BY s."productoId" FOR UPDATE OF s`;
+      const sueltosDeAhora = new Map(
+        (await tx.productoBase.findMany({ where: { id: { in: baseIds } }, select: { id: true, sueltos_por_unidad: true } }))
+          .map((b) => [b.id, b.sueltos_por_unidad])
+      );
+
       // ── EL REGISTRO DE LO QUE ENTRÓ SIN PAPEL QUEDA EXACTO ──────────────
       //
       // `llegoSinPapel` en true queda SOLO en las que entraron así: una línea
@@ -1197,7 +1216,7 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
         // (`toUnidades` con los sueltos de la ficha). El kilo no tiene sueltos.
         // Sin sueltos —hoy, todo producto— no cambia el número.
         if (!vaPorPeso) {
-          const sueltosPorUnidad = sueltosParaCongelar(base);
+          const sueltosPorUnidad = sueltosParaCongelar({ ...base, sueltos_por_unidad: sueltosDeAhora.get(base?.id) });
           if (sueltosPorUnidad) {
             incremento = Math.round(
               toUnidades({ cantidad: incremento, unidad: "UNIDAD", factorPack: 1, sueltosPorUnidad }) * 1000
