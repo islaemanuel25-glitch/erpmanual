@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
-import { getGrupoIdDeLocal } from "@/lib/grupos";
+import { resolveScope } from "@/lib/grupos";
+import { getDepositoIdDeGrupo } from "@/lib/visibilidad";
+import { alcanceEdicionProducto, mensajeProductoAjeno } from "@/lib/productos/propiedadCosto";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 
@@ -29,22 +31,29 @@ export async function DELETE(req, context) {
       );
     }
 
-    // Scope check: verificar que el producto pertenece al grupo del usuario
-    let grupoId = Number(session.grupoId) || 0;
-    if (!grupoId && session.localId) {
-      grupoId = await getGrupoIdDeLocal(Number(session.localId));
+    const scope = await resolveScope(req);
+    if (scope.error) {
+      return NextResponse.json({ ok: false, error: scope.error, needsContexto: scope.needsContexto }, { status: scope.status });
     }
-    if (grupoId) {
-      const productoScope = await prisma.productoBase.findFirst({
-        where: { id: numId, grupoId },
-        select: { id: true },
-      });
-      if (!productoScope) {
-        return NextResponse.json(
-          { ok: false, error: "Producto no encontrado" },
-          { status: 404 }
-        );
-      }
+    const { localId, grupoId } = scope;
+
+    const producto = await prisma.productoBase.findFirst({
+      where: { id: numId, grupoId },
+      select: { creadoEnLocalId: true },
+    });
+    if (!producto) {
+      return NextResponse.json(
+        { ok: false, error: "Producto no encontrado" },
+        { status: 404 }
+      );
+    }
+
+    // Borra la ficha y el stock de TODAS las ubicaciones: lo hace solo el dueño,
+    // y el administrador según dónde está parado.
+    const alcance = alcanceEdicionProducto(localId, producto.creadoEnLocalId, await getDepositoIdDeGrupo(grupoId));
+    if (alcance !== "base") {
+      const error = alcance === "override" ? "Este producto es del depósito: se elimina desde el depósito." : mensajeProductoAjeno();
+      return NextResponse.json({ ok: false, error }, { status: 403 });
     }
 
     // Verificar si hay referencias en Transferencias o POS

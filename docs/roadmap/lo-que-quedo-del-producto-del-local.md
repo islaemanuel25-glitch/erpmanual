@@ -29,21 +29,13 @@ Lo que no es gratis es decidir qué se guarda en `cambios` para un alta.
 
 ---
 
-## 2. Un alta deja que el CUERPO DEL PEDIDO decida el dueño · **[CÓDIGO]**
+## 2. Un alta dejaba que el CUERPO DEL PEDIDO decidiera el dueño · **RESUELTO el 2026-12-27**
 
-`creadoEnLocalId` es lo que después leen la visibilidad, la propiedad del costo y
-el catálogo de compras. `app/api/productos/import/apply/route.js` lo toma de
-`body.localId` **con prioridad sobre la sesión**, con una cascada propia escrita
-a mano en vez de un resolutor, y no comprueba que un usuario que no es
-administrador trabaje en ese local.
-
-Puede estar tomándolo a propósito (un admin importando el catálogo de un local),
-así que **no es evidente que sea un defecto**: es una decisión que hay que tomar
-antes de tocar. Desde el 2026-12-27 rechaza el renglón de un producto exclusivo
-de otro local, pero lo mide contra ese mismo `localId`.
-
-Eran tres: `stock_locales/nuevo` y `stock_locales/importar`, sin uso, se
-borraron el 2026-12-27.
+Eran tres rutas. `stock_locales/nuevo` y `stock_locales/importar`, sin uso, se
+borraron. `productos/import/apply` y su vista previa resuelven la ubicación con
+`resolveScope`: quien no es administrador importa solo en su local y uno ajeno
+da 403; el administrador puede mandar la ubicación o usar la elegida. Para que
+no vuelva: `scripts/localDelPedidoConControl.test.mjs`.
 
 ---
 

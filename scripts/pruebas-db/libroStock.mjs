@@ -308,10 +308,11 @@ async function sembrarPrincipal() {
   }
 }
 
-async function nuevoProducto(sufijo, { stock = null } = {}) {
+async function nuevoProducto(sufijo, { stock = null, creadoEnLocalId = null } = {}) {
   const base = await principal.productoBase.create({
     data: {
       grupoId: propios.grupo,
+      creadoEnLocalId,
       nombre: `${MARCA} ${sufijo}`,
       codigo_barra: `${MARCA}-${sufijo}`,
       unidad_medida: "unidad",
@@ -813,7 +814,10 @@ try {
   // ══════════════════════════════════════════════════════════════════════════
   seccion("G. BAJA: productos/eliminar/[id], la ruta real");
   {
-    const { base, pls } = await nuevoProducto("eliminar", { stock: 7 });
+    // Lo elimina su dueño, que es la ubicación de la sesión de abajo y es del grupo.
+    const enElGrupo = { grupoId: propios.grupo, localId: propios.locales[0] };
+    await principal.grupoLocal.create({ data: enElGrupo });
+    const { base, pls } = await nuevoProducto("eliminar", { stock: 7, creadoEnLocalId: propios.locales[0] });
     await principal.stockLocal.update({
       where: { localId_productoId: { localId: pls[1].localId, productoId: pls[1].id } },
       data: { enTransito: 1.25 },
@@ -829,6 +833,7 @@ try {
       { params: Promise.resolve({ id: String(base.id) }) }
     );
     const cuerpo = await res.json();
+    await principal.grupoLocal.deleteMany({ where: enElGrupo });
     ok("la ruta eliminó el producto (con stock distinto de cero: hoy lo permite)", res.status === 200 && cuerpo.ok, JSON.stringify(cuerpo));
     propios.bases = propios.bases.filter((id) => id !== base.id);
     const existe = await principal.productoBase.findUnique({ where: { id: base.id } });

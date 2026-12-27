@@ -2,9 +2,8 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
-import { getGrupoIdDeLocal, getLocalesDeGrupo, inheritDepositoProductsToLocal } from "@/lib/grupos";
+import { getLocalesDeGrupo, inheritDepositoProductsToLocal, resolveScope } from "@/lib/grupos";
 import { getDepositoIdDeGrupo } from "@/lib/visibilidad";
-import { getContextoActivo } from "@/lib/contexto";
 import {
   bloquearCodigosDelGrupo,
   validarUnicidadCodigos,
@@ -37,32 +36,12 @@ export async function POST(req) {
     const body = await req.json();
     const { productos } = body;
 
-    // Resolver localId: body → session.localId → cookie contexto
-    let localId = Number(body.localId) || 0;
-    if (!localId && session.localId) {
-      localId = Number(session.localId);
+    // Quien no es administrador importa solo en su local: uno ajeno da 403.
+    const scope = await resolveScope(req, { explicitLocalId: body.localId });
+    if (scope.error) {
+      return NextResponse.json({ ok: false, error: scope.error, needsContexto: scope.needsContexto }, { status: scope.status });
     }
-    if (!localId && session.esAdmin) {
-      const ctx = getContextoActivo(req, session);
-      if (ctx.localId) localId = Number(ctx.localId);
-    }
-    if (!localId) {
-      return NextResponse.json({ ok: false, error: "Selecciona un local de trabajo" }, { status: 400 });
-    }
-
-    // Resolver grupoId: session (solo admin con cookie grupo) → derivar de localId
-    let grupoId = Number(session.grupoId) || 0;
-    if (!grupoId) {
-      grupoId = await getGrupoIdDeLocal(localId);
-    }
-
-    if (process.env.NODE_ENV !== "production") {
-      console.log("[import/apply]", { localId, grupoId, sessionGrupoId: session.grupoId, esAdmin: session.esAdmin });
-    }
-
-    if (!grupoId) {
-      return NextResponse.json({ ok: false, error: "No se pudo determinar el grupo del local seleccionado" }, { status: 400 });
-    }
+    const { localId, grupoId } = scope;
 
     // Depósito del grupo, para la regla de propiedad del costo (abajo).
     const depositoLocalId = await getDepositoIdDeGrupo(grupoId);

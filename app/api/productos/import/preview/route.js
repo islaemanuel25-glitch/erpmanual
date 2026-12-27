@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
-import { getGrupoIdDeLocal } from "@/lib/grupos";
-import { getContextoActivo } from "@/lib/contexto";
+import { resolveScope } from "@/lib/grupos";
 import { defaultModoEnvio } from "@/lib/conversiones/stock";
 import { normalizarCodigosBarra } from "@/lib/productos/validarCodigosBarra";
 import { productoVisibleWhere } from "@/lib/visibilidad";
@@ -77,32 +76,12 @@ export async function POST(req) {
     const body = await req.json();
     const { modo, productos } = body;
 
-    // Resolver localId: body → session.localId → cookie contexto
-    let localId = Number(body.localId) || 0;
-    if (!localId && session.localId) {
-      localId = Number(session.localId);
+    // La misma ubicación que va a usar import/apply.
+    const scope = await resolveScope(req, { explicitLocalId: body.localId });
+    if (scope.error) {
+      return NextResponse.json({ ok: false, error: scope.error, needsContexto: scope.needsContexto }, { status: scope.status });
     }
-    if (!localId && session.esAdmin) {
-      const ctx = getContextoActivo(req, session);
-      if (ctx.localId) localId = Number(ctx.localId);
-    }
-    if (!localId) {
-      return NextResponse.json({ ok: false, error: "Selecciona un local de trabajo" }, { status: 400 });
-    }
-
-    // Resolver grupoId: session (solo admin con cookie grupo) → derivar de localId
-    let grupoId = Number(session.grupoId) || 0;
-    if (!grupoId) {
-      grupoId = await getGrupoIdDeLocal(localId);
-    }
-
-    if (process.env.NODE_ENV !== "production") {
-      console.log("[import/preview]", { localId, grupoId, sessionGrupoId: session.grupoId, esAdmin: session.esAdmin });
-    }
-
-    if (!grupoId) {
-      return NextResponse.json({ ok: false, error: "No se pudo determinar el grupo del local seleccionado" }, { status: 400 });
-    }
+    const { localId, grupoId } = scope;
 
     if (!modo || !["crear", "actualizar", "crear_actualizar"].includes(modo)) {
       return NextResponse.json({ ok: false, error: "Modo de importación inválido" }, { status: 400 });

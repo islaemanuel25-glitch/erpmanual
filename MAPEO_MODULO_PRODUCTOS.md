@@ -29,7 +29,6 @@
 - `app/api/productos/import/apply/route.js` - POST - Aplicar importación Excel
 
 ### APIs de Actualización de Precios (app/api/productos/precios/)
-- `app/api/productos/precios/parse/route.js` - POST - Parsear texto pegado (código|nombre|costo|venta)
 - `app/api/productos/precios/preview/route.js` - POST - Preview de cambios de precios
 - `app/api/productos/precios/apply/route.js` - POST - Aplicar cambios de precios (transacción)
 - `app/api/productos/precios/history/route.js` - GET - Historial de actualizaciones
@@ -155,7 +154,6 @@
 - `POST /api/productos/precios/apply` - Aplicar cambios (transacción)
 - `GET /api/productos/precios/history` - Historial
 - `GET /api/productos/precios/history/{id}` - Detalle historial
-- `POST /api/productos/precios/parse` - Parsear texto pegado (no usado en UI actual)
 
 **Tablas/Modelos tocados:**
 - `ProductoBase` (findMany por proveedorId, updateMany)

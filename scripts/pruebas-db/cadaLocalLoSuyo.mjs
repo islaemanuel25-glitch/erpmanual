@@ -3,9 +3,9 @@
 //   DATABASE_URL=postgresql://…@localhost:5432/erpazul_al npm run test:db -- cadaLocalLoSuyo
 //
 // Dos locales y el depósito, cada uno con un producto propio. El Excel de
-// productos y su vuelta (import/apply), subir al depósito, e importar clientes
-// sin permiso de editar. Los papeles de compras están en
-// `papelesPorUbicacion.mjs`.
+// productos y su vuelta (import/apply), subir al depósito, importar clientes sin
+// permiso de editar, importar productos en otra ubicación y eliminar. Los papeles
+// de compras están en `papelesPorUbicacion.mjs`.
 
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
@@ -24,6 +24,8 @@ const API = "../../app/api";
 const R = {
   excel: await import(`${API}/productos/export/route.js`),
   importar: await import(`${API}/productos/import/apply/route.js`),
+  previa: await import(`${API}/productos/import/preview/route.js`),
+  eliminar: await import(`${API}/productos/eliminar/[id]/route.js`),
   promover: await import(`${API}/productos/promover-a-deposito/route.js`),
   clientes: await import(`${API}/clientes/import/apply/route.js`),
 };
@@ -40,13 +42,13 @@ const json = (x) => JSON.stringify(x);
 const igual = (t, o, e) => ok(t, json(o) === json(e), `esperado ${json(e)}, obtenido ${json(o)}`);
 
 /** Una ruta como la llama la pantalla. El Excel vuelve con sus filas. */
-async function llamar(quien, handler, cuerpo) {
+async function llamar(quien, handler, cuerpo, { metodo = "POST", params = {} } = {}) {
   const u = await leerUsuario(c, quien.usuario.id);
   const headers = { cookie: cookiesDelUsuario(u, quien.contexto), "content-type": "application/json" };
-  const req = new NextRequest("http://ci/api/x", { method: "POST", headers, body: json(cuerpo) });
+  const req = new NextRequest("http://ci/api/x", { method: metodo, headers, body: json(cuerpo) });
   let res;
   await conAuditoriaPropia(async () => {
-    res = await handler.POST(req);
+    res = await handler[metodo](req, { params: Promise.resolve(params) });
     await flushAuditoria(c, getStore());
   });
   if ((res.headers.get("content-type") ?? "").includes("json")) return { status: res.status, datos: await res.json() };
@@ -57,6 +59,13 @@ async function llamar(quien, handler, cuerpo) {
 /** Lo guardado de esos productos: ficha, fichas por local y stock. */
 const fichas = (ids) =>
   c.productoBase.findMany({ where: { id: { in: ids } }, orderBy: { id: "asc" }, include: { locales: { orderBy: { id: "asc" }, include: { stock: true } } } });
+
+/** Todas las fichas, los precios y el stock de la base. */
+const todo = async () => [
+  await c.productoBase.findMany({ orderBy: { id: "asc" } }),
+  await c.productoLocal.findMany({ orderBy: { id: "asc" } }),
+  await c.stockLocal.findMany({ orderBy: { id: "asc" } }),
+];
 
 const marca = `ci-lo-suyo-${Date.now()}`;
 
@@ -72,7 +81,7 @@ try {
   await c.grupoDeposito.create({ data: { grupoId: grupo.id, localId: dep.id } });
 
   const rol = (n, permisos) => c.rol.create({ data: { nombre: `${marca}-${n}`, permisos } });
-  const encargado = await rol("encargado", ["productos.ver", "productos.editar", "productos.importar", "costos.ver", "clientes.crear", "clientes.editar"]);
+  const encargado = await rol("encargado", ["productos.ver", "productos.editar", "productos.importar", "productos.eliminar", "costos.ver", "clientes.crear", "clientes.editar"]);
   const soloCrea = await rol("solo-crea", ["clientes.crear"]);
   const rolAdmin = await rol("admin", ["*"]);
   const usuario = (n, rolId, localId) =>
@@ -179,6 +188,77 @@ try {
     const con = await llamar(A, R.clientes, archivo("333"));
     const despues = await leer();
     igual("con los dos permisos, como siempre", [con.datos.resumen, despues.nombre, Number(despues.limiteCredito), despues.tags.map((t) => t.tagId)], [{ creados: 1, actualizados: 1, skipped: 0, errores: 0, total: 2 }, "Pisado", 999999, [moroso.id]]);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("5 · Importar productos: solo en la ubicación propia");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    let n = 0;
+    /** El Excel con un producto que ya existe en todos lados y uno nuevo. */
+    const existente = await producto("CON CODIGO", dep, { filtros: { codigo_barra: `${marca}-dep` } });
+    const excel = () => {
+      n += 1;
+      const base = { unidad_medida: "unidad", precio_costo: 100 + n, precio_venta: 300 + n, activo: "si" };
+      return [{ ...base, codigo_barra: `${marca}-dep`, nombre: "CON CODIGO" }, { ...base, codigo_barra: `${marca}-${n}`, nombre: `IMPORTADO ${n} ${marca}`, stock_inicial: 7 }];
+    };
+    const modo = "crear_actualizar";
+
+    // Los renglones que se aplican salen de una vista previa buena: el rechazo es por el local.
+    const { datos: vista } = await llamar(A, R.previa, { modo, productos: excel() });
+    igual("A, sin mandar local: la vista previa anda", [vista.ok, vista.items?.map((i) => i.accion)], [true, ["actualizar", "crear"]]);
+    const antes = await todo();
+    for (const [cual, local] of [["el local B", localB], ["el depósito", dep]]) {
+      const fuera = { status: 403, datos: { ok: false, error: "Local fuera de tu alcance." } };
+      igual(`A manda ${cual}: la vista previa da 403`, await llamar(A, R.previa, { localId: local.id, modo, productos: excel() }), fuera);
+      igual(`A manda ${cual}: importar da 403`, await llamar(A, R.importar, { localId: local.id, modo, productos: vista.items }), fuera);
+    }
+    igual("y no cambió ninguna ficha, ningún precio ni ningún stock", await todo(), antes);
+
+    for (const [t, quien, cuerpo, destino] of [
+      ["A con su local", A, { localId: localA.id }, localA],
+      ["A sin mandar local", A, {}, localA],
+      ["el administrador parado en B", adminEn(localB), {}, localB],
+      ["el administrador parado en B, mandando A", adminEn(localB), { localId: localA.id }, localA],
+      ["el administrador parado en B, mandando el depósito", adminEn(localB), { localId: dep.id }, dep],
+    ]) {
+      const productos = excel();
+      const previa = await llamar(quien, R.previa, { ...cuerpo, modo, productos });
+      igual(`${t}: la vista previa`, [previa.status, previa.datos.resumen], [200, { total: 2, crear: 1, actualizar: 1, errores: 0, ignorados: 0 }]);
+      const r = await llamar(quien, R.importar, { ...cuerpo, modo, productos: previa.datos.items });
+      igual(`${t}: importa`, [r.status, r.datos.creados, r.datos.actualizados], [200, 1, 1]);
+      const nuevo = await c.productoBase.findFirst({ where: { codigo_barra: productos[1].codigo_barra }, include: { locales: { include: { stock: true } } } });
+      const enDestino = nuevo.locales.find((l) => l.localId === destino.id);
+      igual(`${t}: el nuevo queda en ${destino.nombre}`, [nuevo.creadoEnLocalId, nuevo.locales.length, Number(enDestino.stock[0]?.cantidad)], [destino.id, destino.id === dep.id ? 3 : 1, 7]);
+      const [ficha] = await fichas([existente.id]);
+      igual(`${t}: el que ya estaba toma el precio ahí`, Number(ficha.locales.find((l) => l.localId === destino.id).precio_venta), productos[0].precio_venta);
+      igual(`${t}: y su costo cambia solo si importó el depósito`, Number(ficha.precio_costo), destino.id === dep.id ? productos[0].precio_costo : 100);
+    }
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("6 · Un producto lo elimina su dueño");
+  // ═════════════════════════════════════════════════════════════════════════
+  {
+    const [suyo, otroSuyo, ajeno, delDeposito, viejo] = [await producto("BORRAR A", localA), await producto("BORRAR A 2", localA), await producto("BORRAR B", localB), await producto("BORRAR DEP", dep), await producto("BORRAR VIEJO", null)];
+    const eliminar = (quien, p) => llamar(quien, R.eliminar, undefined, { metodo: "DELETE", params: { id: String(p.id) } });
+    const no = (error) => ({ status: 403, datos: { ok: false, error } });
+    const DEL_DEPOSITO = "Este producto es del depósito: se elimina desde el depósito.";
+
+    const antes = await todo();
+    for (const [quien, p, error] of [
+      [A, ajeno, mensajeProductoAjeno()], [A, delDeposito, DEL_DEPOSITO], [A, viejo, DEL_DEPOSITO], [D, suyo, mensajeProductoAjeno()],
+      [adminEn(localA), ajeno, mensajeProductoAjeno()], [adminEn(localA), delDeposito, DEL_DEPOSITO], [adminEn(dep), suyo, mensajeProductoAjeno()],
+    ]) igual(`${quien.nombre} no elimina ${p.nombre}`, await eliminar(quien, p), no(error));
+    const sinUbicacion = await eliminar({ nombre: "admin", contexto: null, usuario: admin }, suyo);
+    igual("el administrador sin ubicación elegida tampoco", [sinUbicacion.status, sinUbicacion.datos.needsContexto], [409, true]);
+    igual("y en los rechazos quedó todo igual", await todo(), antes);
+
+    for (const [quien, p] of [[A, suyo], [adminEn(localA), otroSuyo], [D, delDeposito], [adminEn(dep), viejo]]) {
+      const lugares = (await fichas([p.id]))[0].locales.map((l) => l.id);
+      igual(`${quien.nombre} elimina ${p.nombre}`, await eliminar(quien, p), { status: 200, datos: { ok: true } });
+      igual("sin dejar ficha, precios ni stock", [await c.productoBase.count({ where: { id: p.id } }), await c.productoLocal.count({ where: { baseId: p.id } }), await c.stockLocal.count({ where: { productoId: { in: lugares } } })], [0, 0, 0]);
+    }
   }
 } catch (e) {
   fallas.push(`[${seccionActual}] excepción: ${e?.stack ?? e}`);

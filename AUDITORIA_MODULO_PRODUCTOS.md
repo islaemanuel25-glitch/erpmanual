@@ -103,7 +103,6 @@
 | `app/api/productos/precios/apply/route.js` | POST | Aplicar actualización precios. |
 | `app/api/productos/precios/history/route.js` | GET | Historial precios. |
 | `app/api/productos/precios/history/[id]/route.js` | GET | Historial por producto. |
-| `app/api/productos/precios/parse/route.js` | POST | Parse de precios. |
 
 ### 2.3 Catálogos (usados por Productos)
 

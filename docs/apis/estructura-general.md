@@ -189,7 +189,7 @@ PageSize por defecto: 25 en la mayoria de endpoints.
 | `/api/productos/obtener` | GET | Obtener producto |
 | `/api/productos/crear` | POST | Crear (replica a locales) |
 | `/api/productos/editar/[id]` | PUT | Editar base u override |
-| `/api/productos/eliminar/[id]` | DELETE | Eliminar |
+| `/api/productos/eliminar/[id]` | DELETE | Eliminar (solo la ubicación dueña) |
 
 ### Precios
 | Endpoint | Metodo | Descripcion |
@@ -198,7 +198,6 @@ PageSize por defecto: 25 en la mayoria de endpoints.
 | `/api/productos/precios/apply` | POST | Aplicar cambios |
 | `/api/productos/precios/history` | GET | Historial |
 | `/api/productos/precios/history/[id]` | GET | Detalle historial |
-| `/api/productos/precios/parse` | POST | Parsear texto pegado |
 
 ### Stock
 | Endpoint | Metodo | Descripcion |
