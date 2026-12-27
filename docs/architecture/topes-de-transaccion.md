@@ -201,9 +201,10 @@ Leído en el código, sin correrlo al máximo; queda para la próxima tanda:
 - `procesar_lista_precios` (2.000 renglones): sus transacciones tienen topes de
   60 s y 300 s y escriben en lote (`escribirEnLote`); lo mide aparte
   `listasRendimiento.mjs`, que no es parte de la corrida.
-- `deshacer_lista_proveedor`: escribe producto por producto (no en lote, a
-  diferencia de aplicar) contra un tope de 60 s. Es el candidato más claro a
-  medir con una lista de 2.000 filas.
+- `deshacer_lista_proveedor`: desde el 2026-12-27 escribe en lote y con el tope
+  de aplicar (`OPCIONES_TX_LISTA_ENTERA`, 300 s). Medido con
+  `listasRendimiento.mjs --escala 5`: 933 productos en 0,7 s y 29 sentencias;
+  antes, 10,2 s y 10.465. Con 2.000 filas no se midió.
 - `preparar_recepcion_factura` (300 renglones): varias transacciones con el
   tope por defecto, una por renglón vinculado, y cada vínculo vuelve a sembrar
   el pedido entero (`sembrarPedidoDesdeFactura`). Cada transacción es chica,

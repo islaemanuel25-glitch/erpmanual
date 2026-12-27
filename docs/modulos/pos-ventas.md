@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-27 15:58
+**Última actualización:** 2026-12-27 18:19
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-27: fix: el historial del día filtrado por un medio suma solo lo pagado con ese medio
 - 2026-12-27: fix(pos): el historial dice lo que se cobró y corregir no acepta un cliente de otro local
 - 2026-12-26: fix: una venta anulada no se puede corregir
 - 2026-12-25: fix: reintentar "Al depósito" o "Retiro del dueño" no saca la plata dos veces
