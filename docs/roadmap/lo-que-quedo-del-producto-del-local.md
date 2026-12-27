@@ -29,24 +29,21 @@ Lo que no es gratis es decidir qué se guarda en `cambios` para un alta.
 
 ---
 
-## 2. Tres altas dejan que el CUERPO DEL PEDIDO decida el dueño · **[CÓDIGO]**
+## 2. Un alta deja que el CUERPO DEL PEDIDO decida el dueño · **[CÓDIGO]**
 
 `creadoEnLocalId` es lo que después leen la visibilidad, la propiedad del costo y
-el catálogo de compras. Estas tres lo toman de donde no deberían:
+el catálogo de compras. `app/api/productos/import/apply/route.js` lo toma de
+`body.localId` **con prioridad sobre la sesión**, con una cascada propia escrita
+a mano en vez de un resolutor, y no comprueba que un usuario que no es
+administrador trabaje en ese local.
 
-- `app/api/productos/import/apply/route.js` — `body.localId` **con prioridad
-  sobre la sesión**, con una cascada propia escrita a mano en vez de un
-  resolutor.
-- `app/api/stock_locales/nuevo/route.js` — `body.creadoEnLocalId ?? body.creado_en_local_id ?? sessionLocalId ?? null`.
-- `app/api/stock_locales/importar/route.js` — por fila del cuerpo, con default `null`.
+Puede estar tomándolo a propósito (un admin importando el catálogo de un local),
+así que **no es evidente que sea un defecto**: es una decisión que hay que tomar
+antes de tocar. Desde el 2026-12-27 rechaza el renglón de un producto exclusivo
+de otro local, pero lo mide contra ese mismo `localId`.
 
-Las dos de `stock_locales` se declaran **sin consumidor** en su propio
-encabezado. La de `import/apply` sí se usa, y puede estar tomando el local a
-propósito (un admin importando el catálogo de un local), así que **no es
-evidente que sea un defecto**: es una decisión que hay que tomar antes de tocar.
-
-El default `null` no es neutro: por la decisión D2 un `null` se lee como producto
-de depósito, o sea visible en todos los locales y editable solo por el depósito.
+Eran tres: `stock_locales/nuevo` y `stock_locales/importar`, sin uso, se
+borraron el 2026-12-27.
 
 ---
 

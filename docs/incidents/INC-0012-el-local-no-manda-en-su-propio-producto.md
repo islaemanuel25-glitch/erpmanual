@@ -116,7 +116,8 @@ defecto — y toca qué ve el depósito, que es justo lo que esta tanda no arras
 `stock_locales/nuevo` y `stock_locales/importar` (las dos declaradas sin
 consumidor en su propio encabezado). No son el camino del defecto reportado y
 `import/apply` puede estar tomando el local a propósito, así que quedan
-anotadas.
+anotadas. *(Las dos de `stock_locales` se borraron el 2026-12-27; queda
+`import/apply`.)*
 
 **`resolveGrupo` sigue pudiendo devolver `localId` indefinido**
 (`lib/grupos.js:161-163`). Es el resolutor del INC-0006 y sigue disponible para

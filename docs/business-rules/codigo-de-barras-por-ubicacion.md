@@ -76,9 +76,6 @@ mensajes distintos**. Hoy todos los caminos de alta y edición pasan por
 - `app/api/productos/editar/[id]` — con el ámbito del producto editado.
 - `app/api/productos/import/apply` — alta y actualización.
 - `app/api/productos/promover-a-deposito` — **antes no validaba nada**.
-- `app/api/stock_locales/nuevo` — **tenía la suya, la más pobre de todas**.
-- `app/api/stock_locales/importar` — **no validaba nada**, se apoyaba en
-  `skipDuplicates`.
 - `lib/combos/service.js` — los tres caminos (crear, desactivar, activo).
 
 Y la vista previa del import (`import/preview`) pasó a mirar **lo visible en el

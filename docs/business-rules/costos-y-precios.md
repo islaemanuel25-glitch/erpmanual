@@ -111,7 +111,7 @@ lleve `precio_costo` en el bloque `data`, más lo encontrado leyendo:
 
 `productos/crear` · `productos/editar/[id]` · `productos/import/apply` ·
 `productos/precios/apply` · `productos/promover-a-deposito` ·
-`compras-proveedor/recibir/[id]` · `stock_locales/nuevo` · `stock_locales/listar` ·
+`compras-proveedor/recibir/[id]` · `stock_locales/listar` ·
 `transferencias/confirmar-recepcion` · `grupos/[id]/sync-productos` ·
 `lib/combos/service.js` · `lib/precios/propagarCostoALocales.js` ·
 `lib/compras-proveedor/costoMaestro.js` · `proveedores/listas/[id]/aplicar` ·

@@ -205,9 +205,7 @@ PageSize por defecto: 25 en la mayoria de endpoints.
 |----------|--------|-------------|
 | `/api/stock_locales/listar` | GET | Listar stock |
 | `/api/stock_locales/obtener` | GET | Obtener stock producto |
-| `/api/stock_locales/nuevo` | POST | Crear producto + stock |
 | `/api/stock_locales/ajustar` | POST | Ajustar cantidad |
-| `/api/stock_locales/importar` | POST | Importar masivo |
 | `/api/stock_locales/limites` | POST | Configurar min/max |
 
 ### Transferencias

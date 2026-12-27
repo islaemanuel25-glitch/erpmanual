@@ -36,9 +36,7 @@ Gestion de inventario por local. Permite ver stock actual, ajustar cantidades y 
 ### Expone
 - `GET /api/stock_locales/listar?localId=&q=&categoria=&proveedor=&area=&conStock=&sinStock=&faltantes=&page=`
 - `GET /api/stock_locales/obtener?id=`
-- `POST /api/stock_locales/nuevo`
 - `POST /api/stock_locales/ajustar` — modo: "ajuste"|"limites", tipo: "sumar"|"restar"
-- `POST /api/stock_locales/importar`
 - `POST /api/stock_locales/limites`
 - `GET /api/stock_locales/diario/resumen`, `/productos`, `/producto`, `/movimientos` —
   el Stock Diario, de solo lectura; ver "La API del Stock Diario" más abajo.
@@ -347,6 +345,8 @@ escritor [código]:
   `ALTA_AL_LISTAR_STOCK`, `IMPORTACION_PRODUCTOS`, `IMPORTACION_STOCK`,
   `PROMOCION_A_DEPOSITO`, `HERENCIA_DEL_DEPOSITO`, `ELIMINACION_PRODUCTO`,
   `LIMITES_STOCK` (estos dos últimos casi nunca mueven cantidad).
+  `ALTA_PRODUCTO_DESDE_STOCK` e `IMPORTACION_STOCK` son solo del historial: sus
+  rutas se borraron el 2026-12-27.
 - **Otros** ← `RESET_OPERATIVO`, `ACTIVACION_DEL_LIBRO`, y cualquier origen que
   aparezca en el libro sin estar en la tabla (se muestra su nombre).
 - **Sin clasificar** ← `SIN_ORIGEN`. No se reclasifica ni se infiere.
