@@ -31,12 +31,9 @@
 // velocidad de la máquina, y en CI dio rojo una vez y verde al relanzar, sin
 // cambios. Lo que AUD-54 protege no es una velocidad: es que una operación con
 // escrituras auditadas NO NECESITE una segunda conexión. Eso se afirma ahora
-// dejándole a la operación UNA sola conexión libre, sin ninguna espera de
-// reloj en el medio:
+// tomando la prueba las conexiones del pool, sin ninguna espera de reloj en el
+// medio (los números son los de siempre; el 1 se sacó, abajo está por qué):
 //
-//  1. Cuántas conexiones abre el pool para UNA transacción con UNA escritura
-//     auditada, en un proceso que todavía no abrió ninguna (contadas en
-//     `pg_stat_activity` por `application_name`). Antes: 2. Ahora: 1.
 //  2. Cinco transacciones, cada una con su conexión, esperan en una barrera a
 //     que las cinco estén adentro —el pool de 5 queda tomado entero, seguro, y
 //     no "seguramente"— y recién ahí hacen 3 escrituras auditadas cada una.
@@ -49,8 +46,19 @@
 //     cuatro veces el pool fallaran), se queda sin: P2024, transacción vencida
 //     o "antes" perdido. Sin fallas, sin "antes" perdidos, sin filas tragadas.
 //
-// Y una cuarta, de la regla que no cambia: si la Bitácora falla, la venta y la
+// Y una más, de la regla que no cambia: si la Bitácora falla, la venta y la
 // recepción quedan grabadas igual.
+//
+// ── POR QUÉ NO HAY PUNTO 1 (2026-12-27) ─────────────────────────────────────
+//
+// Contaba en `pg_stat_activity` las conexiones abiertas después de UNA
+// transacción con UNA escritura auditada, y pedía que fuera una. Pero las que
+// quedaron abiertas no son las que la transacción necesitó a la vez: el pool de
+// Prisma devuelve cada conexión en una tarea aparte, y si con la máquina
+// cargada se pide otra antes de que la anterior haya vuelto, abre una segunda
+// que nadie necesitaba. Dio rojo así en CI ("abrió 2") con los otros en verde.
+// Lo que quería probar lo prueban el 2 y el 3, que no miran cuántas abrió el
+// pool: se las toman, y la operación se arregla con la que le queda.
 //
 // Las rondas de carga con 1, 5, 10, 20 y 40 operaciones a la vez se siguen
 // midiendo e imprimiendo —son el entregable de AUD-54, con
@@ -59,8 +67,8 @@
 // de la máquina. La garantía que daban (ninguna operación necesita dos
 // conexiones) la da el punto 3 sin depender de nada.
 //
-// Contraprueba (2026-12-21): con `lectorDe` leyendo siempre con el base —el
-// código de antes del arreglo—, los puntos 1, 2 y 3 dan rojo.
+// Contraprueba (2026-12-27): con `lectorDe` leyendo siempre con el base —el
+// código de antes del arreglo—, los puntos 2 y 3 dan rojo.
 
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 
@@ -70,11 +78,9 @@ const assert = (await import("node:assert/strict")).default;
 
 const POOL = 5;
 const ESPERA_POOL_S = 3;
-const APLICACION = `aud54-${process.pid}`;
 const url = new URL(process.env.DATABASE_URL);
 url.searchParams.set("connection_limit", String(POOL));
 url.searchParams.set("pool_timeout", String(ESPERA_POOL_S));
-url.searchParams.set("application_name", APLICACION);
 // El cliente de la aplicación lee DATABASE_URL al construirse.
 process.env.DATABASE_URL = url.toString();
 const { default: prisma } = await import("../../lib/prisma.js");
@@ -96,12 +102,6 @@ for (let i = 0; i < POOL; i += 1) {
   bases.push(await c.productoBase.create({ data: { grupoId: grupo.id, nombre: `${marca} ${i}`, unidad_medida: "unidad", precio_costo: 100, precio_venta: 200, activo: true } }));
 }
 
-/** Las conexiones que el cliente de la aplicación tiene abiertas en este momento. */
-const conexionesDeLaAplicacion = async () => {
-  const [{ n }] = await c.$queryRaw`SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name = ${APLICACION}`;
-  return n;
-};
-
 /** El tope de cada transacción de la prueba: un tope de seguridad, no lo que se mide. */
 const TX = { timeout: 30_000, maxWait: 30_000 };
 
@@ -111,16 +111,6 @@ const escribir = async (tx, b, n, escrituras) => {
     await tx.productoBase.update({ where: { id: b.id }, data: { descripcion: `${marca} ${n} ${k}` } });
   }
 };
-
-// ── 1. Conexiones por escritura auditada ────────────────────────────────────
-//
-// Primero de todo: el pool todavía no abrió ninguna conexión, y abre de a una
-// cuando hace falta. Lo que quede abierto después de UNA transacción con UNA
-// escritura auditada es lo que esa transacción necesitó a la vez.
-const conexionesAntes = await conexionesDeLaAplicacion();
-await conAuditoriaPropia(() => prisma.$transaction((tx) => escribir(tx, bases[0], "contar", 1), TX));
-const conexionesPorEscritura = (await conexionesDeLaAplicacion()) - conexionesAntes;
-informar(`# 1 · una transacción con una escritura auditada abrió ${conexionesPorEscritura} conexión(es) del pool (había ${conexionesAntes}).`);
 
 // Lo que el flush se traga lo avisa por la consola (fuera de producción).
 const tragadas = [];
@@ -227,7 +217,9 @@ const venderInterna = async (txn) => {
 };
 
 // Las tablas auditadas con update o delete: una entrada sin "antes" de una
-// fila que ya existía antes de la operación es un "antes" perdido.
+// fila que ya existía antes de la operación es un "antes" perdido. El id de la
+// entrada es TEXTO (`pickId`): hasta el 2026-12-27 acá se pedía un número y la
+// cuenta daba siempre cero, se perdiera lo que se perdiera.
 const AUDITADAS = ["PedidoProveedor", "Transferencia", "PosTransferencia", "PosTransferenciaDetalle", "PosTransferenciaPorAceptar",
   "ProductoBase", "ProductoLocal", "Usuario", "Rol", "OperadorLocal", "ComprobanteLinea", "ComprobanteProveedor", "VentaEnEspera"];
 const lc = (s) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -238,7 +230,7 @@ const maximosDeId = async () => {
 };
 const antesPerdidosDe = (res, maximos) =>
   res.flatMap((r) => r.entradas)
-    .filter((e) => e.antes == null && e.tipo !== "eliminado" && typeof e.id === "number" && maximos[e.modelo] != null && e.id <= maximos[e.modelo]).length;
+    .filter((e) => e.antes == null && e.tipo !== "eliminado" && maximos[e.modelo] != null && Number(e.id) <= maximos[e.modelo]).length;
 
 const motivoDe = (e) => {
   const t = String(e?.message ?? e);
@@ -353,10 +345,6 @@ test("contraprueba de la cuenta: sola, la escritura auditada deja su \"antes\"",
     process.exitCode = 1;
     throw e;
   }
-});
-
-test("AUD-54: una transacción con una escritura auditada toma UNA conexión del pool", () => {
-  assert.equal(conexionesPorEscritura, 1, `abrió ${conexionesPorEscritura}`);
 });
 
 test(`AUD-54: con el pool de ${POOL} tomado entero por ${POOL} transacciones, cada escritura auditada deja su "antes"`, () => {

@@ -785,6 +785,13 @@ es, para que un origen no numérico no corte la consulta.
   venta y la recepción quedan grabadas. Con `INFORME_DE_CARGA=<archivo>` deja
   las medidas en ese archivo. Contrapruebas: sobre el código de `main`, 3 en
   rojo; con el flush relanzando su error, rojo en la de Bitácora rota.
+- Qué afirma la prueba desde el 2026-12-27. Con las 5 conexiones del pool
+  tomadas por 5 transacciones, cada escritura auditada deja su "antes". Las
+  ventas y recepciones de a una, con una sola conexión libre, salen sin fallas
+  ni Bitácora perdida. Y con la Bitácora rota, la venta y la recepción quedan
+  grabadas. Ya no cuenta las conexiones que abre una transacción ni afirma la
+  carga: por qué, en "Las pruebas que fallaban a veces". Contraprueba: con
+  `lectorDe` leyendo siempre con el base, las dos primeras dan rojo.
 - Lo que no cubre: las operaciones que escriben su fila de Bitácora ADENTRO de
   la transacción (`registrarEnBitacora`, decidido el 2026-12-05 para las que
   se deshacen) siguen cayéndose si esa fila no se puede escribir; es el
@@ -1777,9 +1784,10 @@ aquel rojo.
 - Filas leídas (AUD-52/53): los contadores de la transacción en curso
   (`pg_stat_xact_user_tables`), con la siembra de semilla fija. No se usan las
   estadísticas publicadas.
-- Conexiones del pool (AUD-54): cuántas toma cada transacción, contadas con una
-  barrera. Las rondas de 20 y 40 a la vez se siguen imprimiendo, pero no se
-  afirman.
+- Conexiones del pool (AUD-54): la prueba toma las conexiones —las cinco, con
+  una barrera, o cuatro de las cinco— y la operación tiene que arreglarse con
+  la que le queda. Las rondas de 20 y 40 a la vez se siguen imprimiendo, pero
+  no se afirman.
 - Sentencias y filas de una operación: un pasamanos TCP del protocolo de
   Postgres, `scripts/pruebas-db/lib/contadorDeConsultas.mjs`. Lo usan la
   confirmación en lote y los topes.
@@ -1853,6 +1861,25 @@ correr". Ahora la cuenta del índice al previsualizar, que no tiene tope, se
 afirma antes de aplicar. TT-3 espera ese rojo, con piso 2. Tres corridas con
 ocho quemadores, junto con CL-1, que usa la misma suite: las tres en rojo
 donde debían.
+
+**`aud5PoolEnTransaccion` volvió a dar rojo el 2026-12-27.** Verificado en el
+log de Actions (trabajo 161334878918, sobre `a09c5f79`): falló solo el punto 1,
+"abrió 2", con los otros cuatro en verde. Ese punto contaba en
+`pg_stat_activity` las conexiones que quedaban abiertas después de una
+transacción, como si fueran las que había necesitado a la vez. No lo son: el
+pool de Prisma (mobc) devuelve cada conexión en una tarea aparte, y si con la
+máquina cargada se pide otra antes de que la anterior haya vuelto, abre una
+segunda que nadie necesitaba. No había falla en el sistema. El punto se sacó:
+lo que quería probar lo afirman el 2 y el 3, que toman ellos las conexiones en
+vez de contar las que abrió el pool. No se le agregaron reintentos ni se la
+pasó a las que corren solas, que taparían un rojo de verdad.
+
+Al hacer la contraprueba, el punto 3 quedó en verde con el código roto. Medido:
+las cuatro recepciones tardaban 15 s y perdían su "antes", y la prueba contaba
+cero. La cuenta pedía un id numérico y la entrada de la Bitácora lo lleva como
+texto (`pickId`). Corregida la cuenta, el 3 da rojo. Por lo mismo, los "ninguna
+entrada perdió su antes" medidos con ella (los de AUD-54 del 2026-12-20) no
+probaban nada para el código de antes del arreglo.
 
 **Lo que se vio de paso.**
 
