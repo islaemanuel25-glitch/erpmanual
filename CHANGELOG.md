@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026-12-27] - Actualización: stock, productos
+
+### Modificado
+- **stock**: refactor(stock): se borran las dos altas de producto desde stock, sin uso
+- **productos**: fix(productos): el Excel, su vuelta y subir al depósito respetan de quién es el producto
+
+
 ## [2026-12-26] - Actualización: pos-ventas, proveedores
 
 ### Modificado

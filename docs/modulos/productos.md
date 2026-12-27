@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-26 16:43
+**Última actualización:** 2026-12-27 01:07
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-27: fix(productos): el Excel, su vuelta y subir al depósito respetan de quién es el producto
 - 2026-12-26: fix: Actualización de precios calcula la venta con el margen y la regla de cada local
 - 2026-12-26: fix: el masivo de costos le pone a cada local el precio de su margen o su recargo
 - 2026-12-26: fix: el pedido a proveedor sugiere en la unidad en que se compra
