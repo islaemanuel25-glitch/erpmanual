@@ -210,12 +210,11 @@ export default function CategoriasPage() {
               value={estado}
               onChange={(v) => setEstado(v)}
               className="[&_.sunmi-select-trigger]:!border-[var(--pos-link)]"
-              options={[
-                new SunmiSelectOption("todos", "Todas"),
-                new SunmiSelectOption("activas", "Activas"),
-                new SunmiSelectOption("inactivas", "Inactivas"),
-              ]}
-            />
+            >
+              <SunmiSelectOption value="todos">Todas</SunmiSelectOption>
+              <SunmiSelectOption value="activas">Activas</SunmiSelectOption>
+              <SunmiSelectOption value="inactivas">Inactivas</SunmiSelectOption>
+            </SunmiSelectAdv>
           </div>
 
           <div className="flex gap-2 md:shrink-0">
