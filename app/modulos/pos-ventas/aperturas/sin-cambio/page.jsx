@@ -6,15 +6,18 @@
 // turno del día en un local nuevo, un cajón que se trajo del depósito, una caja
 // que se abre después de que el cambio anterior ya se lo llevó otro.
 //
-// EL MOTIVO ES OBLIGATORIO
+// EL MOTIVO ES OBLIGATORIO CUANDO SE ABRE CON PLATA
 //
 // Si hay sobres esperando en el local y alguien abre igual con plata propia, eso
 // tiene que quedar explicado. Si no, el sobre queda huérfano: nadie sabe por qué
 // no se tomó y la plata que dejó el turno anterior deja de tener a quién
 // atribuirse.
 //
-// El conteo también: sin denominaciones no hay forma de comparar nada después, y
+// Se cuenta por denominación: sin ellas no hay forma de comparar nada después, y
 // un total tipeado admite el error que el conteo detecta.
+//
+// ABRIR EN $0 ES LEGÍTIMO. Todo vacío o en 0 vale $0: no hay cambio cuyo origen
+// explicar, y en vez de apagar el botón se pregunta una vez antes de abrir.
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -27,6 +30,7 @@ import SinPermisos from "@/components/auth/SinPermisos";
 
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
+import SunmiHojaDeConfirmacion from "@/components/sunmi/SunmiHojaDeConfirmacion";
 
 import { Cifra } from "@/components/caja/CifrasRetiro";
 import TablaDenominaciones from "@/components/caja/TablaDenominaciones";
@@ -42,7 +46,8 @@ import {
   TITULO_APERTURA,
 } from "@/components/caja/PanelesApertura";
 
-import { totalDesglose, desgloseVacio } from "@/lib/caja/conteoBilletes";
+import { totalDesglose, conteoCargado } from "@/lib/caja/conteoBilletes";
+import { evaluarAperturaSinCambio } from "@/lib/caja/cierreRelevo";
 import {
   evaluarDesproporcionDesglose,
   UMBRAL_CANTIDAD_EXTRAORDINARIA,
@@ -64,6 +69,8 @@ export default function AperturaSinCambioPage() {
   const [pendientes, setPendientes] = useState(0);
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
+  // La hoja que pregunta antes de abrir en $0.
+  const [preguntaEnCero, setPreguntaEnCero] = useState(false);
   const [resultado, setResultado] = useState(null);
   // El turno operativo: el que propone la hora del local, o el que elige la
   // persona. La fecha operativa la calcula el servidor con el turno final.
@@ -93,7 +100,9 @@ export default function AperturaSinCambioPage() {
   }, [contarPendientes, cargandoUser, puedeUsar, needsContexto]);
 
   const totalContado = totalDesglose(desgloseContado);
-  const hayConteo = !desgloseVacio(desgloseContado);
+  const hayConteo = conteoCargado(desgloseContado);
+  // MISMA función que el servidor: con plata exige el origen, con $0 no.
+  const apertura = evaluarAperturaSinCambio({ totalContado, motivo });
 
   // El error ×1000 sin referencia: acá no hay sobre, así que la señal es una
   // fila con más billetes que cualquier conteo real. MISMA función y MISMO
@@ -105,8 +114,8 @@ export default function AperturaSinCambioPage() {
   };
   const proporcion = evaluarDesproporcionDesglose({ desglose: desgloseContado, ...controlTotal });
 
-  const confirmar = async () => {
-    if (guardando || !hayConteo || !motivo.trim()) return;
+  const confirmar = () => {
+    if (guardando || !apertura.valido) return;
     if (!turnoId && !aperturaSinTurno(catalogo)) {
       setError("Elegí de qué turno es esta caja.");
       return;
@@ -118,6 +127,15 @@ export default function AperturaSinCambioPage() {
       return;
     }
     setError("");
+    if (apertura.montoInicial === 0) {
+      setPreguntaEnCero(true);
+      return;
+    }
+    abrir();
+  };
+
+  const abrir = async () => {
+    if (guardando) return;
     setGuardando(true);
     try {
       const res = await fetch("/api/pos-ventas/turnos/abrir-sin-cambio", {
@@ -142,6 +160,8 @@ export default function AperturaSinCambioPage() {
       setError("Error de conexión.");
     } finally {
       setGuardando(false);
+      // Si falló, el error está en la pantalla, detrás de la hoja.
+      setPreguntaEnCero(false);
     }
   };
 
@@ -157,7 +177,8 @@ export default function AperturaSinCambioPage() {
             <div className="min-w-0">
               <div className="text-base font-bold sunmi-text-success">Caja abierta</div>
               <div className="text-[12px] sunmi-text-muted break-words">
-                Abriste con {money(resultado.montoInicial)} contados. El origen quedó registrado.
+                Abriste con {money(resultado.montoInicial)} contados.
+                {resultado.origenDeclarado ? " El origen quedó registrado." : ""}
               </div>
             </div>
           </div>
@@ -239,7 +260,7 @@ export default function AperturaSinCambioPage() {
 
         <PanelSinCambio
           totalContado={totalContado}
-          hayConteo={hayConteo}
+          puedeConfirmar={apertura.valido}
           motivo={motivo}
           onMotivo={setMotivo}
           error={error}
@@ -249,6 +270,18 @@ export default function AperturaSinCambioPage() {
           hayPendientes={pendientes}
         />
       </div>
+
+      {preguntaEnCero && (
+        <SunmiHojaDeConfirmacion
+          titulo="Abrir la caja en $0"
+          puntos={["No cargaste billetes: la caja abre con $0,00."]}
+          textoConfirmar="Abrir en $0"
+          textoTrabajando="Abriendo…"
+          trabajando={guardando}
+          onConfirmar={abrir}
+          onVolver={() => setPreguntaEnCero(false)}
+        />
+      )}
     </Marco>
   );
 }

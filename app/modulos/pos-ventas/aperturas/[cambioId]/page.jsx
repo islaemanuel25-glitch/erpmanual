@@ -48,7 +48,7 @@ import {
   minutosRestantes,
 } from "@/components/caja/PanelesApertura";
 
-import { totalDesglose, desgloseVacio } from "@/lib/caja/conteoBilletes";
+import { totalDesglose, conteoCargado } from "@/lib/caja/conteoBilletes";
 import { evaluarDesproporcionDesglose } from "@/lib/caja/desgloseServidor";
 import { calcularDiferencia } from "@/lib/caja/efectivoEsperado";
 import {
@@ -156,7 +156,8 @@ export default function AperturaConCambioPage() {
   // ── Derivados ────────────────────────────────────────────────────────────
   const totalEsperado = Number(cambio?.total ?? 0);
   const totalRecibido = totalDesglose(desgloseRecibido);
-  const hayConteo = !desgloseVacio(desgloseRecibido);
+  // Si el turno anterior dejó $0 no hay nada que contar: vale $0 sin tocar nada.
+  const hayConteo = conteoCargado(desgloseRecibido, { esperado: totalEsperado });
   const diferencia = calcularDiferencia(totalRecibido, totalEsperado);
 
   // MISMA función que usa el servidor. La pantalla no tiene una regla propia: si

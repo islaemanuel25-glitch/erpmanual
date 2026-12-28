@@ -329,7 +329,8 @@ export function PanelComparacion({
 
 export function PanelSinCambio({
   totalContado = 0,
-  hayConteo = false,
+  // Lo decide `evaluarAperturaSinCambio`, la misma regla del servidor.
+  puedeConfirmar = false,
   motivo = "",
   onMotivo,
   error = "",
@@ -377,7 +378,7 @@ export function PanelSinCambio({
         <SunmiButton
           color="amber"
           onClick={onConfirmar}
-          disabled={guardando || !hayConteo || !String(motivo || "").trim()}
+          disabled={guardando || !puedeConfirmar}
           className="w-full py-3 font-bold"
         >
           {guardando ? "Abriendo…" : "Abrir caja con este conteo"}

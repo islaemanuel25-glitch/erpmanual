@@ -9,6 +9,7 @@
 // tiene que quedar explicado. Si no, el sobre queda huérfano: nadie sabe por qué
 // no se tomó, y la plata que dejó el turno anterior deja de tener a quién
 // atribuirse. El motivo es lo único que después permite reconstruir qué pasó.
+// Abriendo en $0 no hay cambio que explicar: lo decide `evaluarAperturaSinCambio`.
 //
 // POR QUÉ NO SE MODIFICÓ /turnos/abrir
 //
@@ -60,10 +61,11 @@ export async function POST(req) {
     }
 
     // CONTEO OBLIGATORIO. No hay monto total manual: el número sale de sumar
-    // denominaciones en el servidor, igual que en todo el resto del circuito.
+    // denominaciones en el servidor, igual que en todo el resto del circuito. Un
+    // conteo vacío vale $0; un pedido que no lo trae se rechaza.
     const contado = validarDesgloseServidor(body?.desgloseContado, {
       etiqueta: "conteo de apertura",
-      permitirVacio: false,
+      tieneQueVenir: true,
     });
     if (!contado.valido) {
       return NextResponse.json({ ok: false, error: contado.error }, { status: 400 });
@@ -150,6 +152,7 @@ export async function POST(req) {
       turno,
       montoInicial: apertura.montoInicial,
       motivo: apertura.motivo,
+      origenDeclarado: apertura.origenDeclarado,
       cambiosPendientesSinTomar: sinTomar,
     });
   } catch (error) {

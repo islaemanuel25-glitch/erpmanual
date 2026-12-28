@@ -62,13 +62,14 @@ export async function POST(req) {
       );
     }
 
-    // El conteo se valida en el servidor. `permitirVacio: false` porque recibir un
-    // sobre sin contarlo es exactamente lo que este flujo viene a evitar: si el
-    // operador entrante no cuenta, la diferencia aparece recién al cerrar y ya no
-    // hay forma de saber de qué turno vino.
+    // El conteo se valida en el servidor. `tieneQueVenir` porque recibir un sobre
+    // sin contarlo es exactamente lo que este flujo viene a evitar: si el operador
+    // entrante no cuenta, la diferencia aparece recién al cerrar y ya no hay forma
+    // de saber de qué turno vino. Un conteo vacío, en cambio, vale $0: si el sobre
+    // era de $0 coincide, y si traía plata es una falta y abajo se pide el motivo.
     const recibido = validarDesgloseServidor(body?.desgloseRecibido, {
       etiqueta: "conteo de lo recibido",
-      permitirVacio: false,
+      tieneQueVenir: true,
     });
     if (!recibido.valido) {
       return NextResponse.json({ ok: false, error: recibido.error }, { status: 400 });

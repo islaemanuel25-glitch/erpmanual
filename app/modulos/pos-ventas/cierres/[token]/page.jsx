@@ -34,6 +34,7 @@ import SinPermisos from "@/components/auth/SinPermisos";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
+import SunmiHojaDeConfirmacion from "@/components/sunmi/SunmiHojaDeConfirmacion";
 
 import { Cifra, tonoDiferencia } from "@/components/caja/CifrasRetiro";
 import {
@@ -59,13 +60,13 @@ import {
 import {
   totalDesglose,
   desgloseVacio,
-  retiroListoParaConfirmar,
+  conteoCargado,
   validarCambioQueQueda,
   limitarCambioAlConteo,
   calcularRetiroDesdeCambio,
 } from "@/lib/caja/conteoBilletes";
 import { calcularDiferencia } from "@/lib/caja/efectivoEsperado";
-import { ESTADO_CIERRE } from "@/lib/caja/cierreRelevo";
+import { ESTADO_CIERRE, renglonesCierreEnCero } from "@/lib/caja/cierreRelevo";
 import { puedeVerTurnosYCierres } from "@/lib/turnosYCierres/alcance";
 import { urlDeCaja } from "@/lib/turnosYCierres/pantallaTurnosYCierres";
 import { evaluarDesproporcionDesglose } from "@/lib/caja/desgloseServidor";
@@ -115,8 +116,8 @@ export default function CierrePorTokenPage() {
 
   // Orden nuevo: se cuenta sólo el retiro.
   const [desgloseRetiro, setDesgloseRetiro] = useState({});
-  // "No queda nada para retirar": el retiro del cierre es $0 a propósito.
-  const [sinRetiro, setSinRetiro] = useState(false);
+  // La hoja que pregunta antes de cerrar en $0 cuando se esperaba plata.
+  const [preguntaEnCero, setPreguntaEnCero] = useState(false);
   // Orden anterior (compatibilidad): se cuenta el cajón y se elige el cambio.
   const [desgloseContado, setDesgloseContado] = useState({});
   const [desgloseCambio, setDesgloseCambio] = useState({});
@@ -226,9 +227,9 @@ export default function CierrePorTokenPage() {
   const retiroEsperado = cierre?.efectivoRetiradoEsperado ?? null;
 
   const retiroContado = totalDesglose(desgloseRetiro);
-  // Con "No queda nada para retirar" el retiro es $0 EXPLÍCITO y habilita
-  // confirmar; un desglose vacío sin esa declaración, no.
-  const hayRetiroContado = retiroListoParaConfirmar(desgloseRetiro, { sinRetiroExplicito: sinRetiro });
+  // Decide si se MUESTRAN el retiro contado y la diferencia, no si se puede
+  // confirmar: sin nada esperado valen desde el principio.
+  const hayRetiroContado = conteoCargado(desgloseRetiro, { esperado: retiroEsperado });
   const diferenciaRetiro = useMemo(
     () => calcularDiferencia(retiroContado, retiroEsperado ?? 0),
     [retiroContado, retiroEsperado]
@@ -274,9 +275,10 @@ export default function CierrePorTokenPage() {
   });
 
   // Se puede cerrar con retiro $0 —todo el efectivo quedó como cambio—, que en un
-  // cierre es un caso legítimo: el turno siguiente se lleva el cajón entero.
+  // cierre es un caso legítimo: el turno siguiente se lleva el cajón entero. Si
+  // se esperaba plata y no se contó nada, no se apaga el botón: se pregunta.
   const puedeConfirmar = conCorteNuevo
-    ? hayRetiroContado && proporcion.valido && !guardando
+    ? proporcion.valido && !guardando
     : hayContado && validacionCambio.valido && proporcion.valido && !guardando;
 
   const marcarInicioConteo = () => {
@@ -285,14 +287,6 @@ export default function CierrePorTokenPage() {
 
   const actualizarRetiro = (nuevo) => {
     setDesgloseRetiro(nuevo);
-    // Cargar algo deshace el "no queda nada": vale lo contado.
-    setSinRetiro(false);
-    marcarInicioConteo();
-  };
-
-  const declararSinRetiro = () => {
-    setDesgloseRetiro({});
-    setSinRetiro(true);
     marcarInicioConteo();
   };
 
@@ -348,9 +342,18 @@ export default function CierrePorTokenPage() {
   };
 
   // ── Confirmar ────────────────────────────────────────────────────────────
-  const confirmar = async () => {
-    if (!puedeConfirmar || guardando || !token) return;
+  const confirmar = () => {
+    if (!puedeConfirmar || !token) return;
     setError("");
+    if (conCorteNuevo && retiroContado === 0 && retiroEsperado > 0) {
+      setPreguntaEnCero(true);
+      return;
+    }
+    cerrar();
+  };
+
+  const cerrar = async () => {
+    if (guardando) return;
     setGuardando(true);
     try {
       // Solo el desglose. Los totales los calcula el servidor: mandarlos sería
@@ -393,6 +396,8 @@ export default function CierrePorTokenPage() {
       setError("Error de conexión.");
     } finally {
       setGuardando(false);
+      // Si falló, el error está en la pantalla, detrás de la hoja.
+      setPreguntaEnCero(false);
     }
   };
 
@@ -517,25 +522,13 @@ export default function CierrePorTokenPage() {
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-3 items-start">
-            <div className="space-y-2">
-              <PanelConteoRetiro
-                desglose={desgloseRetiro}
-                onDesglose={actualizarRetiro}
-                horaConteo={conteoIniciadoEn ? hora(conteoIniciadoEn) : null}
-                aviso={AVISO_CONTAR_SOLO_RETIRO_CIERRE}
-                controlTotal={controlTotal}
-              />
-              <SunmiButton
-                type="button"
-                color={sinRetiro ? "primary" : "slate"}
-                aria-pressed={sinRetiro}
-                onClick={declararSinRetiro}
-                disabled={guardando}
-                className="w-full min-h-toque"
-              >
-                No queda nada para retirar
-              </SunmiButton>
-            </div>
+            <PanelConteoRetiro
+              desglose={desgloseRetiro}
+              onDesglose={actualizarRetiro}
+              horaConteo={conteoIniciadoEn ? hora(conteoIniciadoEn) : null}
+              aviso={AVISO_CONTAR_SOLO_RETIRO_CIERRE}
+              controlTotal={controlTotal}
+            />
 
             <PanelCambioSeparado
               desglose={cierre?.desgloseCambio ?? {}}
@@ -577,6 +570,19 @@ export default function CierrePorTokenPage() {
               className="hidden xl:block xl:col-start-3"
             />
           </div>
+
+          {preguntaEnCero && (
+            <SunmiHojaDeConfirmacion
+              titulo="Cerrar la caja en $0"
+              puntos={renglonesCierreEnCero(retiroEsperado)}
+              textoConfirmar="Cerrar en $0"
+              textoTrabajando="Cerrando…"
+              textoVolver="Volver a contar"
+              trabajando={guardando}
+              onConfirmar={cerrar}
+              onVolver={() => setPreguntaEnCero(false)}
+            />
+          )}
         </>
       ) : (
         <>
