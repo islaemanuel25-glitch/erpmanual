@@ -938,6 +938,8 @@ export default function PosVentasPage() {
   const handleEliminar = useCallback((idx) => {
     setPreviousCarrito([...state.carrito]);
     dispatch({ type: ActionTypes.REMOVE_ITEM, payload: { idx } });
+    // Quitar sin decir nada dejaba salir mercadería sin cobrar.
+    showSuccess(`Se quitó ${state.carrito[idx].nombre} del carrito`);
   }, [state.carrito]);
 
   // Después de agregar desde un modal —peso o importe de servicio— el foco

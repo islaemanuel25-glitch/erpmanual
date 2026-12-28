@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 // `SunmiInput` se importaba acá para el stepper. Se fue con él al kit: un import
 // que solo sostenía código mudado deja el módulo diciendo que depende de algo que
@@ -11,6 +11,9 @@ import { fromUnidades } from "@/lib/conversiones/stock";
 import { textoDeStockDeLaLinea } from "@/lib/pos-ventas/lineaSuelta";
 import { subtotalLinea } from "@/lib/pos-ventas/lineaPorImporte";
 import { textoOfertaDeLinea } from "@/lib/ofertas/previewPos";
+
+// Dos toques en una ✕ más seguidos que esto son uno solo: ver `quitar`.
+export const MS_ENTRE_TOQUES_DE_QUITAR = 400;
 
 function formatPrecio(n) {
   return Number(n).toLocaleString("es-AR", {
@@ -272,6 +275,19 @@ function CarritoVenta({
   mostrarStock = false,
 }) {
   const [confirmarLimpiar, setConfirmarLimpiar] = useState(false);
+  const ultimoToqueDeQuitar = useRef(-Infinity);
+
+  // Al quitar un renglón la lista sube un lugar y el producto que sigue queda
+  // justo debajo del dedo: con un doble toque se iba también, sin que nadie lo
+  // notara. El reloj es `performance.now` porque no salta si se corrige la hora
+  // del equipo.
+  const quitar = (idx) => {
+    const ahora = performance.now();
+    const esElMismoToque = ahora - ultimoToqueDeQuitar.current < MS_ENTRE_TOQUES_DE_QUITAR;
+    ultimoToqueDeQuitar.current = ahora;
+    if (!esElMismoToque) onEliminar(idx);
+  };
+
   if (items.length === 0) {
     return (
       <SunmiCard className="p-2 lg:p-3">
@@ -367,7 +383,7 @@ function CarritoVenta({
                 ${formatPrecio(subtotalLinea(item))}
               </span>
               <button
-                onClick={() => onEliminar(idx)}
+                onClick={() => quitar(idx)}
                 className="shrink-0 pos-text-danger text-base leading-none px-1"
                 title="Quitar"
                 aria-label="Quitar"
@@ -489,7 +505,7 @@ function CarritoVenta({
               </td>
               <td className="px-2 py-1.5 text-center">
                 <button
-                  onClick={() => onEliminar(idx)}
+                  onClick={() => quitar(idx)}
                   className="pos-text-danger text-lg leading-none"
                   title="Eliminar"
                 >
