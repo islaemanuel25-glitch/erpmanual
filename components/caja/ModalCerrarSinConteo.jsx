@@ -72,6 +72,7 @@ export default function ModalCerrarSinConteo({ item = null, trabajando = false, 
       <label className="block space-y-1">
         <span className="text-sm2 sunmi-text-strong font-semibold">Motivo (obligatorio)</span>
         <SunmiTextarea
+          destacado
           value={motivo}
           onChange={(e) => setMotivo(e.target.value)}
           maxLength={500}

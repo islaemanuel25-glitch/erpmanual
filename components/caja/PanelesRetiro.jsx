@@ -433,6 +433,7 @@ export function PanelResumenCorte({
           Observación (opcional)
         </label>
         <SunmiInput
+          destacado
           id="obs"
           value={observacion}
           onChange={(e) => onObservacion?.(e.target.value)}
@@ -569,6 +570,7 @@ export function PanelResumen({
           Observación (opcional)
         </label>
         <SunmiInput
+          destacado
           id="obs"
           value={observacion}
           onChange={(e) => onObservacion?.(e.target.value)}

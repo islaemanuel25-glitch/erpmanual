@@ -81,6 +81,7 @@ export default function GrillaCambio({
                 deshabilitado={quedan === 0}
               />
               <SunmiInput
+                destacado
                 id={`cambio-${valor}`}
                 type="number"
                 min="0"
@@ -131,6 +132,7 @@ export default function GrillaCambio({
           <div className={CELDA_CONTROL}>
             <button type="button" tabIndex={-1} aria-hidden="true" className={HUECO_BOTON} />
             <SunmiInput
+              destacado
               id="cambio-monedas"
               type="number"
               min="0"

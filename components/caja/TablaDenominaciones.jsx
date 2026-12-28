@@ -103,6 +103,7 @@ export default function TablaDenominaciones({
                   deshabilitado={cantidad === 0}
                 />
                 <SunmiInput
+                  destacado
                   id={`${idPrefijo}-${valor}`}
                   type="number"
                   min="0"
@@ -146,6 +147,7 @@ export default function TablaDenominaciones({
           <div className={CELDA_CONTROL}>
             <button type="button" tabIndex={-1} aria-hidden="true" className={HUECO_BOTON} />
             <SunmiInput
+              destacado
               id={`${idPrefijo}-monedas`}
               type="number"
               min="0"
@@ -204,6 +206,7 @@ function ConfirmarTotalEnPesos({ proporcion, idPrefijo, totalConfirmado, onTotal
         Total contado, en pesos
       </label>
       <SunmiInput
+        destacado
         id={id}
         type="number"
         min="0"

@@ -161,7 +161,7 @@ Input de texto con estilos del tema.
 ```jsx
 <SunmiInput type="number" step="0.01" value={val} onChange={fn} placeholder="Ej: 10" />
 ```
-Props: `className?`, `...htmlInputProps`
+Props: `className?`, `destacado?` (fondo con acento y borde bien visible, sin cambiar la medida; también en `SunmiTextarea`; hoy en los campos de la caja), `...htmlInputProps`
 
 ### SunmiCampoFecha
 Un día suelto, con el calendario del navegador: es `SunmiInput` con

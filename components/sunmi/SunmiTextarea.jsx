@@ -39,8 +39,10 @@ import { componerClaseInput } from "@/lib/sunmi/claseAncho";
 // cuatro crudos, que es exactamente la duplicación que hay que cerrar.
 const BASE = "sunmi-input disabled:opacity-60 disabled:cursor-not-allowed";
 
-const SunmiTextarea = forwardRef(function SunmiTextarea({ className = "", ...props }, ref) {
-  return <textarea ref={ref} {...props} className={componerClaseInput(className, BASE)} />;
+// `destacado` es la misma variante de `SunmiInput`: el porqué está ahí.
+const SunmiTextarea = forwardRef(function SunmiTextarea({ className = "", destacado = false, ...props }, ref) {
+  const base = destacado ? `${BASE} sunmi-input-destacado` : BASE;
+  return <textarea ref={ref} {...props} className={componerClaseInput(className, base)} />;
 });
 
 export default SunmiTextarea;

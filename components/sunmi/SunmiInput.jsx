@@ -28,8 +28,16 @@ const BASE = "sunmi-input disabled:opacity-60 disabled:cursor-not-allowed";
 //
 // Si mañana hace falta de nuevo, está en la historia de git con su envoltorio y
 // su `pr-12`, que era la parte no obvia.
-const SunmiInput = forwardRef(function SunmiInput({ className = "", ...props }, ref) {
-  return <input ref={ref} {...props} className={componerClaseInput(className, BASE)} />;
+//
+// ── `destacado`: QUE SE NOTE DÓNDE SE ESCRIBE ────────────────────────────
+//
+// En varios temas el campo tiene el mismo fondo que la tarjeta y un borde casi
+// invisible, así que no se distingue de un recuadro que solo informa. La
+// variante lo resuelve en `styles/sunmi.css` (`.sunmi-input-destacado`) sin
+// cambiar cuánto mide. Es optativa: sin la prop, las clases son las de siempre.
+const SunmiInput = forwardRef(function SunmiInput({ className = "", destacado = false, ...props }, ref) {
+  const base = destacado ? `${BASE} sunmi-input-destacado` : BASE;
+  return <input ref={ref} {...props} className={componerClaseInput(className, base)} />;
 });
 
 export default SunmiInput;

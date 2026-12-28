@@ -293,6 +293,7 @@ export function PanelComparacion({
             {clase === RECEPCION.FALTANTE ? "¿Por qué falta?" : "¿Por qué sobra?"}
           </label>
           <SunmiInput
+            destacado
             id="motivo-recepcion"
             value={motivo}
             onChange={(e) => onMotivo?.(e.target.value)}
@@ -365,6 +366,7 @@ export function PanelSinCambio({
           Origen del cambio
         </label>
         <SunmiInput
+          destacado
           id="motivo-sin-cambio"
           value={motivo}
           onChange={(e) => onMotivo?.(e.target.value)}

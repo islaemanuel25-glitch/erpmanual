@@ -75,6 +75,31 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--pos-link, var(--app-fg)) 25%, transparent);
 }
 
+/* Campo destacado — variante de .sunmi-input para que se note dónde se escribe.
+
+   El borde sigue midiendo 1px, como en .sunmi-input: lo que falta hasta 1,5px
+   —o hasta 2px mientras se escribe— es una sombra INTERIOR, que no ocupa lugar.
+   Así el campo mide lo mismo en todos los estados y nada se corre.
+
+   Todo cuelga de :enabled: deshabilitado se ve igual que un campo común. */
+.sunmi-input-destacado:enabled {
+  --campo-borde: color-mix(in srgb, var(--app-fg) 55%, var(--app-input-bg));
+  background: color-mix(in srgb, var(--pos-accent) 8%, var(--app-input-bg));
+  border-color: var(--campo-borde);
+  box-shadow: inset 0 0 0 0.5px var(--campo-borde);
+}
+/* Solo los números: un motivo escrito en negrita se lee peor. El 0 de ejemplo
+   no es un valor cargado y sigue como en .sunmi-input. */
+.sunmi-input-destacado[type="number"]:enabled:not(:placeholder-shown) {
+  font-weight: 600;
+}
+.sunmi-input-destacado:enabled:focus {
+  --campo-borde: var(--pos-link, var(--app-input-border));
+  box-shadow:
+    inset 0 0 0 1px var(--campo-borde),
+    0 0 0 2px color-mix(in srgb, var(--pos-link, var(--app-fg)) 25%, transparent);
+}
+
 /* Botón Sunmi — base (focus y disabled theme-safe) */
 .sunmi-btn {
   @apply px-3 py-1 rounded-full text-[12px] font-semibold transition;
