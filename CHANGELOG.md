@@ -1,5 +1,24 @@
 # Changelog
 
+## [2026-12-28] - Actualización: pos-ventas, categorias, productos, proveedores, reportes-ventas, auditoria, stock
+
+### Modificado
+- **pos-ventas**: fix: la caja se abre y se cierra en $0 sin escribir ningún número
+- **pos-ventas**: fix(pos): el historial del día se filtra por el cajero que vendió, no por la cuenta
+- **pos-ventas**: fix: el historial del día filtrado por un medio suma solo lo pagado con ese medio
+- **pos-ventas**: fix(pos): el historial dice lo que se cobró y corregir no acepta un cliente de otro local
+- **categorias**: fix(categorias): el filtro de estado se abre con sus tres opciones
+- **productos**: fix: aplicar, deshacer y cancelar una lista toman la lista y sus productos antes de decidir
+- **productos**: fix(productos): eliminar un producto ya vendido dice por qué no se puede
+- **productos**: fix(productos): importar y eliminar solo tocan lo de la ubicación del usuario
+- **productos**: fix(productos): el Excel, su vuelta y subir al depósito respetan de quién es el producto
+- **proveedores**: fix: aplicar, deshacer y cancelar una lista toman la lista y sus productos antes de decidir
+- **reportes-ventas**: refactor(reportes): el orden de los renglones va después del select
+- **reportes-ventas**: fix(pos): el historial dice lo que se cobró y corregir no acepta un cliente de otro local
+- **auditoria**: fix(compras): confirmar o marcar enviado no revive un pedido anulado
+- **stock**: refactor(stock): se borran las dos altas de producto desde stock, sin uso
+
+
 ## [2026-12-27] - Actualización: stock, productos
 
 ### Modificado
