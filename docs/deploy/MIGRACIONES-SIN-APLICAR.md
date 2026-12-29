@@ -16,22 +16,9 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Una. Producción está en **149 migraciones**, la última
-`20261221101758_pedido_proveedor_clave_de_intento` (dato de Emanuel,
-2026-12-21), y el repo tiene 150.
-
-- `20261229150000_regla_del_deposito` — de DATOS, sobre `ProductoLocal`
-  (2026-12-29). Alcanza solo a productos del depósito y a filas de locales. Pone
-  al día el costo que había quedado viejo, deja en blanco el % que el local nunca
-  tocó (sigue al depósito) y anota el % de los precios que un local puso a mano.
-  **No mueve ningún precio:** antes de terminar compara todos los de venta con los
-  de antes, y si uno cambió falla y no deja nada escrito. Toma `ProductoBase` y
-  `ProductoLocal` con `lock_timeout` de 3 segundos: si no consigue el bloqueo,
-  falla sin escribir y se vuelve a correr. Informa por local, en la salida y en
-  una fila de la Bitácora (`precios.regla_del_deposito`), cuántos costos puso al
-  día, cuántas filas quedaron siguiendo al depósito y cuántas con regla propia.
-  Correrla de nuevo no hace nada. Probada en
-  `scripts/pruebas-db/migracionReglaDelDeposito.mjs`.
+Ninguna. Producción está en **150 migraciones**, la última
+`20261229150000_regla_del_deposito` (desplegada con `e99671bc`, 2026-12-29
+07:48), y son las 150 del repo.
 
 ---
 
@@ -40,6 +27,24 @@ Una. Producción está en **149 migraciones**, la última
 **Todo lo de esta sección YA ESTÁ APLICADO en producción.** No son pendientes:
 es el registro de cuándo se aplicó cada una. Lo único que falta aplicar es lo
 que figure arriba, en "Pendientes".
+
+La del 2026-12-29 está aplicada: producción está en 150 migraciones.
+
+- `20261229150000_regla_del_deposito` — de DATOS, sobre `ProductoLocal`.
+  Alcanza solo a productos del depósito y a filas de locales. Pone al día el
+  costo que había quedado viejo, deja en blanco el % que el local nunca tocó
+  (sigue al depósito) y anota el % de los precios que un local puso a mano. No
+  mueve ningún precio: compara todos al terminar y falla si uno cambió. **El
+  clasificador la marcó NO ADITIVA y frenó** (el `UPDATE` y el bloque `DO`); se
+  aplicó con `DEPLOY_MIGRACION_AUTORIZADA=1` por autorización explícita de
+  Emanuel para esta migración y este commit. Resultado leído de la Bitácora
+  (`precios.regla_del_deposito`): mini el 7, 34 costos al día, 2290 siguen al
+  depósito, 183 con regla propia; Minimarket ayala 0 / 2221 / 252; Casiano casas
+  1 / 2021 / 452; Mini unidas 0 / 2037 / 436. Los costos cruzan con el Libro de
+  Costos (34 y 1 versiones con origen `REGLA_DEL_DEPOSITO`). La huella de los
+  precios de venta de las 13.425 ubicaciones y de las 3.519 fichas dio igual
+  antes y después. Backup previo, con el quinto chequeo sobre la fila 2664
+  (costo 13.800): `pre-e99671bc_20261229_104702.sql.gz`.
 
 La tercera del 2026-12-21 está aplicada: producción está en 149 migraciones
 (dato de Emanuel, 2026-12-21).
