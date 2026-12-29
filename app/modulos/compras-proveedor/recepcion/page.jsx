@@ -48,6 +48,7 @@ import TarjetaPorEntrar from "@/components/compras-proveedor/TarjetaPorEntrar";
 import DiaDePedidos from "@/components/compras-proveedor/DiaDePedidos";
 import EntradaSinPedido from "@/components/compras-proveedor/EntradaSinPedido";
 import ElegirProveedor from "@/components/compras-proveedor/ElegirProveedor";
+import RecibirMercaderiaEscritorio from "@/components/compras-proveedor/RecibirMercaderiaEscritorio";
 import usePedidosProveedor from "@/components/compras-proveedor/usePedidosProveedor";
 import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/diasDePedidos";
 import { claveParaElEnvio, INTENTO_VACIO } from "@/lib/compras-proveedor/claveDelIntento";
@@ -56,6 +57,7 @@ import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
 import SinPermisos from "@/components/auth/SinPermisos";
 import { useAccionDePagina } from "@/app/context/AccionDePaginaContext";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 import { caeEnElPeriodo } from "@/lib/transferencias/periodoDePago";
 
 export const PLACEHOLDER_BUSCADOR = "Buscar pedido por número o proveedor";
@@ -64,6 +66,7 @@ export default function RecepcionMercaderiaPage() {
   const router = useRouter();
   const { perfil } = useUser();
   const { loading: loadingCtx, needsContexto } = useContextoActivo();
+  const desdeMd = useDesdeMd();
 
   // ── LLEGÓ ALGO SIN PEDIDO: EL PASO DE ELEGIR PROVEEDOR ─────────────────
   //
@@ -227,6 +230,45 @@ export default function RecepcionMercaderiaPage() {
   const autorizado = permisos.includes("*") || permisos.includes("compras.ver");
   if (!autorizado) return <SinPermisos />;
 
+  // Lo que dicen las dos versiones, la del celular y la de la computadora.
+  const cargando = loading && !items?.length;
+  const mensajeVacio = busqueda.trim()
+    ? `No hay pedidos que coincidan con “${busqueda.trim()}”.`
+    : "No hay pedidos esperando mercadería en este período.";
+  const irARecibir = (p) => router.push(`/modulos/compras-proveedor/${p.id}`);
+
+  // ── LA COMPUTADORA ─────────────────────────────────────────────────────
+  //
+  // Lo de más abajo es del celular y lleva `md:hidden`: sin esta salida, desde
+  // 768 px la pantalla queda vacía. Mientras no se sabe el ancho (`null`) sigue
+  // el del celular, que en una ventana ancha no se ve.
+  if (desdeMd) {
+    return (
+      <RecibirMercaderiaEscritorio
+        selector={selector}
+        busqueda={busqueda}
+        onBusqueda={setBusqueda}
+        placeholder={PLACEHOLDER_BUSCADOR}
+        pedidos={visibles}
+        total={total}
+        diasDelMasViejo={masViejo}
+        cargando={cargando}
+        mensajeVacio={mensajeVacio}
+        onRecibir={irARecibir}
+        sinPedido={{
+          eligiendo: eligiendoProveedor,
+          onAbrir: () => setEligiendoProveedor(true),
+          onVolver: () => setEligiendoProveedor(false),
+          error: errorCrear,
+          proveedores,
+          filtro: filtroProveedor,
+          onFiltro: setFiltroProveedor,
+          onElegir: entrarSinPedido,
+        }}
+      />
+    );
+  }
+
   // ── ELEGIR PROVEEDOR: LA MISMA PANTALLA QUE NUEVO PEDIDO ───────────────
   //
   // Se entra a hacer UNA cosa, así que ocupa la pantalla entera en vez de
@@ -281,22 +323,18 @@ export default function RecepcionMercaderiaPage() {
           </>
         }
         lista={
-          loading && !items?.length ? (
+          cargando ? (
             <div className="py-12">
               <SunmiLoader />
             </div>
           ) : dias.length === 0 ? (
-            <p className="text-center py-6 sunmi-text-muted text-sm2">
-              {busqueda.trim()
-                ? `No hay pedidos que coincidan con “${busqueda.trim()}”.`
-                : "No hay pedidos esperando mercadería en este período."}
-            </p>
+            <p className="text-center py-6 sunmi-text-muted text-sm2">{mensajeVacio}</p>
           ) : (
             dias.map((dia) => (
               <DiaDePedidos
                 key={dia.fecha}
                 dia={dia}
-                onRecibir={(p) => router.push(`/modulos/compras-proveedor/${p.id}`)}
+                onRecibir={irARecibir}
               />
             ))
           )
