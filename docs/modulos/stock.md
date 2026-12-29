@@ -1,6 +1,6 @@
 # Modulo: Stock Locales
 
-**Última actualización:** 2026-12-27 01:07
+**Última actualización:** 2026-12-29 01:31
 
 ## Ubicacion
 - UI: `app/modulos/stock_locales/page.jsx`
@@ -594,6 +594,7 @@ MS-16. Sale de los controles #6, #7 y #8 del ERP de pruebas, reproducidos en
   miraba solo las primeras 25.
 
 ## Cambios recientes
+- 2026-12-29: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
 - 2026-12-27: refactor(stock): se borran las dos altas de producto desde stock, sin uso
 - 2026-12-19: fix(stock): un ajuste manual reintentado con la misma clave se aplica una sola vez (AUD-26)
 - 2026-12-14: fix: control de stock escritorio — una sola diferencia por pregunta, y la tabla entra entera

@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-27 18:19
+**Última actualización:** 2026-12-29 01:31
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-29: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
 - 2026-12-27: fix: aplicar, deshacer y cancelar una lista toman la lista y sus productos antes de decidir
 - 2026-12-27: fix(productos): eliminar un producto ya vendido dice por qué no se puede
 - 2026-12-27: fix(productos): importar y eliminar solo tocan lo de la ubicación del usuario

@@ -1,5 +1,15 @@
 # Changelog
 
+## [2026-12-29] - Actualización: grupos, productos, proveedores, stock, transferencias
+
+### Modificado
+- **grupos**: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
+- **productos**: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
+- **proveedores**: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
+- **stock**: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
+- **transferencias**: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
+
+
 ## [2026-12-28] - Actualización: pos-ventas, categorias, productos, proveedores, reportes-ventas, auditoria, stock
 
 ### Modificado
