@@ -5,6 +5,7 @@ import { resolveScope } from "@/lib/grupos";
 import { getDepositoIdDeGrupo } from "@/lib/visibilidad";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
+import { recargosDelDeposito } from "@/lib/precios/filaDelDeposito";
 import { puedeEditarCosto, esProductoDeDeposito, resolverRutaEdicion } from "@/lib/productos/propiedadCosto";
 
 export async function GET(req) {
@@ -92,9 +93,11 @@ export async function GET(req) {
       );
     }
 
+    const recargos = await recargosDelDeposito(prisma, { grupoId, depositoLocalId, baseIds: [base.id] });
+
     return NextResponse.json({
       ok: true,
-      item: mergeBaseLocalToUi(base, override),
+      item: mergeBaseLocalToUi(base, override, recargos.get(base.id)),
       puedeEditarCosto: puedeCosto,
       puedeEditarBase: ruta === "base",
       costoDeDeposito,

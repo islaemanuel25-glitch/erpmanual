@@ -77,7 +77,7 @@ try {
     },
   });
 
-  /** Un producto con sus códigos y sus ubicaciones, en el orden de `locales`. */
+  /** Un producto con sus códigos y sus ubicaciones, en el orden de `locales`; `deposito` es la del depósito. */
   async function producto(nombre, codigos, ficha, ubicaciones) {
     const base = await c.productoBase.create({
       data: {
@@ -94,7 +94,7 @@ try {
     let i = 0;
     for (const [clave, data] of Object.entries(ubicaciones)) {
       const pl = await c.productoLocal.create({
-        data: { localId: locales[i++].id, baseId: base.id, activo: true, precio_costo: ficha.precio_costo, ...data },
+        data: { localId: clave === "deposito" ? dep.id : locales[i++].id, baseId: base.id, activo: true, precio_costo: ficha.precio_costo, ...data },
       });
       ids[clave] = pl.id;
     }
@@ -179,8 +179,8 @@ try {
 
   seccion("Aplicar: cada local, el precio de su regla");
   await aplicar(id, 4);
-  const DESPUES = { margen40: 2100, aMano: 1700, masAlto: 2500, sinPrecio: 2100, comoLaFicha: 2000, justoLaFichaNueva: 2000 };
-  igual("margen propio 2.100; a mano, más alto y el que ya valía más no cambian", await precios(porMargen), DESPUES);
+  const DESPUES = { margen40: 2100, aMano: 2000, masAlto: 2500, sinPrecio: 2100, comoLaFicha: 2000, justoLaFichaNueva: 2000 };
+  igual("margen propio 2.100; sin regla, el del depósito; el más alto y el que ya valía más no cambian", await precios(porMargen), DESPUES);
   igual("cartón x10 con recargo de $300: 49.000", await precios(carton), { recargo300: 49000 });
   igual("el costo les llegó a todos", [await costos(porMargen), await costos(carton)], [[1500], [46000]]);
   igual("en dos renglones manda el último, sin dejar el precio del primero", [await precios(doble), await costos(doble)], [{ subeEnLosDos: 1600, subeSoloEnElPrimero: 2000 }, [1100]]);
@@ -213,6 +213,68 @@ try {
   requerir("se cancela", x.ok === true, json(x).slice(0, 300));
   igual("1.400 el del margen; el cambiado después queda", await precios(porMargen), { ...ANTES_MARGEN, sinPrecio: 2222 });
   igual("44.000 el del recargo", await precios(carton), { recargo300: 44000 });
+
+  // ── EL COSTO LLEGA A TODOS, Y CADA LOCAL CON SU REGLA (2026-12-29) ────────
+
+  /** `{ clave: [costo, venta, %] }`; con recargo fijo, `$300` en lugar del %. */
+  const conRegla = async (p) => {
+    const b = await c.productoBase.findUnique({ where: { id: p.baseId } });
+    const de = new Map((await c.productoLocal.findMany({ where: { baseId: p.baseId } })).map((f) => [f.id, f]));
+    const n = (v) => (v === null ? null : Number(v));
+    const fila = (f) => [n(f.precio_costo), n(f.precio_venta), f.reglaPrecio === "RECARGO_FIJO_UNIDAD" ? `$${n(f.recargoFijoUnidad)}` : n(f.margen)];
+    return {
+      ficha: [n(b.precio_costo), n(b.precio_venta), n(b.margen)],
+      ...Object.fromEntries(Object.entries(p.ids).map(([k, plId]) => [k, fila(de.get(plId))])),
+    };
+  };
+
+  const dos = await producto("Depósito en 40", ["8200001"], { precio_costo: 1000, precio_venta: 1400, margen: 40 }, {
+    deposito: { margen: 40, precio_venta: 1400 },
+    puso30: { margen: 30, precio_venta: 1300 },
+    sigue: { precio_venta: 1200 },
+  });
+  // EL CASO: la lista 38 (2026-12-16) le subió el costo a la ficha y salteó al
+  // local que tenía 13.800, un costo viejo que nadie podía cambiarle.
+  const rosamonte = await producto("Rosamonte 500g", ["8200002"], { precio_costo: 15000, precio_venta: 20000, margen: 33.33 }, {
+    deposito: { margen: 33.33, precio_venta: 20000 },
+    trabado: { margen: 33.33, precio_costo: 13800, precio_venta: 18400 },
+    alDia: { precio_venta: 20000 },
+  });
+  const cigarrillos = await producto("Cigarrillos x10", ["8200003"], { precio_costo: 40000, precio_venta: 45000, margen: 12.5, unidad_medida: "pack", factor_pack: 10 }, {
+    deposito: { reglaPrecio: "RECARGO_FIJO_UNIDAD", recargoFijoUnidad: 500, precio_venta: 45000 },
+    con300: { reglaPrecio: "RECARGO_FIJO_UNIDAD", recargoFijoUnidad: 300, precio_venta: 43000 },
+    sigue: { precio_venta: 45000 },
+  });
+  const antes = [await conRegla(dos), await conRegla(rosamonte), await conRegla(cigarrillos)];
+  const lista = await importar([["8200001", 1500], ["8200002", 18988.46], ["8200003", 4600, 10]]);
+
+  seccion("Mantener el precio de venta: llega el costo a todos y ningún precio se mueve");
+  await aplicar(lista, 3, "MANTENER_VENTA");
+  const conCosto = (estado, costo) => Object.fromEntries(Object.entries(estado).map(([k, [, venta, regla]]) => [k, [costo, venta, regla]]));
+  igual("también al que lo tenía trabado", [await conRegla(dos), await conRegla(rosamonte)], [conCosto(antes[0], 1500), conCosto(antes[1], 18988.46)]);
+  await deshacer(lista);
+  igual("deshacer: cada uno a su costo", [await conRegla(dos), await conRegla(rosamonte), await conRegla(cigarrillos)], antes);
+
+  seccion("Aplicar: el que puso su %, el que sigue al depósito y el costo trabado");
+  await aplicar(lista, 3);
+  igual("2.100 el depósito y el que lo sigue; 2.000 el que puso 30, que sigue en 30", await conRegla(dos), {
+    ficha: [1500, 2100, 40], deposito: [1500, 2100, 40], puso30: [1500, 2000, 30], sigue: [1500, 2100, null],
+  });
+  igual("Rosamonte: el que estaba en 13.800 queda en 18.988,46 y 25.400", await conRegla(rosamonte), {
+    ficha: [18988.46, 25400, 33.33], deposito: [18988.46, 25400, 33.33], trabado: [18988.46, 25400, 33.33], alDia: [18988.46, 25400, null],
+  });
+  igual("cigarrillos: el de $300 sigue con sus $300 y el que no tiene, con los $500 del depósito", await conRegla(cigarrillos), {
+    ficha: [46000, 51000, 12.5], deposito: [46000, 51000, "$500"], con300: [46000, 49000, "$300"], sigue: [46000, 51000, null],
+  });
+  await deshacer(lista);
+  igual("deshacer: Rosamonte vuelve a 13.800 y a su precio, y los demás a 15.000", await conRegla(rosamonte), antes[1]);
+  igual("y los otros dos, a lo suyo", [await conRegla(dos), await conRegla(cigarrillos)], [antes[0], antes[2]]);
+
+  seccion("Cancelar devuelve lo mismo");
+  await aplicar(lista, 3);
+  const cancelada = await llamar(R.cancelar, "POST", `/api/proveedores/listas/${lista}/cancelar`, { cuerpo: { confirmacion: await previa(lista) }, id: lista });
+  requerir("se cancela", cancelada.ok === true, json(cancelada).slice(0, 300));
+  igual("el costo de cada local", [await conRegla(dos), await conRegla(rosamonte), await conRegla(cigarrillos)], antes);
 } catch (e) {
   fallas.push(`[${seccionActual}] excepción: ${e?.stack ?? e}`);
   console.log(`  ✗ excepción: ${e?.message ?? e}`);

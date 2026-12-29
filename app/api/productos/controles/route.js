@@ -70,6 +70,7 @@ import {
 } from "@/lib/productos/controlesDesdePrisma";
 import { PRESENTACIONES } from "@/lib/productos/presentaciones";
 import { traerFilasParaControles } from "@/lib/productos/sqlControles";
+import { recargosDelDeposito } from "@/lib/precios/filaDelDeposito";
 
 export async function GET(req) {
   try {
@@ -130,7 +131,11 @@ export async function GET(req) {
     // escrito en `sqlControles.js` — el tiempo no estaba en Postgres, que
     // resuelve el JOIN en 2,3 ms, sino en construir un objeto y un `Decimal` por
     // cada celda para leerlos una vez.
-    const { filas, truncado } = await traerFilasParaControles(prisma, { where, localId });
+    const { filas, truncado } = await traerFilasParaControles(prisma, {
+      where,
+      localId,
+      recargos: await recargosDelDeposito(prisma, { grupoId }),
+    });
 
     const conteo = contarDesdePrisma(filas);
 

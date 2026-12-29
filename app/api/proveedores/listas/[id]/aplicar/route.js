@@ -48,15 +48,16 @@ import { MARCA_REGLA_DE_UNIDADES } from "@/lib/unidades/reglaDeUnidades";
 // fue la única señal: los candados estaban todos en verde.
 import { resolverParserPorId } from "@/lib/proveedores/listas/registro";
 import { alertasDeFila, presentacionDe } from "@/lib/proveedores/listas/alertas";
+import { reglaQueVale, ventasDeLasUbicaciones } from "@/lib/precios/reglaDeLaUbicacion";
+import { localPropietarioDelCosto } from "@/lib/productos/propiedadCosto";
 import {
+  MODO_PRECIO_VENTA,
   modoPrecioVentaValido,
   resolverModoPrecioVenta,
   revalidarFila,
   revisarAntesDeAplicar,
   CAMPOS_PRODUCTO_PARA_REVALIDAR,
   ventaParaModo,
-  debeActualizarOverride,
-  ventaDeLaUbicacion,
   resumirAplicacion,
   textoOmision,
   RESULTADO_FILA,
@@ -503,10 +504,17 @@ export async function POST(req, context) {
         const costoNuevo = v.costoNuevo;
 
         // ── Maestro ────────────────────────────────────────────────────
+        const ubicaciones = overridesPorBase.get(base.id) ?? [];
+        const duenoLocalId = localPropietarioDelCosto(base.creadoEnLocalId, depositoLocalId);
+        const regla = reglaQueVale({ ficha: base, duena: ubicaciones.find((u) => u.localId === duenoLocalId) ?? null });
         const ventaMaestra = ventaParaModo({
           modo: modoPrecioVenta,
           costo: costoNuevo,
-          margenConfigurado: base.margen,
+          margenConfigurado: regla.margen,
+          reglaPrecio: regla.reglaPrecio,
+          recargoFijoUnidad: regla.recargoFijoUnidad,
+          unidadMedida: base.unidad_medida,
+          factorPack: base.factor_pack,
           redondeo100: base.redondeo_100 === true,
         });
         const dataBase = { precio_costo: costoNuevo };
@@ -515,20 +523,32 @@ export async function POST(req, context) {
 
         // ── Overrides por ubicación ────────────────────────────────────
         //
-        // Se pisa solo lo que venía arrastrando el maestro. Un costo cargado a
-        // mano para un local es una decisión de esa ubicación y esta
-        // herramienta no la borra. Y si NO se toca el costo del local, tampoco
-        // se le recalcula la venta: sería derivarla de un costo que no cambió.
+        // El costo llega a todas, tengan el que tengan: un local no puede cargar
+        // el de un producto del depósito, así que uno distinto es uno viejo.
+        // Antes esas filas se salteaban y quedaban trabadas para siempre: en la
+        // lista 38 (2026-12-16) un producto pasó de 15.000 a 18.988,46 y un local
+        // siguió en 13.800.
         //
-        // Qué precio le toca a cada local lo decide `ventaDeLaUbicacion`. Con el
-        // producto en dos renglones manda el último, así que si ése deja el
-        // precio como estaba hay que devolver el que puso el anterior.
-        for (const ov of overridesPorBase.get(base.id) ?? []) {
-          if (!debeActualizarOverride(ov.precio_costo, costoAnterior)) continue;
+        // Qué precio le toca a cada local lo decide `ventasDeLasUbicaciones`, que
+        // con "mantener el precio" no se pregunta. Con el producto en dos
+        // renglones manda el último, así que si ése deja el precio como estaba hay
+        // que devolver el que puso el anterior.
+        const ventas =
+          modoPrecioVenta === MODO_PRECIO_VENTA.RECALCULAR_POR_MARGEN
+            ? ventasDeLasUbicaciones({
+                ficha: base,
+                filas: ubicaciones,
+                duenoLocalId,
+                costoAnterior,
+                costoNuevo,
+                ventaDeLaFicha: ventaMaestra.aplica ? ventaMaestra.precioFinal : base.precio_venta,
+                sinBajar: true,
+              })
+            : new Map();
+        for (const ov of ubicaciones) {
           const dataLocal = { precio_costo: costoNuevo };
-          const ventaLocal = ventaDeLaUbicacion({ modo: modoPrecioVenta, costoNuevo, ubicacion: ov, base });
-          if (ventaLocal.aplica) {
-            dataLocal.precio_venta = ventaLocal.precioFinal;
+          if (ventas.has(ov.id)) {
+            dataLocal.precio_venta = ventas.get(ov.id);
             conVentaEscrita.add(ov.id);
           } else if (conVentaEscrita.has(ov.id)) {
             dataLocal.precio_venta = ov.precio_venta;

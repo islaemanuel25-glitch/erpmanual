@@ -13,6 +13,7 @@ import {
   validarUnicidadCodigos,
 } from "@/lib/productos/validarCodigosBarra";
 import { alcanceEdicionProducto, mensajeProductoAjeno } from "@/lib/productos/propiedadCosto";
+import { filasNuevasDeUbicaciones } from "@/lib/precios/filaDelDeposito";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 
@@ -102,20 +103,23 @@ export async function POST(req) {
 
       if (!yaEsDeposito) {
         await tx.productoBase.update({ where: { id }, data: { creadoEnLocalId: depositoId } });
+        // El local que lo creó conserva su %. Mientras era el dueño podía tenerlo
+        // solo en la ficha; desde ahora, en blanco querría decir que sigue al depósito.
+        await tx.productoLocal.updateMany({
+          where: { baseId: id, localId: base.creadoEnLocalId, margen: null },
+          data: { margen: base.margen },
+        });
       }
       // Materializar ProductoLocal + StockLocal en depósito + todos los locales.
       const localesGrupo = await getLocalesDeGrupo(grupoId); // excluye depósitos
       const localIds = [depositoId, ...localesGrupo.map((l) => l.id)];
 
       await tx.productoLocal.createMany({
-        data: localIds.map((localId) => ({
-          localId,
-          baseId: id,
-          precio_costo: base.precio_costo,
-          precio_venta: base.precio_venta,
-          margen: base.margen,
-          activo: base.activo,
-        })),
+        data: await filasNuevasDeUbicaciones(tx, {
+          localIds,
+          fichas: [{ ...base, creadoEnLocalId: depositoId }],
+          depositoLocalId: depositoId,
+        }),
         skipDuplicates: true,
       });
 

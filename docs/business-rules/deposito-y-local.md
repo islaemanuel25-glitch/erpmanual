@@ -69,7 +69,10 @@ StockLocal      cuelga de ProductoLocal, NO de la base. Único por (localId, pro
 
 **Todos los campos de precio de `ProductoLocal` son opcionales** y funcionan como
 override: si no es null gana el override, si es null gana la base. La lectura
-está en `lib/mappers/producto.js:15-18` (`pick`) y `:58-60`.
+está en `lib/mappers/producto.js` (`pick`). La regla de precio no se lee campo por
+campo: la contesta `reglaQueVale` (`lib/precios/reglaDeLaUbicacion.js`). Un local
+sin % ni recargo propio **sigue al depósito**; ver la RN-12 en
+`costos-y-precios.md`.
 
 `StockLocal.productoId` apunta a **`ProductoLocal.id`**, no a la base. Es el error
 de lectura más fácil de cometer en este esquema.
@@ -79,6 +82,9 @@ Escalas: `cantidad` y `enTransito` en `Decimal(12,3)`; `stockMin`/`stockMax` en
 (`prisma/schema.prisma:441-449`).
 
 ### Cómo nacen las filas · **[CÓDIGO]**
+
+Por cualquier camino, la fila sale de `filaNuevaDeUbicacion`: la del dueño de la
+ficha con su %, la de un local siguiendo al depósito.
 
 - Alta en depósito → `ProductoLocal` + `StockLocal` en el depósito y en todos los
   locales (`crear/route.js:222-264`).

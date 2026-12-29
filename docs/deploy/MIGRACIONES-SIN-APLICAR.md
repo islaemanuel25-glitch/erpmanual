@@ -16,11 +16,22 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Ninguna. Producción está en **149 migraciones**, la última
+Una. Producción está en **149 migraciones**, la última
 `20261221101758_pedido_proveedor_clave_de_intento` (dato de Emanuel,
-2026-12-21), y son las 149 del repo. El arreglo de AUD-58 (rama
-`arreglo/aud-58`, 2026-12-21) no trae migración: el despliegue que lo lleve es
-solo de código.
+2026-12-21), y el repo tiene 150.
+
+- `20261229150000_regla_del_deposito` — de DATOS, sobre `ProductoLocal`
+  (2026-12-29). Alcanza solo a productos del depósito y a filas de locales. Pone
+  al día el costo que había quedado viejo, deja en blanco el % que el local nunca
+  tocó (sigue al depósito) y anota el % de los precios que un local puso a mano.
+  **No mueve ningún precio:** antes de terminar compara todos los de venta con los
+  de antes, y si uno cambió falla y no deja nada escrito. Toma `ProductoBase` y
+  `ProductoLocal` con `lock_timeout` de 3 segundos: si no consigue el bloqueo,
+  falla sin escribir y se vuelve a correr. Informa por local, en la salida y en
+  una fila de la Bitácora (`precios.regla_del_deposito`), cuántos costos puso al
+  día, cuántas filas quedaron siguiendo al depósito y cuántas con regla propia.
+  Correrla de nuevo no hace nada. Probada en
+  `scripts/pruebas-db/migracionReglaDelDeposito.mjs`.
 
 ---
 

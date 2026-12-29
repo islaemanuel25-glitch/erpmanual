@@ -195,6 +195,10 @@ export default function ActualizacionPreciosPage() {
           ventaActual: p.ventaAnterior,
           margen: p.margen,
           redondeo100: p.redondeo100,
+          reglaPrecio: p.reglaPrecio,
+          recargoFijoUnidad: p.recargoFijoUnidad,
+          unidadMedida: p.unidadMedida,
+          factorPack: p.factorPack,
           pct: "",
           compraNueva: "",
           editadoPor: null,
@@ -649,6 +653,7 @@ export default function ActualizacionPreciosPage() {
         body: JSON.stringify({
           metodo: "MARGEN_MASIVO",
           pricingMode: "SET_VENTA",
+          margenPorcentaje: margenSummary?.margenPorcentaje,
           proveedorId: margenFiltroProveedor ? Number(margenFiltroProveedor) : null,
           items,
           localId: contexto?.localId || null,

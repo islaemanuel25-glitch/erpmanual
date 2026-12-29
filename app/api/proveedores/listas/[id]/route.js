@@ -28,6 +28,7 @@ import {
   ventaParaModo,
   MODO_PRECIO_VENTA,
 } from "@/lib/proveedores/listas/aplicacion";
+import { recargosDelDeposito } from "@/lib/precios/filaDelDeposito";
 import { alertasDeFila, presentacionDe } from "@/lib/proveedores/listas/alertas";
 import {
   TIPO_COINCIDENCIA,
@@ -485,6 +486,11 @@ export async function GET(req, context) {
     }
 
     const modoVenta = MODO_PRECIO_VENTA.RECALCULAR_POR_MARGEN;
+    // Los que en el depósito van por recargo fijo: aplicar usa esa regla.
+    const recargos = await recargosDelDeposito(prisma, {
+      grupoId,
+      baseIds: [...new Set(filas.map((f) => f.productoBase?.id).filter(Boolean))],
+    });
 
     const enriquecer = (f) => {
       const b = f.productoBase;
@@ -509,6 +515,10 @@ export async function GET(req, context) {
             modo: modoVenta,
             costo: costoNuevo,
             margenConfigurado: b.margen,
+            reglaPrecio: recargos.get(b.id)?.reglaPrecio,
+            recargoFijoUnidad: recargos.get(b.id)?.recargoFijoUnidad,
+            unidadMedida: b.unidad_medida,
+            factorPack: b.factor_pack,
             redondeo100: b.redondeo_100 === true,
           })
         : { aplica: false, precioFinal: null };

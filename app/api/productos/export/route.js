@@ -6,6 +6,7 @@ import { resolveScope } from "@/lib/grupos";
 import { datosDeLaListaDePrecios } from "@/lib/productos/listaDePreciosServer";
 import { filtrosBaseDelCatalogo } from "@/lib/productos/whereCatalogo";
 import { armarListaDePreciosPdf } from "@/lib/pdf/listaDePreciosPdf";
+import { reglaQueVale } from "@/lib/precios/reglaDeLaUbicacion";
 import * as XLSX from "xlsx";
 
 // LA EXPORTACIÓN DEL CATÁLOGO, EN DOS FORMATOS.
@@ -148,7 +149,7 @@ export async function POST(req) {
           modo_compra_proveedor: p.modoCompraProveedor || "BULTO",
           precio_costo: Number(loc.precio_costo ?? p.precio_costo ?? 0),
           precio_venta: Number(loc.precio_venta ?? p.precio_venta ?? 0),
-          margen: Number(loc.margen ?? p.margen ?? 0),
+          margen: Number(reglaQueVale({ ficha: p, fila: loc }).margen ?? 0),
           stock_actual: loc.stock?.[0] ? Number(loc.stock[0].cantidad) : 0,
           stock_min: loc.stock?.[0]?.stockMin != null ? Number(loc.stock[0].stockMin) : "",
           stock_max: loc.stock?.[0]?.stockMax != null ? Number(loc.stock[0].stockMax) : "",

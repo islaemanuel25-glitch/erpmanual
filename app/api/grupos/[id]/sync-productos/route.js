@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireAdmin } from "@/lib/authorize";
+import { filasNuevasDeUbicaciones } from "@/lib/precios/filaDelDeposito";
+import { SELECT_FICHA_PARA_UBICACION } from "@/lib/precios/reglaDeLaUbicacion";
 
 const CHUNK_SIZE = 2000;
 
@@ -57,13 +59,7 @@ export async function POST(req, context) {
           { creadoEnLocalId: null },
         ],
       },
-      select: {
-        id: true,
-        precio_costo: true,
-        precio_venta: true,
-        margen: true,
-        activo: true,
-      },
+      select: { ...SELECT_FICHA_PARA_UBICACION, activo: true },
     });
 
     if (productosBase.length === 0) {
@@ -88,21 +84,13 @@ export async function POST(req, context) {
       .map((gl) => gl.localId)
       .filter((id) => id !== depositoId);
 
-    // ── 2) Armar datos fuera de transacción (CPU puro) ───────
+    // ── 2) Armar las filas: nacen siguiendo al depósito ──────
 
-    const productoLocalData = [];
-    for (const localId of localIds) {
-      for (const base of productosBase) {
-        productoLocalData.push({
-          localId,
-          baseId: base.id,
-          precio_costo: base.precio_costo,
-          precio_venta: base.precio_venta,
-          margen: base.margen,
-          activo: base.activo,
-        });
-      }
-    }
+    const productoLocalData = await filasNuevasDeUbicaciones(prisma, {
+      localIds,
+      fichas: productosBase,
+      depositoLocalId: depositoId,
+    });
 
     console.log(`🔍 Sincronizando ${productosBase.length} productos a ${localIds.length} locales (${productoLocalData.length} combinaciones)`);
 

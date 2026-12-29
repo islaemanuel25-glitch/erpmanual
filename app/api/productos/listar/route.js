@@ -18,6 +18,7 @@ import {
   esPresentacionDeCompra,
 } from "@/lib/productos/presentaciones";
 import { traerFilasParaControles } from "@/lib/productos/sqlControles";
+import { recargosDelDeposito } from "@/lib/precios/filaDelDeposito";
 import { sellosDeOfertaVigente } from "@/lib/ofertas/servidor";
 import { buscarComoLaCaja } from "@/lib/productos/busquedaComoLaCaja";
 import { codigoInternoParaMostrar } from "@/lib/productos/codigoInternoParaMostrar";
@@ -281,6 +282,7 @@ export async function GET(req) {
       const { filas: candidatos, truncado } = await traerFilasParaControles(prisma, {
         where,
         localId,
+        recargos: await recargosDelDeposito(prisma, { grupoId }),
       });
 
       truncadoPorControl = truncado;
@@ -372,10 +374,12 @@ export async function GET(req) {
     // La página de una búsqueda, en el orden de la caja.
     if (idsDeLaPagina) rows.sort((a, b) => ordenDeLaCaja.get(a.id) - ordenDeLaCaja.get(b.id));
 
+    const recargos = await recargosDelDeposito(prisma, { grupoId, baseIds: rows.map((p) => p.id) });
+
     // MAP — limpiar snake_case del output final
     const items = rows.map((p) => {
       const override = p.locales?.[0] ?? null;
-      const base = mergeBaseLocalToUi(p, override); // ya es camelCase
+      const base = mergeBaseLocalToUi(p, override, recargos.get(p.id)); // ya es camelCase
 
       return {
         ...base,

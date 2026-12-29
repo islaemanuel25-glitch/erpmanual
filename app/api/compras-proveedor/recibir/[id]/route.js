@@ -5,6 +5,8 @@ import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { subtotalLinea } from "@/lib/compras-proveedor/calculoPedido";
 import { costoLineaAMaestro, actualizarCostoRealProducto, precargarCostoReal, conSuUbicacion } from "@/lib/compras-proveedor/costoMaestro";
+import { localPropietarioDelCosto } from "@/lib/productos/propiedadCosto";
+import { filaNuevaDeUbicacion } from "@/lib/precios/reglaDeLaUbicacion";
 import { bultosEnFraccion, comoViene, escalaDelCosto } from "@/lib/unidades/reglaDeUnidades";
 import { esFiambreFijoEnUbicacion, elDepositoCuentaPorKilo, seRecibeEnKilos, sueltosParaCongelar, toUnidades } from "@/lib/conversiones/stock";
 import { kilosQueFacturaElRenglon } from "@/lib/compras-proveedor/comprobante/precioDeLinea";
@@ -144,37 +146,24 @@ async function respuestaDelCierre(pedidoId, { repetido = false, decisionesDeCost
 
 // Resuelve el ProductoLocal DESTINO (de la ubicación dueña del pedido) para una
 // línea. Para el depósito es el mismo que ya trae la línea. Para un local, busca
-// —o crea, heredando precios del PL de origen— el ProductoLocal de ese local para
-// la misma base, de modo que el stock entre en el local y no en el depósito.
-// No lee la base: las ubicaciones de cada producto ya están en `precarga`, y la
-// que crea se anota ahí, para que otra línea del mismo producto la encuentre.
-async function resolverProductoLocalDestino(tx, ownerLocalId, depositoId, det, base, precarga) {
+// —o crea, siguiendo al depósito (`filaNuevaDeUbicacion`)— el ProductoLocal de ese
+// local para la misma base, de modo que el stock entre en el local y no en el
+// depósito. No lee la base: las ubicaciones de cada producto ya están en `precarga`,
+// y la que crea se anota ahí, para que otra línea del mismo producto la encuentre.
+async function resolverProductoLocalDestino(tx, ownerLocalId, depositoId, det, precarga) {
   if (Number(ownerLocalId) === Number(depositoId)) return det.productoLocalId;
-  const existing = precarga.get(det.productoLocalId).ubicaciones.find((u) => u.localId === Number(ownerLocalId));
+  const { base: ficha, ubicaciones } = precarga.get(det.productoLocalId);
+  const existing = ubicaciones.find((u) => u.localId === Number(ownerLocalId));
   if (existing) return conSuUbicacion(precarga, det.productoLocalId, existing);
-  const baseId = base.id;
-  const src = det.producto; // ProductoLocal del depósito (origen de precios)
-  const created = await tx.productoLocal.create({
-    data: {
-      localId: ownerLocalId,
-      baseId,
-      precio_costo: src?.precio_costo ?? null,
-      precio_venta: src?.precio_venta ?? null,
-      margen: src?.margen ?? null,
-      activo: true,
-    },
-    select: { id: true },
+  const duenoLocalId = localPropietarioDelCosto(ficha.creadoEnLocalId, depositoId);
+  const data = filaNuevaDeUbicacion({
+    ficha,
+    localId: ownerLocalId,
+    duenoLocalId,
+    duena: ubicaciones.find((u) => u.localId === duenoLocalId) ?? null,
   });
-  // Lo que la propagación del costo mira de una ubicación: sin recargo fijo,
-  // la regla es el margen.
-  return conSuUbicacion(precarga, det.productoLocalId, {
-    id: created.id,
-    localId: Number(ownerLocalId),
-    margen: src?.margen ?? null,
-    precio_venta: src?.precio_venta ?? null,
-    reglaPrecio: "MARGEN_PORCENTUAL",
-    recargoFijoUnidad: null,
-  });
+  const created = await tx.productoLocal.create({ data, select: { id: true } });
+  return conSuUbicacion(precarga, det.productoLocalId, { ...data, id: created.id });
 }
 
 // ── LAS ELECCIONES DE PRECIO, EN LA MISMA TRANSACCIÓN QUE EL CIERRE ────────
@@ -1226,7 +1215,7 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
 
         // ProductoLocal de la ubicación DESTINO (dueña del pedido).
         const plDestino = await resolverProductoLocalDestino(
-          tx, ownerLocalId, pedido.depositoId, det, base, precargaDelCosto
+          tx, ownerLocalId, pedido.depositoId, det, precargaDelCosto
         );
 
         await tx.stockLocal.upsert({

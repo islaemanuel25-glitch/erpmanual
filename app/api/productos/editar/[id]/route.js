@@ -22,6 +22,7 @@ import {
   puedeEditarCosto,
   mensajeCostoNoEditable,
   mismoCosto,
+  localPropietarioDelCosto,
   resolverRutaEdicion,
   mensajeProductoAjeno,
   mensajeFichaMaestraNoEditable,
@@ -33,7 +34,9 @@ import {
   mensajeColisionCodigoPropio,
 } from "@/lib/productos/codigoBarraPropio";
 import { validarRecargoServicioPct } from "@/lib/pos-ventas/servicios";
-import { propagarCostoALocales } from "@/lib/precios/propagarCostoALocales";
+import { propagarCostoALocales, SELECT_FICHA_PARA_PROPAGAR, UBICACIONES_SELECT } from "@/lib/precios/propagarCostoALocales";
+import { esElMismoPrecio, filaNuevaDeUbicacion, reglaQueQueda, reglaQueVale, sigueAlDeposito } from "@/lib/precios/reglaDeLaUbicacion";
+import { precioDeLaUbicacion } from "@/lib/precios/precioDeLaUbicacion";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { ORIGEN_PRECIO, contextoDelEditor, declararContextoDePrecio, esOperacionDeshacer } from "@/lib/precios/contextoDePrecio";
 import { getStore } from "@/lib/auditoria/contexto";
@@ -151,52 +154,24 @@ function escritorDePrecio(contexto, baseId) {
     );
 }
 
-// Sincronizar precioCosto/activo a overrides, recalculando precio_venta por margen
-async function syncFromBaseToLocales(baseId, { precioCosto, activo }, escribir) {
-  if (precioCosto === undefined && activo === undefined) return;
-
-  const base = await prisma.productoBase.findUnique({
-    where: { id: baseId },
-    // unidad y factor los necesita la regla de recargo fijo por unidad.
-    select: { margen: true, redondeo_100: true, unidad_medida: true, factor_pack: true },
-  });
-
-  if (!base) return;
-
-  // El recálculo por costo vive en un único lugar (lib/precios/propagarCostoALocales),
+// Lleva a las demás ubicaciones lo que el dueño cambió en la ficha. Qué cambió se
+// mide contra la ficha de ANTES: guardar sin tocar costo, precio ni regla no mueve
+// ningún precio de otra ubicación. Corre con la fila del dueño ya guardada.
+async function syncFromBaseToLocales(baseId, cambios, escribir) {
+  // El recálculo vive en un único lugar (lib/precios/propagarCostoALocales),
   // compartido con el flujo de compras. Tenerlo duplicado era lo que permitía que los
   // dos caminos se comportaran distinto: por edición se propagaba a todos los locales
   // y por compra solo al que compraba.
-  let propagacion = null;
-  if (precioCosto !== undefined && precioCosto !== null) {
-    propagacion = await escribir(
-      (tx) =>
-        propagarCostoALocales(tx, {
-          baseId,
-          costo: precioCosto,
-          margenBase: base.margen,
-          redondeo100: base.redondeo_100 === true,
-          unidadMedida: base.unidad_medida,
-          factorPack: base.factor_pack,
-        }),
-      { origen: ORIGEN_PRECIO.RECALCULO_MARGEN }
+  const propagacion = await escribir((tx) => propagarCostoALocales(tx, cambios), { origen: ORIGEN_PRECIO.RECALCULO_MARGEN });
+
+  const enRiesgo = propagacion.sinMargen.filter((x) => x.bajoCosto);
+  if (enRiesgo.length > 0) {
+    console.warn(
+      `[productos/editar] producto ${baseId}: costo ${cambios.costo} y ${enRiesgo.length} ubicación(es) ` +
+        `sin margen configurado quedaron por debajo del costo: ` +
+        enRiesgo.map((x) => `local ${x.localId} ($${x.precioVenta})`).join(", ")
     );
-
-    const enRiesgo = propagacion.sinMargen.filter((x) => x.bajoCosto);
-    if (enRiesgo.length > 0) {
-      console.warn(
-        `[productos/editar] producto ${baseId}: costo nuevo ${precioCosto} y ${enRiesgo.length} ubicación(es) ` +
-          `sin margen configurado quedaron por debajo del costo: ` +
-          enRiesgo.map((x) => `local ${x.localId} ($${x.precioVenta})`).join(", ")
-      );
-    }
   }
-
-  if (activo !== undefined) {
-    await escribir((tx) => tx.productoLocal.updateMany({ where: { baseId }, data: { activo: Boolean(activo) } }));
-  }
-
-  return propagacion;
 }
 
 export async function PUT(req, context) {
@@ -267,6 +242,7 @@ export async function PUT(req, context) {
     // si el costo viene igual al actual (reenvío del form), se ignora sin error.
     const operandoEnLocalId = Number(scope.localId);
     const depositoLocalId = await getDepositoIdDeGrupo(grupoId);
+    const duenoLocalId = localPropietarioDelCosto(baseScope.creadoEnLocalId, depositoLocalId);
     const puedeCosto = puedeEditarCosto(operandoEnLocalId, baseScope.creadoEnLocalId, depositoLocalId);
     if (!puedeCosto) {
       // Costo efectivo actual en la ubicación que opera (override ?? maestro).
@@ -453,7 +429,7 @@ export async function PUT(req, context) {
           return NextResponse.json({ ok: false, error: cambio.error, campo: "sueltos_por_unidad" }, { status: 409 });
         }
       }
-      resp = await editarBase(baseId, baseData, operandoEnLocalId, localData, escribir);
+      resp = await editarBase(baseId, baseData, operandoEnLocalId, localData, escribir, duenoLocalId);
     } else {
       // Los sueltos por unidad son de la ficha maestra, como el factor.
       if (sueltos.ok && sueltos.valor !== (baseScope.sueltos_por_unidad ?? null)) {
@@ -473,7 +449,7 @@ export async function PUT(req, context) {
           { status: 403 }
         );
       }
-      resp = await editarOverride(baseId, operandoEnLocalId, localData, escribir);
+      resp = await editarOverride(baseId, operandoEnLocalId, localData, escribir, duenoLocalId);
     }
 
     // El precio del suelto es de ESTA ubicación, como su precio de venta: se
@@ -532,7 +508,7 @@ export async function PUT(req, context) {
    EDITAR PRODUCTO BASE — FIX FINAL
    ============================================================ */
 
-async function editarBase(baseId, baseData, operandoEnLocalId = null, localData = null, escribir) {
+async function editarBase(baseId, baseData, operandoEnLocalId, localData, escribir, duenoLocalId) {
   // ── EL "ANTES" SE LEE ANTES, QUE ES LO ÚNICO QUE LO HACE POSIBLE ─────────
   //
   // Para decidir en qué ubicaciones el precio efectivo CAMBIA hay que conocer el
@@ -550,13 +526,25 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
 
   const fichaAntes = await prisma.productoBase.findUnique({
     where: { id: baseId },
-    select: { precio_venta: true },
+    select: SELECT_FICHA_PARA_PROPAGAR,
   });
   const ventaAnteriorDeLaFicha = fichaAntes?.precio_venta ?? null;
 
   const ubicacionesAntes = await prisma.productoLocal.findMany({
     where: { baseId, OR: ubicacionesAAlinear },
-    select: { id: true, precio_venta: true },
+    select: UBICACIONES_SELECT,
+  });
+
+  // ¿Quien guarda cambió la regla de SU ubicación? El formulario reenvía el % y el
+  // recargo aunque nadie los haya tocado (`reglaQueQueda`).
+  const propia = ubicacionesAntes.find((u) => u.localId === opId) ?? null;
+  const ventaAnteriorPropia = precioDeLaUbicacion(ventaAnteriorDeLaFicha, propia?.precio_venta);
+  const reglaNueva = reglaQueQueda({
+    ficha: { ...fichaAntes, unidad_medida: baseData.unidad_medida, factor_pack: baseData.factor_pack, redondeo_100: baseData.redondeo_100 },
+    vigente: reglaQueVale({ ficha: fichaAntes, fila: propia, duena: propia }),
+    pedido: { margen: baseData.margen, reglaPrecio: localData.reglaPrecio, recargoFijoUnidad: localData.recargoFijoUnidad, precio_venta: baseData.precio_venta },
+    precioActual: ventaAnteriorPropia,
+    costo: baseData.precio_costo ?? fichaAntes.precio_costo,
   });
 
   const dataFinal = {
@@ -578,7 +566,7 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
     // Elimina el borrado accidental del costo al editar sin tocarlo.
     precio_costo: baseData.precio_costo ?? undefined,
     precio_venta: baseData.precio_venta,
-    margen: baseData.margen,
+    margen: reglaNueva?.margen ?? baseData.margen,
 
     precio_sugerido: baseData.precio_sugerido,
     iva_porcentaje: baseData.iva_porcentaje,
@@ -692,16 +680,6 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
     }
   }
 
-  // sincronizar precioCosto/activo en overrides (locales)
-  await syncFromBaseToLocales(
-    baseId,
-    {
-      precioCosto: baseData.precio_costo,
-      activo: baseData.activo,
-    },
-    escribir
-  );
-
   // Alinear el precio EFECTIVO de la ubicación que acaba de guardar la ficha.
   //
   // El precio efectivo de cualquier ubicación es su ProductoLocal.precio_venta y,
@@ -721,8 +699,13 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
   //
   // `ubicacionesAAlinear` y `opId` se arman al principio de la función, para poder
   // leer el "antes" de estas mismas filas.
-  await escribir((tx) =>
-    tx.productoLocal.updateMany({
+  //
+  // La regla de precio es POR UBICACIÓN, así que se guarda solo en la del que está
+  // editando, aparte de la alineación, que alcanza también al depósito: no se le
+  // impone una regla a nadie. Va ANTES de propagar: el que sigue al depósito tiene
+  // que encontrar la regla nueva.
+  await escribir(async (tx) => {
+    await tx.productoLocal.updateMany({
       where: { baseId, OR: ubicacionesAAlinear },
       data: {
         precio_costo: dataFinal.precio_costo,
@@ -730,8 +713,35 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
         margen: dataFinal.margen,
         activo: dataFinal.activo,
       },
-    })
-  );
+    });
+    if (propia && reglaNueva) {
+      await tx.productoLocal.update({
+        where: { id: propia.id },
+        data: { reglaPrecio: reglaNueva.reglaPrecio, recargoFijoUnidad: reglaNueva.recargoFijoUnidad },
+      });
+    }
+  });
+
+  // Y recién ahora, a las demás ubicaciones. Solo lo que escribe el dueño.
+  if (duenoLocalId !== null && opId === duenoLocalId) {
+    await syncFromBaseToLocales(
+      baseId,
+      {
+        ficha: { ...updated, precio_costo: fichaAntes.precio_costo, precio_venta: ventaAnteriorDeLaFicha },
+        costo: updated.precio_costo,
+        duenoLocalId,
+        ventaDeLaFicha: updated.precio_venta,
+        ventaDelDueno: updated.precio_venta,
+        cambioElDueno:
+          reglaNueva !== null ||
+          !esElMismoPrecio({ ficha: fichaAntes, venta: updated.precio_venta, precioActual: ventaAnteriorPropia }),
+      },
+      escribir
+    );
+  }
+  if (baseData.activo !== undefined) {
+    await escribir((tx) => tx.productoLocal.updateMany({ where: { baseId }, data: { activo: Boolean(baseData.activo) } }));
+  }
 
   // ── LA REVISIÓN SE MARCA SOLO DONDE EL PRECIO CAMBIÓ ─────────────────────
   //
@@ -773,22 +783,6 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
     );
   }
 
-  // La regla de precio es POR UBICACIÓN, así que se guarda solo en la del dueño que
-  // está editando, nunca en las demás. Va aparte del updateMany de arriba —que
-  // alcanza también al depósito— justamente para no imponerle una regla a nadie.
-  if (Number.isInteger(opId) && opId > 0 && localData?.reglaPrecio !== undefined) {
-    await prisma.productoLocal.updateMany({
-      where: { baseId, localId: opId },
-      data: {
-        reglaPrecio: localData.reglaPrecio,
-        recargoFijoUnidad:
-          localData.reglaPrecio === "MARGEN_PORCENTUAL"
-            ? null
-            : localData.recargoFijoUnidad ?? undefined,
-      },
-    });
-  }
-
   return NextResponse.json({
     ok: true,
     item: mergeBaseLocalToUi(updated, null),
@@ -798,10 +792,12 @@ async function editarBase(baseId, baseData, operandoEnLocalId = null, localData 
 /* ============================================================
    EDITAR OVERRIDE LOCAL
    ============================================================ */
-async function editarOverride(baseId, localId, localData, escribir) {
-  const existing = await prisma.productoLocal.findFirst({
-    where: { baseId, localId },
+async function editarOverride(baseId, localId, localData, escribir, duenoLocalId) {
+  const filas = await prisma.productoLocal.findMany({
+    where: { baseId, localId: { in: [localId, duenoLocalId ?? localId] } },
   });
+  const existing = filas.find((f) => f.localId === localId) ?? null;
+  const duena = filas.find((f) => f.localId === duenoLocalId) ?? null;
 
   // ── ESTE CAMINO SÍ DECIDE UN PRECIO, Y NO MARCABA NADA ───────────────────
   //
@@ -815,7 +811,17 @@ async function editarOverride(baseId, localId, localData, escribir) {
   // precio y no el de los demás.
   const fichaAntes = await prisma.productoBase.findUnique({
     where: { id: baseId },
-    select: { precio_venta: true },
+    select: SELECT_FICHA_PARA_PROPAGAR,
+  });
+  // ¿Este local tocó su regla? El formulario reenvía la que vale, que puede ser la
+  // del depósito: si no la cambió, no se escribe y lo sigue (`reglaQueQueda`).
+  const reglaNueva = reglaQueQueda({
+    ficha: fichaAntes,
+    vigente: reglaQueVale({ ficha: fichaAntes, fila: existing, duena }),
+    pedido: localData,
+    precioActual: precioDeLaUbicacion(fichaAntes.precio_venta, existing?.precio_venta),
+    costo: existing?.precio_costo ?? fichaAntes.precio_costo,
+    seguia: sigueAlDeposito(existing),
   });
   const quedaRevisado = cambioElPrecioEfectivo({
     overrideAnterior: existing?.precio_venta ?? null,
@@ -832,16 +838,11 @@ async function editarOverride(baseId, localId, localData, escribir) {
       data: {
         precio_costo: localData.precio_costo ?? undefined,
         precio_venta: localData.precio_venta ?? undefined,
-        margen: localData.margen ?? undefined,
         activo: localData.activo ?? undefined,
         // Regla de precio de ESTA ubicación. Editable también cuando el producto es
         // del depósito: el costo sigue bloqueado, pero cómo el local arma su precio
         // es decisión del local.
-        reglaPrecio: localData.reglaPrecio ?? undefined,
-        recargoFijoUnidad:
-          localData.reglaPrecio === "MARGEN_PORCENTUAL"
-            ? null
-            : localData.recargoFijoUnidad ?? undefined,
+        ...reglaNueva,
         // Override por local del recargo del servicio: null = heredar base.
         recargoServicioPct: validarRecargoServicioPct(localData.recargoServicioPct).valido
           ? validarRecargoServicioPct(localData.recargoServicioPct).pct
@@ -852,16 +853,12 @@ async function editarOverride(baseId, localId, localData, escribir) {
       },
     }));
   } else {
+    const nueva = filaNuevaDeUbicacion({ ficha: fichaAntes, localId, duenoLocalId, duena, activo: localData.activo ?? true });
     override = await escribir((tx) => tx.productoLocal.create({
       data: {
-        baseId,
-        localId,
-        precio_costo: localData.precio_costo ?? null,
-        precio_venta: localData.precio_venta ?? null,
-        margen: localData.margen ?? null,
-        activo: localData.activo ?? true,
-        nombre: null,
-        descripcion: null,
+        ...nueva,
+        precio_venta: localData.precio_venta ?? nueva.precio_venta,
+        ...reglaNueva,
         ...marcaDeRevision,
       },
     }));
@@ -873,6 +870,6 @@ async function editarOverride(baseId, localId, localData, escribir) {
 
   return NextResponse.json({
     ok: true,
-    item: mergeBaseLocalToUi(base, override),
+    item: mergeBaseLocalToUi(base, override, duena),
   });
 }

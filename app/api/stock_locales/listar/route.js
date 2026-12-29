@@ -4,6 +4,7 @@ import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { getGrupoIdDeLocal } from "@/lib/grupos";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
+import { SELECT_FICHA_PARA_UBICACION, filaNuevaDeUbicacion } from "@/lib/precios/reglaDeLaUbicacion";
 import { productoVisibleWhere } from "@/lib/visibilidad";
 import { mapStockItemLocal, mapStockItemDeposito, CAMPOS_DE_ESCALA_DEL_STOCK } from "@/lib/stock/mapItem";
 import { buscarProductoLocalPorCodigo } from "@/lib/productos/busquedaCodigoBarra";
@@ -279,6 +280,8 @@ export async function GET(req) {
             factor_pack: true,
             precio_costo: true,
             precio_venta: true,
+            // El % del depósito, que es el que muestra un local que lo sigue.
+            margen: true,
             redondeo_100: true,
             modoCompraProveedor: true,
             pesoReferenciaKg: true,
@@ -386,18 +389,12 @@ export async function GET(req) {
           // Los combos NUNCA reciben ProductoLocal/StockLocal físico.
           es_combo: false,
         },
-        select: { id: true, precio_costo: true, precio_venta: true, margen: true, activo: true },
+        select: { ...SELECT_FICHA_PARA_UBICACION, activo: true },
       });
       if (faltantesBases.length) {
         await prisma.productoLocal.createMany({
-          data: faltantesBases.map((b) => ({
-            localId,
-            baseId: b.id,
-            precio_costo: b.precio_costo,
-            precio_venta: b.precio_venta,
-            margen: b.margen,
-            activo: b.activo,
-          })),
+          // Es la fila del depósito, la dueña: nace con el % de la ficha.
+          data: faltantesBases.map((b) => filaNuevaDeUbicacion({ ficha: b, localId, duenoLocalId: localId, activo: b.activo })),
           skipDuplicates: true,
         });
 

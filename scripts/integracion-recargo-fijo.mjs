@@ -42,17 +42,18 @@ async function run() {
   await prisma.grupoDeposito.create({ data: { grupoId: g.id, localId: depo.id } });
   for (const l of [a, b, c]) await prisma.grupoLocal.create({ data: { grupoId: g.id, localId: l.id } });
 
-  // Producto del depósito: pack de 10, costo de bulto 100.000. Sin redondeo, para que
-  // el caso del pedido se lea limpio; el redondeo tiene su propio bloque abajo.
+  // Producto del depósito: pack de 10, costo de bulto 90.000, que pasa a 100.000: sin
+  // un cambio de costo no se mueve ningún precio. Sin redondeo, para que el caso del
+  // pedido se lea limpio; el redondeo tiene su propio bloque abajo.
   const base = await prisma.productoBase.create({
     data: { grupoId: g.id, creadoEnLocalId: depo.id, nombre: "Pack x10", unidad_medida: "pack",
-      factor_pack: 10, precio_costo: 100000, precio_venta: 130000, margen: 30, redondeo_100: false },
+      factor_pack: 10, precio_costo: 90000, precio_venta: 117000, margen: 30, redondeo_100: false },
   });
-  const plDepo = await prisma.productoLocal.create({ data: { localId: depo.id, baseId: base.id, precio_costo: 100000, precio_venta: 130000, activo: true } });
+  const plDepo = await prisma.productoLocal.create({ data: { localId: depo.id, baseId: base.id, precio_costo: 90000, precio_venta: 117000, activo: true } });
   // A: recargo 100. B: recargo 200. C: sigue en margen 30 %.
   await prisma.productoLocal.create({ data: { localId: a.id, baseId: base.id, precio_costo: 100000, activo: true, reglaPrecio: "RECARGO_FIJO_UNIDAD", recargoFijoUnidad: 100 } });
   await prisma.productoLocal.create({ data: { localId: b.id, baseId: base.id, precio_costo: 100000, activo: true, reglaPrecio: "RECARGO_FIJO_UNIDAD", recargoFijoUnidad: 200 } });
-  await prisma.productoLocal.create({ data: { localId: c.id, baseId: base.id, precio_costo: 100000, precio_venta: 130000, margen: 30, activo: true } });
+  await prisma.productoLocal.create({ data: { localId: c.id, baseId: base.id, precio_costo: 90000, precio_venta: 117000, margen: 30, activo: true } });
 
   console.log("\n══ Default: todo lo que ya existe queda en MARGEN_PORCENTUAL ══");
   ok("el depósito quedó en margen sin pedirlo", (await pl(base.id, depo.id)).reglaPrecio === "MARGEN_PORCENTUAL");
@@ -89,7 +90,7 @@ async function run() {
   console.log("\n══ Con redondeo comercial a 100 ══");
   const base2 = await prisma.productoBase.create({
     data: { grupoId: g.id, creadoEnLocalId: depo.id, nombre: "Pack x10 redondeo", unidad_medida: "pack",
-      factor_pack: 10, precio_costo: 36420, precio_venta: 47346, margen: 30, redondeo_100: true },
+      factor_pack: 10, precio_costo: 30000, precio_venta: 39000, margen: 30, redondeo_100: true },
   });
   const plDepo2 = await prisma.productoLocal.create({ data: { localId: depo.id, baseId: base2.id, precio_costo: 36420, activo: true } });
   await prisma.productoLocal.create({ data: { localId: a.id, baseId: base2.id, precio_costo: 36420, activo: true, reglaPrecio: "RECARGO_FIJO_UNIDAD", recargoFijoUnidad: 100 } });

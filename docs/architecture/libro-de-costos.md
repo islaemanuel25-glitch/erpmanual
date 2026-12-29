@@ -263,6 +263,8 @@ Migración `20261206200000_historia_precio_venta` [código] [probado en
   los dos (`margenAntes`, `margenDespues`; NULL incluido), usuario,
   origen (`PANTALLA`, `MCP`, `MASIVO`, `LISTA_PROVEEDOR`, `RECALCULO_MARGEN`,
   `DESHACER`; sin declarar, el origen de costo o `SIN_ORIGEN`) y la operación.
+  La migración del 2026-12-29 declaró `REGLA_DEL_DEPOSITO` en los dos libros, sin
+  operación: no se deshace desde el chat.
   Comparte `libro_costo_seq`, así que costo y venta se ordenan en una sola
   línea de tiempo. Inmutable y escrita solo por su captura, con las mismas dos
   funciones del libro. El antes lo pone el trigger: nunca la pantalla.

@@ -957,6 +957,10 @@ model ProductoLocal {
   // no se vende suelto acá. La base exige mayor que cero: un cero no es un
   // precio. Nadie lo escribe hasta la tanda 9.
   precio_venta_suelto Decimal? @db.Decimal(12, 2)
+  // SIGUE AL DEPÓSITO: `margen` null, `reglaPrecio` MARGEN_PORCENTUAL y
+  // `recargoFijoUnidad` null. Vale la regla de la ubicación dueña de la ficha y su
+  // precio. Cualquier otra combinación es la regla propia de esta ubicación. Lo
+  // contesta `reglaQueVale` (lib/precios/reglaDeLaUbicacion.js).
   margen       Decimal? @db.Decimal(6, 2)
   // Cómo se calcula el precio de venta EN ESTA UBICACIÓN. Es por ubicación igual
   // que el precio: dos locales pueden usar reglas distintas para el mismo producto.

@@ -323,7 +323,12 @@ async function run() {
         items: [{ productoBaseId: S.baseDepo, costoAnterior: costoAntesBypass, costoNuevo: 130, ventaAnterior: ventaBaseAntesMasiva, ventaNueva: 199 }] },
     }), 200, (r) => r.json?.applied === 1);
   assertOk("masiva del depósito SÍ cambió el costo maestro (130)", (await costoBase(S.baseDepo)) === 130);
-  assertOk("masiva del depósito NO pisó la venta propia de A (260)", (await ventaLocal(S.baseDepo, S.localA)) === 260);
+  // A puso 260 y eso es su %. Con el costo nuevo le queda el precio de SU regla,
+  // no los 199 del depósito.
+  const deA = await prisma.productoLocal.findFirst({ where: { baseId: S.baseDepo, localId: S.localA }, select: { margen: true, precio_venta: true } });
+  assertOk("masiva del depósito NO le puso su precio a A: le queda el de su %",
+    num(deA.margen) === Math.round((260 / costoAntesBypass - 1) * 10000) / 100 &&
+    num(deA.precio_venta) === Math.ceil((130 * (1 + num(deA.margen) / 100)) / 100) * 100);
 
   console.log("\n--- 8. Código propio por ubicación (soporte existente) ---");
   await check("Local A asigna su código propio en un producto de depósito → 200",

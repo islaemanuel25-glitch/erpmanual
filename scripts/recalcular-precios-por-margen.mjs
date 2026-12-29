@@ -6,9 +6,8 @@
 // una bandera explícita, los recalcula.
 //
 // QUÉ HACE Y QUÉ NO:
-//   · Recalcula precio_venta = costo efectivo + margen CONFIGURADO + redondeo de la
-//     ficha, para cada ProductoLocal por separado. El margen del local manda; si no
-//     tiene, se usa el de la ficha.
+//   · Recalcula precio_venta con el costo efectivo y la regla que vale en cada
+//     ubicación (`reglaQueVale`): la suya, o la del depósito si lo sigue.
 //   · NUNCA reconstruye un margen dividiendo precio_venta por precio_costo. Si no
 //     hay margen configurado en ningún lado, la fila NO se toca: se informa aparte,
 //     porque un precio sin regla es un precio puesto a mano y decidirlo es del
@@ -31,7 +30,7 @@
 // que es como se usa para auditar producción; --aplicar sube a nivel escritura y
 // entonces exige servidor local, además del --confirmo que ya pedía.
 import { crearClientePrisma, LECTURA, ESCRITURA } from "./lib/clientePrisma.mjs";
-import { precioDesdeMargen, hayReglaAutomatica } from "../lib/precios/precioDesdeMargen.js";
+import { SELECT_FICHA_PARA_UBICACION, SELECT_REGLA, precioDeLaRegla, reglaQueVale } from "../lib/precios/reglaDeLaUbicacion.js";
 
 const arg = (n) => process.argv.includes(`--${n}`);
 const valor = (n, def = null) => {
@@ -65,13 +64,15 @@ async function main() {
 
   const filas = await prisma.productoLocal.findMany({
     select: {
-      id: true, localId: true, baseId: true, margen: true,
+      id: true, localId: true, baseId: true, ...SELECT_REGLA,
       precio_costo: true, precio_venta: true,
       local: { select: { nombre: true } },
-      base: { select: { nombre: true, margen: true, precio_costo: true, redondeo_100: true, es_combo: true } },
+      base: { select: { nombre: true, grupoId: true, ...SELECT_FICHA_PARA_UBICACION } },
     },
     orderBy: [{ baseId: "asc" }, { localId: "asc" }],
   });
+  const depositos = new Map((await prisma.grupoDeposito.findMany({ select: { grupoId: true, localId: true } })).map((g) => [g.grupoId, g.localId]));
+  const porUbicacion = new Map(filas.map((f) => [`${f.localId}:${f.baseId}`, f]));
 
   const aCorregir = [];
   const sinMargen = [];
@@ -89,9 +90,10 @@ async function main() {
     const bajoCosto = venta != null && venta < costo;
     if (SOLO_BAJO_COSTO && !bajoCosto) continue;
 
-    const margenConfigurado = f.margen != null ? f.margen : f.base?.margen;
-
-    if (!hayReglaAutomatica(margenConfigurado)) {
+    const dueno = f.base?.creadoEnLocalId ?? depositos.get(f.base?.grupoId);
+    const regla = reglaQueVale({ ficha: f.base, fila: f, duena: porUbicacion.get(`${dueno}:${f.baseId}`) ?? null });
+    const precioFinal = precioDeLaRegla({ ficha: f.base, regla, costo });
+    if (precioFinal === null) {
       if (bajoCosto) {
         sinMargen.push({
           baseId: f.baseId, producto: f.base?.nombre, local: f.local?.nombre,
@@ -101,18 +103,12 @@ async function main() {
       continue;
     }
 
-    const { aplica, precioFinal } = precioDesdeMargen({
-      costo,
-      margenConfigurado,
-      redondeo100: f.base?.redondeo_100 === true,
-    });
-    if (!aplica) continue;
-
     if (venta != null && Math.abs(venta - precioFinal) < 0.005) { yaCorrectas++; continue; }
 
     aCorregir.push({
       id: f.id, baseId: f.baseId, producto: f.base?.nombre, local: f.local?.nombre,
-      costo, venta, nuevo: precioFinal, margen: Number(margenConfigurado), bajoCosto,
+      costo, venta, nuevo: precioFinal, bajoCosto,
+      regla: regla.reglaPrecio === "RECARGO_FIJO_UNIDAD" ? `recargo $${n(regla.recargoFijoUnidad)}` : `margen ${n(regla.margen)}%`,
     });
   }
 
@@ -129,7 +125,7 @@ async function main() {
   if (muestra.length) {
     console.log("Muestra de lo que cambiaría:");
     for (const x of muestra) {
-      console.log(`  ${x.bajoCosto ? "⚠ " : "  "}[${x.local}] ${x.producto} — costo ${x.costo}, margen ${x.margen}% : ${x.venta} → ${x.nuevo}`);
+      console.log(`  ${x.bajoCosto ? "⚠ " : "  "}[${x.local}] ${x.producto} — costo ${x.costo}, ${x.regla} : ${x.venta} → ${x.nuevo}`);
     }
     if (objetivo.length > muestra.length) console.log(`  … y ${objetivo.length - muestra.length} más`);
     console.log("");

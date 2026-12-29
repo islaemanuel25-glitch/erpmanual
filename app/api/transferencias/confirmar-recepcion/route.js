@@ -23,6 +23,7 @@ import {
   ErrorRecepcion,
   OPCIONES_TX_RECEPCION,
   estadoAdmiteRecepcion,
+  filasQueFaltan,
   originalesSinRevisar,
   planificarRecepcion,
   productosDelLocalPorBase,
@@ -481,6 +482,7 @@ export async function POST(req) {
       // deciden cantidades: dicen qué filas hay.
       const baseIds = basesDeLosDetalles(detalles);
       const productosDestino = await productosDelLocalPorBase(tx, transferencia.destinoId, baseIds);
+      const nuevasEnDestino = await filasQueFaltan(tx, transferencia.destinoId, baseIds, productosDestino);
       const productosOrigen = await productosDelLocalPorBase(tx, transferencia.origenId, baseIds);
 
       for (const d of detalles) {
@@ -565,6 +567,7 @@ export async function POST(req) {
           localId: transferencia.destinoId,
           producto: d.producto,
           existentes: productosDestino,
+          nuevas: nuevasEnDestino,
         });
 
         // ============================================================

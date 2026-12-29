@@ -5,8 +5,8 @@
 //
 // Es la parte del módulo que escribe dinero, así que lo que se persigue es todo
 // lo que puede salir mal escribiendo dinero: que no se aplique lo que no estaba
-// seleccionado, que "BU" no se multiplique dos veces, que un override cargado a
-// mano no se pise, que una lista no se aplique dos veces, y que las filas que
+// seleccionado, que "BU" no se multiplique dos veces, que el costo les
+// llegue a todos los locales, que una lista no se aplique dos veces, y que las filas que
 // dejaron de ser válidas se omitan CON MOTIVO en vez de escribirse igual.
 //
 // Uso:
@@ -184,11 +184,12 @@ async function main() {
   // El que se queda sin seleccionar: no se puede mover ni un centavo.
   const pNoSelecc = await crear(`No seleccionado ${SUFIJO}`, { precio_costo: 50, precio_venta: 65 }, "2009");
 
-  // Overrides por ubicación: uno que arrastra el maestro y otro cargado a mano.
+  // Overrides por ubicación: uno al día y otro con un costo viejo, que un local no
+  // puede cargar. A los dos les llega el del depósito.
   const ovArrastra = await prisma.productoLocal.create({
     data: { localId: local2.id, baseId: pUN.id, precio_costo: 50, precio_venta: 65 },
   });
-  const ovManual = await prisma.productoLocal.create({
+  const ovTrabado = await prisma.productoLocal.create({
     data: { localId: local2.id, baseId: pPack.id, precio_costo: 777, precio_venta: 888 },
   });
 
@@ -327,13 +328,13 @@ async function main() {
 
   // ── Overrides ────────────────────────────────────────────────────────────
   const dOvArrastra = await prisma.productoLocal.findUnique({ where: { id: ovArrastra.id } });
-  const dOvManual = await prisma.productoLocal.findUnique({ where: { id: ovManual.id } });
+  const dOvTrabado = await prisma.productoLocal.findUnique({ where: { id: ovTrabado.id } });
   chequear("32. el override que arrastraba el maestro se actualizó",
     num(dOvArrastra.precio_costo) === 105, String(num(dOvArrastra.precio_costo)));
-  chequear("33. el override cargado a mano NO se pisó",
-    num(dOvManual.precio_costo) === 777, String(num(dOvManual.precio_costo)));
-  chequear("34. tampoco se le tocó la venta al override manual",
-    num(dOvManual.precio_venta) === 888, String(num(dOvManual.precio_venta)));
+  chequear("33. al que tenía un costo viejo también le llega el del depósito",
+    num(dOvTrabado.precio_costo) === num(dPack.precio_costo), String(num(dOvTrabado.precio_costo)));
+  chequear("34. y como sigue al depósito, queda con su precio",
+    num(dOvTrabado.precio_venta) === num(dPack.precio_venta), String(num(dOvTrabado.precio_venta)));
 
   // ── Lo que NO estaba seleccionado ────────────────────────────────────────
   const dNoSelecc = await prisma.productoBase.findUnique({ where: { id: pNoSelecc.id } });

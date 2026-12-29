@@ -214,8 +214,8 @@ async function sembrar() {
       activo: true,
     })),
   });
-  // Un precio por local para cada producto: lo que arrastra el maestro, salvo
-  // uno de cada diez, cargado a mano (que aplicar no pisa).
+  // Un precio por local para cada producto. Uno de cada diez tiene un costo viejo:
+  // aplicar también le escribe el nuevo, y deshacer se lo devuelve.
   await prisma.productoLocal.createMany({
     data: productos.flatMap((p, i) =>
       locales.map((l, k) => ({

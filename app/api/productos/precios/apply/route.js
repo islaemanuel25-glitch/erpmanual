@@ -4,17 +4,14 @@ import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { resolveScope } from "@/lib/grupos";
 import { getDepositoIdDeGrupo } from "@/lib/visibilidad";
-import { alcanceEdicionProducto } from "@/lib/productos/propiedadCosto";
+import { alcanceEdicionProducto, mismoCosto } from "@/lib/productos/propiedadCosto";
 import { cambioElPrecioEfectivo } from "@/lib/productos/revisionDePrecio";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { ORIGEN_PRECIO, declararContextoDePrecio, operacionDelMasivo } from "@/lib/precios/contextoDePrecio";
 import { MODOS_DE_VENTA } from "@/lib/precios/renglonesDeActualizacion";
-import {
-  MODO_PRECIO_VENTA,
-  debeActualizarOverride,
-  tieneReglaPropia,
-  ventaDeLaUbicacion,
-} from "@/lib/proveedores/listas/aplicacion";
+import { propagarCostoALocales, UBICACIONES_SELECT } from "@/lib/precios/propagarCostoALocales";
+import { noSigueANadie, reglaQueQueda, reglaQueVale, sigueAlDeposito } from "@/lib/precios/reglaDeLaUbicacion";
+import { precioDeLaUbicacion } from "@/lib/precios/precioDeLaUbicacion";
 import { registrarEnBitacora } from "@/lib/auditoria/interceptor";
 import { seedAuditoria } from "@/lib/auditoria/contexto";
 
@@ -82,6 +79,10 @@ export async function POST(req) {
     if (!items.every((item) => MODOS_DE_VENTA.includes(modoDelItem(item)))) {
       return NextResponse.json({ ok: false, error: "pricingMode inválido en un item" }, { status: 400 });
     }
+    // El % que se tipeó en un margen masivo, para que quede guardado. Un combo no
+    // lo guarda: tener % es calcularse solo. Sin él, sale del precio.
+    const margenTipeado = esMargenMasivo && body?.margenPorcentaje != null ? toNumber(body.margenPorcentaje) : null;
+    const margenPedido = (ficha) => (noSigueANadie(ficha) ? null : margenTipeado);
     const modosUsados = MODOS_DE_VENTA.filter((modo) => items.some((item) => modoDelItem(item) === modo));
 
     const proveedorIdParaUpdate = esMargenMasivo
@@ -134,6 +135,8 @@ export async function POST(req) {
         ) {
           throw new Error("Item inválido");
         }
+        const modo = modoDelItem(item);
+        const mantieneLaVenta = modo === "KEEP_VENTA";
 
         // ── EL PRECIO ANTERIOR SE LEE DE LA BASE, NO DEL CUERPO DEL PEDIDO ──
         //
@@ -152,8 +155,7 @@ export async function POST(req) {
         //
         // Y desde el 2026-12-06 (tanda 10) también el histórico: `PrecioUpdateItem`
         // guarda el costo y la venta anteriores leídos de la base, no los que
-        // informó el cliente. Lo que el cliente informa sigue decidiendo una sola
-        // cosa: a qué overrides de los locales se les aplica el precio (abajo).
+        // informó el cliente, que ya no deciden nada (2026-12-29).
         const baseInfo = await tx.productoBase.findUnique({
           where: { id: productoBaseId },
           select: {
@@ -164,7 +166,10 @@ export async function POST(req) {
             // Para la Bitácora: el nombre y el costo de ANTES, leídos de la base.
             nombre: true,
             precio_costo: true,
-            // Los que `ventaDeLaUbicacion` necesita de la ficha.
+            // Los que la regla de precio necesita de la ficha.
+            id: true,
+            es_combo: true,
+            modalidad: true,
             margen: true,
             redondeo_100: true,
             unidad_medida: true,
@@ -212,30 +217,43 @@ export async function POST(req) {
           // ejecuta igual con `ventaNueva` idéntica a la que ya había, y eso
           // renovaba la revisión de un precio que nadie cambió. El control de los
           // 30 días se vaciaba con una actualización de costos.
-          const localAntes = await tx.productoLocal.findFirst({
-            where: { baseId: productoBaseId, localId: operatingLocalId },
-            select: { id: true, precio_venta: true },
+          const filas = await tx.productoLocal.findMany({
+            where: { baseId: productoBaseId, localId: { in: [operatingLocalId, depositoLocalId ?? operatingLocalId] } },
+            select: UBICACIONES_SELECT,
           });
+          const localAntes = filas.find((f) => f.localId === operatingLocalId);
+          if (!localAntes) {
+            saltados.push({ productoBaseId, motivo: "el producto no está habilitado en tu local" });
+            continue;
+          }
           const quedaRevisado = cambioElPrecioEfectivo({
-            overrideAnterior: localAntes?.precio_venta ?? null,
+            overrideAnterior: localAntes.precio_venta,
             // De la BASE, no de `ventaAnterior` del cuerpo — ver arriba.
             baseAnterior: ventaEnLaFicha,
             nuevo: ventaNueva,
           });
 
-          const localUpd = await tx.productoLocal.updateMany({
-            where: { baseId: productoBaseId, localId: operatingLocalId },
-            // Solo el de ESTA ubicación: el `where` ya acota a
-            // `operatingLocalId`. Y la marca de revisión solo si el importe
-            // efectivo de acá realmente cambió.
-            data: {
-              precio_venta: ventaNueva,
-              ...(quedaRevisado ? { precioRevisadoAt: new Date() } : {}),
-            },
-          });
-          if (localUpd.count === 0) {
-            saltados.push({ productoBaseId, motivo: "el producto no está habilitado en tu local" });
-            continue;
+          // Mantener la venta no mueve ningún precio, y el costo no es de este
+          // local: no hay nada que escribirle. Con un precio o un % nuevo, su regla
+          // pasa a ser la de ese precio: la próxima lista lo respeta.
+          if (!mantieneLaVenta) {
+            const reglaNueva = reglaQueQueda({
+              ficha: baseInfo,
+              vigente: reglaQueVale({ ficha: baseInfo, fila: localAntes, duena: filas.find((f) => f.localId === depositoLocalId) ?? null }),
+              pedido: { margen: margenPedido(baseInfo), precio_venta: ventaNueva },
+              precioActual: precioDeLaUbicacion(ventaEnLaFicha, localAntes.precio_venta),
+              costo: localAntes.precio_costo ?? baseInfo.precio_costo,
+              seguia: sigueAlDeposito(localAntes),
+            });
+            await tx.productoLocal.update({
+              where: { id: localAntes.id },
+              // La marca de revisión solo si el importe efectivo de acá cambió.
+              data: {
+                precio_venta: ventaNueva,
+                ...reglaNueva,
+                ...(quedaRevisado ? { precioRevisadoAt: new Date() } : {}),
+              },
+            });
           }
           // El costo no cambió: se registra igual a sí mismo para que el historial no
           // declare una actualización de costo que nunca ocurrió.
@@ -246,14 +264,14 @@ export async function POST(req) {
               costoAnterior: baseInfo.precio_costo,
               costoNuevo: baseInfo.precio_costo,
               // El de ESTA ubicación antes de escribir, de la base.
-              ventaAnterior: localAntes?.precio_venta ?? ventaEnLaFicha,
-              ventaNueva,
+              ventaAnterior: localAntes.precio_venta ?? ventaEnLaFicha,
+              ventaNueva: mantieneLaVenta ? localAntes.precio_venta ?? ventaEnLaFicha : ventaNueva,
             },
           });
           porProducto.push({
             label: `Producto ${baseInfo.nombre}`,
-            antes: `venta ${txt(localAntes?.precio_venta ?? ventaEnLaFicha)} (solo este local)`,
-            despues: `venta ${txt(ventaNueva)} (solo este local)`,
+            antes: `venta ${txt(localAntes.precio_venta ?? ventaEnLaFicha)} (solo este local)`,
+            despues: `venta ${txt(mantieneLaVenta ? localAntes.precio_venta ?? ventaEnLaFicha : ventaNueva)} (solo este local)`,
           });
           soloVenta += 1;
           applied += 1;
@@ -266,11 +284,33 @@ export async function POST(req) {
         };
         if (!esMargenMasivo) productoWhere.proveedor_id = proveedorId;
 
+        const locales = await tx.productoLocal.findMany({
+          where: { baseId: productoBaseId },
+          select: UBICACIONES_SELECT,
+        });
+        const duena = locales.find((l) => l.localId === operatingLocalId) ?? null;
+
+        // Un precio o un % puesto por el dueño deja en la ficha y en su fila el % o
+        // el recargo de ese precio. Recalcular por margen y mantener la venta no
+        // cambian la regla de nadie.
+        const vigente = reglaQueVale({ ficha: baseInfo, fila: duena, duena });
+        const reglaNueva =
+          esMargenMasivo || modo === "SET_VENTA"
+            ? reglaQueQueda({
+                ficha: baseInfo,
+                vigente,
+                pedido: { margen: margenPedido(baseInfo), precio_venta: ventaNueva },
+                precioActual: null,
+                costo: costoNuevo,
+              })
+            : null;
+
         const updated = await tx.productoBase.updateMany({
           where: productoWhere,
           data: {
             precio_costo: costoNuevo,
-            precio_venta: ventaNueva,
+            ...(mantieneLaVenta ? {} : { precio_venta: ventaNueva }),
+            ...(reglaNueva?.margen !== undefined ? { margen: reglaNueva.margen } : {}),
           },
         });
 
@@ -278,99 +318,31 @@ export async function POST(req) {
           throw new Error(`Producto ${productoBaseId} fuera de alcance`);
         }
 
-        // Sincronizar ProductoLocal: con regla propia, el precio de su regla; sin
-        // ella, solo si el precio local coincide con el anterior.
-        const locales = await tx.productoLocal.findMany({
-          where: { baseId: productoBaseId },
-          select: {
-            id: true,
-            precio_costo: true,
-            precio_venta: true,
-            margen: true,
-            reglaPrecio: true,
-            recargoFijoUnidad: true,
-          },
+        // ── A TODAS LAS UBICACIONES: EL COSTO, Y EL PRECIO DE LA REGLA DE CADA UNA
+        //
+        // La misma función que la ficha, una recepción e importar. Antes, acá, un
+        // local con otro costo no recibía nada, y a uno con regla propia se le
+        // copiaba el precio de la ficha si coincidían: en masivo:28 (2026-12-21) un
+        // local con margen 30 pasó de costo 780 a 820 y siguió vendiendo a 900.
+        //
+        // El "antes" es la ficha leída de la base, no la del pedido, y solo queda
+        // revisado el precio que cambia: un local que recibe solo el costo, no.
+        await propagarCostoALocales(tx, {
+          ficha: { ...baseInfo, ...(reglaNueva?.margen !== undefined ? { margen: reglaNueva.margen } : {}) },
+          costo: costoNuevo,
+          duenoLocalId: operatingLocalId,
+          reglaDelDueno: reglaNueva,
+          ventaDelDueno: ventaNueva,
+          ventaDeLaFicha: ventaNueva,
+          cambioElDueno:
+            !mantieneLaVenta &&
+            (reglaNueva !== null || !mismoCosto(ventaNueva, precioDeLaUbicacion(ventaEnLaFicha, duena?.precio_venta))),
+          conPrecios: !mantieneLaVenta,
+          sinBajar: true,
+          revisadoEn: new Date(),
+          ubicacionesLeidas: locales,
         });
-
-        for (const local of locales) {
-          const costoLocal = local.precio_costo ? Number(local.precio_costo) : null;
-          const ventaLocal = local.precio_venta ? Number(local.precio_venta) : null;
-          const data = {};
-
-          if (modoDelItem(item) === "RECALC_BY_MARGIN" && !esMargenMasivo && tieneReglaPropia(local)) {
-            // ── CON MARGEN O RECARGO PROPIO, EL PRECIO SALE DE SU REGLA ─────
-            //
-            // La misma decisión que al aplicar una lista de proveedor. Antes
-            // solo se le copiaba el precio de la ficha, y nada más que si ya
-            // tenía ése: en masivo:28 (2026-12-21) un local con margen 30 pasó
-            // de costo 780 a 820 y siguió vendiendo a 900.
-            //
-            // El "antes" es la ficha leída de la base, no el del pedido. Con un
-            // costo propio, distinto al de la ficha, no se le toca nada.
-            if (!debeActualizarOverride(local.precio_costo, baseInfo.precio_costo)) continue;
-            data.precio_costo = costoNuevo;
-            const venta = ventaDeLaUbicacion({
-              modo: MODO_PRECIO_VENTA.RECALCULAR_POR_MARGEN,
-              costoNuevo,
-              ubicacion: local,
-              base: baseInfo,
-            });
-            if (venta.aplica) data.precio_venta = venta.precioFinal;
-          } else {
-            // Actualizar solo si no tiene override o si el override coincide con el anterior
-            if (costoLocal === null || Math.abs(costoLocal - costoAnterior) < 0.01) {
-              data.precio_costo = costoNuevo;
-            }
-            if (ventaLocal === null || Math.abs(ventaLocal - ventaAnterior) < 0.01) {
-              data.precio_venta = ventaNueva;
-            }
-          }
-
-          if (data.precio_venta !== undefined) {
-            // ── DOS CONDICIONES, Y HACEN FALTA LAS DOS ─────────────────────
-            //
-            // La primera es si este local RECIBE un precio nuevo, que se decidió
-            // arriba. El que conserva el suyo no: nadie revisó su precio.
-            //
-            // La segunda es ésta: aunque lo reciba, si el importe es el MISMO
-            // que ya tenía no hay nada que revisar. Faltaba, y por eso un
-            // `KEEP_VENTA` o una tanda de solo costos renovaba la revisión de
-            // precios que no se movieron.
-            //
-            // Un local que recibe solo el COSTO tampoco queda revisado: el
-            // control es sobre el precio de venta.
-            //
-            // ── Y EL "ANTES" SALE DE LA FICHA, NO DEL CUERPO DEL PEDIDO ────
-            //
-            // `ventaAnterior` es lo que la PANTALLA tenía cuando se armó la
-            // tanda. Un local sin override toma su precio de la ficha, así que
-            // con una pantalla vieja la comparación se hacía contra un número
-            // que ya no estaba en la base. `ventaEnLaFicha` se leyó arriba,
-            // antes del `updateMany` que acaba de pisarla.
-            //
-            // Sin regla propia se sigue usando `ventaAnterior` a propósito: ésa es
-            // la condición de "este override coincide con lo que la tanda creía",
-            // que es una decisión sobre la TANDA y no sobre el estado de la base.
-            // Cambiarla movería a qué locales se les aplica el precio, que es
-            // otra cosa y otra tanda.
-            if (
-              cambioElPrecioEfectivo({
-                overrideAnterior: ventaLocal,
-                baseAnterior: ventaEnLaFicha,
-                nuevo: data.precio_venta,
-              })
-            ) {
-              data.precioRevisadoAt = new Date();
-            }
-          }
-
-          if (Object.keys(data).length > 0) {
-            await tx.productoLocal.update({
-              where: { id: local.id },
-              data,
-            });
-          }
-        }
+        const ventaQueQueda = mantieneLaVenta ? ventaEnLaFicha : ventaNueva;
 
         await tx.precioUpdateItem.create({
           data: {
@@ -380,14 +352,14 @@ export async function POST(req) {
             costoAnterior: baseInfo.precio_costo,
             costoNuevo,
             ventaAnterior: ventaEnLaFicha,
-            ventaNueva,
+            ventaNueva: ventaQueQueda,
           },
         });
 
         porProducto.push({
           label: `Producto ${baseInfo.nombre}`,
           antes: `costo ${txt(baseInfo.precio_costo)} · venta ${txt(ventaEnLaFicha)}`,
-          despues: `costo ${txt(costoNuevo)} · venta ${txt(ventaNueva)}`,
+          despues: `costo ${txt(costoNuevo)} · venta ${txt(ventaQueQueda)}`,
         });
         applied += 1;
       }

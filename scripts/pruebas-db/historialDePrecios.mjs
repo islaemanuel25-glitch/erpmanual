@@ -240,18 +240,17 @@ try {
   const vSuelto = (await ventaDe(P1)).slice(4);
   const opSuelto = vSuelto[0]?.operacion;
   ok("la operación del suelto es del editor", /^editor:[0-9a-f-]{36}$/.test(opSuelto ?? ""), json(opSuelto));
-  // La última es la alineación del editor sobre el depósito: no cambia el
-  // precio, pero le escribe el margen de la ficha (antes heredaba, NULL). La
-  // historia lo guarda porque es lo que descuelga a una ubicación.
+  // El depósito se guarda antes que los demás, de una sola vez y con el margen
+  // de la ficha (antes heredaba, NULL): los que lo siguen toman lo que le quedó
+  // a su fila (2026-12-29).
   igual(
-    "la historia de la venta: la ficha PANTALLA y cada ubicación RECALCULO_MARGEN, con antes, después, margen, el usuario y la misma operación",
+    "la historia de la venta: la ficha y el depósito PANTALLA y cada local RECALCULO_MARGEN, con antes, después, margen, el usuario y la misma operación",
     vSuelto.map((v) => [v.productoLocalId === null ? "general" : v.localId, n2(v.precioAntes), n2(v.precioDespues), n2(v.margenAntes), n2(v.margenDespues), v.origen, v.usuarioId, v.operacion === opSuelto]),
     [
       ["general", 1300, 1700, 30, 30, "PANTALLA", uAdmin.id, true],
-      [dep.id, 1300, 1700, null, null, "RECALCULO_MARGEN", uAdmin.id, true],
+      [dep.id, 1300, 1700, null, 30, "PANTALLA", uAdmin.id, true],
       [localA.id, 1300, 1700, null, null, "RECALCULO_MARGEN", uAdmin.id, true],
       [localB.id, 1500, 1900, 50, 50, "RECALCULO_MARGEN", uAdmin.id, true],
-      [dep.id, 1700, 1700, null, 30, "PANTALLA", uAdmin.id, true],
     ]
   );
   {
@@ -265,10 +264,8 @@ try {
   seccion("2 · un masivo (Actualización de precios)");
   // ═════════════════════════════════════════════════════════════════════════
   // P2 y P3: costo 1100 y venta 2000. Para la yerba el cuerpo manda un costo
-  // anterior que NO es el de la base (1): el historial guarda el de la base.
-  // Sus ubicaciones heredan el costo (null), así que lo siguen igual; las del
-  // azúcar lo tienen escrito y la ruta solo las mueve si coincide con el
-  // anterior que manda la pantalla, que para él es el verdadero.
+  // anterior que NO es el de la base (1): el historial guarda el de la base. El
+  // costo les llega igual a todas sus ubicaciones, lo heredaran (null) o no.
   const masivo = await comoPantalla(uAdmin, R.apply, "POST", "/api/productos/precios/apply", {
     contexto: enDep,
     cuerpo: {
@@ -278,11 +275,12 @@ try {
   });
   requerir("el masivo se aplica", masivo.ok === true && masivo.applied === 2, json(masivo));
   const opMasivo = `masivo:${masivo.updateId}`;
-  igual("la ficha y los locales que tenían el precio anterior quedan a 2000; el B, con el suyo, no", await precios(P2), { base: [1100, 2000, 30], dep: [1100, 2000], A: [1100, 2000], B: [1100, 1500] });
+  igual("la ficha queda a 2000 con el margen de ese precio, y el local A que la sigue también; el B sale de su 50 %", await precios(P2), { base: [1100, 2000, 81.82], dep: [1100, 2000], A: [1100, 2000], B: [1100, 1700] });
   {
     const v = await ventaDe(P2, { operacion: opMasivo });
     igual("la historia de la venta: MASIVO, el usuario y la operación masivo:<id>", v.map((x) => [x.productoLocalId === null ? "general" : x.localId, n2(x.precioAntes), n2(x.precioDespues), x.origen, x.usuarioId]), [
       ["general", 1300, 2000, "MASIVO", uAdmin.id], [dep.id, 1300, 2000, "MASIVO", uAdmin.id], [localA.id, 1300, 2000, "MASIVO", uAdmin.id],
+      [localB.id, 1500, 1700, "MASIVO", uAdmin.id],
     ]);
     const cb = await c.costoBaseVersion.findFirst({ where: { productoBaseId: P2.id }, orderBy: { version: "desc" } });
     igual("el libro de costos, con usuario y operación", [n2(cb.precioCosto), cb.usuarioId, cb.operacion, cb.origen], [1100, uAdmin.id, opMasivo, "ACTUALIZACION_MASIVA_PRECIOS"]);

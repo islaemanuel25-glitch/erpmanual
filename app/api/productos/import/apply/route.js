@@ -9,7 +9,16 @@ import {
   validarUnicidadCodigos,
 } from "@/lib/productos/validarCodigosBarra";
 import { esComboBase } from "@/lib/combos/guards";
-import { alcanceEdicionProducto, puedeEditarCosto, puedeEditarBaseProducto } from "@/lib/productos/propiedadCosto";
+import {
+  alcanceEdicionProducto,
+  localPropietarioDelCosto,
+  mismoCosto,
+  puedeEditarCosto,
+  puedeEditarBaseProducto,
+} from "@/lib/productos/propiedadCosto";
+import { precioDeLaUbicacion } from "@/lib/precios/precioDeLaUbicacion";
+import { propagarCostoALocales, SELECT_FICHA_PARA_PROPAGAR, UBICACIONES_SELECT } from "@/lib/precios/propagarCostoALocales";
+import { filaNuevaDeUbicacion, reglaQueQueda, reglaQueVale, sigueAlDeposito } from "@/lib/precios/reglaDeLaUbicacion";
 import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto";
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 
@@ -136,14 +145,7 @@ export async function POST(req) {
             const base = await tx.productoBase.create({ data: baseData });
 
             const pl = await tx.productoLocal.create({
-              data: {
-                localId,
-                baseId: base.id,
-                precio_costo: base.precio_costo,
-                precio_venta: base.precio_venta,
-                margen: base.margen,
-                activo: base.activo,
-              },
+              data: filaNuevaDeUbicacion({ ficha: base, localId, duenoLocalId: localId, activo: base.activo }),
             });
 
             await tx.stockLocal.create({
@@ -194,7 +196,7 @@ export async function POST(req) {
             // Los combos no tienen stock físico: no se materializa ProductoLocal/StockLocal.
             const baseActual = await tx.productoBase.findUnique({
               where: { id: p.productoBaseId },
-              select: { es_combo: true, creadoEnLocalId: true, grupoId: true },
+              select: { ...SELECT_FICHA_PARA_PROPAGAR, grupoId: true },
             });
             // Pertenencia al grupo del importador (cierra el hueco cross-grupo del update de la base).
             if (!baseActual || baseActual.grupoId !== grupoId) {
@@ -245,7 +247,6 @@ export async function POST(req) {
             if (puedeCosto) updateData.precio_costo = p.precio_costo;
 
             if (p.factor_pack) updateData.factor_pack = p.factor_pack;
-            if (p.margen !== null && p.margen !== undefined) updateData.margen = p.margen;
             if (p.categoriaId) updateData.categoria_id = p.categoriaId;
             if (p.proveedorId) updateData.proveedor_id = p.proveedorId;
             if (p.areaFisicaId) updateData.area_fisica_id = p.areaFisicaId;
@@ -253,58 +254,75 @@ export async function POST(req) {
             if (p.modo_envio) updateData.modo_envio = p.modo_envio;
             if (p.modo_compra_proveedor) updateData.modoCompraProveedor = p.modo_compra_proveedor;
 
-            if (puedeBase) {
-              await tx.productoBase.update({
-                where: { id: p.productoBaseId },
-                data: updateData,
-              });
-            }
-
-            const existingLocal = await tx.productoLocal.findFirst({
-              where: { baseId: p.productoBaseId, localId },
+            const duenoLocalId = localPropietarioDelCosto(baseActual.creadoEnLocalId, depositoLocalId);
+            const ubicaciones = await tx.productoLocal.findMany({
+              where: { baseId: p.productoBaseId },
+              select: UBICACIONES_SELECT,
             });
+            const duena = ubicaciones.find((u) => u.localId === duenoLocalId) ?? null;
+            let fila = ubicaciones.find((u) => u.localId === localId) ?? null;
 
-            if (existingLocal) {
-              const localUpd = {
-                precio_venta: p.precio_venta,
-                margen: p.margen,
-                activo: p.activo !== false,
-              };
-              if (puedeCosto) localUpd.precio_costo = p.precio_costo;
-              await tx.productoLocal.update({
-                where: { id: existingLocal.id },
-                data: localUpd,
-              });
-
+            if (fila) {
               if (p.stock_inicial != null && p.stock_inicial !== "" && !isNaN(Number(p.stock_inicial))) {
                 await tx.stockLocal.updateMany({
-                  where: { localId, productoId: existingLocal.id },
+                  where: { localId, productoId: fila.id },
                   data: { cantidad: String(p.stock_inicial) },
                 });
               }
             } else {
-              const pl = await tx.productoLocal.create({
-                data: {
-                  localId,
-                  baseId: p.productoBaseId,
-                  // Si no es dueño, el override de costo queda null → hereda el maestro.
-                  precio_costo: puedeCosto ? p.precio_costo : null,
-                  precio_venta: p.precio_venta,
-                  margen: p.margen,
-                  activo: p.activo !== false,
-                },
+              fila = await tx.productoLocal.create({
+                data: filaNuevaDeUbicacion({ ficha: baseActual, localId, duenoLocalId, duena }),
+                select: UBICACIONES_SELECT,
               });
-
+              ubicaciones.push(fila);
               await tx.stockLocal.create({
-                data: {
-                  localId,
-                  productoId: pl.id,
-                  cantidad: "0",
-                  stockMin: null,
-                  stockMax: null,
-                },
+                data: { localId, productoId: fila.id, cantidad: "0", stockMin: null, stockMax: null },
               });
             }
+
+            // ¿El renglón cambia la regla de precio de quien importa? Un % vacío no.
+            // El dueño que mueve el costo o el precio deja el % de ese precio.
+            const precioActual = precioDeLaUbicacion(baseActual.precio_venta, fila.precio_venta);
+            const cambiaElPrecio = !mismoCosto(p.precio_venta, precioActual);
+            const cambiaElCosto = puedeCosto && !mismoCosto(p.precio_costo, baseActual.precio_costo);
+            const fichaQueQueda = puedeBase
+              ? { ...baseActual, unidad_medida: updateData.unidad_medida, factor_pack: updateData.factor_pack ?? baseActual.factor_pack }
+              : baseActual;
+            const reglaNueva = reglaQueQueda({
+              ficha: fichaQueQueda,
+              vigente: reglaQueVale({ ficha: baseActual, fila, duena: duena ?? (localId === duenoLocalId ? fila : null) }),
+              pedido: { margen: p.margen, precio_venta: p.precio_venta },
+              precioActual: puedeBase && (cambiaElPrecio || cambiaElCosto) ? null : precioActual,
+              costo: puedeCosto ? p.precio_costo : fila.precio_costo ?? baseActual.precio_costo,
+              seguia: sigueAlDeposito(fila),
+            });
+
+            if (puedeBase) {
+              if (reglaNueva?.margen !== undefined) updateData.margen = reglaNueva.margen;
+              await tx.productoBase.update({
+                where: { id: p.productoBaseId },
+                data: updateData,
+              });
+              // El costo llega a todas las ubicaciones, y el precio de cada una sale
+              // de su regla. Hasta el 2026-12-29 solo lo recibía la que importaba.
+              await propagarCostoALocales(tx, {
+                ficha: { ...fichaQueQueda, margen: updateData.margen ?? baseActual.margen },
+                costo: p.precio_costo,
+                duenoLocalId,
+                reglaDelDueno: reglaNueva,
+                ventaDelDueno: p.precio_venta,
+                ventaDeLaFicha: p.precio_venta,
+                cambioElDueno: reglaNueva !== null || cambiaElPrecio,
+                ubicacionesLeidas: ubicaciones,
+              });
+            }
+            await tx.productoLocal.update({
+              where: { id: fila.id },
+              data: {
+                activo: p.activo !== false,
+                ...(puedeBase ? {} : { precio_venta: p.precio_venta, ...reglaNueva }),
+              },
+            });
 
             return !puedeCosto;
           }, { timeout: 60000 });

@@ -14,6 +14,7 @@ import { declararOrigenDeCosto, ORIGEN_COSTO } from "@/lib/precios/origenDeCosto
 import { declararOrigenDeStock, ORIGEN_STOCK } from "@/lib/stock/libro/libroStock";
 import { TEXTO_CAMBIO_DE_ESCALA, interpretarSueltosPorUnidad } from "@/lib/productos/cambioDeEscala";
 import { splitUiToDb } from "@/lib/mappers/producto";
+import { filaNuevaDeUbicacion } from "@/lib/precios/reglaDeLaUbicacion";
 import { motivoDeAltaSinGanancia } from "@/lib/precios/reglaPropuesta";
 import {
   campoDelError,
@@ -313,12 +314,8 @@ export async function POST(req) {
         // A) Crear ProductoLocal para depósito + locales (idempotente)
         await tx.productoLocal.createMany({
           data: localIds.map((id) => ({
-            localId: id,
-            baseId: base.id,
-            precio_costo: base.precio_costo,
-            precio_venta: base.precio_venta,
-            margen: base.margen,
-            activo: base.activo,
+            // La del depósito con el %; las demás, siguiéndolo.
+            ...filaNuevaDeUbicacion({ ficha: base, localId: id, duenoLocalId: localId, activo: base.activo }),
             // Un producto nuevo NACE revisado: el precio que se acaba de cargar
             // es, por definición, el precio que alguien decidió hoy. Dejarlo en
             // null lo mandaría al control "Precios +30 días" desde el minuto
@@ -361,12 +358,7 @@ export async function POST(req) {
       await tx.productoLocal.createMany({
         data: [
           {
-            localId,
-            baseId: base.id,
-            precio_costo: base.precio_costo,
-            precio_venta: base.precio_venta,
-            margen: base.margen,
-            activo: base.activo,
+            ...filaNuevaDeUbicacion({ ficha: base, localId, duenoLocalId: localId, activo: base.activo }),
             // Nace revisado, igual que en el caso de depósito de arriba.
             precioRevisadoAt: new Date(),
             ...(precioSuelto !== null ? { precio_venta_suelto: precioSuelto } : {}),

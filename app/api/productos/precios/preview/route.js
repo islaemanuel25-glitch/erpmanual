@@ -3,7 +3,10 @@ import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { resolveScope } from "@/lib/grupos";
-import { precioDesdeMargen, ventaConCostoNuevo } from "@/lib/precios/precioDesdeMargen";
+import { precioDesdeMargen } from "@/lib/precios/precioDesdeMargen";
+import { ventaConCostoNuevo } from "@/lib/precios/renglonesDeActualizacion";
+import { SELECT_REGLA } from "@/lib/precios/reglaDeLaUbicacion";
+import { recargosDelDeposito } from "@/lib/precios/filaDelDeposito";
 import { redondear100 } from "@/lib/precios/redondeo";
 import { antesEnLaUbicacion, operaEnUnLocal } from "@/lib/precios/antesEnLaUbicacion";
 import { getDepositoIdDeGrupo } from "@/lib/visibilidad";
@@ -107,7 +110,7 @@ export async function POST(req) {
     const enLocal = localId ? operaEnUnLocal(localId, await getDepositoIdDeGrupo(grupoId)) : false;
     // La fila del local, solo en un local: es lo que lee `antesEnLaUbicacion`.
     const filaDelLocal = enLocal
-      ? { locales: { where: { localId }, take: 1, select: { precio_costo: true, precio_venta: true, margen: true } } }
+      ? { locales: { where: { localId }, take: 1, select: { precio_costo: true, precio_venta: true, ...SELECT_REGLA } } }
       : {};
     const proveedorId = toNumber(body?.proveedorId);
     const pricingMode = body?.pricingMode;
@@ -149,6 +152,8 @@ export async function POST(req) {
         precio_costo: true,
         precio_venta: true,
         margen: true,
+        es_combo: true,
+        modalidad: true,
         redondeo_100: true,
         unidad_medida: true,
         factor_pack: true,
@@ -213,9 +218,19 @@ export async function POST(req) {
       if (row.nombre) pastedByName.set(normalizedText(row.nombre), row);
     }
 
+    const recargos = await recargosDelDeposito(prisma, { grupoId, baseIds: productos.map((p) => p.id) });
+
     const items = productos.map((p) => {
-      // En un local, el costo, la venta y el margen de ESE local.
-      const antes = antesEnLaUbicacion(p, { enLocal });
+      // En un local, el costo, la venta y la regla que vale en ESE local.
+      const antes = antesEnLaUbicacion(p, { enLocal, delDeposito: recargos.get(p.id) ?? null });
+      const regla = {
+        margen: antes.margen !== null ? Number(antes.margen) : null,
+        reglaPrecio: antes.reglaPrecio,
+        recargoFijoUnidad: antes.recargoFijoUnidad !== null ? Number(antes.recargoFijoUnidad) : null,
+        redondeo100: p.redondeo_100 === true,
+        unidadMedida: p.unidad_medida,
+        factorPack: p.factor_pack,
+      };
       const costoAnterior = antes.costo;
       const ventaAnterior = antes.venta;
       let costoNuevo = costoAnterior;
@@ -259,18 +274,13 @@ export async function POST(req) {
       }
 
       if (pricingMode === "RECALC_BY_MARGIN") {
-        // Única fórmula del ERP, desde el margen CONFIGURADO. Antes un margen
+        // Única fórmula del ERP, desde la regla CONFIGURADA. Antes un margen
         // ausente se leía como 0 y proponía venta = costo, borrando el precio.
         // Sin margen no hay regla automática: la venta anterior se respeta.
-        ventaNueva = ventaConCostoNuevo({
-          costo: costoNuevo,
-          margen: antes.margen,
-          redondeo100: p.redondeo_100,
-          ventaActual: ventaAnterior,
-        });
-      } else if (p.redondeo_100) {
-        // Los otros modos (KEEP_VENTA / SET_VENTA) siguen redondeando el precio
-        // que traen; RECALC ya salió redondeado del helper.
+        ventaNueva = ventaConCostoNuevo(regla, { costo: costoNuevo, ventaActual: ventaAnterior });
+      } else if (pricingMode === "SET_VENTA" && p.redondeo_100) {
+        // El precio puesto a mano se redondea; RECALC ya salió redondeado de la
+        // regla y KEEP_VENTA no mueve ningún precio.
         ventaNueva = redondear100(ventaNueva);
       }
 
@@ -280,18 +290,15 @@ export async function POST(req) {
         productoBaseId: p.id,
         nombre: p.nombre,
         codigoBarra: p.codigo_barra || null,
-        margen: antes.margen !== null ? Number(antes.margen) : null,
-        // Con el margen, lo que la pantalla necesita para calcular la venta.
-        redondeo100: p.redondeo_100 === true,
+        // La regla, el redondeo y la escala de estos importes (por bulto en un pack
+        // o un cajón): con eso la pantalla calcula la venta, y el MCP los muestra
+        // también por unidad.
+        ...regla,
         costoAnterior,
         costoNuevo,
         ventaAnterior,
         ventaNueva,
         alertas,
-        // En qué escala están estos importes (por bulto en un pack o un cajón):
-        // el MCP los muestra también por unidad.
-        unidadMedida: p.unidad_medida,
-        factorPack: p.factor_pack,
       };
     });
 

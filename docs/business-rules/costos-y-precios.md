@@ -68,28 +68,54 @@ Corolario del mismo archivo: `precio_costo: baseData.precio_costo ?? undefined`
 
 ---
 
-## RN-12 — Un cambio de costo se propaga recalculando con el margen de CADA ubicación · **[CÓDIGO]**
+## RN-12 — El costo del depósito llega a todos los locales, y cada local usa su % o el del depósito · **[CÓDIGO]**
 
-`lib/precios/propagarCostoALocales.js:45`. No copia el precio de venta: lo
-**recalcula** en cada ubicación con el margen o el recargo de esa ubicación.
+La fijó Emanuel el 2026-12-29. Vale para los productos del depósito; el que creó
+un local es de ese local y el depósito no le toca nada.
 
-Si una ubicación no tiene margen configurado, **el precio no se toca** y se
-devuelve en `sinMargen` con la bandera `bajoCosto` (`:117-127`).
+1. El costo lo da el depósito y llega siempre a todos los locales, tengan el que
+   tengan.
+2. Un local que tocó su % (o su recargo fijo por unidad) usa siempre el suyo.
+3. El que nunca lo tocó **sigue al depósito**: mismo % o recargo, y mismo precio
+   cuando el del depósito cambia.
+4. Un local nuevo nace siguiendo al depósito.
 
-**Aplicar una lista de proveedor** decide lo mismo en `ventaDeLaUbicacion`
-(`lib/proveedores/listas/aplicacion.js`), con dos diferencias a propósito: sin
-regla propia, un precio distinto al de la ficha no se pisa; y si el costo no baja,
-la regla del local no le baja el precio. Deshacer y Cancelar devuelven a cada
-local el precio que tenía, leído de `PrecioVentaVersion` con la operación
-`lista:<id>` (`lib/proveedores/listas/reversion.js`). Prueba contra la base:
-`scripts/pruebas-db/listaPrecioPorLocal.mjs`.
+**Cómo se guarda.** `ProductoLocal` con `margen` null, `reglaPrecio`
+`MARGEN_PORCENTUAL` y `recargoFijoUnidad` null = sigue al depósito. Cualquier otra
+cosa es la regla propia. "El depósito" es la fila de la ubicación dueña de la
+ficha, que no sigue a nadie. Los combos y los servicios de importe variable
+tampoco.
 
-**La actualización masiva de costos** (`app/api/productos/precios/apply/route.js`,
-`RECALC_BY_MARGIN`) usa la misma `ventaDeLaUbicacion` en los locales con margen o
-recargo propio, desde el 2026-12-26. Un local con costo propio, distinto al de la
-ficha, no cambia. Sin regla propia, y en los otros modos, sigue lo de siempre: el
-precio de la ficha y solo si tenía el anterior. Deshacer usa la operación
-`masivo:<id>`. Prueba contra la base: `scripts/pruebas-db/masivoPrecioPorLocal.mjs`.
+**Quién lo decide** — `lib/precios/reglaDeLaUbicacion.js`, y nadie más:
+
+- `reglaQueVale`: qué regla vale en una ubicación. La usan todos los que muestran
+  o calculan un % o un recargo. El recargo del depósito vive en su fila, y lo lee
+  `recargosDelDeposito` (`lib/precios/filaDelDeposito.js`).
+- `reglaQueQueda`: si lo que se mandó cambia la regla. Un % o un recargo distinto,
+  sí. Un precio distinto del que tiene y del que da su regla deja el % de ese
+  precio. Reenviar lo mismo, o un precio que solo difiere por el redondeo a 100,
+  no escribe nada.
+- `ventasDeLasUbicaciones`: qué precio le queda a cada una. Cambió el costo: el de
+  su regla, o el del depósito si lo sigue. Cambió solo el % o el precio del
+  depósito: se mueve el que lo sigue, suba o baje. No cambió nada: ninguno.
+- `filaNuevaDeUbicacion`: con qué nace una fila, por cualquier camino.
+
+**Quién lo escribe** — `propagarCostoALocales` desde la ficha, una recepción, la
+masiva e importar; aplicar una lista escribe en lote con la misma cuenta. En listas
+y masiva, si el costo no baja, el precio de un local no baja. "Mantener el precio"
+y `KEEP_VENTA` llevan el costo y no mueven ningún precio. Sin una regla que dé un
+precio, no se toca y vuelve en `sinMargen` con la bandera `bajoCosto`.
+
+**Deshacer y Cancelar una lista** devuelven a cada local el costo que tenía
+(`CostoUbicacionVersion`; si el Libro no lo sabe, el de la ficha) y su precio
+(`PrecioVentaVersion`, operación `lista:<id>`). Deshacer un cambio de precio
+devuelve también si seguía al depósito.
+
+**Los datos de antes** los acomodó la migración `20261229150000_regla_del_deposito`,
+que no mueve ningún precio.
+
+Pruebas contra la base: `listaPrecioPorLocal.mjs`, `masivoPrecioPorLocal.mjs` y
+`migracionReglaDelDeposito.mjs`, en `scripts/pruebas-db/`.
 
 **La pantalla Actualización de precios** arma sus renglones en
 `lib/precios/renglonesDeActualizacion.js`, con la misma cuenta que la vista previa
