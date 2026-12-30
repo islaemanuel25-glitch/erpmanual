@@ -16,17 +16,9 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Una. Producción está en **150 migraciones**, la última
-`20261229150000_regla_del_deposito` (desplegada con `e99671bc`, 2026-12-29
-07:48), y el repo tiene 151.
-
-- `20261230220000_medio_del_cobro_de_fiado` — de ESQUEMA y estrictamente
-  aditiva (2026-12-30): las columnas `MovimientoCuenta.medio` (`MedioPago`) y
-  `MovimientoCuenta.cajaMovimientoId` (`INTEGER`), las dos admiten null y sin
-  default, el índice único de la segunda y su clave foránea a `CajaMovimiento`.
-  Es con qué se cobró un fiado y a qué ingreso de caja entró. Sin `UPDATE` ni
-  llenado: los cobros de antes quedan en null y Tesorería los sigue avisando
-  como sin ubicar. Probada en `scripts/pruebas-db/cobroDeFiado.mjs`.
+Ninguna. Producción está en **151 migraciones**, la última
+`20261230220000_medio_del_cobro_de_fiado` (desplegada con `715fe122`,
+2026-12-30 20:52), y son las 151 del repo.
 
 ---
 
@@ -35,6 +27,18 @@ Una. Producción está en **150 migraciones**, la última
 **Todo lo de esta sección YA ESTÁ APLICADO en producción.** No son pendientes:
 es el registro de cuándo se aplicó cada una. Lo único que falta aplicar es lo
 que figure arriba, en "Pendientes".
+
+La del 2026-12-30 está aplicada: producción está en 151 migraciones.
+
+- `20261230220000_medio_del_cobro_de_fiado` — de ESQUEMA y estrictamente
+  aditiva: las columnas `MovimientoCuenta.medio` (`MedioPago`) y
+  `MovimientoCuenta.cajaMovimientoId` (`INTEGER`), las dos admiten null y sin
+  default, el índice único de la segunda y su clave foránea a `CajaMovimiento`.
+  Es con qué se cobró un fiado y a qué ingreso de caja entró. Sin `UPDATE` ni
+  llenado: los cobros de antes quedan en null. El clasificador la dio aditiva y
+  salió con 0, sin autorización manual. Aplicada con `715fe122`; las dos
+  columnas comprobadas en la base después de migrar. Backup previo:
+  `pre-715fe122_20261230_235156.sql.gz`.
 
 La del 2026-12-29 está aplicada: producción está en 150 migraciones.
 
