@@ -816,7 +816,10 @@ test("10. ninguna modificación de schema, migraciones ni endpoints", () => {
   // toca transferencias.
   // Sube a 150 el 2026-12-29: `20261229150000_regla_del_deposito`, de datos: el
   // costo y el % de las filas de los locales. No toca transferencias.
-  assert.equal(migraciones.length, 150, "aparecio una migracion que nadie declaro aca");
+  // Sube a 151 el 2026-12-30: `20261230220000_medio_del_cobro_de_fiado`, dos
+  // columnas nullable y un índice único en `MovimientoCuenta`. No toca transferencias.
+  assert.equal(migraciones.length, 151, "aparecio una migracion que nadie declaro aca");
+  assert.ok(migraciones.includes("20261230220000_medio_del_cobro_de_fiado"));
   assert.ok(migraciones.includes("20261229150000_regla_del_deposito"));
   assert.ok(migraciones.includes("20261221101758_pedido_proveedor_clave_de_intento"));
   assert.ok(migraciones.includes("20261221001952_venta_detalle_sin_costo"));

@@ -98,7 +98,13 @@ test("DEFECTO 2 · «Cuánto entró» arranca con el papel (1 bulto), no con lo 
   const hoja = codigoDe("components/compras-proveedor/HojaCorregirLinea.jsx");
   // Con la única cantidad que cierra con el importe, si la hay (2026-11-15).
   // Esa cantidad no pisa lo que contó una persona:
-  assert.match(hoja, /const alAbrir = fila\.cantidadEnKilos === true \? null : cuantoEntroAlAbrir\(fila, \{ unidadesQueCierran \}\);/);
+  // Y si la línea viene en varios renglones, con la suma (2026-12-30): lo que
+  // muestra se prueba montado en `recibirMercaderiaEscritorio.test.mjs`.
+  assert.match(hoja, /const quien = linea\s*\? \{[^}]*\}\s*: fila;/, "con un renglón solo no arranca de la fila");
+  assert.match(
+    hoja,
+    /const alAbrir =\s*fila\.cantidadEnKilos === true \|\| \(linea && !contada && linea\.unidades === null\)\s*\? null\s*: cuantoEntroAlAbrir\(quien, \{ unidadesQueCierran: linea \? linea\.unidades : unidadesQueCierran \}\);/
+  );
   assert.deepEqual(cuantoEntroAlAbrir(fuxi({ revisado: true }), { unidadesQueCierran: 1 }), { completos: 6, sueltas: 0 });
 });
 
