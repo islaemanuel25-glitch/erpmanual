@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-28 15:54
+**Última actualización:** 2026-12-30 22:07
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,8 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-30: fix: el POS muestra el total del día con la misma regla que el Panel
+- 2026-12-30: feat: cobrar un fiado pide con qué pagó, y el efectivo entra a la caja
 - 2026-12-28: fix(pos): la ✕ del carrito saca un solo producto y avisa cuál
 - 2026-12-28: fix: la caja se abre y se cierra en $0 sin escribir ningún número
 - 2026-12-27: fix(pos): el historial del día se filtra por el cajero que vendió, no por la cuenta
