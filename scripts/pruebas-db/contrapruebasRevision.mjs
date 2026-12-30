@@ -3088,6 +3088,15 @@ const CASOS = [
     inyecciones: [{ de: "  const contados = new Set(elegida ?? []);", a: "  const contados = new Set();" }],
     esperadas: ["«No vino», por la pantalla: queda igual que contar 0 y Faltante", "«No vino»: se recibe"],
   },
+  {
+    n: "LP-2.4",
+    defecto: "un renglón igual a uno de un pedido que ya salió no se carga",
+    archivo: "app/api/pedidos/cargar-lista/route.js",
+    suite: "scripts/pruebas-db/listaDelChatConPedidoPreparado.mjs",
+    minimo: 0,
+    inyecciones: [{ de: "yaCargados.filter((c) => abiertos.has(c.posTransferenciaId))", a: "yaCargados" }],
+    esperadas: ["se piden 3 y se cargan 3"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El

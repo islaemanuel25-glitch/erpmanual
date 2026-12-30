@@ -25,7 +25,9 @@
 // SIN DUPLICADOS ANTE REINTENTOS: cada renglón llega con su huella
 // (`huellasDeLaLista`). Uno que ya se cargó en los últimos
 // `VENTANA_DE_REINTENTO_MIN` minutos en este local no vuelve a sumar y devuelve
-// lo que contestó la primera vez. Se mira adentro del bloqueo del par, así dos
+// lo que contestó la primera vez, mientras el pedido donde entró se siga armando
+// o todavía se le pueda sumar (`losQueTodaviaSeArman`): con aquel pedido ya
+// preparado o cancelado, es un renglón nuevo. Se mira adentro del bloqueo del par, así dos
 // reintentos simultáneos no suman los dos.
 
 import { NextResponse } from "next/server";
@@ -34,7 +36,7 @@ import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { sinCancelados } from "@/lib/pedidos/estados";
 import { bloquearParDelPedido } from "@/lib/pedidos/bloqueoDelPedido";
 import { validarCambio, fijarCantidadEnPedido } from "@/lib/pedidos/cantidadEnPedido";
-import { pedidoQueSeArma } from "@/lib/pedidos/pedidoQueSeArma";
+import { losQueTodaviaSeArman, pedidoQueSeArma } from "@/lib/pedidos/pedidoQueSeArma";
 import { itemDelPedido } from "@/lib/pedidos/itemDelPedido";
 import { cantidadEnPantalla } from "@/lib/pedidos/lineasDelPedido";
 import { defaultModoEnvio } from "@/lib/conversiones/stock";
@@ -113,7 +115,8 @@ export async function POST(req) {
         where: { localId, huella: { in: renglones.map((r) => r.huella) }, creadoEn: { gte: desde } },
         orderBy: { id: "asc" },
       });
-      const cargadoPorHuella = new Map(yaCargados.map((c) => [c.huella, c]));
+      const abiertos = yaCargados.length ? await losQueTodaviaSeArman(tx, yaCargados.map((c) => c.posTransferenciaId)) : new Set();
+      const cargadoPorHuella = new Map(yaCargados.filter((c) => abiertos.has(c.posTransferenciaId)).map((c) => [c.huella, c]));
       const nuevos = renglones.filter((r) => !cargadoPorHuella.has(r.huella));
 
       let pos = null;

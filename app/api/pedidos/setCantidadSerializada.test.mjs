@@ -99,7 +99,11 @@ test("la forma: cada ruta elige el pedido adentro de una transacción, después 
 test("la forma: las filas se bloquean, y el pedido enviado se pregunta antes Y después del borrador, y recién después se crea uno", () => {
   const def = eleccion.indexOf("const tomarEnviado = async () =>");
   const criterio = eleccion.indexOf('sinCancelados({ estado: "Solicitado", origenId: depositoId, destinoId: localId })');
-  const borrador = eleccion.indexOf('estado: { in: ["Borrador", "Preparando"] }');
+  // Los estados del borrador tienen nombre desde el 2026-12-30: los comparte la
+  // pregunta de si la huella de un renglón del chat todavía vale.
+  assert.match(eleccion, /const EN_ARMADO = \["Borrador", "Preparando"\];/);
+  const borrador = eleccion.indexOf("estado: { in: EN_ARMADO }");
+  assert.ok(borrador > -1, "no se busca el borrador");
   const filaBorrador = eleccion.indexOf("bloquearFilaDelPedido(tx, pos.id)");
   const filaEnviado = eleccion.indexOf("bloquearFilaDelPedido(tx, enviado.id)");
   const llamadas = [...eleccion.matchAll(/await tomarEnviado\(\)/g)].map((m) => m.index);
