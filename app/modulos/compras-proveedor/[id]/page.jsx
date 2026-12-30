@@ -43,8 +43,11 @@ import {
   costosQueNoSeTocan,
   kilosAlAbrirElPedido,
   kilosDelCierre,
+  laContoAlguien,
+  laLineaEntera,
   llegaronSinPapel,
   loContadoDelCierre,
+  renglonesDeLaLinea,
   sueltasDelCierre,
 } from "@/lib/compras-proveedor/cierreDeRecepcion";
 import ProductosSinBoleta from "@/components/compras-proveedor/ProductosSinBoleta";
@@ -845,7 +848,7 @@ export default function DetallePedidoProveedorPage({ params }) {
   const [ocupadas, setOcupadas] = useState({});
   // Lo que hay en pantalla AHORA, para saber a qué volver si el pedido falla.
   const enPantalla = useRef({});
-  enPantalla.current = { recibidos, kgRecibidos, fisicas, comoElPapel, filasDeFactura };
+  enPantalla.current = { recibidos, kgRecibidos, fisicas, comoElPapel, filasDeFactura, revisadas };
   const aceptarLoQueDiceLaFactura = useCallback(async (fila) => {
     const SETTERS = { recibidos: setRecibidos, kgRecibidos: setKgRecibidos, fisicas: setFisicas, comoElPapel: setComoElPapel };
     let termino = null;
@@ -861,6 +864,11 @@ export default function DetallePedidoProveedorPage({ params }) {
         }),
       poner: (det, puesto) => {
         const habia = {};
+        // Lo contado vale para la línea: si se contó desde el otro renglón de
+        // este producto, el toque solo marca (2026-12-30).
+        const { filasDeFactura: filas, revisadas: marcas, recibidos: contados, comoElPapel: papel } = enPantalla.current;
+        const renglones = renglonesDeLaLinea(fila, filas).map((f) => ({ ...f, revisada: filaRevisada(f, marcas) }));
+        if (laContoAlguien({ id: det, renglones, recibidos: contados, comoElPapel: papel, porDefecto: pedidasPorDefecto.current })) return habia;
         // Lo que pone el toque no lo pisa una relectura que ya venía en camino.
         termino = guardados.guardar(det, Object.keys(puesto));
         for (const [mapa, valor] of Object.entries(fila.sinPapel ? puesto : { ...puesto, comoElPapel: true })) {
@@ -1647,14 +1655,10 @@ export default function DetallePedidoProveedorPage({ params }) {
   // guardar Corregir no la vuelve a pedir (2026-12-30). En uno que no vino la
   // marca no dice que alguien contó.
   const filasDelCierre = filasDeLaRecepcion.map((f) => ({ ...f, revisada: f.noVino !== true && filaRevisada(f, revisadas) }));
-  const delCierre = loContadoDelCierre({
-    filas: filasDelCierre,
-    recibidos,
-    sueltas,
-    fisicas,
-    comoElPapel,
-    porDefecto: pedidasPorDefecto.current,
-  });
+  const loQueLleva = {
+    filas: filasDelCierre, recibidos, sueltas, fisicas, kgRecibidos, motivos, comoElPapel, porDefecto: pedidasPorDefecto.current,
+  };
+  const delCierre = loContadoDelCierre(loQueLleva);
   // ── LOS QUE NO ESTÁN EN NINGUNA BOLETA ───────────────────────────────────
   //
   // Los mismos para el grupo de la pantalla y para la hoja de cierre. Sin
@@ -2000,6 +2004,8 @@ export default function DetallePedidoProveedorPage({ params }) {
     onAgregarAlPedido: agregarAlPedidoDesdeElPapel,
     onQuitarProducto: quitarProductoDeLinea,
     onDesmarcar: desmarcarLinea,
+    // El pago y el regalo del mismo producto se cuentan juntos.
+    lineaEntera: (fila) => laLineaEntera(fila, loQueLleva),
     onEditarProducto: sinPapel && puedeEditarProductoP ? irAEditarProducto : null,
     puedeCrearProducto: puedeCrearProductoP,
     // Cuánto se le mueve el precio a ESTE proveedor sin que sea raro. Decide

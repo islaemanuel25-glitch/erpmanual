@@ -1418,6 +1418,35 @@ const CASOS = [
     candado: "48 + 12 en bultos, el regalo después: cada renglón en unidades, y la suma",
     suite: "lib/compras-proveedor/comprobante/leerElRegaloComoElPago.test.mjs",
   },
+  {
+    n: "PR-1.2",
+    defecto: "una línea que nadie tocó viaja sin las unidades del papel, y la ruta las deduce",
+    archivo: "lib/compras-proveedor/cierreDeRecepcion.js",
+    de: "    else out.fisicas[id] = unidades;",
+    a: "",
+    candado: "sin tocar nada, y marcados sin contar, van las unidades del papel",
+    suite: "lib/compras-proveedor/unidadesQueEntranDelPapel.test.mjs",
+  },
+  {
+    n: "PR-1.3-suma",
+    defecto: "Corregir vuelve a abrir con lo de un renglón solo",
+    archivo: "app/modulos/compras-proveedor/[id]/page.jsx",
+    de: "    lineaEntera: (fila) => laLineaEntera(fila, loQueLleva),\n",
+    a: "",
+    candado: "390 px · Corregir abre con la suma desde cualquiera de los dos, lo dice, y contar la suma no pide motivo",
+    suite: "components/compras-proveedor/recibirMercaderiaEscritorio.test.mjs",
+    solo: "390 px · Corregir abre",
+  },
+  {
+    n: "PR-1.3-coincide",
+    defecto: "«Coincide» en el otro renglón pisa lo contado",
+    archivo: "app/modulos/compras-proveedor/[id]/page.jsx",
+    de: "porDefecto: pedidasPorDefecto.current })) return habia;",
+    a: "porDefecto: pedidasPorDefecto.current })) void 0;",
+    candado: "390 px · 18 + 6: contado 4 en uno y «Coincide» en el otro, queda 4; contado 0, entra 0",
+    suite: "components/compras-proveedor/recibirMercaderiaEscritorio.test.mjs",
+    solo: "390 px · 18 . 6: contado",
+  },
   // `lib/semanaOperativa/unaSolaFuente.test.mjs` NO está acá, y no por olvido:
   // enumera con `git ls-files`, y la copia descartable de este script no lleva
   // `.git`, así que ahí el archivo entero explota antes de llegar al candado y el
@@ -1437,11 +1466,12 @@ const copiar = () => {
   return destino;
 };
 
-const correr = (raiz, suite) => {
+// `solo`: correr nada más que esas pruebas del archivo, en uno largo.
+const correr = (raiz, suite, solo) => {
   try {
     return execFileSync(
       "node",
-      ["--import", "./scripts/alias-loader.mjs", "--test", suite],
+      ["--import", "./scripts/alias-loader.mjs", "--test", ...(solo ? ["--test-name-pattern", solo] : []), suite],
       { cwd: raiz, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
     );
   } catch (e) {
@@ -1474,7 +1504,7 @@ for (const c of aCorrer) {
   fs.writeFileSync(archivo, antes.replace(c.de, c.a));
 
   // 2. El candado esperado tiene que ponerse rojo, POR SU NOMBRE.
-  const salida = correr(raiz, c.suite);
+  const salida = correr(raiz, c.suite, c.solo);
   const rojoEsperado = salida.includes(`not ok`) && salida.includes(c.candado)
     && new RegExp(`not ok \\d+ - ${c.candado.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(salida);
 

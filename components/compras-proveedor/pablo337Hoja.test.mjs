@@ -88,7 +88,9 @@ test("1 · 5 BULTOS DE 6 QUE PASAN A UNIDADES SON 30, NO 5", () => {
   // el casillero cuenta bultos: los completos se dividen por ese bulto.
   // Con la única cantidad que cierra con el importe, si la hay (2026-11-15):
   // reemplaza lo de la factura, no lo contado.
-  assert.match(hoja, /cuantoEntroAlAbrir\(fila, \{ unidadesQueCierran \}\);[\s\S]*?: alAbrir\s*\? String\(bultoDelPapel \? alAbrir\.completos \/ bultoDelPapel : alAbrir\.completos\)/);
+  // `quien` es la fila misma si la línea viene en un solo renglón (2026-12-30).
+  assert.match(hoja, /const quien = linea\s*\?[^;]*: fila;/);
+  assert.match(hoja, /cuantoEntroAlAbrir\(quien, \{ unidadesQueCierran: linea \? linea\.unidades : unidadesQueCierran \}\);[\s\S]*?: alAbrir\s*\? String\(bultoDelPapel \? alAbrir\.completos \/ bultoDelPapel : alAbrir\.completos\)/);
 });
 
 // Del 2026-10-26 al 2026-11-07 esta fila decía que lo que no cuadraba era el

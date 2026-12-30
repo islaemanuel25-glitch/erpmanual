@@ -95,6 +95,7 @@ import {
   VARIACION_POR_DEFECTO,
 } from "@/lib/compras-proveedor/decisionDeCostoSugerida";
 import { esBajaGrande } from "@/lib/compras-proveedor/comprobante/aceptarPrecio";
+import { textoDeLaLineaEntera } from "@/lib/compras-proveedor/cierreDeRecepcion";
 import { ORIGEN_VINCULO, textoParaBuscarAMano } from "@/lib/compras-proveedor/comprobante/vinculo";
 import {
   faltaLaLineaDelPedido,
@@ -564,6 +565,11 @@ export default function HojaCorregirLinea({
    * botón.
    */
   onQuitarProducto = null,
+  /**
+   * `(fila)` → la línea del pedido con todos sus renglones, o null si viene en
+   * uno solo. El pago y el regalo del mismo producto se cuentan juntos.
+   */
+  lineaEntera = null,
   /** "Dividir renglón", debajo del producto: `(fila)`. Solo en la computadora; en el celular está en la tarjeta. */
   onDividir = null,
   /**
@@ -680,7 +686,12 @@ export default function HojaCorregirLinea({
   // Cheddar Feta Tonadita: ficha por unidad, el papel "3 bultos de 18". El
   // casillero cuenta esos bultos —3— y abajo dice que entran 54 unidades; la
   // línea del pedido, que va por unidad, sigue guardando las 54.
-  const bultoDelPapel = bultoDelPapelSinBultoEnLaFicha(fila);
+  //
+  // Con la línea en varios renglones se cuenta la suma: si no completa esos
+  // bultos, el casillero va por unidad (ver `laLineaEntera`).
+  const entera = lineaEntera?.(fila) ?? null;
+  const suBultoDelPapel = bultoDelPapelSinBultoEnLaFicha(fila);
+  const bultoDelPapel = entera?.unidades % suBultoDelPapel > 0 ? null : suBultoDelPapel;
   const factorDelCasillero = vaPorPack ? Number(fila?.factorPack) || 1 : bultoDelPapel ?? 1;
 
   const [bultos, setBultos] = useState("");
@@ -810,6 +821,14 @@ export default function HojaCorregirLinea({
   const precioPorUnidadDelPapel =
     unidadesDelPapel > 0 && Number.isFinite(importeDelRenglon) ? importeDelRenglon / unidadesDelPapel : null;
 
+  // Con la línea en varios renglones: la suma, con la lectura de éste que cierra.
+  const unidadesDeLaLinea =
+    entera?.unidades == null ? null : entera.unidades + (unidadesQueCierran === null ? 0 : unidadesQueCierran - ofrecidasDeLaFactura);
+  // Lo que hay AHORA de la línea, para el momento de abrir: que cambie el otro
+  // renglón con ésta abierta no vuelve a arrancar los campos.
+  const deLaLinea = useRef(null);
+  deLaLinea.current = entera && { ...entera, unidades: unidadesDeLaLinea };
+
   useEffect(() => {
     // Vale una sola vez: al volver más tarde a este producto se arranca limpio.
     const puestaAlDia = conservar?.current != null && conservar.current === fila;
@@ -830,7 +849,19 @@ export default function HojaCorregirLinea({
     // Lo pedido nunca: arrancaba con "Bultos de 10: 6" sobre un renglón que
     // decía 10 unidades (Mauro, 2026-11-06). La regla vive en
     // `cuantoEntroAlAbrir`; sin certeza, arranca vacío.
-    const alAbrir = fila.cantidadEnKilos === true ? null : cuantoEntroAlAbrir(fila, { unidadesQueCierran });
+    //
+    // ── Y SI LA LÍNEA VIENE EN VARIOS RENGLONES, LA SUMA ─────────────────
+    //
+    // O lo ya guardado desde cualquiera de ellos: lo contado es de la línea.
+    const linea = deLaLinea.current;
+    const contada = linea?.contado ?? null;
+    const quien = linea
+      ? { ...fila, kgRecibidos: null, motivoPrincipal: null, motivoDetalle: null, peso: linea.kilos, ...contada, revisada: contada !== null }
+      : fila;
+    const alAbrir =
+      fila.cantidadEnKilos === true || (linea && !contada && linea.unidades === null)
+        ? null
+        : cuantoEntroAlAbrir(quien, { unidadesQueCierran: linea ? linea.unidades : unidadesQueCierran });
     const delPapel = fila.correccionDelPapel;
     const aTexto = (v) => (v != null ? String(v) : "");
     const inicial = {
@@ -843,9 +874,9 @@ export default function HojaCorregirLinea({
       sueltas: alAbrir && alAbrir.sueltas > 0 ? String(alAbrir.sueltas) : "",
       // Lo pesado antes si lo hubo; si no, LO QUE DICE EL PAPEL. Nunca el peso de
       // referencia del producto: ése es una estimación y el papel es un dato.
-      kilos: aTexto(fila.kgRecibidos ?? fila.peso),
-      motivo: fila.motivoPrincipal ?? null,
-      detalleMotivo: fila.motivoDetalle ?? "",
+      kilos: aTexto(quien.kgRecibidos ?? quien.peso),
+      motivo: quien.motivoPrincipal ?? null,
+      detalleMotivo: quien.motivoDetalle ?? "",
       papelCantidad: aTexto(delPapel?.cantidad),
       papelImporte: aTexto(delPapel?.importe),
       aceptaPrecio: opcionAlAbrir({ fila, sugerida, saltoAceptable, deUnaUnidad }),
@@ -935,6 +966,8 @@ export default function HojaCorregirLinea({
     return laCantidadCuadraDeLaFila({ fila, fisicas: ofrecidas });
   }, [unidadesQueCierran, ofrecidasDeLaFactura, fila]);
 
+  const avisoDeLaLinea = textoDeLaLineaEntera(entera);
+
   const avisoDeEscala = textoDeLaEscalaQueNoCuadra(escalaOfrecida, { moneda: formatearMoneda });
 
   // ── ¿EL PAPEL Y EL PRODUCTO DICEN LO MISMO DEL BULTO? ──────────────────
@@ -978,14 +1011,16 @@ export default function HojaCorregirLinea({
       const contadas = bultos === "" || !Number.isFinite(Number(bultos)) ? null : unidadesContadas;
       return difiereDeLoPedido(fila, { piezasContadas: contadas }).difiere;
     }
-    const esperadas = unidadesFisicasEsperadas(fila);
+    //
+    // Con la línea en varios renglones, contra la suma de lo que dice el papel.
+    const esperadas = unidadesDeLaLinea ?? unidadesFisicasEsperadas(fila);
     if (esperadas === null) return false;
     if (bultos === "" || !Number.isFinite(Number(bultos))) return false;
     // Contra las PIEZAS contadas, no contra lo que entra al stock: en un
     // producto por peso eso son kilos, y comparar kilos contra piezas pediría
     // el motivo de una diferencia que no existe en cada fiambre.
     return esperadas !== unidadesContadas;
-  }, [fila, bultos, unidadesContadas]);
+  }, [fila, bultos, unidadesContadas, unidadesDeLaLinea]);
 
   if (!fila) return null;
 
@@ -1542,6 +1577,12 @@ export default function HojaCorregirLinea({
                   ? ` · el papel dice ${limpio(fila.cantidad)} u`
                   : ""}
             </span>
+
+            {avisoDeLaLinea && (
+              <p className="text-sm2 sunmi-text-muted break-words" aria-live="polite">
+                {avisoDeLaLinea}
+              </p>
+            )}
 
             {/* ── LOS DOS CAMPOS, AL 35 % Y CON UN HUECO EN EL MEDIO ──────
                 Copiado de la ficha de transferencias, hueco incluido: lo que

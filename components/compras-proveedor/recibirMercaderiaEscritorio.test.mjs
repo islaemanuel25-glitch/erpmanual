@@ -1128,9 +1128,9 @@ const toro = (cantidad = 60) => conCantidad(delCodigo("45620"), cantidad);
 /** Otro, 5 packs de 6. */
 const otroVino = (codigo = "87353") => conCantidad(delCodigo(codigo), 30);
 
-function entrega(lineas) {
-  const fichas = new Map(VINOS.fichas.map((b) => [b.id, b]));
-  const detalles = VINOS.detalles
+function entrega(lineas, { fichas: lasFichas = VINOS.fichas, detalles: losDetalles = null, nacidoDeFactura = false } = {}) {
+  const fichas = new Map(lasFichas.map((b) => [b.id, b]));
+  const detalles = losDetalles ?? VINOS.detalles
     .filter((d) => lineas.some((l) => l.pedidoDetalleId === d.id))
     .map((d) => ({ ...d, cantidad: 5, llegoSinPapel: null, producto: { id: d.productoLocalId, baseId: d.baseId, base: fichas.get(d.baseId) } }));
   const comprobantes = VINOS.comprobantes.filter((k) => lineas.some((l) => l.comprobanteId === k.id));
@@ -1143,7 +1143,7 @@ function entrega(lineas) {
   };
   const conciliacion = () => {
     const r = conciliar({
-      pedido: { id: 593, estado: "ENVIADO", proveedorId: 9, nacidoDeFactura: false },
+      pedido: { id: 593, estado: "ENVIADO", proveedorId: 9, nacidoDeFactura },
       detallesPlanos: aplanarDetalles(detalles),
       // El total es el de los renglones que quedaron, sin impuestos.
       comprobantes: comprobantes.map((k) => {
@@ -1153,7 +1153,7 @@ function entrega(lineas) {
       }),
       contexto: {
         datos: { codigosProveedor: [], productos: [] }, catalogo: [], catalogoNormalizado: [], decisionPorBase: new Map(),
-        nombrePorBase: new Map(VINOS.fichas.map((b) => [b.id, b.nombre])), datosPorBase: fichas,
+        nombrePorBase: new Map(lasFichas.map((b) => [b.id, b.nombre])), datosPorBase: fichas,
       },
       porProductoLocal: new Map(detalles.map((d) => [d.productoLocalId, { id: d.productoLocalId, baseId: d.baseId }])),
       variacionNormalPct: 10,
@@ -1165,17 +1165,20 @@ function entrega(lineas) {
     "/api/compras-proveedor/obtener": contesta("obtener", () => ({
       ok: true,
       item: {
-        id: 593, estado: "ENVIADO", proveedorId: 9, proveedor: { id: 9, nombre: "Vinos" }, deposito: { id: 1, nombre: "Depósito" }, detalles,
+        id: 593, estado: "ENVIADO", nacidoDeFactura, proveedorId: 9, proveedor: { id: 9, nombre: "Vinos" }, deposito: { id: 1, nombre: "Depósito" }, detalles,
         createdAt: "2026-12-24T18:05:00-03:00", fechaEnviado: "2026-12-24T18:05:00-03:00", fechaRecibido: null,
       },
     })),
     "/api/compras-proveedor/conciliacion/593": contesta("conciliacion", conciliacion),
     "/api/compras-proveedor/comprobantes/listar": {
       ok: true, items: comprobantes.map((k) => papel({ id: k.id, numero: k.numero, productosDelPapel: 1 })), cuota: null,
-      cobertura: { totalPedido: detalles.length, nacidoDeFactura: false, productosDelPapel: lineas.length, conProducto: lineas.length },
+      cobertura: { totalPedido: detalles.length, nacidoDeFactura, productosDelPapel: lineas.length, conProducto: lineas.length },
     },
+    // Marca el renglón y los otros de su misma línea que vinieron, como la ruta.
     "/api/compras-proveedor/comprobantes/marcar-revisada": contesta("marcar", ({ lineaId, revisada }) => {
-      lineas.find((l) => l.id === lineaId).revisadoEnRecepcion = revisada;
+      const suyo = lineas.find((l) => l.id === lineaId);
+      const marcados = lineas.filter((l) => l === suyo || (l.pedidoDetalleId === suyo.pedidoDetalleId && !l.noVino));
+      for (const l of marcados) l.revisadoEnRecepcion = revisada;
       return { ok: true };
     }),
     "/api/compras-proveedor/recepcion/correccion": contesta("correccion", ({ pedidoId, pedidoDetalleId, unidadElegida, unidadesPorFacturada, ...puesto }) => {
@@ -1189,6 +1192,7 @@ function entrega(lineas) {
       for (const [orden, puesto] of Object.entries(puestos)) {
         const l = lineas.find((x) => x.comprobanteId === k.id && x.orden === Number(orden));
         if (puesto.importe != null) l.subtotalImpreso = l.costoFinalRenglon = Number(puesto.importe);
+        if ("noVino" in puesto) l.noVino = puesto.noVino;
       }
       return { ok: true };
     });
@@ -1339,6 +1343,110 @@ for (const px of [390, 1366]) {
     assert.equal(deLaRuta("obtener").length, antes + 1, "no volvió a leer el pedido");
     assert.equal(enLaPestana().recibidos[TORO], 5, "volvió lo de antes");
     assert.equal(enLaPestana().recibidos[otro], 2, "no entró lo que cambió en la base");
+  });
+}
+
+// ── EL PAGO Y EL REGALO DEL MISMO PRODUCTO, EN DOS RENGLONES (2026-12-30) ──
+//
+// Son una sola línea del pedido: entra la suma, y contar es contar todo junto.
+
+const { CASOS: PAGO_Y_REGALO, pagoYRegalo, unidadesDe } = await import("@/lib/compras-proveedor/comprobante/pagoYRegalo.fixture.mjs");
+/** Las unidades que se mandan a recibir: es lo que la ruta entra al stock. */
+const enUnidades = ({ fisicas }) => fisicas[TORO];
+const dosRenglones = (caso, opciones) => {
+  const { ficha, lineas, detalles } = pagoYRegalo(caso, opciones);
+  return entrega(lineas, { fichas: [ficha], detalles, nacidoDeFactura: true });
+};
+/** Lo que dice "Cuánto entró", en unidades. El casillero cuenta packs de 12. */
+const enElCampo = () => Number(campoDeBultos().value) * 12 + Number(campo("Sueltas").value || 0);
+const ponerUnidades = async (u) => {
+  await escribir(campoDeBultos(), String(Math.floor(u / 12)));
+  await escribir(campo("Sueltas"), String(u % 12));
+};
+const de18y6 = PAGO_Y_REGALO.find((c) => c.pagas === 18);
+
+for (const px of [390, 1366]) {
+  const montarDos = async (caso, opciones) => {
+    sessionStorage.clear();
+    const o = dosRenglones(caso, opciones);
+    await montar({ px, ...o });
+    return { px, ...o };
+  };
+
+  for (const caso of PAGO_Y_REGALO) {
+    test(`${px} px · ${caso.nombre}: entra la suma, sin tocar nada, con «Coincide» en uno, en los dos, y vuelto a abrir`, async () => {
+      for (const regaloPrimero of [false, true]) {
+        for (const toques of [0, 1, 2]) {
+          for (const sinPestana of toques ? [false, true] : [false]) {
+            const o = await montarDos(caso, { regaloPrimero });
+            for (let i = 0; i < toques; i++) await tocar(losQueDicen("✓ Coincide")[0]);
+            assert.equal(deLaRuta("comprobantes/marcar-revisada").length, toques);
+            if (sinPestana) {
+              sessionStorage.clear();
+              await recarga(o);
+            }
+            const enviado = await loQueSeManda();
+            assert.equal(enUnidades(enviado), unidadesDe(caso), JSON.stringify({ regaloPrimero, toques, sinPestana }));
+            await desmontar();
+          }
+        }
+      }
+    });
+  }
+
+  test(`${px} px · Corregir abre con la suma desde cualquiera de los dos, lo dice, y contar la suma no pide motivo`, async () => {
+    for (const caso of PAGO_Y_REGALO) {
+      for (const cual of [0, 1]) {
+        await montarDos(caso);
+        await abrirEl(cual);
+        assert.equal(enElCampo(), unidadesDe(caso), `${caso.nombre}, renglón ${cual}`);
+        const { pack = 1 } = caso;
+        assert.ok(todo().includes(`Viene en 2 renglones: ${caso.pagas * pack} + ${caso.regalo * pack}. Contá todo junto.`), caso.nombre);
+        assert.ok(!boton("Faltante"), "pide motivo con la suma");
+        await seguir();
+        assert.equal(enUnidades(await loQueSeManda()), unidadesDe(caso));
+        await desmontar();
+      }
+    }
+  });
+
+  test(`${px} px · 18 + 6: contado 4 en uno y «Coincide» en el otro, queda 4; contado 0, entra 0`, async () => {
+    for (const contadas of [4, 0]) {
+      for (const cual of [0, 1]) {
+        const o = await montarDos(de18y6);
+        await abrirEl(cual);
+        await ponerUnidades(18);
+        assert.ok(boton("Faltante"), "18 de 24 es una diferencia");
+        await ponerUnidades(contadas);
+        await tocar(boton("Faltante"));
+        await seguir();
+        await tocar(losQueDicen("✓ Coincide")[0]);
+        assert.equal(losQueDicen("✓ Coincide").length, 0, "el otro no quedó marcado");
+        assert.equal(o.detalles[0].unidadesFisicas, contadas, "en la base");
+        // Desde el otro renglón se ve lo mismo que se contó.
+        await abrirEl(1 - cual);
+        assert.equal(enElCampo(), contadas);
+        assert.equal(boton("Faltante")?.getAttribute("aria-pressed"), "true");
+        await desmontar();
+        for (const recargado of [false, true]) {
+          if (recargado) sessionStorage.clear();
+          await montar(o);
+          assert.equal(enUnidades(await loQueSeManda()), contadas, JSON.stringify({ contadas, cual, recargado }));
+          await desmontar();
+        }
+      }
+    }
+  });
+
+  test(`${px} px · 18 + 6: el que «No vino» sale de la suma`, async () => {
+    await montarDos(de18y6);
+    await abrirEl(1);
+    await tocar(boton("No vino"));
+    await abrirEl(0);
+    assert.equal(enElCampo(), 18);
+    assert.ok(!todo().includes("Contá todo junto"));
+    await seguir();
+    assert.equal(enUnidades(await loQueSeManda()), 18);
   });
 }
 
