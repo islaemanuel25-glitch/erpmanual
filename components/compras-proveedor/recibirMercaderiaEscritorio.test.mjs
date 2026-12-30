@@ -71,7 +71,7 @@ function Shell({ children }) {
 }
 
 /** `url`: la de la lista (por defecto) o la de un pedido, con su consulta. */
-async function montar({ px = 1366, url = RECIBIR, estado = "ENVIADO", items = [DE_12, DE_HOY, DE_5], crear = { ok: true, item: { id: 77 } }, demorado = false } = {}) {
+async function montar({ px = 1366, url = RECIBIR, estado = "ENVIADO", items = [DE_12, DE_HOY, DE_5], crear = { ok: true, item: { id: 77 } }, demorado = false, item = {}, rutas = {} } = {}) {
   ancho = px;
   pedidas = [];
   empujadas = [];
@@ -94,8 +94,10 @@ async function montar({ px = 1366, url = RECIBIR, estado = "ENVIADO", items = [D
           id: Number(id), estado, proveedorId: 5, proveedor: { id: 5, nombre: "Arcor" }, deposito: { id: 1, nombre: "Depósito" }, detalles: [],
           createdAt: "2026-12-24T18:05:00-03:00", fechaEnviado: "2026-12-24T18:05:00-03:00",
           fechaRecibido: estado === "RECIBIDO" ? "2026-12-29T10:00:00-03:00" : null,
+          ...item,
         },
       },
+      ...rutas,
     };
     if (demorado && ruta === "/api/compras-proveedor/listar") return new Promise(() => {});
     return { ok: true, status: 200, json: async () => respuestas[ruta] ?? { ok: false } };
@@ -153,7 +155,7 @@ test("computadora · tres pedidos: un renglón cada uno, del más reciente al m�
   assert.deepEqual(enRojo, ["#1250"], "el rojo va solo en el que pasó los días operativos");
   assert.ok(texto().includes("3 pedidos esperando · $3.000,00 estimado al pedir · el más viejo hace 12 días"));
   await tocar(renglones()[1].querySelector("button"));
-  assert.deepEqual(empujadas, ["/modulos/compras-proveedor/1258?unidad=MES"]);
+  assert.deepEqual(empujadas, ["/modulos/compras-proveedor/1258?unidad=MES&viene=recibir"]);
   assert.equal(pedidas.filter((p) => p.ruta === "/api/compras-proveedor/listar").length, 1, "la lista se pide una sola vez");
 });
 
@@ -189,7 +191,7 @@ test("computadora · «Llegó algo sin pedido» muestra los proveedores y elegir
   assert.equal(cuerpo.proveedorId, 5);
   assert.equal(cuerpo.nacidoDeFactura, true);
   assert.ok(cuerpo.idempotencyKey, "no mandó la clave de intento");
-  assert.deepEqual(empujadas, ["/modulos/compras-proveedor/77"]);
+  assert.deepEqual(empujadas, ["/modulos/compras-proveedor/77?viene=recibir"]);
 });
 
 test("computadora · si no se pudo crear, el error se ve, el reintento lleva la misma clave y Volver regresa a la lista", async () => {
@@ -382,14 +384,322 @@ test("entrar desde Compras arranca en Semana y sin búsqueda; el celular no escr
 
 test("computadora · el Volver está en la misma fila y el mismo lugar en la lista y en «Llegó algo sin pedido»", async () => {
   await montar();
-  const lugar = () => {
-    const camino = [];
-    for (let e = boton("Volver").parentElement; e.tagName !== "MAIN"; e = e.parentElement) camino.push(e.className);
-    const fila = boton("Volver").parentElement.parentElement;
-    return { camino, primeraFila: fila.parentElement.firstElementChild === fila, ultimo: !boton("Volver").nextElementSibling };
-  };
-  const enLaLista = lugar();
+  const enLaLista = lugarDelVolver();
   assert.ok(enLaLista.primeraFila && enLaLista.ultimo);
   await tocar(boton("Llegó algo sin pedido"));
-  assert.deepEqual(lugar(), enLaLista);
+  assert.deepEqual(lugarDelVolver(), enLaLista);
+
+  // Y en el pedido, por recibir y recibido: la misma fila, la primera del
+  // contenido y sin ningún relleno alrededor, que era lo que lo corría.
+  for (const estado of ["ENVIADO", "RECIBIDO"]) {
+    await desmontar();
+    await montar({ estado, url: "/modulos/compras-proveedor/1258?viene=recibir" });
+    const enElPedido = lugarDelVolver();
+    assert.deepEqual(enElPedido.camino.slice(0, 2), enLaLista.camino.slice(0, 2), estado);
+    for (const c of [...enLaLista.camino, ...enElPedido.camino]) {
+      assert.doesNotMatch(c, /(^|[\s:])(p|px|py|pt|pr|m|mx|my|mt|mr)-/, `${estado}: algo corre el Volver`);
+    }
+    assert.ok(enElPedido.primeraFila && enElPedido.ultimo, estado);
+    const envoltorio = boton("Volver").closest(".w-full.mb-3");
+    assert.equal(envoltorio.previousElementSibling, null, "hay algo arriba del Volver");
+    assert.doesNotMatch(envoltorio.nextElementSibling.className, /min-h-full/, "el alto completo más la fila desborda siempre");
+  }
+});
+
+function lugarDelVolver() {
+  const camino = [];
+  for (let e = boton("Volver").parentElement; e.tagName !== "MAIN"; e = e.parentElement) camino.push(e.className);
+  const fila = boton("Volver").parentElement.parentElement;
+  return { camino, primeraFila: fila.parentElement.firstElementChild === fila, ultimo: !boton("Volver").nextElementSibling };
+}
+
+// ── DE LA LISTA AL CIERRE (2026-12-30, segunda pasada) ───────────────────
+
+const leerCss = async (ruta) => (await import("node:fs")).readFileSync(ruta, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+/** El cuerpo de una regla `@…{ }`, contando llaves. */
+const cuerpoDe = (css, desde) => {
+  const i = css.indexOf("{", desde);
+  let n = 0;
+  for (let j = i; j < css.length; j++) {
+    if (css[j] === "{") n++;
+    if (css[j] === "}" && --n === 0) return css.slice(i + 1, j);
+  }
+  return "";
+};
+
+test("el <main> reserva el lugar de la barra desde 768 px, y en el celular no", async () => {
+  const css = await leerCss("styles/sunmi.css");
+  const usos = [...css.matchAll(/\.sunmi-lugar-de-barra\b/g)].map((m) => m.index);
+  assert.equal(usos.length, 1, "una sola regla");
+  const media = css.lastIndexOf("@media", usos[0]);
+  assert.match(css.slice(media, css.indexOf("{", media)), /\(min-width: 768px\)/);
+  assert.match(cuerpoDe(css, media), /\.sunmi-lugar-de-barra\s*\{\s*scrollbar-gutter: stable;\s*\}/);
+  assert.match(await leerCss("components/LayoutBase.jsx"), /<main\s+className=\{`[^>]* overflow-auto sunmi-lugar-de-barra /);
+});
+
+test("la columna de Recibir es fija solo mientras la tabla no entra, y opaca", async () => {
+  await montar();
+  await tocar(boton("Mes"));
+  const fijas = [...document.querySelectorAll(".sunmi-columna-fija")].map((e) => e.cellIndex);
+  assert.deepEqual(fijas, [7, 7, 7, 7], "el encabezado y las tres filas, solo la última columna");
+  assert.ok(document.querySelector("table").closest(".sunmi-caja-de-tabla"));
+  const css = await leerCss("styles/sunmi.css");
+  const [uso, otro] = [...css.matchAll(/\.sunmi-columna-fija\b/g)].map((m) => m.index);
+  const caja = css.lastIndexOf("@container", uso);
+  const tope = Number(/max-width: ([\d.]+)px/.exec(css.slice(caja))[1]);
+  const { minWidth } = (await import("../../tailwind.config.js")).default.theme.extend;
+  assert.ok(tope < parseFloat(minWidth.tablaRecibir) && tope > parseFloat(minWidth.tablaRecibir) - 1, "el tramo es el ancho mínimo de la tabla");
+  const regla = cuerpoDe(css, caja);
+  assert.match(regla, /position: sticky;/);
+  assert.match(regla, /right: 0;/);
+  assert.match(regla, /background/);
+  assert.ok(otro === undefined || otro < caja + regla.length + 200, "la columna fija se escapó del tramo");
+});
+
+// Un papel con la forma de `comprobantes/listar`, y su conciliación armada con
+// las mismas funciones que la ruta.
+const { filasDeConciliacion } = await import("@/lib/compras-proveedor/comprobante/filasDeConciliacion.js");
+const { aplanarDetalles } = await import("@/lib/compras-proveedor/comprobante/analisisDeComprobante.js");
+const { renglonesSinProductoDelMcp } = await import("@/lib/compras-proveedor/comprobante/lecturaDesdeDatos.js");
+const { formatearMoneda } = await import("@/lib/moneda.js");
+
+const DETALLES = [
+  { id: 2565, cantidad: 4, precioCosto: 40500, unidad: "BULTO", cantidadRecibida: null, llegoSinPapel: null, productoLocalId: 91,
+    producto: { baseId: 2019, base: { id: 2019, nombre: "Marlboro 20 Crafted Box", factor_pack: 10, precio_costo: 40500 } } },
+];
+const LINEAS = [
+  { id: 120, orden: 1, textoCrudo: "M.CRAFTED 20 BOX", cantidad: 4, costoFinalRenglon: 162000, subtotalImpreso: 162000, productoLocalId: 91, pedidoDetalleId: 2565 },
+  { id: 121, orden: 2, textoCrudo: "LIVERPOOL ROJO", cantidad: 2, costoFinalRenglon: 26400, subtotalImpreso: 26400, productoLocalId: null, pedidoDetalleId: null },
+];
+const papel = (extra = {}) => ({
+  id: 155, estado: "CARGADO", tipo: "A", puntoVenta: 1, numero: 20, totalLeido: 188400, createdAt: "2026-12-29T13:05:09.000Z",
+  leidoEn: "2026-12-29T13:06:00.000Z", modeloLectura: "gemini-3.1-pro-preview", usoRespaldo: false, intentosLectura: 1, imagenBorradaEn: null,
+  proveedor: { id: 5, nombre: "Arcor" }, fotos: 1, archivos: [{ id: 1, orden: 1, mime: "image/jpeg", tamanoBytes: 1000 }], _count: { lineas: 2 },
+  leyendo: false, lineasVinculadas: 1, productosDelPapel: 2, conProducto: 1, ...extra,
+});
+const conFactura = ({ modeloLectura, lineas = LINEAS, papeles, nacidoDeFactura = false } = {}) => {
+  const detalles = aplanarDetalles(DETALLES);
+  const c = { ...papel(modeloLectura ? { modeloLectura } : {}), lineas: lineas.map((l) => ({ ...l, pedidoDetalle: detalles.find((d) => d.id === l.pedidoDetalleId) ?? null })) };
+  const r = filasDeConciliacion({ comprobantes: [c], detalles, nacidoDeFactura });
+  return {
+    item: { detalles: DETALLES, nacidoDeFactura },
+    rutas: {
+      "/api/compras-proveedor/conciliacion/1258": { ok: true, ...r, sinProductoDelChat: renglonesSinProductoDelMcp([c]) },
+      "/api/compras-proveedor/comprobantes/listar": {
+        ok: true, items: papeles ?? [papel(modeloLectura ? { modeloLectura } : {})], cuota: null,
+        cobertura: { totalPedido: 1, nacidoDeFactura, productosDelPapel: 2, conProducto: 1 },
+      },
+    },
+  };
+};
+const PEDIDO = "/modulos/compras-proveedor/1258?viene=recibir";
+const todo = () => document.body.textContent.replace(/\s+/g, " ");
+
+test("punto 8 · preparada desde el chat con un renglón sin producto: apagado y con el motivo; por foto, se puede", async () => {
+  for (const px of [1366, 390]) {
+    await montar({ px, url: PEDIDO, ...conFactura({ modeloLectura: "mcp" }) });
+    assert.equal(boton("Recibir mercadería").disabled, true, `${px}`);
+    assert.ok(todo().includes("Antes de recibir, elegí el producto de «LIVERPOOL ROJO» en Corregir, o marcá que no vino."), `${px}`);
+    await desmontar();
+    // Marcado que no vino, se puede.
+    await montar({ px, url: PEDIDO, ...conFactura({ modeloLectura: "mcp", lineas: [LINEAS[0], { ...LINEAS[1], noVino: true }] }) });
+    assert.equal(boton("Recibir mercadería").disabled, false, `${px}`);
+    await desmontar();
+    // Leída de una foto, el servidor la deja: la ventana dice qué pasa con él.
+    await montar({ px, url: PEDIDO, ...conFactura() });
+    assert.ok(!todo().includes("Antes de recibir"));
+    await tocar(boton("Recibir mercadería"));
+    assert.ok(todo().includes("Lo que no tiene producto no entra al stock, aunque se paga."));
+    assert.ok(todo().includes("Se puede cerrar igual"));
+    await desmontar();
+  }
+});
+
+test("punto 8 · nacido de la factura, la ventana no habla de un pedido que la respalde", async () => {
+  for (const nacidoDeFactura of [true, false]) {
+    await montar({ url: PEDIDO, ...conFactura({ nacidoDeFactura }) });
+    await tocar(boton("Recibir mercadería"));
+    assert.equal(todo().includes("tienen un comprobante que los respalda"), !nacidoDeFactura);
+    await desmontar();
+  }
+});
+
+test("punto 11 · nacido de la factura, arriba y en Comprobantes el mismo número de productos del papel", async () => {
+  for (const px of [1366, 390]) {
+    await montar({ px, url: PEDIDO, ...conFactura({ nacidoDeFactura: true }) });
+    const dichos = [...document.querySelectorAll("main *")]
+      .filter((e) => !e.children.length)
+      .map((e) => /(\d+) productos? del papel/.exec(e.textContent)?.[1])
+      .filter(Boolean);
+    assert.ok(dichos.length >= 1, "nadie dice cuántos");
+    assert.deepEqual([...new Set(dichos)], ["2"], `${px}: ${dichos}`);
+    await desmontar();
+  }
+});
+
+test("las tres ventanas van al medio en la computadora y siguen abajo en el celular", async () => {
+  const css = async (r) => (await leerCss(r)).replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  for (const h of ["HojaCorregirLinea", "HojaDividirRenglon", "HojaCerrarRecepcion"]) {
+    const fuente = await css(`components/compras-proveedor/${h}.jsx`);
+    assert.ok(!/forma="hoja"/.test(fuente), `${h} quedó pegada abajo en la computadora`);
+  }
+  await montar({ url: PEDIDO, ...conFactura() });
+  const forma = async (abrir) => {
+    await tocar(abrir());
+    const tarjeta = [...document.querySelectorAll("[data-sunmi-modal]")].at(-1);
+    const clases = [];
+    for (let e = tarjeta; e && e !== document.body; e = e.parentElement) clases.push(e.className);
+    const cerrar = [...tarjeta.querySelectorAll("button")].find((b) => b.textContent.trim() === "Cerrar");
+    assert.match(cerrar.className, /(^| )shrink-0( |$)/, "Cerrar se achica con un título largo");
+    assert.ok(tarjeta.querySelector(".sunmi-cuerpo-de-hoja"), "la barra tapa lo de la derecha");
+    await tocar(cerrar);
+    return clases.join(" ");
+  };
+  for (const abrir of [() => boton("Corregir"), () => boton("Recibir mercadería")]) {
+    const c = await forma(abrir);
+    assert.match(c, /items-end/, "en el celular va abajo");
+    assert.match(c, /(sm|md):items-center/, "en la computadora va al medio");
+  }
+  const regla = await leerCss("styles/sunmi.css");
+  const media = regla.lastIndexOf("@media", regla.indexOf(".sunmi-cuerpo-de-hoja"));
+  assert.match(cuerpoDe(regla, media), /\.sunmi-cuerpo-de-hoja\s*\{[^}]*scrollbar-gutter: stable;/);
+});
+
+const recarga = async (opciones) => {
+  await desmontar();
+  await montar(opciones);
+};
+const SIN_FACTURA = {
+  url: PEDIDO,
+  item: { detalles: DETALLES },
+  rutas: {
+    "/api/compras-proveedor/comprobantes/listar": { ok: true, items: [], cobertura: { totalPedido: 1, nacidoDeFactura: false, productosDelPapel: 0, conProducto: 0 }, cuota: null },
+    "/api/compras-proveedor/conciliacion/1258": { ok: true, ...filasDeConciliacion({ comprobantes: [], detalles: aplanarDetalles(DETALLES) }), sinProductoDelChat: [] },
+  },
+};
+
+for (const px of [1366, 390]) {
+  test(`${px} px · punto 12 · «Llegó sin factura» tiene vuelta atrás, no pierde lo contado y sobrevive a recargar`, async () => {
+    sessionStorage.clear();
+    const opciones = { ...SIN_FACTURA, px };
+    const guardado = () => JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage).find((k) => /recep/i.test(k))) ?? "null");
+    await montar(opciones);
+    assert.ok(!boton("Tengo la factura"));
+    await tocar(boton("Llegó sin factura"));
+    assert.ok(!document.querySelector("main").textContent.includes("Comprobantes"), "quedó la tabla vacía");
+    assert.ok(!/una foto de la factura|Subí la factura/.test(texto()), "sigue pidiendo la foto");
+    await recarga(opciones);
+    assert.ok(boton("Tengo la factura"), "al recargar no se sabe que era sin factura");
+
+    // Lo contado, como queda guardado en la pestaña: 3 de 4.
+    sessionStorage.setItem(Object.keys(sessionStorage).find((k) => /recep/i.test(k)), JSON.stringify({ ...guardado(), recibidos: { 2565: 3 } }));
+    await recarga(opciones);
+    assert.ok(/Llegó\s*3/.test(texto()), "no se ve lo contado");
+    await tocar(boton("Tengo la factura"));
+    assert.ok(boton("Llegó sin factura"), "no volvió al recuadro para subirla");
+    assert.notEqual(guardado().sinFactura, true, "la pestaña sigue diciendo sin factura");
+    assert.equal(guardado().recibidos[2565], 3);
+    await recarga(opciones);
+    assert.ok(boton("Llegó sin factura") && !boton("Tengo la factura"), "al recargar volvió a sin factura");
+    await tocar(boton("Llegó sin factura"));
+    assert.ok(/Llegó\s*3/.test(texto()), "se perdió lo contado");
+    sessionStorage.clear();
+  });
+}
+
+test("punto 12 · «Cargar a mano, sin papel» también tiene la vuelta", async () => {
+  sessionStorage.clear();
+  await montar({ ...SIN_FACTURA, item: { detalles: DETALLES, nacidoDeFactura: true } });
+  await tocar(boton("Cargar a mano, sin papel"));
+  await tocar(boton("Tengo la factura"));
+  assert.ok(boton("Cargar a mano, sin papel"));
+  sessionStorage.clear();
+});
+
+test("punto 13 · en la computadora un solo botón que abre archivos; en el celular, los dos de siempre", async () => {
+  sessionStorage.clear();
+  await montar(SIN_FACTURA);
+  assert.ok(boton("Subir la factura") && !boton("Sacar foto") && !boton("Subir desde el teléfono"));
+  assert.ok(hoja("Subí la factura"));
+  assert.ok(hoja("Una foto, un PDF o un Excel. Si es larga, una foto por hoja."));
+  assert.ok(!texto().includes("Sacá una foto"));
+  const abiertos = [];
+  for (const campo of document.querySelectorAll("input[type=file]")) campo.click = () => abiertos.push(campo);
+  await tocar(boton("Subir la factura"));
+  assert.equal(abiertos.length, 1);
+  assert.equal(abiertos[0].hasAttribute("capture"), false, "abre la cámara");
+  assert.match(abiertos[0].accept, /pdf/);
+  await desmontar();
+  await montar({ ...SIN_FACTURA, px: 390 });
+  assert.ok(!boton("Subir la factura") && boton("Sacar foto") && boton("Subir desde el teléfono"));
+  assert.ok(hoja("Sacale una foto a la factura"));
+});
+
+const tablaDePapeles = () => [...document.querySelectorAll("table")].find((t) => t.textContent.includes("Fotos"));
+
+test("punto 14 · la tabla de comprobantes de la computadora", async () => {
+  await montar({ url: PEDIDO, ...conFactura() });
+  const uno = tablaDePapeles();
+  assert.deepEqual([...uno.querySelectorAll("th")].map((t) => t.textContent), ["Comprobante", "Estado", "Fotos", "Productos", ""]);
+  assert.ok(!uno.querySelector("input"), "con uno solo no hay con qué unirlo");
+  assert.ok(uno.textContent.includes("29/12/2026 10:05") && !uno.textContent.includes("10:05:09"));
+  assert.ok(!/gemini|mcp|Falta conciliarlo/.test(uno.textContent));
+  assert.ok(uno.textContent.includes("Se leyó y la cuenta cierra."));
+  const [ver, leer] = ["Ver la foto", "Leer de nuevo"].map((t) => [...uno.querySelectorAll("button")].find((b) => b.textContent.trim() === t));
+  assert.match(leer.className, /sunmi-btn-slate|slate/);
+  assert.match(leer.parentElement.className, /gap-2/);
+  const antes = document.querySelectorAll("[data-sunmi-modal], [role=dialog]").length;
+  await tocar(ver);
+  assert.ok(document.querySelectorAll("[data-sunmi-modal], [role=dialog]").length > antes || document.querySelector("img[src*='155']"), "no abrió el visor");
+  await desmontar();
+
+  const sinLeer = papel({ id: 156, estado: "SUBIDO", leidoEn: null, modeloLectura: null });
+  const sinFotos = papel({ id: 157, fotos: 0, archivos: [], modeloLectura: "mcp" });
+  await montar({ url: PEDIDO, ...conFactura({ papeles: [sinLeer, sinFotos] }) });
+  const dos = tablaDePapeles();
+  assert.equal(dos.querySelectorAll("input[type=checkbox]").length, 2);
+  assert.ok(dos.textContent.includes("Sin foto") && !dos.textContent.includes("vencidas"));
+  const primera = [...dos.querySelectorAll("button")].find((b) => b.textContent.trim() === "Leer");
+  assert.notEqual(primera.className, leer.className, "la primera lectura sigue siendo la principal");
+  assert.match(dos.closest(".mt-4").className, /md:mb-4/);
+});
+
+test("punto 15 · el costo del producto extra va como plata", async () => {
+  const fuente = await leerCss("app/modulos/compras-proveedor/[id]/page.jsx");
+  assert.match(fuente, /\{p\.precio_costo \? formatearMoneda\(p\.precio_costo\) : "-"\}/);
+  assert.equal(formatearMoneda("40380"), "$40.380,00");
+});
+
+// ── VOLVER DESPUÉS DE RECIBIR ────────────────────────────────────────────
+
+test("recibido, vuelve a Recibir mercadería si se entró desde ahí: en Semana y en Mes con búsqueda", async () => {
+  for (const [armar, chip, buscado] of [
+    [async () => {}, "Semana", ""],
+    [async () => { await tocar(boton("Mes")); await buscar("1258"); }, "Mes", "1258"],
+  ]) {
+    await montar();
+    await armar();
+    await tocar(renglones().find((f) => f.textContent.includes("#1258"))?.querySelector("button") ?? boton("Recibir"));
+    const [alPedido] = empujadas;
+    await desmontar();
+    await montar({ url: alPedido.replace(/\/\d+/, "/1258"), estado: "RECIBIDO" });
+    await tocar(volveres()[0]);
+    const [vuelta] = empujadas;
+    assert.ok(vuelta.startsWith(RECIBIR), vuelta);
+    assert.ok(!vuelta.includes("viene="), "la lista no lleva la marca");
+    await desmontar();
+    await montar({ url: vuelta });
+    assert.equal(boton(chip).getAttribute("aria-pressed"), "true");
+    assert.equal(document.querySelector("main input").value, buscado);
+    await desmontar();
+  }
+});
+
+test("el lápiz lleva y trae de dónde se vino, y nada más", async () => {
+  const { linkEditarProducto, urlRetornoPedido, ORIGENES } = await import("@/lib/compras-proveedor/retornoPedido.js");
+  const base = { baseId: 7, localId: 1, origen: ORIGENES.PEDIDO_DETALLE, pedidoId: 1258 };
+  const vuelta = (consulta) => urlRetornoPedido(new URL(linkEditarProducto({ ...base, consulta }), "http://localhost").searchParams);
+  assert.equal(vuelta("?unidad=MES&busqueda=1258&viene=recibir"), "/modulos/compras-proveedor/1258?unidad=MES&busqueda=1258&viene=recibir");
+  assert.equal(vuelta(""), "/modulos/compras-proveedor/1258");
+  assert.equal(vuelta("?otro=//malo.com&viene=recibir"), "/modulos/compras-proveedor/1258?viene=recibir");
 });

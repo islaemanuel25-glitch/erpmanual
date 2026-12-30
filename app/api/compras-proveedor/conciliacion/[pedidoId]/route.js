@@ -29,6 +29,7 @@ import {
   filasParaLaPantalla,
 } from "@/lib/compras-proveedor/comprobante/conciliacionDelPedido";
 import { coberturaDelPedido, textoDeCobertura } from "@/lib/compras-proveedor/comprobante/cobertura";
+import { renglonesSinProductoDelMcp } from "@/lib/compras-proveedor/comprobante/lecturaDesdeDatos";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { LLEGADA, llegada } from "@/lib/compras-proveedor/cierreDeRecepcion";
 import { totalAPagarDelComprobante } from "@/lib/compras-proveedor/pagoDelCierre";
@@ -192,6 +193,9 @@ export async function GET(req, { params }) {
       },
       grupos: gruposConCatalogo,
       sinComprobante,
+      // Los renglones que no dejan confirmar una factura preparada desde el
+      // chat, con la MISMA función que frena el cierre (`recibir/[id]`).
+      sinProductoDelChat: renglonesSinProductoDelMcp(comprobantes),
       hayFaltantes,
       totales,
       ...(renglones ? { renglones } : {}),

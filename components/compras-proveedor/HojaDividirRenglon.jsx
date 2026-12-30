@@ -23,7 +23,8 @@
 //
 // ── LAS PIEZAS SON LAS DE LA RECEPCIÓN, TAL CUAL ──────────────────────────
 //
-// La hoja inferior es `SunmiModalLayout forma="hoja"` como la de Corregir; el
+// La ventana es `SunmiModalLayout`, abajo en el celular y centrada en la
+// computadora, como la de Corregir; el
 // − / + es `SunmiCampoCantidad`; la búsqueda es `BuscadorProducto`, el mismo de
 // Corregir, con las variedades del surtido arriba.
 
@@ -203,9 +204,9 @@ export default function HojaDividirRenglon({
       subtitle={contexto}
       onClose={onCerrar}
       z={NIVEL_MODAL_GLOBAL}
-      forma="hoja"
+      forma="hoja-o-centrado"
       destructivo
-      espacioCuerpo="gap-renglon"
+      espacioCuerpo="gap-renglon sunmi-cuerpo-de-hoja"
       footer={
         <div className="w-full flex flex-col gap-renglon">
           {vista?.ok === true && (

@@ -640,10 +640,13 @@ export default function SunmiModalLayout({
               //
               // El alto del encabezado no cambia: el botón ya entraba con aire,
               // y el `min-h-` solo estira su zona sensible.
+              //
+              // `shrink-0`: con un título largo el que baja de renglón es el
+              // título. Sin eso el botón se achicaba y "Cerrar" se le salía.
               <SunmiButton
                 color="slate"
                 onClick={onClose}
-                className="min-h-toque min-w-toque"
+                className="min-h-toque min-w-toque shrink-0"
               >
                 Cerrar
               </SunmiButton>

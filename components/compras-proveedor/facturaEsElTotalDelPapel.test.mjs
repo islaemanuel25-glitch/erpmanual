@@ -53,9 +53,17 @@ test("LA CUENTA SIGUE SIENDO PARCIAL, Y LO DICE", () => {
 test("EL RÓTULO «Factura» MUESTRA EL TOTAL DEL PAPEL, NO ESA SUMA", () => {
   const lista = codigoDe("components/compras-proveedor/ListaDeLaFactura.jsx");
   assert.match(lista, /rotulo="Factura"/);
+  // Lo decide la cuenta desde el 2026-12-30 (`factura`), que recibe el total del
+  // papel: así la ganancia puede ser la resta de lo que se ve.
+  assert.match(lista, /gananciaDelDeposito\(filas, \{ totalDelPapel \}\)/);
+  assert.match(lista, /valor=\{cuenta\.factura\}/);
+  assert.equal(gananciaDelDeposito(FILAS, { totalDelPapel: 511968.28 }).factura, 511968.28);
   // Sin total impreso, la suma de TODOS los renglones del papel (Mauro #590,
   // 2026-11-11); antes caía a la de los comparables.
-  assert.match(lista, /valor=\{totalDelPapel != null \? totalDelPapel : cuenta\.delPapel \?\? cuenta\.facturado\}/);
+  const conImportes = FILAS.map((f) => ({ ...f, importeDelPapel: f.cantidad * f.costoFactura }));
+  const c = gananciaDelDeposito(conImportes);
+  assert.ok(c.delPapel > c.facturado, "el papel factura también lo que no tiene precio interno");
+  assert.equal(c.factura, c.delPapel);
   // La suma parcial no desaparece: baja a la línea chica, que dice de cuántos
   // productos es y cuánto facturan los que quedan afuera (`textoDeLaGanancia`).
   assert.match(lista, /\{textoDeLaGanancia\(cuenta\)\}/);
@@ -89,12 +97,12 @@ test("SIN TOTAL IMPRESO NO SE INVENTA UNO", () => {
   // El papel de Mauro no trae total. Ahí el rótulo cae a la suma de todos los
   // renglones leídos —lo que factura el papel—, no a un cero ni a un guion, y
   // desde Mauro #590 tampoco a la de los comparables.
-  const lista = codigoDe("components/compras-proveedor/ListaDeLaFactura.jsx");
-  assert.match(lista, /totalDelPapel != null \? totalDelPapel : cuenta\.delPapel \?\? cuenta\.facturado/);
-  // Y la suma es de los importes del papel, renglón por renglón: sin ninguno
+  // La suma es de los importes del papel, renglón por renglón: sin ninguno
   // (estas filas no los traen) queda en null y no se inventa un cero. El caso
   // con importes, el real, está en `mauro590Resumen.test.mjs`.
-  assert.equal(gananciaDelDeposito(FILAS).delPapel, null);
+  const c = gananciaDelDeposito(FILAS);
+  assert.equal(c.delPapel, null);
+  assert.equal(c.factura, c.facturado, "sin importes del papel queda la suma de los comparables");
 });
 
 test("Y NULL NO ES CERO: EL QUE NO TRAE TOTAL LLEGA EN NULL A LA PANTALLA", () => {
@@ -129,12 +137,12 @@ test("Y LA PANTALLA DE RECIBIDO DICE LO MISMO, POR EL MISMO CAMINO", () => {
   // $499.581,75 contra los $511.968,28 impresos, y la diferencia eran los
   // $12.386,53 de la percepción de IVA.
   const recibido = codigoDe("components/compras-proveedor/PedidoRecibido.jsx");
-  assert.match(recibido, /valor=\{totalDelPapel != null \? totalDelPapel : cuenta\.facturado\}/);
-  // Y la cuenta sigue siendo la misma función en las dos pantallas: lo que
-  // cambió es qué se rotula con qué, no cómo se calcula.
-  assert.match(recibido, /gananciaDelDeposito\(filas\)/);
+  assert.match(recibido, /valor=\{totalDelPapel != null \|\| cuenta\.esLaResta \? cuenta\.factura : cuenta\.facturado\}/);
+  // Y la cuenta sigue siendo la misma función en las dos pantallas, con el
+  // mismo total: lo que cambió es qué se rotula con qué, no cómo se calcula.
+  assert.match(recibido, /gananciaDelDeposito\(filas, \{ totalDelPapel \}\)/);
   const lista = codigoDe("components/compras-proveedor/ListaDeLaFactura.jsx");
-  assert.match(lista, /gananciaDelDeposito\(filas\)/);
+  assert.match(lista, /gananciaDelDeposito\(filas, \{ totalDelPapel \}\)/);
   // Las dos sacan el total del MISMO lugar: el comprobante activo. Dos
   // pantallas que dicen "te facturó" no pueden tomar ese número de dos lados.
   const pagina = codigoDe("app/modulos/compras-proveedor/[id]/page.jsx");

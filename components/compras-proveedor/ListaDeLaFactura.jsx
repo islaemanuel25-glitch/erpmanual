@@ -23,9 +23,11 @@
 
 import { Fragment, useMemo, useState } from "react";
 
+import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiFiltroEstado from "@/components/sunmi/SunmiFiltroEstado";
 import SunmiPantallaDeTrabajo from "@/components/sunmi/SunmiPantallaDeTrabajo";
 import SunmiPill from "@/components/sunmi/SunmiPill";
+import { TEXTO_TENGO_LA_FACTURA } from "./BloqueDeLaFactura";
 import TarjetaLineaFactura from "./TarjetaLineaFactura";
 import TarjetaRenglonDividido from "./TarjetaRenglonDividido";
 import { sePuedeDividir } from "@/lib/compras-proveedor/recepcion/renglonDividido";
@@ -122,6 +124,8 @@ export default function ListaDeLaFactura({
    * Vuelve con un consumidor: el camino sin factura.
    */
   despuesDeLista = null,
+  /** Sin papel: volver al recuadro para subir la factura. */
+  onTengoLaFactura = null,
   /**
    * ── DIVIDIR UN RENGLÓN (#915) ───────────────────────────────────────────
    *
@@ -179,7 +183,7 @@ export default function ListaDeLaFactura({
   // contra sí misma. Ésta suma para saber cuánto se paga y cuánto se gana, no
   // se compara contra nada del papel y no habilita ninguna escritura. Las dos
   // están explicadas juntas en `gananciaDelDeposito`.
-  const cuenta = useMemo(() => gananciaDelDeposito(filas), [filas]);
+  const cuenta = useMemo(() => gananciaDelDeposito(filas, { totalDelPapel }), [filas, totalDelPapel]);
 
   // ── QUÉ SE PIERDE CON ESTE PAPEL, EN UNA LÍNEA ────────────────────────
   //
@@ -283,6 +287,17 @@ export default function ListaDeLaFactura({
                 {resumen.pendientes > 0 ? `${resumen.pendientes} sin revisar` : "Todo revisado"}
               </span>
             </div>
+            {/* La vuelta atrás de "Llegó sin factura": lo contado no se toca. */}
+            {onTengoLaFactura && (
+              <SunmiButton
+                color="slate"
+                type="button"
+                onClick={onTengoLaFactura}
+                className="w-full min-h-toque justify-center text-sm3"
+              >
+                {TEXTO_TENGO_LA_FACTURA}
+              </SunmiButton>
+            )}
           </>
         ) : (
         <>
@@ -348,7 +363,7 @@ export default function ListaDeLaFactura({
               // Sin total impreso, la suma de TODOS los renglones del papel, no
               // la de los que tienen tu precio (Mauro #590: $4.844.300, no
               // $4.113.800).
-              valor={totalDelPapel != null ? totalDelPapel : cuenta.delPapel ?? cuenta.facturado}
+              valor={cuenta.factura}
             />
 
             {/* ── Y LA GANANCIA DICE SOBRE CUÁNTOS SE CALCULÓ ────────────

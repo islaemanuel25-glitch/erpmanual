@@ -599,6 +599,52 @@
   background-image: linear-gradient(var(--card-bg), var(--card-bg));
 }
 
+/* ── EL LUGAR DE LA BARRA, EN LA COMPUTADORA (2026-12-30) ──────────────────
+
+   La barra de costado mide 8 px y aparecía recién cuando el contenido no
+   entraba: todo se corría 8 px al pasar de Semana a Mes o al buscar. Desde
+   768 px su lugar queda reservado, con o sin barra. En el celular la barra va
+   por encima y no ocupa nada.
+
+   `sunmi-cuerpo-de-hoja` es lo mismo para el cuerpo de una ventana: la barra va
+   en el margen de la tarjeta y no arriba de los botones de la derecha. */
+@media (min-width: 768px) {
+  .sunmi-lugar-de-barra {
+    scrollbar-gutter: stable;
+  }
+  .sunmi-cuerpo-de-hoja {
+    scrollbar-gutter: stable;
+    margin-right: -0.75rem;
+    padding-right: 0.75rem;
+  }
+}
+
+/* ── LA COLUMNA DE LA ACCIÓN, SIEMPRE A LA VISTA (2026-12-30) ──────────────
+
+   Cuando la tabla no entra se desplaza de costado, y lo que quedaba afuera era
+   justo el botón. Se pregunta por el ancho de la CAJA y no el de la ventana:
+   con el menú al costado o arriba la misma ventana deja lugares distintos. Los
+   890 px son `min-w-tablaRecibir`; una consulta de contenedor no lee variables,
+   y un candado compara los dos números. Donde entra entera no se aplica nada.
+
+   El fondo es opaco porque las otras columnas pasan por abajo. */
+.sunmi-caja-de-tabla {
+  container-type: inline-size;
+}
+@container (max-width: 889.98px) {
+  .sunmi-columna-fija {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background-color: var(--app-bg);
+    background-image: linear-gradient(var(--card-bg), var(--card-bg));
+    box-shadow: -1px 0 0 var(--app-border);
+  }
+  th.sunmi-columna-fija {
+    background-image: linear-gradient(var(--table-header-bg), var(--table-header-bg));
+  }
+}
+
 /* EL PIE ANCLADO: la superficie del panel, y OPACA.
 
    ── POR QUÉ NO ALCANZA CON `.pos-bg-surface` ────────────────────────────

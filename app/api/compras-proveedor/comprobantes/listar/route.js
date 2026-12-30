@@ -74,10 +74,7 @@ export async function GET(req) {
         confirmadoEn: true,
         // Lo que se guarda para que el número de acierto salga solo.
         leidoEn: true,
-        modeloLectura: true,
-        intentosLectura: true,
         cerroEnIntento: true,
-        usoRespaldo: true,
         motivoPaseRespaldo: true,
         // Si se está leyendo ahora: la pantalla se engancha a esa lectura en
         // vez de lanzar otra. Viaja como booleano, no la fecha.

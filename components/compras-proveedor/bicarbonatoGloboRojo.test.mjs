@@ -135,7 +135,7 @@ test("RG1. 200 × $265,33 = $53.065,60: la única que cierra es 200, y ésa vien
 
 test("RG2. la hoja abre con 200, «Entra al stock 200 unidades» y sin el aviso de «no cuadra»", async () => {
   const { texto, campos } = await abrir(fila());
-  assert.match(texto, /Pediste 0 · la factura dice 2 · el papel dice 200 u/, "la frase de la tarjeta no se toca");
+  assert.match(texto, /Pediste 0 bultos · la factura dice 2 bultos · el papel dice 200 u/, "la frase dice de qué es cada cantidad");
   assert.ok(campos.includes("200"), `el campo no vino con 200: ${JSON.stringify(campos)}`);
   assert.ok(!campos.includes("2"), "quedó cargado el 2");
   assert.match(texto, /Entra al stock\s*200 unidades/);

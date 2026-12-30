@@ -131,6 +131,8 @@ import {
   textoDelBonificado,
   textoDelCostoQueQueda,
   textoDelDescuentoAplicado,
+  textoDeLoFacturado,
+  textoDeLoPedido,
   textoDeLosPapeles,
   textoDelCostoDeVariosPapeles,
   unidadDeComparacion,
@@ -729,7 +731,7 @@ export default function HojaCorregirLinea({
   const loQueDiceLaFactura =
     fila?.cantidadEnKilos === true
       ? `${formatearKgExacto(fila.peso)}${piezasEstimadas !== null ? ` (≈ ${limpio(Math.round(piezasEstimadas * 10) / 10)} piezas)` : ""}`
-      : viaPack?.loQueDiceLaFactura ?? limpio(cantidadDeLaFactura);
+      : viaPack?.loQueDiceLaFactura ?? textoDeLoFacturado(fila);
   const convertida = cantidadFueConvertida(fila);
   const explicacionDeLaUnidad = fila?.unidad?.explicacion ?? null;
   // Esa cuenta ya dice el pack: la frase de la deducción la repetiría.
@@ -1197,10 +1199,10 @@ export default function HojaCorregirLinea({
       title={fila.producto || fila.textoCrudo || "Producto"}
       onClose={onCerrar}
       z={NIVEL_MODAL_GLOBAL}
-      forma="hoja"
+      forma="hoja-o-centrado"
       destructivo
       // `renglon` y no `hoja`: ese token no existe. Ver el encabezado.
-      espacioCuerpo="gap-renglon"
+      espacioCuerpo="gap-renglon sunmi-cuerpo-de-hoja"
       footer={
         eligiendoProducto ? null : (
           // ── UN SOLO BOTÓN PRINCIPAL, Y DESMARCAR DEBAJO ────────────────
@@ -1419,14 +1421,14 @@ export default function HojaCorregirLinea({
                 una cantidad distinta de lo pedido no lo es. */}
             <span className={`text-sm3 ${cantidadDifiere ? "sunmi-text-warning" : "sunmi-text-muted"}`}>
               {sinPapel
-                ? `Pediste ${limpio(fila.cantidadPedida)}`
+                ? `Pediste ${textoDeLoPedido(fila)}`
                 : soloLaFrase
                   ? sinPedidoPrevio
                     ? fraseDeLaUnidad
-                    : `Pediste ${limpio(fila.cantidadPedida)} · ${fraseDeLaUnidad}`
+                    : `Pediste ${textoDeLoPedido(fila)} · ${fraseDeLaUnidad}`
                   : sinPedidoPrevio
                     ? `La factura dice ${loQueDiceLaFactura}`
-                    : `Pediste ${limpio(fila.cantidadPedida)} · la factura dice ${loQueDiceLaFactura}`}
+                    : `Pediste ${textoDeLoPedido(fila)} · la factura dice ${loQueDiceLaFactura}`}
               {soloLaFrase || viaPack?.loQueDiceLaFactura
                 ? ""
                 : fraseDeLaUnidad

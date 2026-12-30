@@ -26,17 +26,28 @@
 // normal: el papel está en la mano. "Subir desde el teléfono" abre la galería,
 // para cuando la foto ya se sacó o llegó por mensaje. Son el mismo circuito de
 // subida y la misma validación: lo único que cambia es de dónde sale el archivo.
+//
+// ── EN LA COMPUTADORA, UNA SOLA ───────────────────────────────────────────
+//
+// Desde 768 px no hay cámara ni teléfono: un botón, "Subir la factura", que
+// abre el mismo selector de archivos de siempre —foto, PDF o Excel—.
 
 import { Camera } from "lucide-react";
 
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiLinkButton from "@/components/sunmi/SunmiLinkButton";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 
 export const TITULO_FACTURA = "Sacale una foto a la factura";
 export const BAJADA_FACTURA =
   "Se acomodan los productos como vienen en el papel. Si es larga, una foto por hoja.";
 export const TEXTO_SACAR_FOTO = "Sacar foto";
 export const TEXTO_SUBIR = "Subir desde el teléfono";
+export const TITULO_FACTURA_ESCRITORIO = "Subí la factura";
+export const BAJADA_FACTURA_ESCRITORIO = "Una foto, un PDF o un Excel. Si es larga, una foto por hoja.";
+export const TEXTO_SUBIR_ESCRITORIO = "Subir la factura";
+/** La vuelta atrás de "Llegó sin factura" y de "Cargar a mano, sin papel". */
+export const TEXTO_TENGO_LA_FACTURA = "Tengo la factura";
 export const TEXTO_SIN_FACTURA = "Llegó sin factura";
 export const BAJADA_SIN_FACTURA = "Vas a tener que contar los bultos a mano";
 
@@ -52,34 +63,39 @@ export default function BloqueDeLaFactura({
   onCargarAMano = null,
   subiendo = false,
 }) {
+  const desdeMd = useDesdeMd();
   return (
     <>
       <div className="min-h-bloqueFactura rounded-xl border-2 sunmi-border-accent sunmi-bg-card px-bloque py-4.5 flex flex-col items-center text-center gap-renglon">
         <Camera size={32} className="sunmi-text-accent" aria-hidden="true" />
 
-        <span className="text-lg2 font-bold sunmi-text-strong">{TITULO_FACTURA}</span>
+        <span className="text-lg2 font-bold sunmi-text-strong">
+          {desdeMd ? TITULO_FACTURA_ESCRITORIO : TITULO_FACTURA}
+        </span>
 
-        <span className="text-sm3 sunmi-text-muted">{BAJADA_FACTURA}</span>
+        <span className="text-sm3 sunmi-text-muted">{desdeMd ? BAJADA_FACTURA_ESCRITORIO : BAJADA_FACTURA}</span>
 
         <SunmiButton
           color="primary"
           type="button"
           disabled={subiendo}
-          onClick={onSacarFoto}
+          onClick={desdeMd ? onSubir : onSacarFoto}
           className="w-full min-h-botonFoto justify-center text-sm3 font-bold"
         >
-          {subiendo ? "Subiendo…" : TEXTO_SACAR_FOTO}
+          {subiendo ? "Subiendo…" : desdeMd ? TEXTO_SUBIR_ESCRITORIO : TEXTO_SACAR_FOTO}
         </SunmiButton>
 
         {/* Sin caja propia: la caja es este bloque. `SunmiLinkButton` da un
             botón de verdad —tocable con teclado y con foco— y sin fondo. */}
-        <SunmiLinkButton
-          onClick={onSubir}
-          disabled={subiendo}
-          className="text-sm3 font-medium sunmi-text-accent no-underline"
-        >
-          {TEXTO_SUBIR}
-        </SunmiLinkButton>
+        {!desdeMd && (
+          <SunmiLinkButton
+            onClick={onSubir}
+            disabled={subiendo}
+            className="text-sm3 font-medium sunmi-text-accent no-underline"
+          >
+            {TEXTO_SUBIR}
+          </SunmiLinkButton>
+        )}
       </div>
 
       {onCargarAMano && (

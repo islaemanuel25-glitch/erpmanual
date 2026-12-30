@@ -25,6 +25,7 @@ import HojaDividirRenglon from "@/components/compras-proveedor/HojaDividirRenglo
 import {
   partesGuardadas,
   pedidoDeDeshacer,
+  textoDeSinProductoDelChat,
   textoDeSurtidoSinDividir,
 } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 import PedidoRecibido from "@/components/compras-proveedor/PedidoRecibido";
@@ -47,14 +48,16 @@ import {
 } from "@/lib/compras-proveedor/cierreDeRecepcion";
 import ProductosSinBoleta from "@/components/compras-proveedor/ProductosSinBoleta";
 import TarjetaContextoDelPedido from "@/components/compras-proveedor/TarjetaContextoDelPedido";
-import BloqueDeLaFactura from "@/components/compras-proveedor/BloqueDeLaFactura";
+import BloqueDeLaFactura, { TEXTO_TENGO_LA_FACTURA } from "@/components/compras-proveedor/BloqueDeLaFactura";
+import { FilaDeArriba } from "@/components/compras-proveedor/RecibirMercaderiaEscritorio";
+import { formatearMoneda } from "@/lib/moneda";
 
 import { useUser } from "@/app/context/UserContext";
 import { PERMISO_REGISTRAR_PAGOS } from "@/lib/finanzas/pagosProveedores";
 import { urlDeCuentaPorPagar } from "@/lib/finanzas/contextoFinanzas";
 import { useAccionDePagina, useTituloDePagina } from "@/app/context/AccionDePaginaContext";
 import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
-import { rutaDeVueltaARecibir } from "@/lib/compras-proveedor/volverARecibir";
+import { consultaDelPedido, rutaDeVueltaARecibir } from "@/lib/compras-proveedor/volverARecibir";
 import useContextoActivo from "@/hooks/useContextoActivo";
 // Esta pantalla ya no importa `avisoCostoLinea`: el contador que lo usaba
 // comparaba lo pedido contra el catálogo, que es la pregunta de cuando se arma el
@@ -160,6 +163,8 @@ export default function DetallePedidoProveedorPage({ params }) {
   // compila igual —es un error de ejecución, no de sintaxis— y ningún candado
   // lo ve, porque ninguno monta esta pantalla.
   const [recargarConciliacion, setRecargarConciliacion] = useState(0);
+  // Cuántos productos traen los papeles, avisado por el panel de comprobantes.
+  const [productosDelPapel, setProductosDelPapel] = useState(null);
   // La lista de comprobantes del panel, cuando una corrección le cambia el
   // estado a un papel ("no cierra" → "cierra") sin pasar por el panel.
   const [recargarPapeles, setRecargarPapeles] = useState(0);
@@ -252,21 +257,33 @@ export default function DetallePedidoProveedorPage({ params }) {
   const yaRecibido = pedido?.estado === "RECIBIDO" || Boolean(pedido?.recepcionAnuladaEn);
   // La vuelta a la lista lleva el período y la búsqueda que trajo la URL. En el
   // celular la URL no trae nada y es la ruta pelada.
+  //
+  // Ya recibido, si se entró desde Recibir mercadería se vuelve ahí —la URL lo
+  // dice—; si no, al listado de compras.
   const rutaDeRecibir = rutaDeVueltaARecibir(useSearchParams());
-  const destinoDelVolver = enRecepcion ? rutaDeRecibir : yaRecibido ? "/modulos/compras-proveedor" : null;
+  const consultaDeEstePedido = consultaDelPedido(useSearchParams());
+  const destinoDelVolver =
+    enRecepcion || (yaRecibido && consultaDeEstePedido)
+      ? rutaDeRecibir
+      : yaRecibido
+        ? "/modulos/compras-proveedor"
+        : null;
   useAccionDePagina(
     () => (destinoDelVolver ? <SunmiBackButton href={destinoDelVolver} /> : null),
     [destinoDelVolver]
   );
   // La fila del shell que dibuja ese Volver es solo del celular: desde 768 px
-  // va el mismo botón acá, arriba a la derecha.
+  // va el mismo botón acá, con la misma fila que la lista y AFUERA del relleno
+  // de esta pantalla: así queda en la misma esquina al ir de una a la otra.
   const desdeMd = useDesdeMd();
   const volverDeEscritorio =
     desdeMd && destinoDelVolver ? (
-      <div className="flex justify-end mb-3">
-        <SunmiBackButton href={destinoDelVolver} />
+      <div className="w-full mb-3">
+        <FilaDeArriba botones={<SunmiBackButton href={destinoDelVolver} />} />
       </div>
     ) : null;
+  // Con esa fila arriba, el alto completo desbordaría siempre por lo que mide.
+  const claseDeLaPantalla = `sunmi-bg w-full ${volverDeEscritorio ? "" : "min-h-full "}p-2 lg:p-3`;
 
   // Para recepción: cantidades recibidas editables
   const [recibidos, setRecibidos] = useState({});
@@ -1390,6 +1407,7 @@ export default function DetallePedidoProveedorPage({ params }) {
       localId: contexto?.localId,
       origen: ORIGENES.PEDIDO_DETALLE,
       pedidoId: pedido?.id,
+      consulta: consultaDeEstePedido,
     });
     if (url) router.push(url);
   };
@@ -1447,6 +1465,14 @@ export default function DetallePedidoProveedorPage({ params }) {
   const filasDeLaRecepcion = sinPapel ? filasSinPapel : filasDeFactura;
   // Un renglón de surtido sin dividir: la recepción no se confirma hasta dividirlo.
   const avisoDeSurtido = sinPapel ? null : textoDeSurtidoSinDividir(filasDeLaRecepcion);
+  // Y una factura preparada desde el chat, hasta que no quede ningún renglón
+  // sin producto: los dice el servidor con la misma regla con la que la
+  // rechaza. En su orden: primero se divide, después se elige.
+  const loQueNoDejaRecibir =
+    avisoDeSurtido ?? (sinPapel ? null : textoDeSinProductoDelChat(conciliacion?.sinProductoDelChat));
+  // La vuelta atrás de "Llegó sin factura": el recuadro para subirla. Lo
+  // contado queda en la pantalla y en la pestaña, y la elección se guarda sola.
+  const tengoLaFactura = () => setSinFactura(false);
   // La hoja de cierre cuenta las que faltan mirar con `revisada`. Con papel la
   // trae la base; sin papel vive en el eco de la pantalla.
   const filasDelCierre = sinPapel
@@ -1507,7 +1533,7 @@ export default function DetallePedidoProveedorPage({ params }) {
                   )}
                 </td>
                 <td className="px-3 py-1.5 text-xs">
-                  {p.precio_costo ? `$${Number(p.precio_costo).toFixed(2)}` : "-"}
+                  {p.precio_costo ? formatearMoneda(p.precio_costo) : "-"}
                 </td>
                 <td className="px-3 py-1.5">
                   <SunmiButton
@@ -1603,8 +1629,9 @@ export default function DetallePedidoProveedorPage({ params }) {
   // "Anulada" con quién, cuándo y por qué (2026-12-07).
   if (pedido.estado === "RECIBIDO" || pedido.recepcionAnuladaEn) {
     return (
-      <div className="sunmi-bg w-full min-h-full p-2 lg:p-3">
-        {volverDeEscritorio}
+      <>
+      {volverDeEscritorio}
+      <div className={claseDeLaPantalla}>
         <PedidoRecibido
           pedido={pedido}
           sinPedidoPrevio={sinPedidoPrevio}
@@ -1633,6 +1660,7 @@ export default function DetallePedidoProveedorPage({ params }) {
           onAnulado={() => cargar({ porDetras: true })}
         />
       </div>
+      </>
     );
   }
 
@@ -1644,7 +1672,9 @@ export default function DetallePedidoProveedorPage({ params }) {
     // raíz agrega `p-2` sobre el `p-4` del `<main>`. Eran siete píxeles por
     // lado, y es la diferencia que hacía que las dos pantallas no midieran
     // igual por más que las piezas de adentro fueran las mismas.
-    <div className="sunmi-bg w-full min-h-full p-2 lg:p-3">
+    <>
+    {volverDeEscritorio}
+    <div className={claseDeLaPantalla}>
       {/* ── Y SIN LA TARJETA QUE ENVOLVÍA TODO ──────────────────────────
           Acá había un `<SunmiCard>` alrededor de la pantalla entera. Ése es el
           origen de las cajas anidadas: la tarjeta de afuera, el panel adentro y
@@ -1653,7 +1683,6 @@ export default function DetallePedidoProveedorPage({ params }) {
           La recepción de una transferencia no envuelve nada: sus bloques se
           apoyan directo sobre el fondo de la página, y cada uno pone su propia
           tarjeta cuando le corresponde. */}
-      {volverDeEscritorio}
       <>
         {/* ── EL ENCABEZADO Y LA FICHA SON DE LOS OTROS ESTADOS ───────────
             Recibiendo, el título y el Volver los pone el shell —abajo, con
@@ -1732,7 +1761,9 @@ export default function DetallePedidoProveedorPage({ params }) {
           <TarjetaContextoDelPedido
             proveedorNombre={pedido.proveedor?.nombre || "—"}
             pedidoId={pedido.id}
-            cantItems={pedido.detalles?.length || 0}
+            // Nacido de la factura, los del PAPEL —el número del panel de
+            // abajo—: sus líneas son solo las que ya tienen producto.
+            cantItems={(sinPedidoPrevio && productosDelPapel) || pedido.detalles?.length || 0}
             totalEstimado={computedTotalFactura}
             // No hubo pedido: "0 ítems · $0,00 estimado al pedir" habla de algo
             // que nunca se encargó, y el $0,00 se lee como un error.
@@ -1765,6 +1796,8 @@ export default function DetallePedidoProveedorPage({ params }) {
             onMalLeidos={setMalLeidos}
             onPapeles={setFirmaDeLosPapeles}
             recargarLista={recargarPapeles}
+            sinPapel={esRecepcion && sinFactura}
+            onProductosDelPapel={setProductosDelPapel}
             // Cuánto del pedido llegó, con la cuenta de la lista de abajo.
             coberturaDelPedido={conciliacion?.cobertura ?? null}
             // ── SIN COMPROBANTES Y RECIBIENDO: EL BLOQUE DE LA FACTURA ─────
@@ -1886,6 +1919,18 @@ export default function DetallePedidoProveedorPage({ params }) {
               : "Cargando los productos del pedido…"}
           </p>
         )}
+        {/* Sin la lista no está la tarjeta que lo ofrece, y la salida tiene que
+            estar igual. */}
+        {sinPapel && falloLaConciliacion && !conciliacion && (
+          <SunmiButton
+            color="slate"
+            type="button"
+            onClick={tengoLaFactura}
+            className="w-full min-h-toque justify-center text-sm3"
+          >
+            {TEXTO_TENGO_LA_FACTURA}
+          </SunmiButton>
+        )}
 
         {/* ── LA RECEPCIÓN, UNA SOLA ──────────────────────────────────────
             Con papel, las filas son los renglones leídos. Sin factura, las
@@ -1897,6 +1942,7 @@ export default function DetallePedidoProveedorPage({ params }) {
             {falloDeLaDivision && <p className="text-sm2 sunmi-text-danger break-words">{falloDeLaDivision}</p>}
             <ListaDeLaFactura
               sinPapel={sinPapel}
+              onTengoLaFactura={sinPapel ? tengoLaFactura : null}
               // Dividir un renglón: solo con papel, y la lista decide en cuáles.
               onDividir={sinPapel ? null : abrirDivision}
               onModificarDivision={sinPapel ? null : modificarDivision}
@@ -1945,13 +1991,15 @@ export default function DetallePedidoProveedorPage({ params }) {
               }
               accionDelPie={
                 <>
-                {/* Un surtido sin dividir no se recibe: lo frena el servidor
-                    (`renglonesDeSurtidoSinDividir`) y la pantalla lo dice antes. */}
-                {avisoDeSurtido && <p className="text-sm2 sunmi-text-warning break-words">{avisoDeSurtido}</p>}
+                {/* Un surtido sin dividir no se recibe, ni una factura del chat
+                    con renglones sin producto: los frena el servidor
+                    (`renglonesDeSurtidoSinDividir`, `renglonesSinProductoDelMcp`)
+                    y la pantalla lo dice antes. */}
+                {loQueNoDejaRecibir && <p className="text-sm2 sunmi-text-warning break-words">{loQueNoDejaRecibir}</p>}
                 <SunmiButton
                   color="amber"
                   type="button"
-                  disabled={acting || avisoDeSurtido != null}
+                  disabled={acting || loQueNoDejaRecibir != null}
                   // ── ACÁ HABÍA UN `confirm()` DEL NAVEGADOR ──────────────
                   //
                   // "Solo continuar si la mercadería llegó físicamente", que se
@@ -2044,6 +2092,7 @@ export default function DetallePedidoProveedorPage({ params }) {
               sinComprobante={huerfanas}
               llegadas={llegadasSinPapel}
               contados={recibidos}
+              sinPedidoPrevio={sinPedidoPrevio}
               guardando={acting}
               motivoDelFallo={motivoDelFallo}
               // ── EL PAGO AL PROVEEDOR ──────────────────────────────────────
@@ -2262,5 +2311,6 @@ export default function DetallePedidoProveedorPage({ params }) {
         )}
       </>
     </div>
+    </>
   );
 }

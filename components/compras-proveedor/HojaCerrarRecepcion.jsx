@@ -38,6 +38,7 @@ import {
   recibidosDelCierre,
   resumenDelCierre,
   loQueNoDejaCerrar,
+  quePasaConLoQueQueda,
   textoDeLoQueQueda,
 } from "@/lib/compras-proveedor/cierreDeRecepcion";
 import {
@@ -97,6 +98,8 @@ export default function HojaCerrarRecepcion({
   // de la base. Lo guardado viaja en cada elemento de `sinComprobante`.
   llegadas = {},
   contados = {},
+  // Nació de la factura: no hubo pedido del que decir que está respaldado.
+  sinPedidoPrevio = false,
   guardando = false,
   // ── EL MOTIVO POR EL QUE EL CIERRE NO ENTRÓ ──────────────────────────
   //
@@ -178,6 +181,9 @@ export default function HojaCerrarRecepcion({
   const loQueQueda = textoDeLoQueQueda(resumen, { sinPapel });
   // Una suba de más del 35 % sin elegir no deja cerrar (Emanuel, 2026-11-05).
   const noDejaCerrar = loQueNoDejaCerrar(resumen);
+  const quePasa = quePasaConLoQueQueda(resumen, { sinPapel, sinPedidoPrevio });
+  // Sin factura y con alguno sin mirar, "lo que contaste" sería falso.
+  const faltaMirarSinPapel = sinPapel && resumen.sinRevisar > 0;
 
   if (!abierta) return null;
 
@@ -216,9 +222,9 @@ export default function HojaCerrarRecepcion({
       title="Cerrar la recepción"
       onClose={onCerrar}
       z={NIVEL_MODAL_GLOBAL}
-      forma="hoja"
+      forma="hoja-o-centrado"
       destructivo
-      espacioCuerpo="gap-renglon"
+      espacioCuerpo="gap-renglon sunmi-cuerpo-de-hoja"
       footer={
         <div className="w-full flex flex-col gap-renglon">
           {/* Lo que falta para poder confirmar, dicho: un botón apagado sin
@@ -288,9 +294,11 @@ export default function HojaCerrarRecepcion({
         </div>
       ) : sinPapel ? (
         <span className="text-sm3 sunmi-text-muted break-words">
-          Llegó sin factura: entra lo que contaste en cada producto.
+          {faltaMirarSinPapel
+            ? "Llegó sin factura."
+            : "Llegó sin factura: entra lo que contaste en cada producto."}
         </span>
-      ) : (
+      ) : sinPedidoPrevio ? null : (
         <span className="text-sm3 sunmi-text-muted break-words">
           Todos los productos del pedido tienen un comprobante que los respalda.
         </span>
@@ -300,11 +308,22 @@ export default function HojaCerrarRecepcion({
       {loQueQueda && (
         <Bloque titulo="Lo que queda a medias">
           <span className="text-sm3 sunmi-text-muted break-words">{loQueQueda}</span>
-          <span className="text-sm3 sunmi-text-muted break-words">
-            {sinPapel
-              ? "Se puede cerrar igual: lo que entra es lo que contaste."
-              : "Se puede cerrar igual: lo que entra es lo que dice el papel y lo que contaste."}
-          </span>
+          {/* Con algo que no deja cerrar, el motivo está abajo en rojo: decir
+              "se puede cerrar igual" lo contradiría. */}
+          {!noDejaCerrar && (
+            <span className="text-sm3 sunmi-text-muted break-words">
+              {faltaMirarSinPapel
+                ? "Se puede cerrar igual."
+                : sinPapel
+                  ? "Se puede cerrar igual: lo que entra es lo que contaste."
+                  : "Se puede cerrar igual: lo que entra es lo que dice el papel y lo que contaste."}
+            </span>
+          )}
+          {quePasa.map((frase) => (
+            <span key={frase} className="text-sm3 sunmi-text-muted break-words">
+              {frase}
+            </span>
+          ))}
         </Bloque>
       )}
 

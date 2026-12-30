@@ -52,7 +52,7 @@ import RecibirMercaderiaEscritorio from "@/components/compras-proveedor/RecibirM
 import usePedidosProveedor from "@/components/compras-proveedor/usePedidosProveedor";
 import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/diasDePedidos";
 import { claveParaElEnvio, INTENTO_VACIO } from "@/lib/compras-proveedor/claveDelIntento";
-import { consultaDeRetorno, leerRetorno } from "@/lib/compras-proveedor/volverARecibir";
+import { consultaDeRetorno, consultaHaciaElPedido, leerRetorno } from "@/lib/compras-proveedor/volverARecibir";
 
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
@@ -131,6 +131,9 @@ export default function RecepcionMercaderiaPage() {
   const retorno = desdeMd
     ? consultaDeRetorno({ ...estadoPeriodo, rango: periodo.rango, busqueda })
     : "";
+  // Al pedido viaja además de dónde se entró: así, ya recibido, su Volver
+  // sigue siendo a esta lista.
+  const consultaDelPedido = desdeMd ? consultaHaciaElPedido(retorno) : "";
 
   // `replaceState` no agrega una entrada al historial, así que el atrás del
   // navegador también vuelve a la lista como estaba. Mira `searchParams` para
@@ -221,7 +224,7 @@ export default function RecepcionMercaderiaPage() {
         setCreando(false);
         return;
       }
-      router.push(`/modulos/compras-proveedor/${d.item.id}${retorno}`);
+      router.push(`/modulos/compras-proveedor/${d.item.id}${consultaDelPedido}`);
     } catch {
       setErrorCrear("No se pudo abrir la recepción para ese proveedor.");
       setCreando(false);
@@ -252,7 +255,7 @@ export default function RecepcionMercaderiaPage() {
   const mensajeVacio = busqueda.trim()
     ? `No hay pedidos que coincidan con “${busqueda.trim()}”.`
     : "No hay pedidos esperando mercadería en este período.";
-  const irARecibir = (p) => router.push(`/modulos/compras-proveedor/${p.id}${retorno}`);
+  const irARecibir = (p) => router.push(`/modulos/compras-proveedor/${p.id}${consultaDelPedido}`);
 
   // ── LA COMPUTADORA ─────────────────────────────────────────────────────
   //

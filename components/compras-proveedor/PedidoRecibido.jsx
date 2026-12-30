@@ -165,7 +165,7 @@ export default function PedidoRecibido({
   // pedido 232 era falso y hablaba de mercadería.
   const estadoDelPapel = papelDelPedido({ conciliacion, fallo: falloElPapel });
   const hayPapel = estadoDelPapel === PAPEL.CON_PAPEL;
-  const cuenta = gananciaDelDeposito(filas);
+  const cuenta = gananciaDelDeposito(filas, { totalDelPapel });
 
   // Las líneas que ningún comprobante trajo salen SIEMPRE de la conciliación:
   // cuando el pedido no tiene papel, o lo tiene sin leer, ahí vienen todas las
@@ -322,7 +322,7 @@ export default function PedidoRecibido({
             papel de Mauro— cae a esa suma, que es lo único que hay. */}
         <RenglonDePlata
           rotulo={`Te facturó ${proveedor}`}
-          valor={totalDelPapel != null ? totalDelPapel : cuenta.facturado}
+          valor={totalDelPapel != null || cuenta.esLaResta ? cuenta.factura : cuenta.facturado}
         />
         <RenglonDePlata rotulo="A tus precios vale" valor={cuenta.interno} />
         <SunmiSeparator />

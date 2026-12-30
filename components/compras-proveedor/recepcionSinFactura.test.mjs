@@ -251,10 +251,30 @@ test("LA HOJA DE CIERRE SIN FACTURA HABLA DEL PEDIDO, NO DE UNA FACTURA SIN TOTA
   const t = aLaVista(
     React.createElement(HojaCerrarRecepcion, { abierta: true, filas, totalesDeFacturas: [], contados: {} })
   );
-  assert.match(t, /Llegó sin factura: entra lo que contaste en cada producto/);
+  // Nadie miró nada: "lo que contaste" sería falso (2026-12-30). Entra lo pedido.
+  assert.match(t, /Llegó sin factura\. /);
+  assert.match(t, /Lo que no miraste entra con la cantidad pedida\./);
+  assert.doesNotMatch(t, /lo que contaste/);
   assert.match(t, /productos del pedido/);
   assert.doesNotMatch(t, /Alguna factura|del papel|comprobante que los respalda/);
   assert.doesNotMatch(t, /líneas?\b|ítems?\b|renglón|renglones/i);
+
+  // Con todo mirado, lo contado es lo que entra, como siempre.
+  const mirado = aLaVista(
+    React.createElement(HojaCerrarRecepcion, {
+      abierta: true, filas: filas.map((f) => ({ ...f, revisada: true })), totalesDeFacturas: [], contados: {},
+    })
+  );
+  assert.match(mirado, /Llegó sin factura: entra lo que contaste en cada producto/);
+  assert.doesNotMatch(mirado, /Lo que no miraste/);
+
+  // Y con uno ya contado y sin tildar, ése entra con lo contado: se dice.
+  const uno = aLaVista(
+    React.createElement(HojaCerrarRecepcion, {
+      abierta: true, filas: [filaSinPapel(GASEOSA, { contada: 3 }), filaSinPapel(YERBA)], totalesDeFacturas: [], contados: { 5: 3 },
+    })
+  );
+  assert.match(uno, /Lo que no miraste entra con la cantidad pedida, o con la que ya habías contado\./);
 });
 
 test("CONTRAPRUEBA: CON UNA FACTURA SIN TOTAL, LA HOJA SIGUE PIDIÉNDOLO COMO SIEMPRE", () => {

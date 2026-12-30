@@ -82,10 +82,13 @@ test("LA CUENTA: EL PAPEL SUMA $4.844.300, LA GANANCIA VA SOBRE 26 DE 31 ($4.113
   assert.equal(Math.round(c.facturado * 100), 411380000, "los 26 con tu precio");
   assert.equal(c.sinPrecioInterno, 5);
   assert.equal(Math.round(c.afueraSinPrecioImporte * 100), 73050000, "los otros 5");
+  // Los cinco están SIN VINCULAR: lo que les falta es el producto, no el precio
+  // (2026-12-30; decía "no tienen tu precio cargado").
   assert.equal(
     textoDeLaGanancia(c),
-    `Ganancia calculada sobre 26 de 31 productos (${formatearMoneda(4113800)}). Los otros 5 no tienen tu precio cargado (${formatearMoneda(730500)}).`
+    `Ganancia calculada sobre 26 de 31 productos (${formatearMoneda(4113800)}). Los otros 5 no tienen producto elegido (${formatearMoneda(730500)}).`
   );
+  assert.equal(c.esLaResta, false, "con productos afuera la ganancia no es la resta de lo que se ve");
 });
 
 test("EL RESUMEN DICE «FACTURA $4.844.300» Y DEBAJO SOBRE CUÁNTOS SE CALCULÓ LA GANANCIA", () => {

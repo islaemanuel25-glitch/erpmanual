@@ -108,7 +108,10 @@ const columnas = (onRecibir) => [
     clave: "accion",
     titulo: "",
     align: "der",
-    thClassName: "w-11p",
+    // Entre 768 y 980 px la tabla no entra y se desplaza: ahí esta columna queda
+    // fija a la derecha, y donde entra entera es una más (`sunmi-columna-fija`).
+    thClassName: "w-11p sunmi-columna-fija",
+    tdClassName: "sunmi-columna-fija",
     // El fondo de tarjeta es lo que lo separa de la fila cuando el mouse la
     // pinta: sin él, el botón toma el color de la fila y se pierde.
     render: (p) => (
@@ -126,11 +129,11 @@ const columnas = (onRecibir) => [
 ];
 
 /**
- * La fila de arriba, la misma en los dos pasos: así el Volver no cambia de
- * lugar. Si no entra todo en un renglón, los botones pasan ARRIBA
+ * La fila de arriba, la misma en los dos pasos y en el pedido abierto: así el
+ * Volver no cambia de lugar. Si no entra todo en un renglón, los botones pasan ARRIBA
  * (`wrap-reverse`) y el Volver sigue en la misma esquina.
  */
-function FilaDeArriba({ children, botones }) {
+export function FilaDeArriba({ children, botones }) {
   return (
     <div className="flex flex-wrap-reverse items-center gap-3">
       {children}
@@ -225,7 +228,7 @@ export default function RecibirMercaderiaEscritorio({
 
       {/* La caja va afuera de la `<table>`: con `border-collapse` una tabla no
           redondea sus esquinas. Es la misma de `TablaGastos`. */}
-      <div className="overflow-hidden rounded-xl2 border sunmi-border sunmi-bg-card">
+      <div className="overflow-hidden rounded-xl2 border sunmi-border sunmi-bg-card sunmi-caja-de-tabla">
         <SunmiTable
           columnas={columnas(onRecibir)}
           filas={filas}
