@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { whereVentaComercial } from "@/lib/ventas/filtroVentaComercial";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
+import { PERMISO_VER_VENTAS_DEL_DIA } from "@/lib/rbac/permisosDelOperador";
 import { resolveScope } from "@/lib/grupos";
 import { getRangoArgentina, hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 
@@ -18,6 +19,10 @@ export async function GET(req) {
 
     const perm = checkPerm(session, "pos.usar");
     if (!perm.ok) return NextResponse.json({ ok: false, error: perm.error }, { status: perm.status });
+
+    // El total del día del local, con el mismo permiso que en el Panel.
+    const permTotal = checkPerm(session, PERMISO_VER_VENTAS_DEL_DIA);
+    if (!permTotal.ok) return NextResponse.json({ ok: false, error: permTotal.error }, { status: permTotal.status });
 
     // Scope autorizado: no-admin → su local (localId ajeno del query → 403);
     // admin → contexto. Antes confiaba en el localId crudo del query.

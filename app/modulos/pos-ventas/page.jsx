@@ -70,6 +70,7 @@ import ModalPesoKg from "@/components/pos-ventas/ModalPesoKg";
 import ModalConfirmacion from "@/components/pos-ventas/ModalConfirmacion";
 import ModalPendientesOffline from "@/components/pos-ventas/ModalPendientesOffline";
 import StatsDelDia from "@/components/pos-ventas/StatsDelDia";
+import { PERMISO_VER_VENTAS_DEL_DIA, tieneAlguno } from "@/lib/rbac/permisosDelOperador";
 import HistorialDia from "@/components/pos-ventas/HistorialDia";
 import AvisoVentaInterna from "@/components/pos-ventas/AvisoVentaInterna";
 import HojaVentasEnEspera, { ChipVentasEnEspera, useChipVentasEnEsperaEnElTitulo } from "@/components/pos-ventas/HojaVentasEnEspera";
@@ -2133,6 +2134,8 @@ export default function PosVentasPage() {
   const permisosPos = perfilCtx?.permisos || [];
   const esAdminPos = Array.isArray(permisosPos) && permisosPos.includes("*");
   if (!esAdminPos && !permisosPos.includes("pos.usar")) return <SinPermisos />;
+  // La misma regla con la que contesta la ruta: con un PIN activo, tampoco.
+  const veElTotalDelDia = tieneAlguno(perfilCtx, PERMISO_VER_VENTAS_DEL_DIA);
 
   // Sin contexto → redirigir a /inicio
   if (needsContexto) {
@@ -2202,9 +2205,11 @@ export default function PosVentasPage() {
               {localNombre || "Sin local"}
             </span>
             <ChipVentasEnEspera ventas={ventasEnEspera} onAbrir={abrirVentasEnEspera} className="hidden md:inline-flex" />
-            <div className="hidden sm:block border-l pl-3 ml-1" style={{ borderColor: 'var(--pos-panel-border)' }}>
-              <StatsDelDia localId={localActual} />
-            </div>
+            {veElTotalDelDia && (
+              <div className="hidden sm:block border-l pl-3 ml-1" style={{ borderColor: 'var(--pos-panel-border)' }}>
+                <StatsDelDia localId={localActual} />
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {me && (
@@ -2410,9 +2415,11 @@ export default function PosVentasPage() {
         )}
 
         {/* Stats mobile - solo visible en pantalla chica */}
-        <div className="sm:hidden">
-          <StatsDelDia localId={localActual} />
-        </div>
+        {veElTotalDelDia && (
+          <div className="sm:hidden">
+            <StatsDelDia localId={localActual} />
+          </div>
+        )}
 
         {/* Mensajes */}
         {errorMsg && (

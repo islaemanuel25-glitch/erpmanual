@@ -1494,6 +1494,24 @@ const CASOS = [
     candado: "A MANO · «NO VINO»: FACTURADO SE CUENTA, INVENTADO SALE, Y SE DESHACE",
     suite: "lib/compras-proveedor/comprobante/mauro298.test.mjs",
   },
+  {
+    n: "LP-2.6-ruta",
+    defecto: "la ruta del total del día del POS contesta con solo `pos.usar`",
+    archivo: "app/api/pos-ventas/stats-dia/route.js",
+    de: "checkPerm(session, PERMISO_VER_VENTAS_DEL_DIA)",
+    a: "checkPerm(session, \"pos.usar\")",
+    candado: "un cajero sin PIN no ve cuánto vendió el local, ni queda el hueco, y la ruta no lo dice",
+    suite: "app/modulos/pos-ventas/totalDelDia.test.mjs",
+  },
+  {
+    n: "LP-2.6-pantalla",
+    defecto: "arriba del POS se dibuja el total del día sin mirar el permiso",
+    archivo: "app/modulos/pos-ventas/page.jsx",
+    de: "const veElTotalDelDia = tieneAlguno(perfilCtx, PERMISO_VER_VENTAS_DEL_DIA);",
+    a: "const veElTotalDelDia = true;",
+    candado: "la cuenta del encargado con un PIN activo no ve cuánto vendió el local, ni queda el hueco, y la ruta no lo dice",
+    suite: "app/modulos/pos-ventas/totalDelDia.test.mjs",
+  },
   // `lib/semanaOperativa/unaSolaFuente.test.mjs` NO está acá, y no por olvido:
   // enumera con `git ls-files`, y la copia descartable de este script no lleva
   // `.git`, así que ahí el archivo entero explota antes de llegar al candado y el

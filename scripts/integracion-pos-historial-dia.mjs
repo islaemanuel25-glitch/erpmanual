@@ -38,7 +38,7 @@ function cookieAdmin(localId) {
   return `erpazul_sesion=${t}; erpazul_contexto_activo=${encodeURIComponent(JSON.stringify({ localId }))}`;
 }
 function cookieUser(u) {
-  const t = jwt.sign({ id: u.id, rolId: u.rolId, permisos: ["pos.usar"], localId: u.localId, esDuenoLocal: true }, AUTH_SECRET, { expiresIn: "8h" });
+  const t = jwt.sign({ id: u.id, rolId: u.rolId, permisos: ["pos.usar", "ventas.ver_dia"], localId: u.localId, esDuenoLocal: true }, AUTH_SECRET, { expiresIn: "8h" });
   return `erpazul_sesion=${t}`;
 }
 
