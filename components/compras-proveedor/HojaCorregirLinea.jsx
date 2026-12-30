@@ -942,6 +942,9 @@ export default function HojaCorregirLinea({
     [entraEnKilos, cantidadEnKilos, kilos, unidadesContadas]
   );
 
+  // Lo que dice la franja: marcado «No vino», de este renglón no entra nada.
+  const loQueSuma = fila?.noVino === true ? 0 : entraAlStock;
+
   // ── EL PRECIO DELATA LA ESCALA ────────────────────────────────────────
   //
   // Se mira sobre lo que la hoja OFRECE —la cantidad de la factura, ya
@@ -1677,11 +1680,11 @@ export default function HojaCorregirLinea({
               <span className="text-sm3 sunmi-text-muted">Entra al stock</span>
               <span className="text-sm3 font-bold tabular-nums">
                 {entraEnKilos ? (
-                  formatearKgExacto(entraAlStock)
+                  formatearKgExacto(loQueSuma)
                 ) : (
                   <>
-                    {limpio(entraAlStock)}{" "}
-                    {entraAlStock === 1 ? "unidad" : "unidades"}
+                    {limpio(loQueSuma)}{" "}
+                    {loQueSuma === 1 ? "unidad" : "unidades"}
                   </>
                 )}
               </span>
@@ -1806,8 +1809,8 @@ export default function HojaCorregirLinea({
                       titulo="Dejar el que tenía"
                       detalle={textoSiNoAceptaElSalto({
                         entra: entraEnKilos
-                          ? formatearKgExacto(entraAlStock)
-                          : `${limpio(entraAlStock)} ${entraAlStock === 1 ? "unidad" : "unidades"}`,
+                          ? formatearKgExacto(loQueSuma)
+                          : `${limpio(loQueSuma)} ${loQueSuma === 1 ? "unidad" : "unidades"}`,
                         erp: deUnaUnidad.erp,
                       })}
                       onElegir={() => setAceptaPrecio(false)}

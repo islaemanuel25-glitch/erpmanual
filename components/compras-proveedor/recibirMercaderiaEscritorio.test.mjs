@@ -1475,7 +1475,11 @@ for (const px of [390, 1366]) {
   test(`${px} px · 18 + 6: el que «No vino» sale de la suma`, async () => {
     await montarDos(de18y6);
     await abrirEl(1);
+    assert.match(todo(), /Entra al stock24 unidades/);
     await tocar(boton("No vino"));
+    await abrirEl(1);
+    assert.ok(boton("Vino: deshacer «No vino»"));
+    assert.match(todo(), /Entra al stock0 unidades/, "dice que entra lo que no vino");
     await abrirEl(0);
     assert.equal(enElCampo(), 18);
     assert.ok(!todo().includes("Contá todo junto"));

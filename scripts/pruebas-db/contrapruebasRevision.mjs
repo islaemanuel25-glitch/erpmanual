@@ -3079,6 +3079,15 @@ const CASOS = [
     inyecciones: [{ de: "if (c.medio == null || esEfectivo(c.medio)) continue;", a: "continue;" }],
     esperadas: ["con otro medio no toca la caja y Tesorería lo suma a ese medio, sin comisión"],
   },
+  {
+    n: "LP-2.2",
+    defecto: "«No vino» en un producto facturado saca el renglón de la cuenta y la factura deja de cerrar",
+    archivo: "lib/compras-proveedor/comprobante/lecturaGuardada.js",
+    suite: "scripts/pruebas-db/noVinoFacturado.mjs",
+    minimo: 0,
+    inyecciones: [{ de: "  const contados = new Set(elegida ?? []);", a: "  const contados = new Set();" }],
+    esperadas: ["«No vino», por la pantalla: queda igual que contar 0 y Faltante", "«No vino»: se recibe"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El

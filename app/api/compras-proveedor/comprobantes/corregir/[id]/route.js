@@ -226,8 +226,8 @@ export async function POST(req, { params }) {
     // ── SE VUELVE A PASAR POR LA MISMA PUERTA ─────────────────────────────
     //
     // No hay un segundo criterio para "cierra": es `pasarPorLaPuerta`, igual
-    // que al leer, sobre las filas como van a quedar. Lo que no vino queda
-    // afuera de la cuenta (`lecturaDesdeLoGuardado`).
+    // que al leer, sobre las filas como van a quedar. Lo que no vino sale
+    // de la cuenta solo si no está facturado (`lecturaDesdeLoGuardado`).
     const porOrden = new Map(correcciones.map((x) => [x.orden, x.puesto]));
     const comoQuedan = (c.lineas || []).map((l) => {
       const p = porOrden.get(Number(l.orden));

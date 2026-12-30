@@ -1475,6 +1475,25 @@ const CASOS = [
     candado: "sin factura y con la cantidad corregida: 4 bultos y $38.400, no 96 bultos y $921.600",
     suite: "lib/compras-proveedor/loQueEntro.test.mjs",
   },
+  {
+    n: "LP-2.2-hoja",
+    defecto: "marcado «No vino», la hoja sigue diciendo que entra al stock",
+    archivo: "components/compras-proveedor/HojaCorregirLinea.jsx",
+    de: "const loQueSuma = fila?.noVino === true ? 0 : entraAlStock;",
+    a: "const loQueSuma = entraAlStock;",
+    candado: "390 px · 18 + 6: el que «No vino» sale de la suma",
+    suite: "components/compras-proveedor/recibirMercaderiaEscritorio.test.mjs",
+    solo: "390 px · 18 . 6: el que",
+  },
+  {
+    n: "LP-2.2-inventado",
+    defecto: "un renglón que el lector inventó, marcado «No vino», se cuenta igual",
+    archivo: "lib/compras-proveedor/comprobante/lecturaGuardada.js",
+    de: "  const contados = new Set(elegida ?? []);",
+    a: "  const contados = new Set(noVinieron);",
+    candado: "A MANO · «NO VINO»: FACTURADO SE CUENTA, INVENTADO SALE, Y SE DESHACE",
+    suite: "lib/compras-proveedor/comprobante/mauro298.test.mjs",
+  },
   // `lib/semanaOperativa/unaSolaFuente.test.mjs` NO está acá, y no por olvido:
   // enumera con `git ls-files`, y la copia descartable de este script no lleva
   // `.git`, así que ahí el archivo entero explota antes de llegar al candado y el
