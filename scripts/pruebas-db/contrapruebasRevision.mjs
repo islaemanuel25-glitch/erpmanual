@@ -970,7 +970,7 @@ const CASOS = [
     archivo: "lib/tesoreria/lecturaTesoreria.js",
     suite: "scripts/pruebas-db/tesoreriaLectura.mjs",
     minimo: 40,
-    inyecciones: [{ de: "    } else if (esPagoClase(m)) {", a: "    } else if (false) {" }],
+    inyecciones: [{ de: "    } else if (esPagoClase(m) || ", a: "    } else if (" }],
     esperadas: ["su movimiento no es manual ni entrega"],
   },
   {
