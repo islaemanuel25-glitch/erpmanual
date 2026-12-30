@@ -2,11 +2,11 @@
   "_lea_esto": "Línea de base del hardcodeo. La sella scripts/hardcodeo.mjs --linea-base --sellar; sin --sellar el mismo comando solo la muestra. NO se edita a mano: si un número sube, se arregla el código o se decide subir la base a propósito y se dice por qué en el commit.",
   "_commit": "`commit` es el árbol que se ESCANEÓ, no la fecha en que se selló: pueden diferir. Cuando se corrige un falso positivo del contador, la base se REEXPRESA desde el árbol histórico —no desde main— para no perdonar la deuda que entró después.",
   "_inventario": "El trinquete compara el INVENTARIO, no los totales: una ocurrencia es archivo + categoría + texto, con cantidad. Sin número de línea, para que mover código no invente violaciones. Un alta en cualquier clave pone rojo aunque el total baje.",
-  "generada": "2026-12-30 16:20",
-  "commit": "88872e48a104c2af1bbbb7689dc7cc5333543cd4",
+  "generada": "2026-12-30 22:07",
+  "commit": "1d394466821c857e7a27962a3caf0493fcb34fe5",
   "total": {
     "color": 228,
-    "medida": 1213,
+    "medida": 1209,
     "modal": 29,
     "crudo": 245,
     "celda": 361,
@@ -79,7 +79,7 @@
     },
     "clientes": {
       "color": 26,
-      "medida": 68,
+      "medida": 64,
       "modal": 0,
       "crudo": 26,
       "celda": 54,
@@ -544,7 +544,7 @@
         "<select>": 1
       },
       "medida": {
-        "text-[11px]": 16,
+        "text-[11px]": 14,
         "text-[10px]": 1
       },
       "celda": {
@@ -571,7 +571,7 @@
         "<button>": 6
       },
       "medida": {
-        "text-[11px]": 24,
+        "text-[11px]": 22,
         "max-h-[50vh]": 1,
         "max-w-[150px]": 1,
         "max-w-[140px]": 1,
