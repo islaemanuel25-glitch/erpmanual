@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { useParams, useSearchParams, useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import { nuevaClaveDePago } from "@/lib/finanzas/pagosProveedores";
-import { useUser } from "@/app/context/UserContext";
+import useContextoActivo from "@/hooks/useContextoActivo";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiBackButton from "@/components/sunmi/SunmiBackButton";
@@ -17,12 +17,13 @@ import SunmiBadgeEstado from "@/components/sunmi/SunmiBadgeEstado";
 
 export default function ClienteDetallePage() {
   const params = useParams();
-  const searchParams = useSearchParams();
   const router = useRouter();
-  const { perfil } = useUser();
+  // La ubicación activa, igual que la lista de clientes. Salía de la dirección o
+  // del local fijo del usuario, que en el primer dibujo todavía no llegó: al
+  // recargar la ficha avisaba que no había local y ahí se quedaba.
+  const { loading: loadingCtx, contexto, needsContexto } = useContextoActivo();
   const clienteId = Number(params.id);
-  const qsLocalId = Number(searchParams.get("localId")) || null;
-  const localId = qsLocalId || perfil?.localId || null;
+  const localId = contexto?.localId || null;
 
   const [cliente, setCliente] = useState(null);
   const [tab, setTab] = useState("datos");
@@ -30,6 +31,7 @@ export default function ClienteDetallePage() {
   const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
+    if (loadingCtx) return;
     if (!localId) {
       setErrorMsg("No hay contexto operativo activo.");
       setLoading(false);
@@ -58,9 +60,14 @@ export default function ClienteDetallePage() {
     };
 
     cargarCliente();
-  }, [clienteId, localId]);
+  }, [clienteId, localId, loadingCtx]);
 
-  if (loading) {
+  // Sin ubicación elegida, a elegirla: lo mismo que hace la lista.
+  useEffect(() => {
+    if (needsContexto) router.push("/inicio");
+  }, [needsContexto, router]);
+
+  if (loading || needsContexto) {
     return (
       <div className="p-2 lg:p-3 max-w-5xl mx-auto">
         <div className="text-center py-8 sunmi-text-muted">Cargando...</div>

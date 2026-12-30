@@ -800,7 +800,7 @@ export default function ClientesPage() {
                   <td className="px-2 py-1.5">
                     <div className="flex gap-2">
                       <button
-                        onClick={() => router.push(`/modulos/clientes/${cliente.id}?localId=${localIdFinal}`)}
+                        onClick={() => router.push(`/modulos/clientes/${cliente.id}`)}
                         className="sunmi-link text-xs font-medium"
                       >
                         Abrir

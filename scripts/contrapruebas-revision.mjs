@@ -1457,6 +1457,15 @@ const CASOS = [
     suite: "components/compras-proveedor/recibirMercaderiaEscritorio.test.mjs",
     solo: "390 px · contado 3, desmarcado",
   },
+  {
+    n: "LP-2.5",
+    defecto: "la ficha del cliente recargada avisa que no hay ubicación antes de tenerla",
+    archivo: "app/modulos/clientes/[id]/page.jsx",
+    de: "    if (loadingCtx) return;\n",
+    a: "",
+    candado: "recargada: mientras la ubicación no llega espera, y al llegar muestra al cliente",
+    suite: "app/modulos/clientes/fichaDelCliente.test.mjs",
+  },
   // `lib/semanaOperativa/unaSolaFuente.test.mjs` NO está acá, y no por olvido:
   // enumera con `git ls-files`, y la copia descartable de este script no lleva
   // `.git`, así que ahí el archivo entero explota antes de llegar al candado y el
