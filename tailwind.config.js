@@ -226,6 +226,9 @@ module.exports = {
         dosRenglones: "2lh",
         // La barra de "Entra al stock" en la hoja de corregir. 32 tampoco cae.
         barraStock: "32px",
+        // El alto de un botón del kit (`sunmi-btn-parte-alto`), para el campo
+        // que va en línea con los botones.
+        boton: "36px",
       },
 
       // ── EL ALTO DE UNA FILA DE LISTA ──────────────────────────────────
@@ -268,6 +271,10 @@ module.exports = {
 
       minWidth: {
         toque: "44px",
+        // La tabla de Recibir mercadería en la computadora: más angosta que
+        // esto un importe de ocho cifras no entra en su columna, así que por
+        // debajo se desplaza de costado. A 1024 con la barra lateral hay 915.
+        tablaRecibir: "890px",
       },
 
       // ── EL BORDE DE LA LÍNEA CORREGIDA ────────────────────────────────
@@ -314,6 +321,25 @@ module.exports = {
       // Se juntan en uno. Si hace falta agregar un ancho, va ACÁ ADENTRO.
       width: {
         "35p": "35%",
+
+        // ── LAS COLUMNAS DE RECIBIR MERCADERÍA, EN LA COMPUTADORA ────────
+        //
+        // Proporciones de la tabla, que suman 100: fijas, para que no salte
+        // según lo que tenga adentro. Las fracciones de Tailwind van de a
+        // doceavos y ocho columnas no entran repartidas así.
+        "8p": "8%",
+        "9p": "9%",
+        "10p": "10%",
+        "11p": "11%",
+        "14p": "14%",
+        "15p": "15%",
+        "18p": "18%",
+        // El recuadro del período con lugar fijo: entra "mié 23 de septiembre
+        // al mar 29 de septiembre" con sus dos flechas.
+        periodo: "300px",
+        // El resumen de Recibir mercadería, con dos cifras de pedidos y de días
+        // y un importe de ocho.
+        resumenRecibir: "550px",
 
         // El cuadro del número del stepper. 62 tampoco cae en la grilla.
         cajaCantidad: "62px",

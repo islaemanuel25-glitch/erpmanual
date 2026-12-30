@@ -12,11 +12,16 @@
 // se dibujan. Los días de espera de un renglón salen de `diasEsperando`, la
 // misma función que usa la tarjeta del celular.
 //
+// ── NADA CAMBIA DE LUGAR ──────────────────────────────────────────────────
+//
+// El período, el buscador, el resumen y cada columna tienen su lugar fijo
+// (2026-12-30): lo que hay adentro —cargando, vacío, uno u ocho pedidos— no
+// mueve a nadie.
+//
 // El título lo pone el shell. El Volver va acá porque la fila del shell que lo
 // dibuja es solo del celular.
 
 import SunmiBackButton from "@/components/sunmi/SunmiBackButton";
-import { TIPOS_DE_BOTON_ANCHO } from "@/components/sunmi/SunmiBotonAncho";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
@@ -33,14 +38,17 @@ import { formatearMoneda } from "@/lib/moneda";
 const enDias = (n) => `${n} ${n === 1 ? "día" : "días"}`;
 const fechaDeEnvio = (p) => p.fechaEnviado || p.createdAt;
 
-/** "8 pedidos esperando · $28.920.931,76 estimado al pedir · el más viejo hace 28 días" */
-function resumenDe({ cantidad, total, diasDelMasViejo }) {
-  if (cantidad === 0) return "Sin pedidos esperando";
-  return [
-    `${cantidad} ${cantidad === 1 ? "pedido esperando" : "pedidos esperando"}`,
-    `${formatearMoneda(total)} estimado al pedir`,
-    `el más viejo hace ${enDias(diasDelMasViejo)}`,
-  ].join(" · ");
+/**
+ * "8 pedidos esperando · $28.920.931,76 estimado al pedir · el más viejo hace
+ * 28 días". Con un solo pedido no hay un más viejo: se dice cuándo se envió.
+ */
+function resumenDe({ cantidad, total, dias, buscando }) {
+  if (cantidad === 0) return buscando ? "Sin coincidencias" : "Sin pedidos esperando";
+  const estimado = `${formatearMoneda(total)} estimado al pedir`;
+  if (cantidad === 1) {
+    return `1 pedido esperando · ${estimado} · enviado ${dias === 0 ? "hoy" : `hace ${enDias(dias)}`}`;
+  }
+  return `${cantidad} pedidos esperando · ${estimado} · el más viejo${dias === 0 ? ", de hoy" : ` hace ${enDias(dias)}`}`;
 }
 
 function Espera({ pedido }) {
@@ -53,23 +61,38 @@ function Espera({ pedido }) {
 }
 
 const NUMERO = "tabular-nums whitespace-nowrap";
-const CONTORNO = TIPOS_DE_BOTON_ANCHO.secundario;
 
+// Los anchos van en el encabezado: con `table-fixed` manda la primera fila, que
+// es la misma cargando, vacía y con pedidos. Suman 100.
 const columnas = (onRecibir) => [
-  { clave: "id", titulo: "Pedido", tdClassName: "font-bold sunmi-text-strong", render: (p) => `#${p.id}` },
-  { clave: "proveedorNombre", titulo: "Proveedor" },
+  {
+    clave: "id",
+    titulo: "Pedido",
+    thClassName: "w-8p",
+    tdClassName: "font-bold sunmi-text-strong",
+    render: (p) => `#${p.id}`,
+  },
+  { clave: "proveedorNombre", titulo: "Proveedor", thClassName: "w-18p", tdClassName: "break-words" },
   {
     clave: "enviado",
     titulo: "Enviado",
+    thClassName: "w-15p",
     tdClassName: "whitespace-nowrap sunmi-text-muted",
     render: (p) => fechaHoraAR(fechaDeEnvio(p)),
   },
-  { clave: "espera", titulo: "Espera", tdClassName: "whitespace-nowrap", render: (p) => <Espera pedido={p} /> },
-  { clave: "cantItems", titulo: "Productos", align: "der", tdClassName: NUMERO },
+  {
+    clave: "espera",
+    titulo: "Espera",
+    thClassName: "w-9p",
+    tdClassName: "whitespace-nowrap",
+    render: (p) => <Espera pedido={p} />,
+  },
+  { clave: "cantItems", titulo: "Productos", align: "der", thClassName: "w-10p", tdClassName: NUMERO },
   {
     clave: "totalEstimado",
     titulo: "Estimado al pedir",
     align: "der",
+    thClassName: "w-15p",
     tdClassName: NUMERO,
     render: (p) => formatearMoneda(p.totalEstimado ?? 0),
   },
@@ -77,6 +100,7 @@ const columnas = (onRecibir) => [
     clave: "totalFacturado",
     titulo: "Te facturó",
     align: "der",
+    thClassName: "w-14p",
     tdClassName: NUMERO,
     render: (p) => (p.totalFacturado != null ? formatearMoneda(p.totalFacturado) : "—"),
   },
@@ -84,11 +108,14 @@ const columnas = (onRecibir) => [
     clave: "accion",
     titulo: "",
     align: "der",
+    thClassName: "w-11p",
+    // El fondo de tarjeta es lo que lo separa de la fila cuando el mouse la
+    // pinta: sin él, el botón toma el color de la fila y se pierde.
     render: (p) => (
       <SunmiButton
         type="button"
-        color={CONTORNO.color}
-        className={CONTORNO.clase}
+        color="ghost"
+        className="border sunmi-border-accent sunmi-text-accent sunmi-bg-card-opaca"
         aria-label={`Recibir el pedido #${p.id}`}
         onClick={() => onRecibir(p)}
       >
@@ -97,6 +124,20 @@ const columnas = (onRecibir) => [
     ),
   },
 ];
+
+/**
+ * La fila de arriba, la misma en los dos pasos: así el Volver no cambia de
+ * lugar. Si no entra todo en un renglón, los botones pasan ARRIBA
+ * (`wrap-reverse`) y el Volver sigue en la misma esquina.
+ */
+function FilaDeArriba({ children, botones }) {
+  return (
+    <div className="flex flex-wrap-reverse items-center gap-3">
+      {children}
+      <div className="ml-auto h-12 flex items-center gap-2">{botones}</div>
+    </div>
+  );
+}
 
 /**
  * @param {object[]} pedidos       los `visibles` de la página
@@ -119,21 +160,21 @@ export default function RecibirMercaderiaEscritorio({
 }) {
   if (sinPedido.eligiendo) {
     return (
-      <div className="mx-auto w-full max-w-xl flex flex-col gap-renglon">
-        <div>
-          <SunmiBackButton onVolver={sinPedido.onVolver} />
+      <div className="w-full flex flex-col gap-3">
+        <FilaDeArriba botones={<SunmiBackButton onVolver={sinPedido.onVolver} />} />
+        <div className="mx-auto w-full max-w-xl flex flex-col gap-renglon">
+          {sinPedido.error && (
+            <p className="text-sm3 sunmi-text-danger break-words" role="alert">
+              {sinPedido.error}
+            </p>
+          )}
+          <ElegirProveedor
+            proveedores={sinPedido.proveedores}
+            filtro={sinPedido.filtro}
+            onFiltro={sinPedido.onFiltro}
+            onElegir={sinPedido.onElegir}
+          />
         </div>
-        {sinPedido.error && (
-          <p className="text-sm3 sunmi-text-danger break-words" role="alert">
-            {sinPedido.error}
-          </p>
-        )}
-        <ElegirProveedor
-          proveedores={sinPedido.proveedores}
-          filtro={sinPedido.filtro}
-          onFiltro={sinPedido.onFiltro}
-          onElegir={sinPedido.onElegir}
-        />
       </div>
     );
   }
@@ -143,32 +184,43 @@ export default function RecibirMercaderiaEscritorio({
 
   return (
     <div className="w-full flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SelectorDePeriodo {...selector} tamano="compacto" />
-        <div className="flex items-center gap-2">
-          <SunmiButton type="button" color="slate" onClick={sinPedido.onAbrir}>
-            {TITULO_SIN_PEDIDO}
-          </SunmiButton>
-          <SunmiBackButton href="/modulos/compras" />
-        </div>
-      </div>
+      <FilaDeArriba
+        botones={
+          <>
+            <SunmiButton type="button" color="slate" onClick={sinPedido.onAbrir}>
+              {TITULO_SIN_PEDIDO}
+            </SunmiButton>
+            <SunmiBackButton href="/modulos/compras" />
+          </>
+        }
+      >
+        <SelectorDePeriodo {...selector} tamano="compacto" lugarFijo />
+      </FilaDeArriba>
 
-      {/* El buscador se queda con lo que sobra; si el resumen no entra al lado,
-          baja a otro renglón en vez de aplastarlo. */}
-      <div className="flex flex-wrap items-center gap-3">
+      {/* Por debajo de 1024 el resumen no entra al lado y va siempre abajo. */}
+      <div className="flex flex-col lg:flex-row lg:items-center gap-3">
         <SunmiInput
           type="text"
           value={busqueda}
           onChange={(e) => onBusqueda(e.target.value)}
           placeholder={placeholder}
           aria-label={placeholder}
-          className="flex-1 min-w-64 text-sm3"
+          className="lg:flex-1 min-w-0 min-h-boton text-sm3"
         />
-        {!cargando && (
-          <span className="text-sm3 font-semibold sunmi-text-muted tabular-nums">
-            {resumenDe({ cantidad: pedidos.length, total, diasDelMasViejo })}
-          </span>
-        )}
+        {/* Mientras carga no se sabe cuántos hay: el lugar queda reservado. */}
+        <p
+          className="w-full lg:w-resumenRecibir shrink-0 text-sm3 font-semibold sunmi-text-muted tabular-nums"
+          data-resumen
+        >
+          {cargando
+            ? "\u00a0"
+            : resumenDe({
+                cantidad: pedidos.length,
+                total,
+                dias: diasDelMasViejo,
+                buscando: Boolean(busqueda.trim()),
+              })}
+        </p>
       </div>
 
       {/* La caja va afuera de la `<table>`: con `border-collapse` una tabla no
@@ -180,7 +232,7 @@ export default function RecibirMercaderiaEscritorio({
           densidad="comoda"
           vacio={cargando ? <SunmiLoader /> : mensajeVacio}
           claseFila={() => "text-sm3"}
-          className="text-sm3"
+          className="w-full min-w-tablaRecibir table-fixed text-sm3"
         />
       </div>
     </div>

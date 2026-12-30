@@ -29,6 +29,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ConfirmarConNumeros from "./ConfirmarConNumeros.jsx";
 import { sePuedeAnular, textoDeAnular } from "../../lib/compras-proveedor/anularPedido.js";
 import { productosDelPapel } from "../../lib/compras-proveedor/comprobante/cobertura.js";
+import { rutaDeVueltaARecibir } from "../../lib/compras-proveedor/volverARecibir.js";
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const textoDe = (rel) => fs.readFileSync(path.join(RAIZ, rel), "utf8");
@@ -147,8 +148,12 @@ test("2 · EL BOTÓN VA AL PIE DE LA RECEPCIÓN, CON PERMISO, Y USA LA RUTA DE S
   // Por `ejecutarAccion("anular")`, la ruta que ya existía: no hay una nueva.
   assert.match(p, /const data = await ejecutarAccion\("anular"\);/);
   assert.match(p, /url = `\/api\/compras-proveedor\/anular\/\$\{id\}`/);
-  // Y si salió, de vuelta a la lista, de donde el pedido ya no aparece.
-  assert.match(p, /router\.push\("\/modulos\/compras-proveedor\/recepcion"\)/);
+  // Y si salió, de vuelta a la lista, de donde el pedido ya no aparece. Desde el
+  // 2026-12-30 es la misma ruta que la del Volver: en la computadora lleva el
+  // período y la búsqueda, y sin nada en la dirección —el celular— va pelada.
+  assert.match(p, /const rutaDeRecibir = rutaDeVueltaARecibir\(useSearchParams\(\)\);/);
+  assert.match(p, /if \(data\?\.ok\) \{\s+setAnulando\(false\);\s+router\.push\(rutaDeRecibir\);/);
+  assert.equal(rutaDeVueltaARecibir(new URLSearchParams()), "/modulos/compras-proveedor/recepcion");
   // Sin el `confirm()` del navegador en este camino.
   const handler = p.slice(p.indexOf("async function anularDesdeLaRecepcion"), p.indexOf("const buscarExtra"));
   assert.ok(!/confirm\(/.test(handler));

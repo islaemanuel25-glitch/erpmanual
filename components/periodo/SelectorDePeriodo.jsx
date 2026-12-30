@@ -49,6 +49,12 @@ const sinCambio = () => {};
  * (`LayoutFinanzasEscritorio`). Los chips y el navegador en su tamaño compacto
  * y en fila, con el calendario de «Otro» entre los dos. Sin la prop —el
  * celular, "Turnos y cierres"— el marcado es el de siempre.
+ *
+ * `lugarFijo` (2026-12-30), solo con el compacto y apagado por defecto: cada
+ * parte ocupa siempre el mismo lugar, así la flecha no se corre al tocarla ni
+ * la fila cambia de alto. Con «Otro», el calendario va EN el lugar del
+ * navegador, que ahí solo repetía el rango con las flechas apagadas. Lo pidió
+ * Recibir mercadería en la computadora.
  */
 export default function SelectorDePeriodo({
   datos,
@@ -59,38 +65,54 @@ export default function SelectorDePeriodo({
   onAtras,
   onAdelante,
   tamano = "normal",
+  lugarFijo = false,
 }) {
   const descripcion = datos?.periodo?.descripcion || null;
   const esOtro = ctx.unidad === CLAVE_OTRO_FINANZAS;
   const compacto = tamano === "compacto";
+  const chips = <ChipsDePeriodo valor={ctx.unidad} onCambiar={onCambiarUnidad} tamano={tamano} />;
+  const calendario = esOtro && (
+    <SunmiDateRangePicker
+      valueDesde={ctx.desde || ""}
+      valueHasta={ctx.hasta || ""}
+      // El kit los llama al aplicar, ANTES de `onApply`: sin ellos «Aplicar»
+      // se cae y el rango no llega. El período vive en la URL y solo cambia
+      // al aplicar, así que no hay nada que guardar mientras se elige.
+      onChangeDesde={sinCambio}
+      onChangeHasta={sinCambio}
+      onApply={(desde, hasta) => onElegirRango(desde, hasta)}
+      placeholder="Elegí desde y hasta"
+      maxDate={hoy}
+      className={lugarFijo ? "w-full" : ""}
+    />
+  );
+  const navegador = descripcion && (
+    <SunmiNavegadorDePeriodo
+      titulo={descripcion.titulo}
+      subtitulo={descripcion.subtitulo}
+      puedeAvanzar={Boolean(datos?.puedeAvanzar)}
+      puedeRetroceder={Boolean(datos?.puedeRetroceder)}
+      onAtras={onAtras}
+      onAdelante={onAdelante}
+      tamano={tamano}
+      className={lugarFijo ? "w-full h-full justify-between" : ""}
+    />
+  );
+  if (compacto && lugarFijo) {
+    return (
+      <div className="flex shrink-0 items-center gap-3 h-12">
+        {/* El chip elegido va en seminegrita y es más ancho: sin un lugar propio
+            correría lo que tiene al lado al cambiar de uno a otro. */}
+        <div className="w-64 shrink-0">{chips}</div>
+        <div className="w-periodo h-full shrink-0 flex items-center">{calendario || navegador}</div>
+      </div>
+    );
+  }
   return (
     <div className={compacto ? "flex flex-wrap items-center gap-3" : "space-y-3"}>
-      <ChipsDePeriodo valor={ctx.unidad} onCambiar={onCambiarUnidad} tamano={tamano} />
-      {esOtro && (
-        <SunmiDateRangePicker
-          valueDesde={ctx.desde || ""}
-          valueHasta={ctx.hasta || ""}
-          // El kit los llama al aplicar, ANTES de `onApply`: sin ellos «Aplicar»
-          // se cae y el rango no llega. El período vive en la URL y solo cambia
-          // al aplicar, así que no hay nada que guardar mientras se elige.
-          onChangeDesde={sinCambio}
-          onChangeHasta={sinCambio}
-          onApply={(desde, hasta) => onElegirRango(desde, hasta)}
-          placeholder="Elegí desde y hasta"
-          maxDate={hoy}
-        />
-      )}
-      {descripcion && (
-        <SunmiNavegadorDePeriodo
-          titulo={descripcion.titulo}
-          subtitulo={descripcion.subtitulo}
-          puedeAvanzar={Boolean(datos?.puedeAvanzar)}
-          puedeRetroceder={Boolean(datos?.puedeRetroceder)}
-          onAtras={onAtras}
-          onAdelante={onAdelante}
-          tamano={tamano}
-        />
-      )}
+      {chips}
+      {calendario}
+      {navegador}
     </div>
   );
 }

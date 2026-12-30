@@ -34,7 +34,7 @@
 // es hace cuánto que esto está esperando.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
@@ -52,6 +52,7 @@ import RecibirMercaderiaEscritorio from "@/components/compras-proveedor/RecibirM
 import usePedidosProveedor from "@/components/compras-proveedor/usePedidosProveedor";
 import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/diasDePedidos";
 import { claveParaElEnvio, INTENTO_VACIO } from "@/lib/compras-proveedor/claveDelIntento";
+import { consultaDeRetorno, leerRetorno } from "@/lib/compras-proveedor/volverARecibir";
 
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
@@ -117,14 +118,28 @@ export default function RecepcionMercaderiaPage() {
 
   // ── EL PERÍODO ──────────────────────────────────────────────────────────
   //
-  // Arranca en Semana, como pide el diseño. El estado vive acá y no en la URL
-  // —transferencias lo pone en la URL porque vuelve del detalle y necesita
-  // recuperar dónde estaba—; acá volver de recibir cae en la semana en curso,
-  // que es el default y casi siempre es donde se estaba. Queda anotado.
+  // Arranca en Semana, como pide el diseño, salvo que la URL traiga otro: en la
+  // computadora la lista escribe ahí su período y su búsqueda, y se los pasa al
+  // pedido para poder volver al mismo lugar. El celular no escribe nada: volver
+  // de recibir cae en la semana en curso.
   // El selector es el de Tesorería (`SelectorDePeriodo`); el cálculo sigue
   // siendo `descripcionDelPeriodo`, ahora adentro de `usePeriodoEnPantalla`.
-  const { periodo, selector } = usePeriodoEnPantalla();
-  const [busqueda, setBusqueda] = useState("");
+  const searchParams = useSearchParams();
+  const [alEntrar] = useState(() => leerRetorno(searchParams));
+  const { periodo, selector, estado: estadoPeriodo } = usePeriodoEnPantalla({ retorno: alEntrar.retorno });
+  const [busqueda, setBusqueda] = useState(alEntrar.busqueda);
+  const retorno = desdeMd
+    ? consultaDeRetorno({ ...estadoPeriodo, rango: periodo.rango, busqueda })
+    : "";
+
+  // `replaceState` no agrega una entrada al historial, así que el atrás del
+  // navegador también vuelve a la lista como estaba. Mira `searchParams` para
+  // volver a escribirlo si la URL cambia con la pantalla abierta.
+  useEffect(() => {
+    if (!desdeMd) return;
+    const { pathname, search } = window.location;
+    if (search !== retorno) window.history.replaceState(null, "", `${pathname}${retorno}`);
+  }, [desdeMd, retorno, searchParams]);
 
   // Bandeja de recepción: SOLO pedidos ENVIADO. Deja de ser un campo en
   // pantalla porque nunca fue una elección: es qué es esta pantalla.
@@ -141,12 +156,14 @@ export default function RecepcionMercaderiaPage() {
   // pedirle un rango por cada flecha sería un viaje por toque.
   const visibles = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
+    // La pantalla escribe "#1227", así que el número se busca con y sin el #.
+    const numero = texto.replace(/^#\s*/, "");
     return (items || []).filter((p) => {
       const fecha = p.fechaEnviado || p.createdAt;
       if (!caeEnElPeriodo(fecha, periodo.rango)) return false;
       if (!texto) return true;
       return (
-        String(p.id).includes(texto) ||
+        String(p.id).includes(numero) ||
         String(p.proveedorNombre || "").toLowerCase().includes(texto)
       );
     });
@@ -204,7 +221,7 @@ export default function RecepcionMercaderiaPage() {
         setCreando(false);
         return;
       }
-      router.push(`/modulos/compras-proveedor/${d.item.id}`);
+      router.push(`/modulos/compras-proveedor/${d.item.id}${retorno}`);
     } catch {
       setErrorCrear("No se pudo abrir la recepción para ese proveedor.");
       setCreando(false);
@@ -235,7 +252,7 @@ export default function RecepcionMercaderiaPage() {
   const mensajeVacio = busqueda.trim()
     ? `No hay pedidos que coincidan con “${busqueda.trim()}”.`
     : "No hay pedidos esperando mercadería en este período.";
-  const irARecibir = (p) => router.push(`/modulos/compras-proveedor/${p.id}`);
+  const irARecibir = (p) => router.push(`/modulos/compras-proveedor/${p.id}${retorno}`);
 
   // ── LA COMPUTADORA ─────────────────────────────────────────────────────
   //

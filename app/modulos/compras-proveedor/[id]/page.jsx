@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef, useCallback, use } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 
 import SunmiCard from "@/components/sunmi/SunmiCard";
@@ -53,6 +53,8 @@ import { useUser } from "@/app/context/UserContext";
 import { PERMISO_REGISTRAR_PAGOS } from "@/lib/finanzas/pagosProveedores";
 import { urlDeCuentaPorPagar } from "@/lib/finanzas/contextoFinanzas";
 import { useAccionDePagina, useTituloDePagina } from "@/app/context/AccionDePaginaContext";
+import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
+import { rutaDeVueltaARecibir } from "@/lib/compras-proveedor/volverARecibir";
 import useContextoActivo from "@/hooks/useContextoActivo";
 // Esta pantalla ya no importa `avisoCostoLinea`: el contador que lo usaba
 // comparaba lo pedido contra el catálogo, que es la pregunta de cuando se arma el
@@ -248,15 +250,23 @@ export default function DetallePedidoProveedorPage({ params }) {
   // Una recepción anulada se sigue viendo con esa pantalla (2026-12-07), y
   // lleva el mismo Volver.
   const yaRecibido = pedido?.estado === "RECIBIDO" || Boolean(pedido?.recepcionAnuladaEn);
+  // La vuelta a la lista lleva el período y la búsqueda que trajo la URL. En el
+  // celular la URL no trae nada y es la ruta pelada.
+  const rutaDeRecibir = rutaDeVueltaARecibir(useSearchParams());
+  const destinoDelVolver = enRecepcion ? rutaDeRecibir : yaRecibido ? "/modulos/compras-proveedor" : null;
   useAccionDePagina(
-    () =>
-      enRecepcion ? (
-        <SunmiBackButton href="/modulos/compras-proveedor/recepcion" />
-      ) : yaRecibido ? (
-        <SunmiBackButton href="/modulos/compras-proveedor" />
-      ) : null,
-    [enRecepcion, yaRecibido]
+    () => (destinoDelVolver ? <SunmiBackButton href={destinoDelVolver} /> : null),
+    [destinoDelVolver]
   );
+  // La fila del shell que dibuja ese Volver es solo del celular: desde 768 px
+  // va el mismo botón acá, arriba a la derecha.
+  const desdeMd = useDesdeMd();
+  const volverDeEscritorio =
+    desdeMd && destinoDelVolver ? (
+      <div className="flex justify-end mb-3">
+        <SunmiBackButton href={destinoDelVolver} />
+      </div>
+    ) : null;
 
   // Para recepción: cantidades recibidas editables
   const [recibidos, setRecibidos] = useState({});
@@ -1195,7 +1205,7 @@ export default function DetallePedidoProveedorPage({ params }) {
       const data = await ejecutarAccion("anular");
       if (data?.ok) {
         setAnulando(false);
-        router.push("/modulos/compras-proveedor/recepcion");
+        router.push(rutaDeRecibir);
         return;
       }
       setErrorAlAnular(data?.queHacer || data?.error || "No se pudo anular el pedido.");
@@ -1594,6 +1604,7 @@ export default function DetallePedidoProveedorPage({ params }) {
   if (pedido.estado === "RECIBIDO" || pedido.recepcionAnuladaEn) {
     return (
       <div className="sunmi-bg w-full min-h-full p-2 lg:p-3">
+        {volverDeEscritorio}
         <PedidoRecibido
           pedido={pedido}
           sinPedidoPrevio={sinPedidoPrevio}
@@ -1642,6 +1653,7 @@ export default function DetallePedidoProveedorPage({ params }) {
           La recepción de una transferencia no envuelve nada: sus bloques se
           apoyan directo sobre el fondo de la página, y cada uno pone su propia
           tarjeta cuando le corresponde. */}
+      {volverDeEscritorio}
       <>
         {/* ── EL ENCABEZADO Y LA FICHA SON DE LOS OTROS ESTADOS ───────────
             Recibiendo, el título y el Volver los pone el shell —abajo, con
