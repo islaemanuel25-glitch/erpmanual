@@ -3032,6 +3032,26 @@ const CASOS = [
     ],
     esperadas: ["Bitácora: entra lo de las 22 y no lo de las 22 del día anterior"],
   },
+  {
+    n: "PR-1.4",
+    defecto: "«Coincide» deja en la base lo contado antes de desmarcar",
+    archivo: "app/api/compras-proveedor/comprobantes/marcar-revisada/route.js",
+    suite: "scripts/pruebas-db/pagoYRegaloEnDosRenglones.mjs",
+    minimo: 80,
+    inyecciones: [{ de: "body?.comoElPapel === true &&", a: "false &&" }],
+    esperadas: ["en la base no queda nada contado"],
+  },
+  {
+    n: "PR-1.5",
+    defecto: "la confirmación por chat toma lo pedido como contado, sin pasar por la regla del cierre",
+    archivo: "lib/mcp/herramientasCompras.js",
+    suite: "scripts/pruebas-db/pagoYRegaloEnDosRenglones.mjs",
+    minimo: 40,
+    inyecciones: [
+      { de: "const contado = loContadoDelCierre({ filas, recibidos: contados, sueltas, fisicas, porDefecto: pedidas });", a: "const contado = { contados, sueltas, fisicas: inicial.fisicas };" },
+    ],
+    esperadas: ["18 + 6 en unidades, pago primero, sin tocar nada, por chat", "pedidas 36 y marcado, entran las 24 del papel, por chat"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El
