@@ -1,5 +1,16 @@
 # Changelog
 
+## [2026-12-30] - Actualización: transferencias, grupos, productos, proveedores, stock
+
+### Modificado
+- **transferencias**: test: la migración de la regla del depósito queda declarada en los dos conteos
+- **transferencias**: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
+- **grupos**: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
+- **productos**: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
+- **proveedores**: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
+- **stock**: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
+
+
 ## [2026-12-29] - Actualización: grupos, productos, proveedores, stock, transferencias
 
 ### Modificado
