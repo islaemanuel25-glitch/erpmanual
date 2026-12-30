@@ -38,9 +38,10 @@ export async function GET(req) {
     // El pago de un gasto sale del cajón con la MISMA regla —`resolverSalidaDelPago`—
     // y su formulario necesita la misma lista, así que el permiso de registrar
     // gastos también la abre. No es otra lista: son los mismos turnos, los de la
-    // ubicación que opera la sesión.
+    // ubicación que opera la sesión. El cobro de un fiado en efectivo ENTRA a uno
+    // de esos mismos turnos: quien puede cobrarlo tiene que poder elegirlo.
     const perm = checkPerm(session, PERMISO_REGISTRAR_PAGOS);
-    if (!perm.ok && !checkPerm(session, PERMISO_REGISTRAR_GASTOS).ok) {
+    if (!perm.ok && !checkPerm(session, PERMISO_REGISTRAR_GASTOS).ok && !checkPerm(session, "clientes.cc.pagar").ok) {
       return NextResponse.json({ ok: false, error: perm.error }, { status: perm.status });
     }
 

@@ -16,9 +16,17 @@ Si la lista está vacía, el despliegue es solo de código.
 
 ## Pendientes
 
-Ninguna. Producción está en **150 migraciones**, la última
+Una. Producción está en **150 migraciones**, la última
 `20261229150000_regla_del_deposito` (desplegada con `e99671bc`, 2026-12-29
-07:48), y son las 150 del repo.
+07:48), y el repo tiene 151.
+
+- `20261230220000_medio_del_cobro_de_fiado` — de ESQUEMA y estrictamente
+  aditiva (2026-12-30): las columnas `MovimientoCuenta.medio` (`MedioPago`) y
+  `MovimientoCuenta.cajaMovimientoId` (`INTEGER`), las dos admiten null y sin
+  default, el índice único de la segunda y su clave foránea a `CajaMovimiento`.
+  Es con qué se cobró un fiado y a qué ingreso de caja entró. Sin `UPDATE` ni
+  llenado: los cobros de antes quedan en null y Tesorería los sigue avisando
+  como sin ubicar. Probada en `scripts/pruebas-db/cobroDeFiado.mjs`.
 
 ---
 

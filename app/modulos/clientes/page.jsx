@@ -16,6 +16,7 @@ import SunmiBadgeEstado from "@/components/sunmi/SunmiBadgeEstado";
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
 import ModalMergeClientes from "@/components/clientes/ModalMergeClientes";
+import FormularioCobroFiado from "@/components/clientes/FormularioCobroFiado";
 import SinPermisos from "@/components/auth/SinPermisos";
 import { construirOpcionesVinculo } from "@/lib/ventas-internas/configurarVinculo";
 import { nuevaClaveDePago } from "@/lib/finanzas/pagosProveedores";
@@ -868,7 +869,7 @@ export default function ClientesPage() {
       {clienteCC && (
         <ModalCuentaCorriente
           cliente={clienteCC}
-          localId={localIdFinal}
+          local={{ id: localIdFinal, nombre: contexto?.nombre }}
           onCerrar={() => setClienteCC(null)}
         />
       )}
@@ -1563,7 +1564,8 @@ function ModalVentasCliente({ cliente, localId, onCerrar }) {
 // ---------------------------------------------------------------------------
 // Modal Cuenta Corriente
 // ---------------------------------------------------------------------------
-function ModalCuentaCorriente({ cliente, localId, onCerrar }) {
+function ModalCuentaCorriente({ cliente, local, onCerrar }) {
+  const localId = local.id;
   const [movimientos, setMovimientos] = useState([]);
   const [saldo, setSaldo] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -1572,13 +1574,7 @@ function ModalCuentaCorriente({ cliente, localId, onCerrar }) {
   // Sub-modales
   const [mostrarPago, setMostrarPago] = useState(false);
   const [mostrarAjuste, setMostrarAjuste] = useState(false);
-  const clavePago = useRef(null);
   const claveAjuste = useRef(null);
-
-  // Form pago
-  const [montoPago, setMontoPago] = useState("");
-  const [notaPago, setNotaPago] = useState("");
-  const [guardandoPago, setGuardandoPago] = useState(false);
 
   // Form ajuste
   const [montoAjuste, setMontoAjuste] = useState("");
@@ -1617,38 +1613,6 @@ function ModalCuentaCorriente({ cliente, localId, onCerrar }) {
   useEffect(() => {
     cargarCC();
   }, [cliente.id, localId]);
-
-  const handleRegistrarPago = async () => {
-    const monto = Number(montoPago);
-    if (!monto || monto <= 0) return;
-
-    setGuardandoPago(true);
-    try {
-      const res = await fetch(
-        `/api/clientes/${cliente.id}/cuenta-corriente/pagos?localId=${localId}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ monto, nota: notaPago || null, idempotencyKey: clavePago.current }),
-        }
-      );
-      const data = await res.json();
-      if (data.ok) {
-        setMostrarPago(false);
-        setMontoPago("");
-        setNotaPago("");
-        cargarCC();
-      } else {
-        setErrorMsg(data.error || "Error registrando pago");
-      }
-    } catch (error) {
-      console.error("Error registrando pago:", error);
-      setErrorMsg("Error de conexión");
-    } finally {
-      setGuardandoPago(false);
-    }
-  };
 
   const handleRegistrarAjuste = async () => {
     const monto = Number(montoAjuste);
@@ -1747,9 +1711,6 @@ function ModalCuentaCorriente({ cliente, localId, onCerrar }) {
           <SunmiButton
             color="amber"
             onClick={() => {
-              // Un intento nuevo por formulario abierto: el reintento del mismo
-              // envío cae en el mismo pago (AUD-23), uno nuevo es otro pago.
-              if (!mostrarPago) clavePago.current = nuevaClaveDePago(`cc-${cliente.id}`);
               setMostrarPago(!mostrarPago);
               setMostrarAjuste(false);
               setErrorMsg("");
@@ -1774,43 +1735,17 @@ function ModalCuentaCorriente({ cliente, localId, onCerrar }) {
           </SunmiButton>
         </div>
 
-        {/* Mini-form Pago */}
         {mostrarPago && (
-          <SunmiCard className="p-3 shrink-0">
-            <p className="text-sm font-medium mb-2">Registrar Pago</p>
-            <div className="flex gap-2 items-end">
-              <div className="flex-1">
-                <label className="text-[11px] sunmi-text-muted mb-1 block">
-                  Monto
-                </label>
-                <SunmiInput
-                  type="number"
-                  value={montoPago}
-                  onChange={(e) => setMontoPago(e.target.value)}
-                  placeholder="0.00"
-                  autoFocus
-                />
-              </div>
-              <div className="flex-1">
-                <label className="text-[11px] sunmi-text-muted mb-1 block">
-                  Nota (opcional)
-                </label>
-                <SunmiInput
-                  type="text"
-                  value={notaPago}
-                  onChange={(e) => setNotaPago(e.target.value)}
-                  placeholder="Efectivo, transferencia..."
-                />
-              </div>
-              <SunmiButton
-                color="amber"
-                onClick={handleRegistrarPago}
-                disabled={guardandoPago || !montoPago}
-              >
-                {guardandoPago ? "..." : "Guardar"}
-              </SunmiButton>
-            </div>
-          </SunmiCard>
+          <FormularioCobroFiado
+            clienteId={cliente.id}
+            local={local}
+            onRegistrado={() => {
+              setMostrarPago(false);
+              cargarCC();
+            }}
+            onCancelar={() => setMostrarPago(false)}
+            onError={setErrorMsg}
+          />
         )}
 
         {/* Mini-form Ajuste */}

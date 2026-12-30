@@ -8,6 +8,7 @@ import { calcularEfectivoEsperado, desglosarMovimientos, desdeCentavos } from "@
 import { resumirExactitud } from "@/lib/pos-ventas/comisionPendiente";
 import { estadoDelTurno } from "@/lib/caja/cierreRelevo";
 import { identidadParaMirar, puedeVerCaja } from "@/lib/caja/identidadCajaServer";
+import { idsDeCobrosDeFiado } from "@/lib/finanzas/movimientosDeCajaServer";
 
 export async function GET(req) {
   try {
@@ -138,7 +139,9 @@ export async function GET(req) {
       select: { cajaMovimientoRetiroId: true },
     });
     const idsVinculados = new Set(vinculados.map((a) => a.cajaMovimientoRetiroId));
-    const manuales = cajaMovimientos.filter((m) => !idsVinculados.has(m.id));
+    // Un fiado cobrado en efectivo suma al esperado y no es un ingreso manual.
+    const idsDeCobro = await idsDeCobrosDeFiado(prisma, cajaMovimientos.map((m) => m.id));
+    const manuales = cajaMovimientos.filter((m) => !idsVinculados.has(m.id) && !idsDeCobro.has(m.id));
     const desgloseManual = desglosarMovimientos(manuales);
 
     // ── EL RELEVO: los dos extremos del traspaso de cambio ─────────────────

@@ -46,7 +46,8 @@ async function clienteConCuenta(marca, permisos = ["pos.usar", "clientes.cc.paga
 
 test("AUD-23 · un pago de cuenta corriente reintentado con la misma clave es un solo pago", async () => {
   const { f, cliente, url } = await clienteConCuenta("aud23");
-  const cuerpo = { monto: 5000, nota: "pago en mostrador", idempotencyKey: `aud23-${Date.now()}` };
+  // Con un medio que no toca la caja: el efectivo lo prueba `cobroDeFiado.mjs`.
+  const cuerpo = { monto: 5000, medio: "MERCADOPAGO", nota: "pago en mostrador", idempotencyKey: `aud23-${Date.now()}` };
   const pagar = async () => leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, cuerpo), { params: Promise.resolve({ id: String(cliente.id) }) }));
 
   const primero = await pagar(); // confirmó; la respuesta "se perdió"
@@ -68,7 +69,7 @@ test("AUD-23 · un pago de cuenta corriente reintentado con la misma clave es un
 test("AUD-23 · la misma clave con otro monto no acredita nada: 409", async () => {
   const { f, cliente, url } = await clienteConCuenta("aud23m");
   const clave = `aud23m-${Date.now()}`;
-  const pagar = async (monto) => leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, { monto, idempotencyKey: clave }), { params: Promise.resolve({ id: String(cliente.id) }) }));
+  const pagar = async (monto) => leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, { monto, medio: "MERCADOPAGO", idempotencyKey: clave }), { params: Promise.resolve({ id: String(cliente.id) }) }));
   requerir((await pagar(5000)).ok === true, "el primer pago entra");
   const distinto = await pagar(7000);
   assert.equal(distinto.status, 409, JSON.stringify(distinto));
@@ -77,14 +78,14 @@ test("AUD-23 · la misma clave con otro monto no acredita nada: 409", async () =
 
 test("AUD-23 · un pago sin clave se rechaza, no se registra", async () => {
   const { f, cliente, url } = await clienteConCuenta("aud23s");
-  const r = await leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, { monto: 5000 }), { params: Promise.resolve({ id: String(cliente.id) }) }));
+  const r = await leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, { monto: 5000, medio: "MERCADOPAGO" }), { params: Promise.resolve({ id: String(cliente.id) }) }));
   assert.equal(r.status, 400, JSON.stringify(r));
   assert.equal(await prisma.movimientoCuenta.count({ where: { clienteId: cliente.id } }), 0);
 });
 
 test("AUD-23 · dos envíos simultáneos con la misma clave: un solo pago, y los dos contestan ese", async () => {
   const { f, cliente, url } = await clienteConCuenta("aud23c");
-  const cuerpo = { monto: 5000, idempotencyKey: `aud23c-${Date.now()}` };
+  const cuerpo = { monto: 5000, medio: "MERCADOPAGO", idempotencyKey: `aud23c-${Date.now()}` };
   const pagar = async () => leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, cuerpo), { params: Promise.resolve({ id: String(cliente.id) }) }));
 
   // La carrera se FUERZA: con la tabla retenida, las dos lecturas de "¿ya está
@@ -147,7 +148,7 @@ test("AUD-23 · un ajuste con la misma clave y otro monto u otra dirección no a
 test("AUD-23 · la clave de un pago no sirve para un ajuste: 409, no devuelve el pago", async () => {
   const { f, cliente, url } = await clienteConCuenta("aud23ap", PERMISOS_AJUSTE);
   const clave = `aud23ap-${Date.now()}`;
-  const pago = await leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, { monto: 1500, idempotencyKey: clave }), { params: Promise.resolve({ id: String(cliente.id) }) }));
+  const pago = await leer(await rutaPagoCC.POST(pedido(url("pagos"), { sesion: f.quien.sesion }, { monto: 1500, medio: "MERCADOPAGO", idempotencyKey: clave }), { params: Promise.resolve({ id: String(cliente.id) }) }));
   requerir(pago.ok === true, "el pago entra");
   const ajuste = await ajustarCon(f, cliente, url)({ monto: 1500, direccion: "CREDITO", idempotencyKey: clave });
   assert.equal(ajuste.status, 409, JSON.stringify(ajuste));

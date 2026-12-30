@@ -20,6 +20,11 @@
 // Es la ubicación que debe, y se muestra fija: "Sale de: Casiano Casas". Cada
 // ubicación paga sus deudas con su plata. Los turnos que se ofrecen son solo
 // los de esa ubicación, y el servidor lo vuelve a exigir al escribir.
+//
+// ── Y CUANDO LA PLATA ENTRA ──────────────────────────────────────────────
+//
+// Cobrar un fiado hace las mismas preguntas al revés: con qué te pagan y a qué
+// cajón entra. Con `entra`, los mismos campos lo dicen así.
 
 import { useEffect, useState } from "react";
 
@@ -38,6 +43,17 @@ export function Campo({ rotulo, children }) {
   );
 }
 
+const TEXTOS_AL_PAGAR = {
+  rotulo: "De dónde sale el dinero",
+  verbo: "Sale de",
+  sinTurno: "El efectivo sale de un cajón que está operando, y esta ubicación no tiene ninguno.",
+};
+const TEXTOS_AL_COBRAR = {
+  rotulo: "A dónde entra el dinero",
+  verbo: "Entra a",
+  sinTurno: "El efectivo entra a un cajón que está operando, y esta ubicación no tiene ninguno.",
+};
+
 export default function CamposDeOrigenDelPago({
   /** Mientras es false no se buscan turnos: el formulario no está a la vista. */
   activo = true,
@@ -49,7 +65,10 @@ export default function CamposDeOrigenDelPago({
   turnoId,
   onTurno,
   onError,
+  /** Es un cobro: la plata entra a `origen` en vez de salir. */
+  entra = false,
 }) {
+  const textos = entra ? TEXTOS_AL_COBRAR : TEXTOS_AL_PAGAR;
   const [turnos, setTurnos] = useState([]);
   const [cargandoTurnos, setCargandoTurnos] = useState(false);
 
@@ -108,9 +127,9 @@ export default function CamposDeOrigenDelPago({
       </Campo>
 
       {/* El origen es un dato, no una elección: la ubicación que debe. */}
-      <Campo rotulo="De dónde sale el dinero">
+      <Campo rotulo={textos.rotulo}>
         <div className="text-sm3 sunmi-text-strong break-words">
-          Sale de: {origen?.nombre || "—"}
+          {textos.verbo}: {origen?.nombre || "—"}
         </div>
       </Campo>
 
@@ -120,7 +139,7 @@ export default function CamposDeOrigenDelPago({
             <div className="text-xs sunmi-text-muted">Buscando turnos abiertos…</div>
           ) : turnos.length === 0 ? (
             <SunmiAviso tono="warning" titulo="Sin turno abierto">
-              El efectivo sale de un cajón que está operando, y esta ubicación no tiene ninguno.
+              {textos.sinTurno}
             </SunmiAviso>
           ) : (
             <SunmiSelectAdv

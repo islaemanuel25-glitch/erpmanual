@@ -3052,6 +3052,33 @@ const CASOS = [
     ],
     esperadas: ["18 + 6 en unidades, pago primero, sin tocar nada, por chat", "pedidas 36 y marcado, entran las 24 del papel, por chat"],
   },
+  {
+    n: "LP-2.1-caja",
+    defecto: "un fiado cobrado en efectivo no entra a la caja, y al cierre parece que sobra",
+    archivo: "lib/clientes/cobroDeFiadoServer.js",
+    suite: "scripts/pruebas-db/cobroDeFiado.mjs",
+    minimo: 2,
+    inyecciones: [{ de: "if (medio === MEDIO_EFECTIVO) {", a: "if (medio === null) {" }],
+    esperadas: ["en efectivo entra al turno, suma una vez y el cierre da diferencia 0", "sin caja abierta en el local no se cobra nada en efectivo, y dice por qué"],
+  },
+  {
+    n: "LP-2.1-manual",
+    defecto: "el fiado cobrado figura como Ingreso manual en el resumen del turno",
+    archivo: "app/api/pos-ventas/turnos/resumen/route.js",
+    suite: "scripts/pruebas-db/cobroDeFiado.mjs",
+    minimo: 4,
+    inyecciones: [{ de: " && !idsDeCobro.has(m.id)", a: "" }],
+    esperadas: ["en efectivo entra al turno, suma una vez y el cierre da diferencia 0"],
+  },
+  {
+    n: "LP-2.1-medio",
+    defecto: "Tesorería no suma el fiado cobrado por Mercado Pago a su medio",
+    archivo: "lib/tesoreria/lecturaTesoreria.js",
+    suite: "scripts/pruebas-db/cobroDeFiado.mjs",
+    minimo: 4,
+    inyecciones: [{ de: "if (c.medio == null || esEfectivo(c.medio)) continue;", a: "continue;" }],
+    esperadas: ["con otro medio no toca la caja y Tesorería lo suma a ese medio, sin comisión"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El

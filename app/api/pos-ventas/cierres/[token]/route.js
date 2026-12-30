@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { desglosarMovimientos, desdeCentavos } from "@/lib/caja/efectivoEsperado";
 import { cargarCierrePorToken, serializarCierre } from "@/lib/caja/cierreRelevoServer";
 import { estadoDelTurno, cierreConfirmable } from "@/lib/caja/cierreRelevo";
+import { idsDeCobrosDeFiado } from "@/lib/finanzas/movimientosDeCajaServer";
 import prisma from "@/lib/prisma";
 
 export async function GET(req, context) {
@@ -57,7 +58,9 @@ export async function GET(req, context) {
         })
       : [];
     const idsAutomaticos = new Set(automaticos.map((a) => a.cajaMovimientoRetiroId));
-    const movimientos = enFrontera.filter((m) => !idsAutomaticos.has(m.id));
+    // Un fiado cobrado en efectivo ya está en el esperado y no es manual.
+    const idsDeCobro = await idsDeCobrosDeFiado(prisma, enFrontera.map((m) => m.id));
+    const movimientos = enFrontera.filter((m) => !idsAutomaticos.has(m.id) && !idsDeCobro.has(m.id));
 
     const agregados = desglosarMovimientos(movimientos);
 

@@ -8,6 +8,7 @@
 
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
 const dom = new JSDOM("<!doctype html><html><body><main></main></body></html>", { url: "http://localhost/modulos/clientes/7", pretendToBeVisual: true });
@@ -32,6 +33,8 @@ let raiz = null;
 let soltarContexto = null;
 let pedidos = [];
 let idas = [];
+let turnos = [];
+let cobrado = [];
 
 const respuesta = (cuerpo, status = 200) => ({ ok: status < 400, status, json: async () => cuerpo });
 const asentar = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -42,13 +45,19 @@ async function abrirFicha() {
   pedidos = [];
   idas = [];
   const contexto = new Promise((r) => { soltarContexto = (cuerpo, status) => r(respuesta(cuerpo, status)); });
-  globalThis.fetch = async (url) => {
+  globalThis.fetch = async (url, opciones) => {
     const u = new URL(url, "http://localhost");
     pedidos.push(`${u.pathname}${u.search}`);
     // El usuario de una cuenta sin local fijo: la ubicación la eligió al entrar.
     if (u.pathname === "/api/me") return respuesta({ ok: true, user: { id: 1, nombre: "Admin", email: "a@a", rolId: 1, localId: null, permisos: ["*"] } });
     if (u.pathname === "/api/contexto-activo/get") return contexto;
     if (u.pathname === "/api/clientes/7") return respuesta({ ok: true, cliente: CLIENTE });
+    if (u.pathname === "/api/clientes/7/cuenta-corriente") return respuesta({ ok: true, items: [], saldo: 1500 });
+    if (u.pathname === "/api/finanzas/pagos-proveedores/turnos-operativos") return respuesta({ ok: true, turnos });
+    if (u.pathname === "/api/clientes/7/cuenta-corriente/pagos") {
+      cobrado.push(JSON.parse(opciones.body));
+      return respuesta({ ok: true, movimiento: { id: 1 } });
+    }
     throw new Error(`pedido no previsto: ${u.pathname}`);
   };
   raiz = createRoot(document.querySelector("main"));
@@ -84,6 +93,68 @@ test("sin ubicación elegida manda a elegirla, igual que la lista", async () => 
   await asentar();
   assert.deepEqual(idas, ["/inicio"]);
   assert.ok(!texto().includes("No hay contexto"));
+});
+
+// ── REGISTRAR PAGO (2026-12-30) ────────────────────────────────────────────
+
+const TURNO = { id: 31, apertura: "2026-12-30T11:00:00.000Z", quien: "Marta" };
+const boton = (t) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === t);
+const tocar = async (nodo) => {
+  await act(async () => { nodo.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })); });
+  await asentar();
+};
+const opcion = (t) => [...document.querySelectorAll(".sunmi-select-dropdown .cursor-pointer")].find((o) => o.textContent.trim() === t);
+
+/** Abre "Registrar Pago" con $1.500 escritos y el medio elegido. */
+async function abrirCobro({ abiertos, medio }) {
+  turnos = abiertos;
+  cobrado = [];
+  await abrirFicha();
+  await act(async () => soltarContexto(CONTEXTO));
+  await asentar();
+  await tocar(boton("Cuenta Corriente"));
+  await tocar(boton("Registrar Pago"));
+  const monto = document.querySelector('input[aria-label="Monto del pago"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(monto, "1500");
+    monto.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  assert.equal(boton("Registrar").disabled, true, "deja registrar sin decir con qué pagó");
+  await tocar(boton("Seleccionar..."));
+  await tocar(opcion(medio));
+}
+
+test("cobrar en efectivo: dice a dónde entra, trae elegida la única caja abierta y la manda", async () => {
+  await abrirCobro({ abiertos: [TURNO], medio: "Efectivo" });
+  assert.match(texto(), /Entra a: Local 1/);
+  assert.ok(!texto().includes("Sale de"));
+  await tocar(boton("Registrar"));
+  assert.equal(cobrado.length, 1);
+  const { idempotencyKey, ...resto } = cobrado[0];
+  assert.deepEqual(resto, { monto: 1500, medio: "EFECTIVO", turnoId: "31", nota: null });
+  assert.match(idempotencyKey, /^pago-cc-7-/);
+  assert.equal(boton("Registrar"), undefined, "el formulario no se cerró");
+});
+
+test("sin caja abierta, el efectivo no se puede registrar y lo dice", async () => {
+  await abrirCobro({ abiertos: [], medio: "Efectivo" });
+  assert.match(texto(), /El efectivo entra a un cajón que está operando, y esta ubicación no tiene ninguno\./);
+  assert.equal(boton("Registrar").disabled, true);
+});
+
+test("con otro medio no pide ni manda caja", async () => {
+  await abrirCobro({ abiertos: [TURNO], medio: "Mercado Pago" });
+  assert.ok(!texto().includes("Turno de caja"));
+  await tocar(boton("Registrar"));
+  assert.deepEqual([cobrado[0].medio, cobrado[0].turnoId], ["MERCADOPAGO", null]);
+});
+
+test("las dos pantallas cobran con el mismo formulario", () => {
+  for (const f of ["app/modulos/clientes/page.jsx", "app/modulos/clientes/[id]/page.jsx"]) {
+    const src = readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+    assert.match(src, /<FormularioCobroFiado\s/, f);
+    assert.ok(!src.includes("cuenta-corriente/pagos"), `${f} cobra por su cuenta`);
+  }
 });
 
 test("si la ubicación no se pudo leer, ahí sí avisa", async () => {

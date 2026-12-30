@@ -4,6 +4,8 @@ import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { validarIdempotencyKey } from "@/lib/caja/retiroDinero";
 import { movimientoDeRespuesta, movimientoYaRegistrado } from "@/lib/clientes/idempotenciaCuentaCorriente";
+import { ERROR_FALTA_MEDIO, esMedioDeCobroDeFiado } from "@/lib/clientes/cobroDeFiado";
+import { ErrorDeCobro, registrarCobroDeFiado } from "@/lib/clientes/cobroDeFiadoServer";
 
 // El pago ya registrado con esta clave (AUD-23). La decisión de qué es un
 // reintento es la misma del ajuste: vive en `idempotenciaCuentaCorriente.js`.
@@ -63,7 +65,12 @@ export async function POST(req, context) {
         { status: 400 }
       );
     }
-    idempotencia = { clienteId, idempotencyKey: clave.clave, monto };
+    // Con qué pagó: sin eso no se sabe si la plata entró a la caja.
+    const medio = body.medio;
+    if (!esMedioDeCobroDeFiado(medio)) {
+      return NextResponse.json({ ok: false, error: ERROR_FALTA_MEDIO }, { status: 400 });
+    }
+    idempotencia = { clienteId, idempotencyKey: clave.clave, monto, medio };
 
     // Verificar que el cliente pertenece al scope
     const cliente = await prisma.cliente.findFirst({
@@ -81,22 +88,23 @@ export async function POST(req, context) {
     const previo = await pagoYaRegistrado(idempotencia);
     if (previo) return previo;
 
-    const movimiento = await prisma.movimientoCuenta.create({
-      data: {
-        grupoId,
-        localId,
-        clienteId,
-        tipo: "PAGO",
-        direccion: "CREDITO",
-        monto,
-        nota,
-        userId: session?.id || null,
-        idempotencyKey: clave.clave,
-      },
+    const movimiento = await registrarCobroDeFiado(prisma, {
+      grupoId,
+      localId,
+      cliente,
+      monto,
+      medio,
+      turnoId: body.turnoId,
+      nota,
+      usuarioId: session.id,
+      idempotencyKey: clave.clave,
     });
 
     return NextResponse.json({ ok: true, movimiento: movimientoDeRespuesta(movimiento) });
   } catch (error) {
+    if (error instanceof ErrorDeCobro) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+    }
     // Dos envíos simultáneos con la misma clave: el índice único
     // (clienteId, idempotencyKey) deja entrar uno; el otro devuelve ése.
     if (error?.code === "P2002" && idempotencia) {

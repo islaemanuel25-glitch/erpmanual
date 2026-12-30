@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import { nuevaClaveDePago } from "@/lib/finanzas/pagosProveedores";
 import useContextoActivo from "@/hooks/useContextoActivo";
+import FormularioCobroFiado from "@/components/clientes/FormularioCobroFiado";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiBackButton from "@/components/sunmi/SunmiBackButton";
@@ -159,7 +160,7 @@ export default function ClienteDetallePage() {
       {tab === "datos" && <TabDatos cliente={cliente} />}
       {tab === "ventas" && <TabVentas clienteId={clienteId} localId={localId} />}
       {tab === "cuenta-corriente" && (
-        <TabCuentaCorriente cliente={cliente} localId={localId} />
+        <TabCuentaCorriente cliente={cliente} local={{ id: localId, nombre: contexto?.nombre }} />
       )}
       {tab === "puntos" && (
         <TabPuntos clienteId={clienteId} localId={localId} />
@@ -471,7 +472,8 @@ function TabPuntos({ clienteId, localId }) {
 }
 
 // Tab Cuenta Corriente
-function TabCuentaCorriente({ cliente, localId }) {
+function TabCuentaCorriente({ cliente, local }) {
+  const localId = local.id;
   const [movimientos, setMovimientos] = useState([]);
   const [saldo, setSaldo] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -480,13 +482,7 @@ function TabCuentaCorriente({ cliente, localId }) {
   // Sub-modales
   const [mostrarPago, setMostrarPago] = useState(false);
   const [mostrarAjuste, setMostrarAjuste] = useState(false);
-  const clavePago = useRef(null);
   const claveAjuste = useRef(null);
-
-  // Form pago
-  const [montoPago, setMontoPago] = useState("");
-  const [notaPago, setNotaPago] = useState("");
-  const [guardandoPago, setGuardandoPago] = useState(false);
 
   // Form ajuste
   const [montoAjuste, setMontoAjuste] = useState("");
@@ -524,38 +520,6 @@ function TabCuentaCorriente({ cliente, localId }) {
   useEffect(() => {
     cargarCC();
   }, [cliente.id, localId]);
-
-  const handleRegistrarPago = async () => {
-    const monto = Number(montoPago);
-    if (!monto || monto <= 0) return;
-
-    setGuardandoPago(true);
-    try {
-      const res = await fetch(
-        `/api/clientes/${cliente.id}/cuenta-corriente/pagos?localId=${localId}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ monto, nota: notaPago || null, idempotencyKey: clavePago.current }),
-        }
-      );
-      const data = await res.json();
-      if (data.ok) {
-        setMostrarPago(false);
-        setMontoPago("");
-        setNotaPago("");
-        cargarCC();
-      } else {
-        setErrorMsg(data.error || "Error registrando pago");
-      }
-    } catch (error) {
-      console.error("Error registrando pago:", error);
-      setErrorMsg("Error de conexión");
-    } finally {
-      setGuardandoPago(false);
-    }
-  };
 
   const handleRegistrarAjuste = async () => {
     const monto = Number(montoAjuste);
@@ -635,9 +599,6 @@ function TabCuentaCorriente({ cliente, localId }) {
         <SunmiButton
           color="amber"
           onClick={() => {
-            // Un intento nuevo por formulario abierto: el reintento del mismo
-            // envío cae en el mismo pago (AUD-23), uno nuevo es otro pago.
-            if (!mostrarPago) clavePago.current = nuevaClaveDePago(`cc-${cliente.id}`);
             setMostrarPago(!mostrarPago);
             setMostrarAjuste(false);
             setErrorMsg("");
@@ -664,48 +625,17 @@ function TabCuentaCorriente({ cliente, localId }) {
 
       {/* Form Pago */}
       {mostrarPago && (
-        <div className="mt-4 p-3 sunmi-surface rounded-lg border sunmi-border">
-          <div className="space-y-2">
-            <div>
-              <label className="text-[11px] sunmi-text-muted mb-1 block">Monto</label>
-              <SunmiInput
-                type="number"
-                value={montoPago}
-                onChange={(e) => setMontoPago(e.target.value)}
-                placeholder="0.00"
-                step="0.01"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] sunmi-text-muted mb-1 block">Nota (opcional)</label>
-              <SunmiInput
-                type="text"
-                value={notaPago}
-                onChange={(e) => setNotaPago(e.target.value)}
-                placeholder="Nota del pago..."
-              />
-            </div>
-            <div className="flex gap-2">
-              <SunmiButton
-                color="amber"
-                onClick={handleRegistrarPago}
-                disabled={!montoPago || guardandoPago}
-                className="flex-1"
-              >
-                {guardandoPago ? "Guardando..." : "Registrar"}
-              </SunmiButton>
-              <SunmiButton
-                color="slate"
-                onClick={() => {
-                  setMostrarPago(false);
-                  setMontoPago("");
-                  setNotaPago("");
-                }}
-              >
-                Cancelar
-              </SunmiButton>
-            </div>
-          </div>
+        <div className="mt-4">
+          <FormularioCobroFiado
+            clienteId={cliente.id}
+            local={local}
+            onRegistrado={() => {
+              setMostrarPago(false);
+              cargarCC();
+            }}
+            onCancelar={() => setMostrarPago(false)}
+            onError={setErrorMsg}
+          />
         </div>
       )}
 

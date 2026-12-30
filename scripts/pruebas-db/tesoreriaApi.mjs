@@ -404,7 +404,8 @@ async function correr() {
     const conB = clienteQueCuenta(prisma);
     await leerTesoreria(conB.db, { localId: f.B.local.id, fechaInicio: rango.fechaInicio, fechaFin: rango.fechaFin });
     igual("5 cajas y 1 caja: la misma cantidad de consultas", conA.consultas(), conB.consultas());
-    ok(`son ${conA.consultas()} consultas, un número fijo`, conA.consultas() <= 12, String(conA.consultas()));
+    // 13 desde el 2026-12-30: qué ingresos de caja son fiados cobrados.
+    ok(`son ${conA.consultas()} consultas, un número fijo`, conA.consultas() <= 13,String(conA.consultas()));
     igual("ninguna es una escritura", [...conA.escrituras, ...conB.escrituras], []);
   }
 

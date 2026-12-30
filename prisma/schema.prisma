@@ -2227,6 +2227,12 @@ model MovimientoCuenta {
   // movimientos que no la llevan (ventas, ajustes, todo lo anterior a la
   // columna): Postgres no compara nulos en un índice único.
   idempotencyKey String?
+  // CON QUÉ SE COBRÓ el fiado (2026-12-30), solo en un PAGO. Null en los cobros
+  // anteriores a la columna —no se guardaba y no se adivina— y en lo que no es
+  // un cobro. `cajaMovimientoId` es el INGRESO del turno donde entró un cobro en
+  // EFECTIVO, UNIQUE: es lo único que dice de qué cobro es ese ingreso.
+  medio            MedioPago?
+  cajaMovimientoId Int?       @unique
   createdAt DateTime @default(now())
 
   grupo   Grupo    @relation(fields: [grupoId], references: [id])
@@ -2234,6 +2240,7 @@ model MovimientoCuenta {
   cliente Cliente  @relation(fields: [clienteId], references: [id])
   venta   Venta?   @relation(fields: [ventaId], references: [id])
   user    Usuario? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  cajaMovimiento CajaMovimiento? @relation(fields: [cajaMovimientoId], references: [id], onDelete: Restrict)
 
   @@unique([ventaId, tipo, correccionId])
   @@unique([clienteId, idempotencyKey])
@@ -3624,6 +3631,8 @@ model CajaMovimiento {
   /// (`movimientoAnulacionId` de cada pago, con UNIQUE). Tanda 9, 2026-12-06.
   anulacionDePagoProveedor PagoProveedor? @relation("anulacion_pago_proveedor")
   anulacionDePagoGasto     PagoGasto?     @relation("anulacion_pago_gasto")
+  /// Inverso 1:1 del cobro de un fiado en efectivo que lo originó.
+  cobroDeFiado MovimientoCuenta?
   /// Las verificaciones de Tesorería que cubrieron esta entrega (a lo sumo una vigente).
   verificacionesEntrega VerificacionEfectivoEntrega[]
 
