@@ -1174,12 +1174,19 @@ function entrega(lineas, { fichas: lasFichas = VINOS.fichas, detalles: losDetall
       ok: true, items: comprobantes.map((k) => papel({ id: k.id, numero: k.numero, productosDelPapel: 1 })), cuota: null,
       cobertura: { totalPedido: detalles.length, nacidoDeFactura, productosDelPapel: lineas.length, conProducto: lineas.length },
     },
-    // Marca el renglón y los otros de su misma línea que vinieron, como la ruta.
-    "/api/compras-proveedor/comprobantes/marcar-revisada": contesta("marcar", ({ lineaId, revisada }) => {
+    // Marca el renglón y los otros de su misma línea que vinieron, y borra lo
+    // contado si lo que queda es el papel, como la ruta.
+    "/api/compras-proveedor/comprobantes/marcar-revisada": contesta("marcar", ({ lineaId, revisada, comoElPapel }) => {
       const suyo = lineas.find((l) => l.id === lineaId);
       const marcados = lineas.filter((l) => l === suyo || (l.pedidoDetalleId === suyo.pedidoDetalleId && !l.noVino));
+      const borroLoContado = revisada && comoElPapel === true && !marcados.some((l) => l.revisadoEnRecepcion);
+      if (borroLoContado) {
+        Object.assign(detalles.find((d) => d.id === suyo.pedidoDetalleId), {
+          cantidadRecibida: null, unidadesSueltas: null, unidadesFisicas: null, kgRecibidos: null, motivoPrincipal: null, motivoDetalle: null,
+        });
+      }
       for (const l of marcados) l.revisadoEnRecepcion = revisada;
-      return { ok: true };
+      return { ok: true, borroLoContado };
     }),
     "/api/compras-proveedor/recepcion/correccion": contesta("correccion", ({ pedidoId, pedidoDetalleId, unidadElegida, unidadesPorFacturada, ...puesto }) => {
       Object.assign(detalles.find((d) => d.id === pedidoDetalleId), puesto);
@@ -1293,18 +1300,45 @@ for (const px of [390, 1366]) {
     assert.deepEqual([r, s ?? 0, f], [10, 0, 120]);
   });
 
-  test(`${px} px · contado 3, desmarcado y «Coincide»: manda el papel, también después de recargar`, async () => {
-    for (const recargar of [false, true]) {
+  test(`${px} px · contado 3, desmarcado y «Coincide»: manda el papel, también después de recargar y de cerrar la aplicación`, async () => {
+    for (const como of ["en el momento", "recargada", "cerrada"]) {
       const o = await montarEntrega([toro()]);
       await abrirEl(0);
-      await contar(3);
+      await contar(3, 2);
+      assert.equal(o.detalles[0].cantidadRecibida, 3);
       await desmarcarEl(0);
       await tocar(boton("✓ Coincide"));
-      if (recargar) await recarga({ px, ...o });
-      const [r, s, f] = delToro(await loQueSeManda());
-      assert.deepEqual([r, s ?? 0, f], [5, 0, 60], recargar ? "recargada" : "en el momento");
+      if (como === "cerrada") sessionStorage.clear();
+      if (como !== "en el momento") await recarga({ px, ...o });
+      const enviado = await loQueSeManda();
+      const [r, s, f] = delToro(enviado);
+      assert.deepEqual([r, s ?? 0, f], [5, 0, 60], como);
+      assert.equal(enviado.motivos?.[TORO] ?? null, null, "el motivo de lo contado antes no viaja");
       await desmontar();
     }
+  });
+
+  test(`${px} px · si «Coincide» no se pudo guardar, vuelve lo contado con sus sueltas y su motivo`, async () => {
+    const o = await montarEntrega([toro()]);
+    await abrirEl(0);
+    await contar(3, 2);
+    await desmarcarEl(0);
+    const antes = enLaPestana();
+    const marcar = o.rutas["/api/compras-proveedor/comprobantes/marcar-revisada"];
+    o.rutas["/api/compras-proveedor/comprobantes/marcar-revisada"] = { ok: false, error: "No hay conexión." };
+    await recarga({ px, ...o });
+    await tocar(boton("✓ Coincide"));
+    o.rutas["/api/compras-proveedor/comprobantes/marcar-revisada"] = marcar;
+    const despues = enLaPestana();
+    for (const mapa of ["recibidos", "sueltas", "fisicas", "motivos"]) assert.deepEqual(despues[mapa], antes[mapa], mapa);
+  });
+
+  test(`${px} px · desmarcar desmarca los dos renglones de la línea`, async () => {
+    await montarEntrega([conCantidad(delCodigo("45620"), 5, true), conCantidad(delCodigo("45620", 88), 60)]);
+    await tocar(losQueDicen("✓ Coincide")[0]);
+    await tocar(losQueDicen("✓ Coincide")[0]);
+    await desmarcarEl(0);
+    assert.equal(losQueDicen("✓ Coincide").length, 2);
   });
 
   test(`${px} px · una relectura que salió antes de guardar no pisa lo guardado`, async () => {

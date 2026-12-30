@@ -40,6 +40,11 @@ import { aliasAEscribir } from "@/lib/compras-proveedor/comprobante/vinculo";
 import { aceptarPrecioDelRenglon } from "@/lib/compras-proveedor/comprobante/aceptarPrecioServer";
 import { cargarConciliacion, filasParaLaPantalla } from "@/lib/compras-proveedor/comprobante/conciliacionDelPedido";
 
+/** Una línea del pedido que nadie contó. */
+const SIN_CONTAR = Object.freeze({
+  cantidadRecibida: null, unidadesSueltas: null, unidadesFisicas: null, kgRecibidos: null, motivoPrincipal: null, motivoDetalle: null,
+});
+
 export async function POST(req) {
   try {
     const ctx = await resolveLocalAndGrupo(req);
@@ -132,11 +137,28 @@ export async function POST(req) {
       revisadoEnRecepcionAt: revisada ? new Date() : null,
     };
     const otros = hermanos.filter((id) => id !== linea.id);
-    if (otros.length) await prisma.comprobanteLinea.updateMany({ where: { id: { in: otros } }, data: marca });
-    const actualizada = await prisma.comprobanteLinea.update({
-      where: { id: linea.id },
-      data: marca,
-      select: { id: true, revisadoEnRecepcion: true, revisadoEnRecepcionAt: true },
+    // ── "✓ COINCIDE" ES LO DEL PAPEL: LO CONTADO ANTES SE VA (2026-12-30) ─
+    //
+    // Contado 3, Desmarcar y Coincide: el 3 seguía en la línea del pedido y
+    // volvía al cerrar la aplicación. Se borra con la marca, y solo si nadie
+    // tiene marcado un renglón de esa línea: lo contado desde el otro vale.
+    const quedaElPapel = revisada && body?.comoElPapel === true && linea.pedidoDetalleId != null;
+    const { actualizada, borroLoContado } = await prisma.$transaction(async (tx) => {
+      const nadieMarco =
+        quedaElPapel && (await tx.comprobanteLinea.count({ where: { id: { in: hermanos }, revisadoEnRecepcion: true } })) === 0;
+      // Lo de un pedido ya recibido es lo que entró: no se borra.
+      const borra =
+        nadieMarco &&
+        (await tx.pedidoProveedorDetalle.updateMany({ where: { id: linea.pedidoDetalleId, pedido: { estado: "ENVIADO" } }, data: SIN_CONTAR })).count > 0;
+      if (otros.length) await tx.comprobanteLinea.updateMany({ where: { id: { in: otros } }, data: marca });
+      return {
+        borroLoContado: borra,
+        actualizada: await tx.comprobanteLinea.update({
+          where: { id: linea.id },
+          data: marca,
+          select: { id: true, revisadoEnRecepcion: true, revisadoEnRecepcionAt: true },
+        }),
+      };
     });
 
     // ── CONFIRMAR UN RENGLÓN DEJA EL CÓDIGO EXACTO PARA LA PRÓXIMA VEZ ───
@@ -222,6 +244,7 @@ export async function POST(req) {
       ok: true,
       ...(precio ? { decision: precio.decision ?? null, precioNuevo: precio.precioNuevo ?? null, filas } : {}),
       codigoGuardado,
+      borroLoContado,
       lineaId: actualizada.id,
       revisada: actualizada.revisadoEnRecepcion,
       revisadaEn: actualizada.revisadoEnRecepcionAt,

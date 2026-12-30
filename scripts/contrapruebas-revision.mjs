@@ -1447,6 +1447,16 @@ const CASOS = [
     suite: "components/compras-proveedor/recibirMercaderiaEscritorio.test.mjs",
     solo: "390 px · 18 . 6: contado",
   },
+  {
+    n: "PR-1.4",
+    defecto: "«Coincide» no borra lo contado en la base, y al cerrar la aplicación vuelve el 3",
+    archivo: "app/modulos/compras-proveedor/[id]/page.jsx",
+    de: ", comoElPapel: sinContar !== null }),",
+    a: " }),",
+    candado: "390 px · contado 3, desmarcado y «Coincide»: manda el papel, también después de recargar y de cerrar la aplicación",
+    suite: "components/compras-proveedor/recibirMercaderiaEscritorio.test.mjs",
+    solo: "390 px · contado 3, desmarcado",
+  },
   // `lib/semanaOperativa/unaSolaFuente.test.mjs` NO está acá, y no por olvido:
   // enumera con `git ls-files`, y la copia descartable de este script no lleva
   // `.git`, así que ahí el archivo entero explota antes de llegar al candado y el

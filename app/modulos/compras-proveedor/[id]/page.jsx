@@ -711,7 +711,10 @@ export default function DetallePedidoProveedorPage({ params }) {
   // teléfono con la pantalla abierta desde antes manda un id que ya no existe
   // y el servidor contestaba "No existe esa línea.". Con el texto impreso y el
   // pedido, el servidor lo vuelve a encontrar solo.
-  const marcarRevisada = useCallback(async (renglon, revisada = true, { decision = null, unidad } = {}) => {
+  //
+  // `comoElPapel`: el toque dejó lo del papel, y lo contado antes se borra
+  // también en la base, con la marca (2026-12-30).
+  const marcarRevisada = useCallback(async (renglon, revisada = true, { decision = null, unidad, comoElPapel = false } = {}) => {
     // ── SIN PAPEL, LA MARCA VIVE SOLO EN LA PANTALLA ──────────────────────
     //
     // La marca guardada es de un RENGLÓN DEL PAPEL —`ComprobanteLinea`— y un
@@ -732,7 +735,9 @@ export default function DetallePedidoProveedorPage({ params }) {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lineaId, revisada, pedidoId: Number(id), textoCrudo, ...(decision ? { decision, unidad } : {}) }),
+        body: JSON.stringify({
+          lineaId, revisada, pedidoId: Number(id), textoCrudo, ...(decision ? { decision, unidad } : {}), ...(comoElPapel ? { comoElPapel } : {}),
+        }),
       });
       const d = await r.json().catch(() => null);
       if (!d?.ok) {
@@ -744,7 +749,7 @@ export default function DetallePedidoProveedorPage({ params }) {
         });
         return { ok: false, error: d?.queHacer || d?.error || "No se pudo guardar la marca." };
       }
-      return { ok: true, precioNuevo: d.precioNuevo ?? null, filas: d.filas ?? null };
+      return { ok: true, precioNuevo: d.precioNuevo ?? null, filas: d.filas ?? null, borroLoContado: d.borroLoContado === true };
     } catch (e) {
       setRevisadas((prev) => {
         const n = { ...prev };
@@ -848,10 +853,16 @@ export default function DetallePedidoProveedorPage({ params }) {
   const [ocupadas, setOcupadas] = useState({});
   // Lo que hay en pantalla AHORA, para saber a qué volver si el pedido falla.
   const enPantalla = useRef({});
-  enPantalla.current = { recibidos, kgRecibidos, fisicas, comoElPapel, filasDeFactura, revisadas };
+  enPantalla.current = {
+    recibidos, kgRecibidos, sueltas, fisicas, motivos, comoElPapel, filasDeFactura, revisadas, detalles: pedido?.detalles,
+  };
   const aceptarLoQueDiceLaFactura = useCallback(async (fila) => {
-    const SETTERS = { recibidos: setRecibidos, kgRecibidos: setKgRecibidos, fisicas: setFisicas, comoElPapel: setComoElPapel };
+    const SETTERS = {
+      recibidos: setRecibidos, kgRecibidos: setKgRecibidos, sueltas: setSueltas, fisicas: setFisicas, motivos: setMotivos, comoElPapel: setComoElPapel,
+    };
     let termino = null;
+    // Lo que la base va a decir de esa línea si el toque borra lo contado.
+    let sinContar = null;
     const r = await tocarCoincide(fila, {
       renglones: fila.sinPapel ? undefined : enPantalla.current.filasDeFactura,
       enCurso: coincidiendo.current,
@@ -869,12 +880,26 @@ export default function DetallePedidoProveedorPage({ params }) {
         const { filasDeFactura: filas, revisadas: marcas, recibidos: contados, comoElPapel: papel } = enPantalla.current;
         const renglones = renglonesDeLaLinea(fila, filas).map((f) => ({ ...f, revisada: filaRevisada(f, marcas) }));
         if (laContoAlguien({ id: det, renglones, recibidos: contados, comoElPapel: papel, porDefecto: pedidasPorDefecto.current })) return habia;
+        // Del papel no quedan ni las sueltas ni el motivo de lo contado antes, y
+        // los kilos vuelven a los de una línea que nadie pesó.
+        let loPuesto = puesto;
+        if (!fila.sinPapel) {
+          const detalle = enPantalla.current.detalles?.find((d) => d.id === det);
+          const kilos = kilosAlAbrirElPedido([{ ...detalle, kgRecibidos: null }]).kgRecibidos[det] ?? null;
+          loPuesto = { sueltas: null, motivos: null, kgRecibidos: kilos, ...puesto, comoElPapel: true };
+          sinContar = { recibidos: Number(detalle?.cantidad), sueltas: null, fisicas: null, motivos: null, kgRecibidos: kilos };
+          if (kilos !== null) kilosPorDefecto.current = { ...kilosPorDefecto.current, [det]: kilos };
+        }
         // Lo que pone el toque no lo pisa una relectura que ya venía en camino.
-        termino = guardados.guardar(det, Object.keys(puesto));
-        for (const [mapa, valor] of Object.entries(fila.sinPapel ? puesto : { ...puesto, comoElPapel: true })) {
+        termino = guardados.guardar(det, Object.keys(loPuesto));
+        for (const [mapa, valor] of Object.entries(loPuesto)) {
           const actual = enPantalla.current[mapa] ?? {};
           habia[mapa] = { tenia: det in actual, valor: actual[det] };
-          SETTERS[mapa]((prev) => ({ ...prev, [det]: valor }));
+          SETTERS[mapa]((prev) => {
+            const n = { ...prev, [det]: valor };
+            if (valor === null) delete n[det];
+            return n;
+          });
         }
         return habia;
       },
@@ -888,11 +913,15 @@ export default function DetallePedidoProveedorPage({ params }) {
           });
         }
       },
-      marcar: (f, decision) => marcarRevisada(f, true, { decision, unidad: f?.unidad?.elegida }),
+      marcar: (f, decision) => marcarRevisada(f, true, { decision, unidad: f?.unidad?.elegida, comoElPapel: sinContar !== null }),
       avisar: showError,
     });
     termino?.(r.ok);
     if (!r.ok) return;
+    if (r.respuesta.borroLoContado) {
+      delaBase.current = anotarEnLaBase(delaBase.current, fila.pedidoDetalleId, sinContar);
+      contadasAca.current.delete(fila.pedidoDetalleId);
+    }
     // ── EL COSTO QUE VIAJA AL CIERRE ES EL QUE SE ACEPTÓ ─────────────────
     //
     // El mismo formato que al cargar (Arcor #362, ver `aceptarPrecioDeLinea`).
@@ -1110,9 +1139,18 @@ export default function DetallePedidoProveedorPage({ params }) {
   // de recepción de una transferencia: devuelve la línea y nada más. Borra
   // también quién y cuándo — si nadie la controló, un autor colgado diría
   // que sí.
-  const desmarcarLinea = useCallback((fila) => {
-    marcarRevisada(fila, false);
+  //
+  // El servidor desmarca todos los renglones de esa línea del pedido, así que
+  // el tilde se saca de todos: con uno puesto, lo contado parecía valer.
+  const desmarcarLinea = useCallback(async (fila) => {
     setLineaACorregir(null);
+    const otras = renglonesDeLaLinea(fila, enPantalla.current.filasDeFactura).map(claveDeFila).filter((k) => k !== claveDeFila(fila));
+    const ponerlas = (valor) =>
+      otras.length && setRevisadas((prev) => ({ ...prev, ...Object.fromEntries(otras.map((k) => [k, valor(k)])) }));
+    const antes = enPantalla.current.revisadas;
+    ponerlas(() => false);
+    const r = await marcarRevisada(fila, false);
+    if (!r.ok) ponerlas((k) => antes[k]);
   }, [marcarRevisada]);
 
   // ── LO QUE NO ESTÁ EN NINGUNA BOLETA: LLEGÓ SIN PAPEL O NO LLEGÓ ───────
