@@ -2,14 +2,14 @@
   "_lea_esto": "Línea de base del hardcodeo. La sella scripts/hardcodeo.mjs --linea-base --sellar; sin --sellar el mismo comando solo la muestra. NO se edita a mano: si un número sube, se arregla el código o se decide subir la base a propósito y se dice por qué en el commit.",
   "_commit": "`commit` es el árbol que se ESCANEÓ, no la fecha en que se selló: pueden diferir. Cuando se corrige un falso positivo del contador, la base se REEXPRESA desde el árbol histórico —no desde main— para no perdonar la deuda que entró después.",
   "_inventario": "El trinquete compara el INVENTARIO, no los totales: una ocurrencia es archivo + categoría + texto, con cantidad. Sin número de línea, para que mover código no invente violaciones. Un alta en cualquier clave pone rojo aunque el total baje.",
-  "generada": "2026-12-30 12:42",
-  "commit": "0701bdbdfd2cac59ccaf52e2ac23c41762780e90",
+  "generada": "2026-12-30 16:20",
+  "commit": "88872e48a104c2af1bbbb7689dc7cc5333543cd4",
   "total": {
     "color": 228,
-    "medida": 1214,
+    "medida": 1213,
     "modal": 29,
     "crudo": 245,
-    "celda": 367,
+    "celda": 361,
     "kit-pisado": 0,
     "tema-paralelo": 87
   },
@@ -106,10 +106,10 @@
     },
     "comprobantes": {
       "color": 0,
-      "medida": 1,
+      "medida": 0,
       "modal": 0,
       "crudo": 0,
-      "celda": 6,
+      "celda": 0,
       "kit-pisado": 0,
       "tema-paralelo": 0
     },
@@ -584,11 +584,11 @@
       }
     },
     "app/modulos/compras-proveedor/[id]/page.jsx": {
-      "medida": {
-        "text-[13px]": 2
-      },
       "celda": {
         "<td>": 6
+      },
+      "medida": {
+        "text-[13px]": 2
       }
     },
     "app/modulos/compras-proveedor/ganancia/page.jsx": {
@@ -1212,14 +1212,6 @@
       "medida": {
         "text-[12px]": 2,
         "text-[11px]": 1
-      }
-    },
-    "components/comprobantes/PanelComprobantes.jsx": {
-      "celda": {
-        "<td>": 6
-      },
-      "medida": {
-        "max-w-[22rem]": 1
       }
     },
     "components/dashboard/AccesosRapidos.jsx": {
