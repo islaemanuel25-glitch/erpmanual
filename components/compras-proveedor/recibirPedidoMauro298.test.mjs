@@ -43,9 +43,13 @@ test("1 · «+ Agregar comprobante» va debajo de la lista desde el primer papel
   const boton = c.slice(c.indexOf("const botonAgregar"), c.indexOf(") : null;", c.indexOf("const botonAgregar")));
   assert.match(boton, /onClick=\{\(\) => inputRef\.current\?\.click\(\)\}/, "la misma subida que el primero");
   assert.match(boton, /\+ Agregar comprobante/);
-  // Un solo lugar, debajo de la lista; el bloque vacío no lo lleva.
-  assert.equal(c.match(/\{botonAgregar\}/g)?.length, 1);
-  const vacio = c.slice(c.indexOf("vacio({"), c.indexOf(") : (", c.indexOf("vacio({")));
+  // Un solo lugar en cada dibujo —la computadora y el celular—, después de la
+  // lista; el bloque vacío no lo lleva.
+  assert.equal(c.match(/\{botonAgregar\}/g)?.length, 2);
+  const [computadora, celular] = [...c.matchAll(/\{botonAgregar\}/g)].map((m) => m.index);
+  const listaDelCelular = c.indexOf('<div className="md:hidden flex flex-col gap-1">');
+  assert.ok(c.indexOf("data-facturas") < computadora && computadora < listaDelCelular && listaDelCelular < celular);
+  const vacio = c.slice(c.indexOf("vacio({"), c.indexOf(") : enFilas ? (", c.indexOf("vacio({")));
   assert.doesNotMatch(vacio, /botonAgregar/, "con cero comprobantes el recuadro de la foto alcanza");
   // CONTRAPRUEBA del defecto: ningún botón de subir queda atado a `!vacio`.
   assert.doesNotMatch(c, /!vacio/);

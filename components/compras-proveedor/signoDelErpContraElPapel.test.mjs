@@ -78,7 +78,7 @@ test("EL COLOR SALE DEL TEMA: más caro éxito, más barato peligro, el mismo ap
   assert.equal(tonoDelErpContraElPapel(null), "sunmi-text-muted");
 });
 
-test("COLÓN TINTO DULCE, EL ERP MÁS BARATO: −11,4 % EN ROJO EN LA TARJETA Y EN LA HOJA; EL TÍTULO DICE QUE SUBIÓ", () => {
+test("COLÓN TINTO DULCE, EL ERP MÁS BARATO: −11,4 % EN ROJO EN LA TARJETA; EL TÍTULO DE LA HOJA DICE QUE SUBIÓ", () => {
   const f = COLON();
   const erp = renglonesDeLaTarjeta(f).erp;
   assert.equal(erp.texto, "−11,4 %", "decía +11,4 %");
@@ -90,12 +90,12 @@ test("COLÓN TINTO DULCE, EL ERP MÁS BARATO: −11,4 % EN ROJO EN LA TARJETA Y 
   assert.ok(!t.includes("+11,4 %"), plano(t));
 
   const h = hojaHtml(f);
-  assert.ok(pintado(h, "sunmi-text-danger", "−11,4 %"), plano(h));
+  assert.ok(!h.includes("−11,4 %"), "en la hoja, solo el título (2026-12-30)");
   assert.ok(plano(h).includes("El precio subió 11,4 %"), plano(h));
   assert.ok(!h.includes("+11,4 %"), plano(h));
 });
 
-test("EL ERP MÁS CARO: +10,0 % EN VERDE EN LA TARJETA Y EN LA HOJA; EL TÍTULO DICE QUE BAJÓ", () => {
+test("EL ERP MÁS CARO: +10,0 % EN VERDE EN LA TARJETA; EL TÍTULO DE LA HOJA DICE QUE BAJÓ", () => {
   const f = COLON_MAS_BARATO();
   const erp = renglonesDeLaTarjeta(f).erp;
   assert.equal(erp.texto, "+10,0 %");
@@ -104,7 +104,7 @@ test("EL ERP MÁS CARO: +10,0 % EN VERDE EN LA TARJETA Y EN LA HOJA; EL TÍTULO 
 
   assert.ok(pintado(tarjetaHtml(f), "sunmi-text-success", "\\+10,0 %"), plano(tarjetaHtml(f)));
   const h = hojaHtml(f);
-  assert.ok(pintado(h, "sunmi-text-success", "\\+10,0 %"), plano(h));
+  assert.ok(!h.includes("+10,0 %"), plano(h));
   assert.match(plano(h), /El precio bajó \d+,\d %/);
 });
 
@@ -113,7 +113,6 @@ test("UN SOLO CÁLCULO: la tarjeta y la hoja piden texto y tono a `renglonesDeLa
   assert.match(tarjeta, /\$\{erp\.tono\}/);
   assert.ok(!/tonoDelPorcentaje/.test(tarjeta), "la tarjeta volvió a elegir el color por su cuenta");
   const hoja = leer("./HojaCorregirLinea.jsx");
-  assert.match(hoja, /<PorcentajeDelErp erp=\{erpDeLaTarjeta\} \/>/);
   assert.match(hoja, /erpDeLaTarjeta\?\.variacion/);
   assert.ok(!/tonoDelPorcentaje|erpContraElPapelPct|gananciaDelRenglonPct/.test(hoja), "la hoja hace su propia cuenta");
 });

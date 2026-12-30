@@ -39,6 +39,19 @@ import { importeSinPapelCentavos } from "@/lib/compras-proveedor/pagoDelCierre";
 import { desdeCentavos } from "@/lib/caja/efectivoEsperado";
 
 export const TITULO_SIN_BOLETA = "No están en ninguna boleta";
+export const BAJADA_SIN_BOLETA = "Productos del pedido que ningún papel trae. Decí si llegaron igual.";
+export const TEXTO_LLEGO_SIN_PAPEL = "Llegó sin papel";
+export const TEXTO_NO_LLEGO = "No llegó";
+
+/** "Sin papel: $…": lo que suman los que se marcaron, al costo del ERP. */
+export const textoDelTotalSinPapel = ({ productos, llegadas, contados }) =>
+  `Sin papel: ${formatearMoneda(
+    desdeCentavos(importeSinPapelCentavos(llegaronSinPapel({ sinComprobante: productos, llegadas, contados })))
+  )}`;
+
+/** "Pediste 100 · costo del ERP $1.012,50". */
+export const textoDeLoPedidoSinBoleta = (d) =>
+  `Pediste ${limpio(d.cantidadPedida)} · costo del ERP ${formatearMoneda(d.precioCostoDelPedido ?? d.costoCatalogo)}`;
 
 const limpio = (n) => {
   const v = Number(n);
@@ -64,16 +77,13 @@ export default function ProductosSinBoleta({
   fallo = null,
 }) {
   if (!productos.length) return null;
-  const sinPapel = desdeCentavos(
-    importeSinPapelCentavos(llegaronSinPapel({ sinComprobante: productos, llegadas, contados }))
-  );
 
   return (
     <section className="flex flex-col gap-renglon" data-sin-boleta>
       <div className="flex flex-col gap-dato">
         <span className="text-sm3 font-semibold sunmi-text-strong">{TITULO_SIN_BOLETA}</span>
         <span className="text-sm2 sunmi-text-muted break-words">
-          Productos del pedido que ningún papel trae. Decí si llegaron igual.
+          {BAJADA_SIN_BOLETA}
         </span>
         {fallo && (
           <span className="text-sm2 sunmi-text-danger break-words" role="alert">
@@ -112,7 +122,7 @@ export default function ProductosSinBoleta({
                 onClick={() => onElegir?.(d, LLEGADA.LLEGO)}
                 className="flex-1 min-h-toque justify-center rounded-control text-sm3"
               >
-                Llegó sin papel
+                {TEXTO_LLEGO_SIN_PAPEL}
               </SunmiButton>
               <SunmiButton
                 color={!llego ? "primary" : "slate"}
@@ -122,7 +132,7 @@ export default function ProductosSinBoleta({
                 onClick={() => onElegir?.(d, LLEGADA.NO_LLEGO)}
                 className="flex-1 min-h-toque justify-center rounded-control text-sm3"
               >
-                No llegó
+                {TEXTO_NO_LLEGO}
               </SunmiButton>
             </div>
           </SunmiCard>
@@ -132,7 +142,7 @@ export default function ProductosSinBoleta({
       {/* El renglón propio del total a pagar: a costo del ERP, siempre a la
           vista —también en $0— para que elegir no lo haga aparecer. */}
       <span className="text-sm3 font-semibold tabular-nums sunmi-text-strong">
-        {`Sin papel: ${formatearMoneda(sinPapel)}`}
+        {textoDelTotalSinPapel({ productos, llegadas, contados })}
       </span>
     </section>
   );

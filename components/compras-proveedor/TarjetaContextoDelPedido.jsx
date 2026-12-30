@@ -24,6 +24,16 @@
 
 import { formatearMoneda } from "@/lib/moneda";
 
+/** De qué es el pedido, en un renglón: el del celular y el de la computadora. */
+export function textoDelContexto({ nacidoDeFactura = false, cantItems = 0, totalEstimado = 0 }) {
+  // "productos" y no "ítems": es la palabra de quien recibe.
+  const productos = `${cantItems} ${cantItems === 1 ? "producto" : "productos"}`;
+  if (!nacidoDeFactura) return `${productos} · ${formatearMoneda(totalEstimado)} estimado al pedir`;
+  return cantItems > 0
+    ? `Nació de una factura · ${productos} del papel`
+    : "Nació de una factura · los productos los pone el papel";
+}
+
 export default function TarjetaContextoDelPedido({
   proveedorNombre = "—",
   pedidoId,
@@ -60,15 +70,7 @@ export default function TarjetaContextoDelPedido({
       </div>
 
       <span className="text-sm3 sunmi-text-muted">
-        {nacidoDeFactura
-          ? cantItems > 0
-            ? `Nació de una factura · ${cantItems} ${cantItems === 1 ? "producto" : "productos"} del papel`
-            : "Nació de una factura · los productos los pone el papel"
-          : // "productos" y no "ítems": es la palabra de quien recibe, la misma
-            // que ya usa la rama de arriba.
-            `${cantItems} ${cantItems === 1 ? "producto" : "productos"} · ${formatearMoneda(
-              totalEstimado
-            )} estimado al pedir`}
+        {textoDelContexto({ nacidoDeFactura, cantItems, totalEstimado })}
       </span>
     </div>
   );

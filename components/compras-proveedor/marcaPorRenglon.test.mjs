@@ -85,8 +85,13 @@ test("sin la columna, la fila dice que NO está revisada", () => {
 });
 
 test("LA LISTA INDEXA POR RENGLÓN, no por línea de pedido", () => {
-  const lista = sinComentarios(leer("components/compras-proveedor/ListaDeLaFactura.jsx"));
-  const criterio = lista.match(/const yaRevisada = [^;]+;/);
+  // Desde el 2026-12-30 el criterio es `filaRevisada`, y lo usan la lista del
+  // celular y la tabla de la computadora.
+  for (const quien of ["ListaDeLaFactura", "RecepcionDeEscritorio"]) {
+    assert.match(sinComentarios(leer(`components/compras-proveedor/${quien}.jsx`)), /filaRevisada\(f, revisadas\)/, quien);
+  }
+  const lista = sinComentarios(leer("lib/compras-proveedor/recepcion/listaDeLaRecepcion.js"));
+  const criterio = lista.match(/export const filaRevisada = [^;]+;/);
   assert.ok(criterio, "se fue el criterio de qué línea está revisada");
   // ── LA CLAVE SE MUDÓ A `claveDeFila` EL 2026-09-24 ──────────────────────
   //
@@ -96,7 +101,7 @@ test("LA LISTA INDEXA POR RENGLÓN, no por línea de pedido", () => {
   // ahí: con papel, la clave es el RENGLÓN, y dos renglones de la misma línea
   // del pedido no comparten marca. El caso es el de producción: 120 y 121
   // apuntan los dos al detalle 2565.
-  assert.match(criterio[0], /claveDeFila\(f\)/, "volvió a indexarse por otra cosa");
+  assert.match(criterio[0], /claveDeFila\(fila\)/, "volvió a indexarse por otra cosa");
   assert.doesNotMatch(
     criterio[0],
     /pedidoDetalleId/,

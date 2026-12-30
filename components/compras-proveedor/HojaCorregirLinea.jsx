@@ -65,7 +65,7 @@
 // mostrar las dos opciones: dice qué se decidió y ofrece cambiarlo, igual que
 // el producto vinculado.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 
 import SunmiButton from "@/components/sunmi/SunmiButton";
@@ -83,8 +83,9 @@ import {
   TEXTO_CREAR_DESDE_LA_LISTA,
   referenciaDelRenglonDeLaLista,
 } from "@/lib/proveedores/listas/costoDelAltaDesdeLaLista";
-// El porcentaje del renglón ERP es la pieza de la tarjeta, no una parecida.
-import { PorcentajeDelErp } from "@/components/compras-proveedor/TarjetaLineaFactura";
+import { TEXTO_DIVIDIR_RENGLON } from "@/components/compras-proveedor/TarjetaLineaFactura";
+import PanelAlCostado from "@/components/compras-proveedor/PanelAlCostado";
+import { ROTULO_IMPORTE_SIN_IMPUESTOS, textoConImpuestos } from "@/lib/compras-proveedor/importeConImpuestos";
 import { formatearMoneda, formatearKgExacto } from "@/lib/moneda";
 import {
   decisionDeCostoSugerida,
@@ -125,6 +126,7 @@ import {
 } from "@/lib/compras-proveedor/estadoDeLineaFacturada";
 // LA ESCALA SALE DE LA MISMA FUNCIÓN QUE USA LA TARJETA, no de una parecida.
 import {
+  esBultoDeUno,
   esPackIntermedio,
   quedoEnBultos,
   renglonesDeLaTarjeta,
@@ -492,6 +494,8 @@ function ElegirProducto({ fila, onVincular, onCerrar, guardando, proveedorId, pr
   );
 }
 
+export const TEXTO_GUARDAR_EL_PAPEL = "Guardar lo que dice el papel";
+
 export default function HojaCorregirLinea({
   // El pedido nació de esta factura: no hubo pedido contra el cual comparar,
   // así que la frase de "Pediste X · la factura dice Y" no se dibuja.
@@ -546,6 +550,9 @@ export default function HojaCorregirLinea({
    * stock ni costo— por la misma ruta que lo corregido, que lo registra.
    */
   onNoVino = null,
+  /** (fila) después de "Guardar lo que dice el papel": la hoja sigue abierta y
+   *  quien la dibuja le pasa el renglón como quedó. */
+  onPapelGuardado = null,
   /**
    * Si quien recibe tiene el permiso de crear productos: con él, la búsqueda en
    * todo el catálogo ofrece "Crear producto". El servidor lo revalida igual.
@@ -557,6 +564,18 @@ export default function HojaCorregirLinea({
    * botón.
    */
   onQuitarProducto = null,
+  /** "Dividir renglón", debajo del producto: `(fila)`. Solo en la computadora; en el celular está en la tarjeta. */
+  onDividir = null,
+  /**
+   * ── LA MISMA HOJA, EN UNA TARJETA AL COSTADO (2026-12-30) ──────────────
+   *
+   * Desde 1280 px va al lado de la lista en vez de taparla. Es esta misma: los
+   * mismos campos, las mismas reglas y el mismo botón; cambia el marco.
+   * `{ contexto, aviso }`: "Producto 5 de 20" y lo que va arriba de todo.
+   */
+  alCostado = null,
+  /** Ref donde la hoja deja si hay algo escrito sin guardar. */
+  sinGuardar = null,
 }) {
   // La fila la armó `filaSinPapel`: es una línea del pedido que llegó sin
   // factura. Lo que habla del papel —lo que dice, el vínculo, la decisión de
@@ -701,6 +720,16 @@ export default function HojaCorregirLinea({
   // precio de la unidad sale de los dos (2026-10-26).
   const [papelCantidad, setPapelCantidad] = useState("");
   const [papelImporte, setPapelImporte] = useState("");
+  // Con qué arrancó cada campo, para saber si alguien tocó algo: en la
+  // computadora la lista queda a mano al lado, y tocar otro producto con esto a
+  // medio escribir lo perdía. Lo lee quien monta la hoja, por `sinGuardar`.
+  const alAbrirLaHoja = useRef(null);
+  useEffect(() => {
+    if (!sinGuardar) return;
+    const ahora = { bultos, sueltas, kilos, motivo, detalleMotivo, papelCantidad, papelImporte, aceptaPrecio };
+    const antes = alAbrirLaHoja.current;
+    sinGuardar.current = Boolean(antes) && Object.keys(antes).some((k) => ahora[k] !== antes[k]);
+  });
 
   // Al abrir se arranca de lo que ya hay: lo contado antes si lo hubo, y si no
   // lo que dice la factura, que es la propuesta razonable —el papel ya afirma
@@ -792,30 +821,33 @@ export default function HojaCorregirLinea({
     // decía 10 unidades (Mauro, 2026-11-06). La regla vive en
     // `cuantoEntroAlAbrir`; sin certeza, arranca vacío.
     const alAbrir = fila.cantidadEnKilos === true ? null : cuantoEntroAlAbrir(fila, { unidadesQueCierran });
-    setBultos(
-      fila.cantidadEnKilos === true
-        ? contadasDelFiambre != null
-          ? String(contadasDelFiambre)
-          : ""
-        : alAbrir
-          ? String(bultoDelPapel ? alAbrir.completos / bultoDelPapel : alAbrir.completos)
-          : ""
-    );
-    setSueltas(alAbrir && alAbrir.sueltas > 0 ? String(alAbrir.sueltas) : "");
-    // Lo pesado antes si lo hubo; si no, LO QUE DICE EL PAPEL. Nunca el peso de
-    // referencia del producto: ése es una estimación y el papel es un dato.
-    setKilos(
-      fila.kgRecibidos != null
-        ? String(fila.kgRecibidos)
-        : fila.peso != null
-          ? String(fila.peso)
-          : ""
-    );
-    setMotivo(fila.motivoPrincipal ?? null);
-    setDetalleMotivo(fila.motivoDetalle ?? "");
     const delPapel = fila.correccionDelPapel;
-    setPapelCantidad(delPapel?.cantidad != null ? String(delPapel.cantidad) : "");
-    setPapelImporte(delPapel?.importe != null ? String(delPapel.importe) : "");
+    const aTexto = (v) => (v != null ? String(v) : "");
+    const inicial = {
+      bultos:
+        fila.cantidadEnKilos === true
+          ? aTexto(contadasDelFiambre)
+          : alAbrir
+            ? String(bultoDelPapel ? alAbrir.completos / bultoDelPapel : alAbrir.completos)
+            : "",
+      sueltas: alAbrir && alAbrir.sueltas > 0 ? String(alAbrir.sueltas) : "",
+      // Lo pesado antes si lo hubo; si no, LO QUE DICE EL PAPEL. Nunca el peso de
+      // referencia del producto: ése es una estimación y el papel es un dato.
+      kilos: aTexto(fila.kgRecibidos ?? fila.peso),
+      motivo: fila.motivoPrincipal ?? null,
+      detalleMotivo: fila.motivoDetalle ?? "",
+      papelCantidad: aTexto(delPapel?.cantidad),
+      papelImporte: aTexto(delPapel?.importe),
+      aceptaPrecio: opcionAlAbrir({ fila, sugerida, saltoAceptable, deUnaUnidad }),
+    };
+    alAbrirLaHoja.current = inicial;
+    setBultos(inicial.bultos);
+    setSueltas(inicial.sueltas);
+    setKilos(inicial.kilos);
+    setMotivo(inicial.motivo);
+    setDetalleMotivo(inicial.detalleMotivo);
+    setPapelCantidad(inicial.papelCantidad);
+    setPapelImporte(inicial.papelImporte);
     // La opción marcada arranca en lo que se decidió la vez pasada, si sigue
     // valiendo. Sin esto, "Cambiar" mostraría "Aceptar el precio nuevo"
     // seleccionado sobre una línea donde se había dicho lo contrario, y un
@@ -831,7 +863,7 @@ export default function HojaCorregirLinea({
     // mismos que dicen las dos opciones; si no, los de la regla del proveedor.
     // Solo si la diferencia es el factor del bulto NO VIENE MARCADO NADA y
     // guardar no avanza hasta que alguien elija. La cuenta es `opcionAlAbrir`.
-    setAceptaPrecio(opcionAlAbrir({ fila, sugerida, saltoAceptable, deUnaUnidad }));
+    setAceptaPrecio(inicial.aceptaPrecio);
     setCambiandoPrecio(false);
     setError("");
     setCambiandoProducto(false);
@@ -986,7 +1018,7 @@ export default function HojaCorregirLinea({
     ? `Bultos de ${limpio(fila.factorPack)}`
     : bultoDelPapel
       ? `Bultos de ${limpio(bultoDelPapel)}`
-      : quedoEnBultos(fila)
+      : quedoEnBultos(fila) && !esBultoDeUno(fila)
       ? "Bultos"
       : "Unidades";
 
@@ -994,6 +1026,38 @@ export default function HojaCorregirLinea({
     setError("");
     const r = await onQuitarProducto?.(fila);
     if (r && r.ok === false) setError(r.error || "No se pudo quitar el producto.");
+  };
+
+  // ── LO QUE DICE EL PAPEL, SI ALGUIEN LO CORRIGIÓ ─────────────────────────
+  //
+  // Solo viaja lo que cambió respecto de lo leído, y viajan los DOS números
+  // juntos si cambió alguno: el precio y el costo se rehacen con los dos
+  // (`productoPuestoAMano`). Contesta false si no se pudo guardar.
+  //
+  // La usan "Revisado y seguir" y, sin producto, "Guardar lo que dice el papel",
+  // que guarda solo esto: no exige producto ni marca nada como revisado.
+  const elPapel = fila.correccionDelPapel && onCorregirPapel ? fila.correccionDelPapel : null;
+  const aNumero = (v) => (v === "" || v === null || v === undefined ? null : Number(v));
+  const cambioElPapel =
+    elPapel != null &&
+    !fila.noVino &&
+    (aNumero(papelCantidad) !== aNumero(elPapel.cantidad) || aNumero(papelImporte) !== aNumero(elPapel.importe));
+  const guardarElPapel = async () => {
+    if (!cambioElPapel) return true;
+    const r = await onCorregirPapel({
+      comprobanteId: elPapel.comprobanteId,
+      orden: elPapel.orden,
+      cantidad: aNumero(papelCantidad),
+      importe: aNumero(papelImporte),
+    });
+    if (r?.ok) return true;
+    setError(r?.error || "No se pudo guardar lo que dice el papel.");
+    return false;
+  };
+  const tocarNoVino = async () => {
+    setError("");
+    const r = await onNoVino?.(fila, !fila.noVino);
+    if (r && r.ok === false) setError(r.error || "No se pudo guardar.");
   };
 
   const guardar = async () => {
@@ -1006,25 +1070,9 @@ export default function HojaCorregirLinea({
       setError("Contá qué pasó.");
       return;
     }
-    // ── LO QUE DICE EL PAPEL, SI ALGUIEN LO CORRIGIÓ ───────────────────
-    //
-    // Primero, y si falla no se sigue: el renglón corregido es la base de
-    // todo lo demás. Solo viaja lo que cambió respecto de lo leído.
-    // Viajan los DOS números juntos si cambió alguno: el precio y el costo se
-    // rehacen con los dos (`productoPuestoAMano`).
-    const delPapel = fila?.correccionDelPapel;
-    if (delPapel && onCorregirPapel && !fila.noVino) {
-      const aNumero = (v) => (v === "" || v === null || v === undefined ? null : Number(v));
-      const cantidad = aNumero(papelCantidad);
-      const importe = aNumero(papelImporte);
-      if (cantidad !== aNumero(delPapel.cantidad) || importe !== aNumero(delPapel.importe)) {
-        const r = await onCorregirPapel({ comprobanteId: delPapel.comprobanteId, orden: delPapel.orden, cantidad, importe });
-        if (!r?.ok) {
-          setError(r?.error || "No se pudo guardar lo que dice el papel.");
-          return;
-        }
-      }
-    }
+    // Lo que dice el papel va primero, y si falla no se sigue: el renglón
+    // corregido es la base de todo lo demás.
+    if (!(await guardarElPapel())) return;
     // ── SIN ELEGIR EL PRECIO NO SE AVANZA ──────────────────────────────
     //
     // Solo cuando la regla del proveedor dice que hay que mirar: una
@@ -1081,7 +1129,9 @@ export default function HojaCorregirLinea({
       }
       pedidoDetalleId = r.pedidoDetalleId;
     }
-    onGuardar?.({
+    // En la computadora la página espera a que se guarde antes de pasar al
+    // siguiente, y contesta por qué si no se pudo; en el celular no contesta nada.
+    const guardado = await onGuardar?.({
       // El renglón del papel, para marcarlo controlado, y la línea del pedido,
       // que es donde van la cantidad y el motivo. Son dos cosas distintas: dos
       // renglones pueden apuntar a la misma línea del pedido.
@@ -1124,6 +1174,7 @@ export default function HojaCorregirLinea({
       // proveedor para que la próxima boleta no lo vuelva a preguntar.
       unidadesPorFacturada: viaPack ? viaPack.unidadesPorFacturada : null,
     });
+    if (guardado?.ok === false) setError(guardado.error);
   };
 
   // ── EL TÍTULO DEL BLOQUE DE PRECIO DICE EN CUÁL DE LOS CUATRO CASOS ESTÁ ──
@@ -1136,9 +1187,10 @@ export default function HojaCorregirLinea({
   // ── EL NÚMERO DEL TÍTULO ES EL DE LA TARJETA (Emanuel, 2026-11-06) ──────
   //
   // El título dice cuánto varió el precio, de los mismos dos precios que el
-  // renglón ERP de la tarjeta: `variacion` (`variacionDelPrecioPct`). El % del
-  // "Tenías…" es el otro, el ERP contra el papel (2026-11-10). Sin comparación
-  // en la tarjeta, lo de antes.
+  // renglón ERP de la tarjeta: `variacion` (`variacionDelPrecioPct`). Es el
+  // único de la hoja: "Tenías…" llevaba el otro, el ERP contra el papel, y se
+  // leía "subió 11,5 %" arriba de "−11,5 %" (2026-12-30). Sin comparación en la
+  // tarjeta, lo de antes.
   const pctDeLaTarjeta = Number.isFinite(erpDeLaTarjeta?.variacion) ? erpDeLaTarjeta.variacion : null;
   const pctDelSalto = esSaltoDePrecio
     ? pctDeLaTarjeta ?? ((deUnaUnidad.papel - deUnaUnidad.erp) / deUnaUnidad.erp) * 100
@@ -1160,9 +1212,8 @@ export default function HojaCorregirLinea({
 
   /**
    * Los dos números, en una línea. Es lo que se compara, en los cuatro casos.
-   * Al lado de lo que tenías, cómo está el ERP contra el papel, con la pieza
-   * del renglón ERP de la tarjeta (Emanuel, 2026-10-29). En el salto de precio
-   * van los de UNA unidad, que son los que la tarjeta compara.
+   * Sin porcentaje: cuánto subió o bajó lo dice el título. En el salto de
+   * precio van los de UNA unidad, que son los que la tarjeta compara.
    */
   const papelConPack = precioDelPapelConPack(fila);
   const descuentoAplicado = textoDelDescuentoAplicado(fila);
@@ -1172,7 +1223,7 @@ export default function HojaCorregirLinea({
     <span className="text-sm3 sunmi-text-muted">
       {/* Los dos en la misma unidad, dicha al lado de cada uno (Emanuel,
           2026-10-26): un precio por pack al lado de uno por unidad no se lee. */}
-      Tenías {formatearMoneda(tenias)} / {unidad} <PorcentajeDelErp erp={erpDeLaTarjeta} /> · la factura trae{" "}
+      Tenías {formatearMoneda(tenias)} / {unidad} · la factura trae{" "}
       {/* Con pack, el pack y la unidad: nunca "/ u" a un precio de pack
           (Emanuel, 2026-11-07). */}
       {papelConPack ? papelConPack.texto : `${formatearMoneda(trae)} / ${unidad}`}
@@ -1193,18 +1244,88 @@ export default function HojaCorregirLinea({
       ? losDosPrecios(deUnaUnidad.erp, deUnaUnidad.papel, "u")
       : losDosPrecios(tuPrecio, fila.costoFactura, unidadDelPrecio);
 
-  return (
-    <SunmiModalLayout
-      open={!!abierta}
-      title={fila.producto || fila.textoCrudo || "Producto"}
-      onClose={onCerrar}
-      z={NIVEL_MODAL_GLOBAL}
-      forma="hoja-o-centrado"
-      destructivo
-      // `renglon` y no `hoja`: ese token no existe. Ver el encabezado.
-      espacioCuerpo="gap-renglon sunmi-cuerpo-de-hoja"
-      footer={
-        eligiendoProducto ? null : (
+  // ── LO QUE DICE EL PAPEL DE ESTE PRODUCTO ────────────────────────────────
+  //
+  // La salida a mano cuando la lectura falla (Emanuel, 2026-10-26): en cualquier
+  // papel que no se recibió, no solo en el que no cerró. Cantidad e importe,
+  // mirando la foto; el precio de la unidad sale de los dos y se muestra, no se
+  // escribe. Al guardar se rehace la cuenta del papel con las mismas reglas; si
+  // cierra, propone costos. Y «No vino» lo saca del papel: ni stock ni costo, y
+  // se deshace con el mismo botón. El bloque tiene siempre las mismas filas:
+  // tocar no agrega ni saca nada.
+  //
+  // ── Y SIN PRODUCTO TAMBIÉN (2026-12-30, #1227) ───────────────────────────
+  //
+  // El aviso que frena el cierre decía "o marcá que no vino" y la hoja, sin
+  // producto, escondía este bloque: no había dónde. Ahí lleva su propio botón de
+  // guardar, porque "Revisado y seguir" no está.
+  const conImpuestos = fila.noVino ? null : textoConImpuestos(elPapel?.importe, fila.importeDelPapel);
+  const loQueDiceElPapel = elPapel && (
+    <Bloque titulo="Lo que dice el papel">
+      {[
+        ["Cantidad", papelCantidad, setPapelCantidad, 3],
+        [conImpuestos ? ROTULO_IMPORTE_SIN_IMPUESTOS : "Importe", papelImporte, setPapelImporte, 2],
+      ].map(([rotulo, valor, onCambiar, decimales]) => (
+        <div key={rotulo} className="w-full">
+          <div className="text-sm2 sunmi-text-muted truncate">{rotulo}</div>
+          <SunmiCampoCantidad
+            valor={valor}
+            onCambiar={onCambiar}
+            etiqueta={rotulo}
+            minimo={0}
+            decimales={decimales}
+            tipo="number"
+            claseMarco="flex-1"
+            claseInput="text-lg"
+            deshabilitado={guardando || fila.noVino}
+          />
+        </div>
+      ))}
+      {conImpuestos && <span className="text-sm3 sunmi-text-muted tabular-nums">{conImpuestos}</span>}
+      <span className="text-sm3 sunmi-text-muted truncate">
+        {precioDeLaUnidad(papelCantidad, papelImporte, packDelRenglon(fila))}
+      </span>
+      {sinProducto && (
+        <SunmiButton
+          color="slate"
+          type="button"
+          disabled={guardando || !cambioElPapel}
+          onClick={async () => {
+            setError("");
+            if (await guardarElPapel()) onPapelGuardado?.(fila);
+          }}
+          className="w-full min-h-toque justify-center text-sm3"
+        >
+          {TEXTO_GUARDAR_EL_PAPEL}
+        </SunmiButton>
+      )}
+      <SunmiButton
+        color="slate"
+        type="button"
+        disabled={guardando}
+        aria-pressed={fila.noVino === true}
+        onClick={tocarNoVino}
+        className="w-full min-h-toque justify-center text-sm3"
+      >
+        {fila.noVino ? "Vino: deshacer «No vino»" : "No vino"}
+      </SunmiButton>
+    </Bloque>
+  );
+  const elError = error ? <span className="text-sm3 sunmi-text-danger">{error}</span> : null;
+  const botonDividir = onDividir && (
+    <SunmiButton
+      color={fila.surtido === true ? "primary" : "slate"}
+      type="button"
+      disabled={guardando}
+      onClick={() => onDividir(fila)}
+      className="self-start"
+    >
+      {TEXTO_DIVIDIR_RENGLON}
+    </SunmiButton>
+  );
+
+  const titulo = fila.producto || fila.textoCrudo || "Producto";
+  const pie = eligiendoProducto ? null : (
           // ── UN SOLO BOTÓN PRINCIPAL, Y DESMARCAR DEBAJO ────────────────
           //
           // Eran tres en una fila que envolvía, así que "Desmarcar" terminaba
@@ -1239,13 +1360,14 @@ export default function HojaCorregirLinea({
               </SunmiButton>
             )}
           </div>
-        )
-      }
-    >
+  );
+  const cuerpo = (
+    <>
       {eligiendoProducto ? (
-        // EL MISMO selector, no un segundo camino. Lo único que cambia es a
-        // dónde vuelve Cancelar: sin producto, cierra la hoja; cambiándolo,
-        // vuelve a la hoja con el producto que ya tenía.
+        <>
+        {/* EL MISMO selector, no un segundo camino. Lo único que cambia es a
+            dónde vuelve Cancelar: sin producto, cierra la hoja; cambiándolo,
+            vuelve a la hoja con el producto que ya tenía. */}
         <ElegirProducto
           proveedorId={proveedorId}
           proveedorNombre={proveedorNombre}
@@ -1255,6 +1377,11 @@ export default function HojaCorregirLinea({
           guardando={guardando}
           puedeCrearProducto={puedeCrearProducto}
         />
+        {sinProducto && botonDividir}
+        {/* Sin producto también se puede corregir el papel o decir que no vino. */}
+        {sinProducto && loQueDiceElPapel}
+        {elError}
+        </>
       ) : (
         <>
           {/* ── 1 · EL PRODUCTO ───────────────────────────────────────────
@@ -1333,51 +1460,8 @@ export default function HojaCorregirLinea({
           </div>
           )}
 
-          {/* ── LO QUE DICE EL PAPEL DE ESTE PRODUCTO ──────────────────────
-              La salida a mano cuando la lectura falla (Emanuel, 2026-10-26):
-              en cualquier papel que no se recibió, no solo en el que no cerró.
-              Cantidad e importe, mirando la foto; el precio de la unidad sale
-              de los dos y se muestra, no se escribe. Al guardar se rehace la
-              cuenta del papel con las mismas reglas; si cierra, propone costos.
-              Y «No vino» lo saca del papel: ni stock ni costo, y se deshace con
-              el mismo botón. El bloque tiene siempre las mismas filas: tocar
-              no agrega ni saca nada. */}
-          {fila.correccionDelPapel && onCorregirPapel && (
-            <Bloque titulo="Lo que dice el papel">
-              {[
-                ["Cantidad", papelCantidad, setPapelCantidad, 3],
-                ["Importe", papelImporte, setPapelImporte, 2],
-              ].map(([rotulo, valor, onCambiar, decimales]) => (
-                <div key={rotulo} className="w-full">
-                  <div className="text-sm2 sunmi-text-muted truncate">{rotulo}</div>
-                  <SunmiCampoCantidad
-                    valor={valor}
-                    onCambiar={onCambiar}
-                    etiqueta={rotulo}
-                    minimo={0}
-                    decimales={decimales}
-                    tipo="number"
-                    claseMarco="flex-1"
-                    claseInput="text-lg"
-                    deshabilitado={guardando || fila.noVino}
-                  />
-                </div>
-              ))}
-              <span className="text-sm3 sunmi-text-muted truncate">
-                {precioDeLaUnidad(papelCantidad, papelImporte, packDelRenglon(fila))}
-              </span>
-              <SunmiButton
-                color="slate"
-                type="button"
-                disabled={guardando}
-                aria-pressed={fila.noVino === true}
-                onClick={() => onNoVino?.(fila, !fila.noVino)}
-                className="w-full min-h-toque justify-center text-sm3"
-              >
-                {fila.noVino ? "Vino: deshacer «No vino»" : "No vino"}
-              </SunmiButton>
-            </Bloque>
-          )}
+          {botonDividir}
+          {loQueDiceElPapel}
 
           {/* ── ¿EN QUÉ VIENE? (Emanuel, 2026-11-07) ────────────────────────
               Cuando ninguna lectura gana clara no se frena: se pregunta, con
@@ -1738,9 +1822,32 @@ export default function HojaCorregirLinea({
           </Bloque>
           )}
 
-          {error && <span className="text-sm3 sunmi-text-danger">{error}</span>}
+          {elError}
         </>
       )}
+    </>
+  );
+
+  if (alCostado) {
+    return (
+      <PanelAlCostado {...alCostado} titulo={titulo} pie={pie}>
+        {cuerpo}
+      </PanelAlCostado>
+    );
+  }
+  return (
+    <SunmiModalLayout
+      open={!!abierta}
+      title={titulo}
+      onClose={onCerrar}
+      z={NIVEL_MODAL_GLOBAL}
+      forma="hoja-o-centrado"
+      destructivo
+      // `renglon` y no `hoja`: ese token no existe. Ver el encabezado.
+      espacioCuerpo="gap-renglon sunmi-cuerpo-de-hoja"
+      footer={pie}
+    >
+      {cuerpo}
     </SunmiModalLayout>
   );
 }

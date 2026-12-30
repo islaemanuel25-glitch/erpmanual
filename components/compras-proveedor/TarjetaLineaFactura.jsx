@@ -36,7 +36,7 @@
 // esconde— pero deja el tono de alerta y el tachado, que son la forma de decir
 // "esto hay que resolverlo". Lo que queda es una línea que dice qué se decidió.
 
-import { Check, Pencil } from "lucide-react";
+import { Check } from "lucide-react";
 
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import {
@@ -47,23 +47,15 @@ import {
 } from "@/components/revision/PiezasDeRevision";
 import SunmiAccionRapida, { TEXTO_COINCIDE } from "@/components/sunmi/SunmiAccionRapida";
 import { formatearMoneda } from "@/lib/moneda";
-import { renglonesDeLaTarjeta } from "@/lib/compras-proveedor/tarjetaDeRecepcion";
-import { DECISION_DE_PRECIO, decisionVigente, textoDeDecision } from "@/lib/compras-proveedor/decisionDePrecio";
+import { DECISION_DE_PRECIO, textoDeDecision } from "@/lib/compras-proveedor/decisionDePrecio";
 import {
-  AVISO_NO_DA_EL_PAPEL,
-  AVISO_PAPEL_CORRIDO,
-  cuadraConElPapel,
-  escalaSinDeducir,
-  frenoYaDecidido,
-  loQueNoCuadra,
-  precioDistintoDentroDeLaVariacion,
-  ESTADO_LINEA,
-  bultoDelPapelSinBultoEnLaFicha,
-  cantidadEnEscalaDelPedido,
-  cantidadFueConvertida,
-  diferenciaDeCantidad,
-  estadoDeLinea,
-} from "@/lib/compras-proveedor/estadoDeLineaFacturada";
+  cantidadLimpia as fmtCant,
+  etiquetaDeCoincide,
+  loQueDiceLaLinea,
+} from "@/lib/compras-proveedor/loQueDiceLaLinea";
+
+/** Los tonos de `loQueDiceLaLinea`, en la superficie de la tarjeta. */
+const SUPERFICIE = { peligro: "sunmi-state-danger", aviso: "sunmi-state-warning" };
 // ── LA DECISIÓN DE PRECIO SE TOMA EN LA HOJA, LA TARJETA SOLO LA DICE ──────
 //
 // La hoja de Corregir es la que la toma y la guarda. La tarjeta solo dice
@@ -101,13 +93,6 @@ export function PorcentajeDelErp({ erp }) {
     </span>
   );
 }
-
-/** Cantidades: enteras sin decimales, fraccionarias con hasta 3 útiles. */
-const fmtCant = (n) => {
-  const v = Number(n);
-  if (!Number.isFinite(v)) return "—";
-  return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(3)));
-};
 
 export default function TarjetaLineaFactura({
   fila,
@@ -152,20 +137,15 @@ export default function TarjetaLineaFactura({
   /** Un surtido: no es de ninguna variedad y hay que dividirlo. La acción va destacada. */
   dividirDestacado = false,
 }) {
-  const estado = estadoDeLinea(fila);
-  // Los tres renglones —Factura, Papel y ERP— ya resueltos, con los dos
-  // precios en la MISMA unidad. El módulo es puro y tiene sus candados.
-  const renglones = renglonesDeLaTarjeta(fila);
-  const faltan = diferenciaDeCantidad(fila);
-  const esNoPedida = estado === ESTADO_LINEA.NO_PEDIDO;
-  const sinVincular = estado === ESTADO_LINEA.SIN_VINCULAR;
-  const resuelta = revisada;
-  // La cantidad SIEMPRE en la escala del pedido. Lo crudo se muestra al lado
+  // Todo lo que se dice de la línea —los tres renglones Factura, Papel y ERP,
+  // los avisos, el tono y si coincide— sale de `loQueDiceLaLinea`, la misma
+  // que lee la tabla de la computadora.
+  //
+  // La cantidad va SIEMPRE en la escala del pedido. Lo crudo se muestra al lado
   // cuando se convirtió, para que se pueda cotejar con el papel sin dudar.
-  const cantidad = cantidadEnEscalaDelPedido(fila);
-  // Con "3 bultos de 18 = 54 unidades" la cantidad ya dice lo que trae el
-  // papel: el "el papel dice 3 u" de al lado repetía el número sin la unidad.
-  const convertida = cantidadFueConvertida(fila) && !bultoDelPapelSinBultoEnLaFicha(fila);
+  const dice = loQueDiceLaLinea(fila, { sinPedidoPrevio });
+  const { renglones, cantidad, convertida, dejaSuPrecio } = dice;
+  const resuelta = revisada;
   // ── LLEGÓ SIN FACTURA: LA MISMA TARJETA, OTRO RÓTULO ─────────────────────
   //
   // La fila la arma `filaSinPapel` y su cantidad es LO CONTADO, no lo que dice
@@ -226,21 +206,13 @@ export default function TarjetaLineaFactura({
   // quiere decir que el costo no se toca, NO que coincida. La tarjeta dice la
   // decisión —"Dejás tu precio" y cuál— en vez de "Coincide", y no vuelve a
   // frenar: no hay nada que resolver, así que tampoco va en tono de alerta.
-  const dejaSuPrecio =
-    estado !== ESTADO_LINEA.COINCIDE &&
-    fila?.decisionPrecio?.decision === DECISION_DE_PRECIO.DEJA_EL_MIO &&
-    (frenoYaDecidido(fila) || decisionVigente(fila) != null) &&
-    renglones.erp != null;
+  //
   // ── LA ALERTA ES PARA LO QUE SE PASA DE LA VARIACIÓN (Emanuel, 2026-10-29) ──
   //
   // Un precio distinto dentro de la variación normal del proveedor se decide en
   // la hoja, pero no se pinta de alerta: el porcentaje del renglón ERP ya lo
   // dice. Lo que sí la lleva es lo que se pasa —PICNIC 38g, −52,6 %—.
-  const tono = esNoPedida && !sinPedidoPrevio
-    ? "sunmi-state-danger"
-    : estado === ESTADO_LINEA.COINCIDE || dejaSuPrecio || precioDistintoDentroDeLaVariacion(fila)
-      ? ""
-      : "sunmi-state-warning";
+  const tono = SUPERFICIE[dice.tono] ?? "";
 
   // La forma es `TarjetaDeRevision`, la MISMA pieza que dibuja la recepción
   // de una transferencia (2026-12-01: antes era una copia a mano de sus
@@ -263,10 +235,6 @@ export default function TarjetaLineaFactura({
           {/* Mauro #298: un bloque que puede haberse leído corrido una fila y
               no se pudo acomodar con el pedido. Se dice acá, arriba, antes que
               cualquier número de la tarjeta: los de abajo pueden ser del vecino. */}
-          {fila?.corridaSospechada === true && (
-            <p className="text-sm2 sunmi-text-warning break-words">{AVISO_PAPEL_CORRIDO}</p>
-          )}
-
           {/* Pablo #337: sin saber en qué viene —o con una cuenta que no da
               el importe del papel— no hay porcentaje ni costo, y se dice por
               qué. Mismo aviso y misma pieza que el de arriba. */}
@@ -277,28 +245,17 @@ export default function TarjetaLineaFactura({
               revisar la cantidad. Y también el precio que, con la cantidad
               del papel ya leída, no se parece al del producto (bebidas,
               2026-11-07): pide revisar si es el producto correcto. */}
-          {fila?.corridaSospechada !== true &&
-            (loQueNoCuadra(fila)?.que === "ELEGIR" || loQueNoCuadra(fila)?.otroProducto === true) &&
-            !frenoYaDecidido(fila) && (
-            <p className="text-sm2 sunmi-text-warning break-words">{loQueNoCuadra(fila).texto}</p>
-          )}
-          {fila?.corridaSospechada !== true && !escalaSinDeducir(fila) && cuadraConElPapel(fila) === false && (
-            <p className="text-sm2 sunmi-text-warning break-words">{AVISO_NO_DA_EL_PAPEL}</p>
-          )}
+          {dice.advertencias.map((aviso) => (
+            <p key={aviso} className="text-sm2 sunmi-text-warning break-words">{aviso}</p>
+          ))}
           {dejaSuPrecio && (
             <p className="text-sm2 sunmi-text-muted break-words">
               {textoDeDecision(DECISION_DE_PRECIO.DEJA_EL_MIO)} · {formatearMoneda(renglones.erp.importe)} / {renglones.erp.unidad}
             </p>
           )}
 
-          {sinVincular ? (
-            <p className="text-xs sunmi-text-muted break-words">
-              Todavía no se sabe qué producto es. Tocá Corregir para elegirlo.
-            </p>
-          ) : esNoPedida && !sinPedidoPrevio ? (
-            <p className="text-xs sunmi-text-muted break-words">
-              El proveedor lo facturó y no estaba en el pedido.
-            </p>
+          {dice.todavia ? (
+            <p className="text-xs sunmi-text-muted break-words">{dice.todavia}</p>
           ) : (
             /* ── UNA SOLA RAMA PARA LAS TRES LÍNEAS ──────────────────────
                Acá había una rama aparte para `sinPedidoPrevio` —un pedido que
@@ -336,10 +293,8 @@ export default function TarjetaLineaFactura({
                 {/* "falta" y "sobra" comparan contra el pedido, así que no se
                     dicen cuando no hubo ninguno: serían afirmaciones falsas
                     sobre la mercadería que se está recibiendo. */}
-                {!sinPedidoPrevio && faltan != null && faltan !== 0 && (
-                  <span className="text-xs tabular-nums sunmi-text-muted shrink-0">
-                    {faltan > 0 ? `falta ${fmtCant(faltan)}` : `sobra ${fmtCant(-faltan)}`}
-                  </span>
+                {dice.diferencia && (
+                  <span className="text-xs tabular-nums sunmi-text-muted shrink-0">{dice.diferencia}</span>
                 )}
               </CantidadDestacada>
 
@@ -425,15 +380,11 @@ export default function TarjetaLineaFactura({
       // decían lo que ahora dicen las líneas Papel y ERP con su nombre al
       // lado. La decisión de precio sigue en la hoja de Corregir.)
       accionArriba={
-        !esNoPedida && !sinVincular && estado === ESTADO_LINEA.COINCIDE ? (
+        dice.coincide ? (
           <SunmiAccionRapida
             onClick={() => onCoincide?.(fila)}
             disabled={guardando}
-            aria-label={
-              sinPapel
-                ? `Llegó lo pedido de ${fila?.producto || "este producto"}`
-                : `Aceptar lo que dice la factura para ${fila?.producto || "este producto"}`
-            }
+            aria-label={etiquetaDeCoincide(fila)}
           >
             {TEXTO_COINCIDE}
           </SunmiAccionRapida>

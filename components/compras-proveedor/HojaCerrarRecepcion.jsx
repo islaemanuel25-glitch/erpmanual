@@ -123,6 +123,9 @@ export default function HojaCerrarRecepcion({
   // Lo que ya se pagó desde la caja del POS (una compra por cargar). Cuenta
   // como pagado: lo de ahora es lo que falta.
   yaPagado = 0,
+  // Sin factura, en la computadora: lo que suma lo contado al costo del pedido,
+  // al lado del total que hay que escribir. No lo completa.
+  loQueEntra = null,
 }) {
   // El pago NO se reinicia al reabrir la hoja: la pantalla la cierra al
   // confirmar y la vuelve a abrir si el servidor frena, y ahí lo cargado —el
@@ -343,6 +346,7 @@ export default function HojaCerrarRecepcion({
           ubicacionDuena={ubicacionDuena}
           deshabilitado={guardando}
           yaPagado={yaPagado}
+          loQueEntra={loQueEntra}
         />
       </Bloque>
 

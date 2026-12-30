@@ -16,6 +16,7 @@ import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiInsignia from "@/components/sunmi/SunmiInsignia";
 import { formatearMoneda } from "@/lib/moneda";
+import { ROTULO_IMPORTE_SIN_IMPUESTOS, textoConImpuestos } from "@/lib/compras-proveedor/importeConImpuestos";
 
 export const ROTULO_RENGLON_DE_LA_FACTURA = "Renglón de la factura";
 export const TEXTO_MODIFICAR = "Modificar";
@@ -26,6 +27,14 @@ export const textoDividido = (n) => `Dividido en ${n} ${n === 1 ? "producto" : "
 
 const unidades = (n) => Number(n).toLocaleString("es-AR", { maximumFractionDigits: 3 });
 
+/** "4 unidades × $23.704,61", o null si no se sabe cuántas son. */
+export const detalleDelRenglon = (renglon) =>
+  renglon?.cantidadEnUnidades == null
+    ? null
+    : `${unidades(renglon.cantidadEnUnidades)} unidades${
+        renglon.precioPorUnidad != null ? ` × ${formatearMoneda(renglon.precioPorUnidad)}` : ""
+      }`;
+
 /**
  * El renglón del papel, como lo trae el motor: rótulo, descripción,
  * "84 unidades × $ 8.600" y el subtotal a la derecha. Lo usan la hoja
@@ -35,6 +44,7 @@ const unidades = (n) => Number(n).toLocaleString("es-AR", { maximumFractionDigit
  */
 export function RenglonDeLaFactura({ renglon, children = null }) {
   if (!renglon) return null;
+  const conImpuestos = textoConImpuestos(renglon.subtotal, renglon.costoFinal);
   return (
     <SunmiCard className="p-4 space-y-3 sunmi-surface-soft sunmi-border" data-renglon-de-la-factura={renglon.lineaId}>
       <div className="flex items-start justify-between gap-3">
@@ -49,8 +59,10 @@ export function RenglonDeLaFactura({ renglon, children = null }) {
           )}
         </div>
         {renglon.subtotal != null && (
-          <span className="shrink-0 whitespace-nowrap tabular-nums text-lg2 font-semibold sunmi-text-strong">
-            {formatearMoneda(renglon.subtotal)}
+          <span className="shrink-0 whitespace-nowrap tabular-nums text-right">
+            {conImpuestos && <span className="block text-sm2 sunmi-text-muted">{ROTULO_IMPORTE_SIN_IMPUESTOS}</span>}
+            <span className="block text-lg2 font-semibold sunmi-text-strong">{formatearMoneda(renglon.subtotal)}</span>
+            {conImpuestos && <span className="block text-sm2 sunmi-text-muted">{conImpuestos}</span>}
           </span>
         )}
       </div>

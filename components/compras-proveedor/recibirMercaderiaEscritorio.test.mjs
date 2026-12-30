@@ -42,7 +42,7 @@ const { act } = React;
 const { createRoot } = await import("react-dom/client");
 const { default: Pagina } = await import("@/app/modulos/compras-proveedor/recepcion/page.jsx");
 const { default: Pedido } = await import("@/app/modulos/compras-proveedor/[id]/page.jsx");
-const { AccionDePaginaProvider, useAccionDelShell } = await import("@/app/context/AccionDePaginaContext.jsx");
+const { AccionDePaginaProvider, useAccionDelShell, useTituloDelShell } = await import("@/app/context/AccionDePaginaContext.jsx");
 const { SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime.js");
 const { UserProvider } = await import("@/app/context/UserContext.jsx");
 const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime.js");
@@ -65,13 +65,15 @@ const asentar = async () => {
 };
 
 // El shell pone la acción de la página en una fila que es solo del celular.
+let tituloDeArriba = null;
 function Shell({ children }) {
   const accion = useAccionDelShell();
+  tituloDeArriba = useTituloDelShell();
   return React.createElement("div", null, ancho < 768 ? React.createElement("aside", null, accion) : null, children);
 }
 
 /** `url`: la de la lista (por defecto) o la de un pedido, con su consulta. */
-async function montar({ px = 1366, url = RECIBIR, estado = "ENVIADO", items = [DE_12, DE_HOY, DE_5], crear = { ok: true, item: { id: 77 } }, demorado = false, item = {}, rutas = {} } = {}) {
+async function montar({ px = 1366, url = RECIBIR, estado = "ENVIADO", items = [DE_12, DE_HOY, DE_5], crear = { ok: true, item: { id: 77 } }, demorado = false, item = {}, conElPedido = {}, rutas = {} } = {}) {
   ancho = px;
   pedidas = [];
   empujadas = [];
@@ -96,11 +98,15 @@ async function montar({ px = 1366, url = RECIBIR, estado = "ENVIADO", items = [D
           fechaRecibido: estado === "RECIBIDO" ? "2026-12-29T10:00:00-03:00" : null,
           ...item,
         },
+        ...conElPedido,
       },
       ...rutas,
     };
     if (demorado && ruta === "/api/compras-proveedor/listar") return new Promise(() => {});
-    return { ok: true, status: 200, json: async () => respuestas[ruta] ?? { ok: false } };
+    // Una respuesta que depende de lo que se mandó va como función.
+    const respuesta = respuestas[ruta] ?? { ok: false };
+    const datos = typeof respuesta === "function" ? await respuesta(pedidas.at(-1).cuerpo) : respuesta;
+    return { ok: true, status: 200, json: async () => datos };
   };
   document.body.innerHTML = "<main></main>";
   raiz = createRoot(document.querySelector("main"));
@@ -389,20 +395,19 @@ test("computadora · el Volver está en la misma fila y el mismo lugar en la lis
   await tocar(boton("Llegó algo sin pedido"));
   assert.deepEqual(lugarDelVolver(), enLaLista);
 
-  // Y en el pedido, por recibir y recibido: la misma fila, la primera del
-  // contenido y sin ningún relleno alrededor, que era lo que lo corría.
+  for (const c of enLaLista.camino) assert.doesNotMatch(c, /(^|[\s:])(p|px|py|pt|pr|m|mx|my|mt|mr)-/, "algo corre el Volver");
+});
+
+test("computadora · en el pedido el Volver va adentro de la tarjeta de arriba, y en ningún otro lado", async () => {
   for (const estado of ["ENVIADO", "RECIBIDO"]) {
-    await desmontar();
     await montar({ estado, url: "/modulos/compras-proveedor/1258?viene=recibir" });
-    const enElPedido = lugarDelVolver();
-    assert.deepEqual(enElPedido.camino.slice(0, 2), enLaLista.camino.slice(0, 2), estado);
-    for (const c of [...enLaLista.camino, ...enElPedido.camino]) {
-      assert.doesNotMatch(c, /(^|[\s:])(p|px|py|pt|pr|m|mx|my|mt|mr)-/, `${estado}: algo corre el Volver`);
-    }
-    assert.ok(enElPedido.primeraFila && enElPedido.ultimo, estado);
-    const envoltorio = boton("Volver").closest(".w-full.mb-3");
-    assert.equal(envoltorio.previousElementSibling, null, "hay algo arriba del Volver");
-    assert.doesNotMatch(envoltorio.nextElementSibling.className, /min-h-full/, "el alto completo más la fila desborda siempre");
+    assert.equal(volveres().length, 1);
+    const tarjeta = volveres()[0].closest(estado === "ENVIADO" ? ".sunmi-fija-arriba" : "[data-pedido-recibido] > :first-child");
+    assert.ok(tarjeta, `${estado}: quedó afuera de la tarjeta`);
+    assert.ok(tarjeta.textContent.includes("#1258"));
+    // `ok` y no `equal`: comparar un nodo imprime la página entera al fallar.
+    assert.ok(!tarjeta.previousElementSibling, "hay algo arriba de la tarjeta");
+    await desmontar();
   }
 });
 
@@ -444,16 +449,27 @@ test("la columna de Recibir es fija solo mientras la tabla no entra, y opaca", a
   assert.deepEqual(fijas, [7, 7, 7, 7], "el encabezado y las tres filas, solo la última columna");
   assert.ok(document.querySelector("table").closest(".sunmi-caja-de-tabla"));
   const css = await leerCss("styles/sunmi.css");
-  const [uso, otro] = [...css.matchAll(/\.sunmi-columna-fija\b/g)].map((m) => m.index);
-  const caja = css.lastIndexOf("@container", uso);
-  const tope = Number(/max-width: ([\d.]+)px/.exec(css.slice(caja))[1]);
   const { minWidth } = (await import("../../tailwind.config.js")).default.theme.extend;
-  assert.ok(tope < parseFloat(minWidth.tablaRecibir) && tope > parseFloat(minWidth.tablaRecibir) - 1, "el tramo es el ancho mínimo de la tabla");
-  const regla = cuerpoDe(css, caja);
-  assert.match(regla, /position: sticky;/);
-  assert.match(regla, /right: 0;/);
-  assert.match(regla, /background/);
-  assert.ok(otro === undefined || otro < caja + regla.length + 200, "la columna fija se escapó del tramo");
+  let sinCajas = css;
+  for (const [nombre, ancho] of [["caja-de-tabla", minWidth.tablaRecibir], ["caja-de-productos", minWidth.tablaProductos]]) {
+    assert.match(css, new RegExp(`\\.sunmi-${nombre}\\s*\\{\\s*container: ${nombre} / inline-size;`));
+    const caja = css.indexOf(`@container ${nombre} `);
+    const tope = Number(/max-width: ([\d.]+)px/.exec(css.slice(caja))[1]);
+    assert.ok(tope < parseFloat(ancho) && tope > parseFloat(ancho) - 1, "el tramo es el ancho mínimo de la tabla");
+    const regla = cuerpoDe(css, caja);
+    assert.match(regla, /position: sticky;/);
+    assert.match(regla, /right: 0;/);
+    assert.match(regla, /background/);
+    assert.match(regla, /box-shadow: var\(--sombra-columna-fija\);/, "tapa el importe a la mitad sin que se note");
+    sinCajas = sinCajas.replace(regla, "");
+  }
+  assert.doesNotMatch(sinCajas, /position: sticky;\s*right: 0;/, "la columna fija se escapó del tramo");
+  // Borde y sombra, los dos del lado izquierdo y con colores del tema. Al final
+  // del desplazamiento no tapa nada y se le van.
+  assert.match(css, /--sombra-columna-fija: -1px 0 0 var\(--app-border\), -8px 0 8px -4px color-mix\(in srgb, var\(--app-fg\)/);
+  const movil = css.indexOf("@supports (animation-timeline: scroll(x nearest))");
+  assert.match(cuerpoDe(css, movil), /\.sunmi-columna-fija\s*\{[^}]*sunmi-ya-no-tapa/, "sin soporte la animación la dejaría sin sombra");
+  assert.match(css, /@keyframes sunmi-ya-no-tapa\s*\{[\s\S]*?to \{ box-shadow: none; \}/);
 });
 
 // Un papel con la forma de `comprobantes/listar`, y su conciliación armada con
@@ -543,7 +559,8 @@ test("las tres ventanas van al medio en la computadora y siguen abajo en el celu
     const fuente = await css(`components/compras-proveedor/${h}.jsx`);
     assert.ok(!/forma="hoja"/.test(fuente), `${h} quedó pegada abajo en la computadora`);
   }
-  await montar({ url: PEDIDO, ...conFactura() });
+  // A 1024: desde 1280 Corregir va en el panel del costado.
+  await montar({ px: 1024, url: PEDIDO, ...conFactura() });
   const forma = async (abrir) => {
     await tocar(abrir());
     const tarjeta = [...document.querySelectorAll("[data-sunmi-modal]")].at(-1);
@@ -562,7 +579,12 @@ test("las tres ventanas van al medio en la computadora y siguen abajo en el celu
   }
   const regla = await leerCss("styles/sunmi.css");
   const media = regla.lastIndexOf("@media", regla.indexOf(".sunmi-cuerpo-de-hoja"));
-  assert.match(cuerpoDe(regla, media), /\.sunmi-cuerpo-de-hoja\s*\{[^}]*scrollbar-gutter: stable;/);
+  const cuerpo = /\.sunmi-cuerpo-de-hoja\s*\{([^}]*)\}/.exec(cuerpoDe(regla, media))[1];
+  assert.match(cuerpo, /scrollbar-gutter: stable;/);
+  // Lo que se come el margen menos la barra: el contenido termina con el pie.
+  assert.match(cuerpo, /margin-right: -0\.75rem;\s*padding-right: calc\(0\.75rem - 8px\);/);
+  assert.match(cuerpo, /margin-top: 0\.75rem;/, "la primera línea queda pegada a «Cerrar»");
+  assert.match(await leerCss("app/globals.css"), /::-webkit-scrollbar\s*\{[^}]*width: 8px;/, "la barra ya no mide lo que se descuenta");
 });
 
 const recarga = async (opciones) => {
@@ -583,6 +605,8 @@ for (const px of [1366, 390]) {
     sessionStorage.clear();
     const opciones = { ...SIN_FACTURA, px };
     const guardado = () => JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage).find((k) => /recep/i.test(k))) ?? "null");
+    // La tarjeta dice "Llegó 3"; la tabla, "3" en la columna Llegó.
+    const loContado = () => (px >= 768 ? celdas(renglones()[0])[1] : /Llegó\s*(\d.*)/.exec(texto())?.[1]);
     await montar(opciones);
     assert.ok(!boton("Tengo la factura"));
     await tocar(boton("Llegó sin factura"));
@@ -594,7 +618,7 @@ for (const px of [1366, 390]) {
     // Lo contado, como queda guardado en la pestaña: 3 de 4.
     sessionStorage.setItem(Object.keys(sessionStorage).find((k) => /recep/i.test(k)), JSON.stringify({ ...guardado(), recibidos: { 2565: 3 } }));
     await recarga(opciones);
-    assert.ok(/Llegó\s*3/.test(texto()), "no se ve lo contado");
+    assert.match(loContado(), /^3/, "no se ve lo contado");
     await tocar(boton("Tengo la factura"));
     assert.ok(boton("Llegó sin factura"), "no volvió al recuadro para subirla");
     assert.notEqual(guardado().sinFactura, true, "la pestaña sigue diciendo sin factura");
@@ -602,7 +626,7 @@ for (const px of [1366, 390]) {
     await recarga(opciones);
     assert.ok(boton("Llegó sin factura") && !boton("Tengo la factura"), "al recargar volvió a sin factura");
     await tocar(boton("Llegó sin factura"));
-    assert.ok(/Llegó\s*3/.test(texto()), "se perdió lo contado");
+    assert.match(loContado(), /^3/, "se perdió lo contado");
     sessionStorage.clear();
   });
 }
@@ -635,19 +659,22 @@ test("punto 13 · en la computadora un solo botón que abre archivos; en el celu
   assert.ok(hoja("Sacale una foto a la factura"));
 });
 
-const tablaDePapeles = () => [...document.querySelectorAll("table")].find((t) => t.textContent.includes("Fotos"));
+const facturas = () => [...document.querySelectorAll("[data-factura]")];
+const botonDe = (donde, t) => [...donde.querySelectorAll("button")].find((b) => b.textContent.trim() === t);
 
-test("punto 14 · la tabla de comprobantes de la computadora", async () => {
+test("las facturas en la computadora: una fila fina cada una, y a la derecha una sola vez lo que llegó", async () => {
   await montar({ url: PEDIDO, ...conFactura() });
-  const uno = tablaDePapeles();
-  assert.deepEqual([...uno.querySelectorAll("th")].map((t) => t.textContent), ["Comprobante", "Estado", "Fotos", "Productos", ""]);
-  assert.ok(!uno.querySelector("input"), "con uno solo no hay con qué unirlo");
-  assert.ok(uno.textContent.includes("29/12/2026 10:05") && !uno.textContent.includes("10:05:09"));
+  const [uno] = facturas();
+  assert.ok(!uno.querySelector("input"), "con una sola no hay con qué unirla");
+  assert.match(uno.textContent, /^Factura 1A 1-20 · 2 productos✓ cierra/);
   assert.ok(!/gemini|mcp|Falta conciliarlo/.test(uno.textContent));
-  assert.ok(uno.textContent.includes("Se leyó y la cuenta cierra."));
-  const [ver, leer] = ["Ver la foto", "Leer de nuevo"].map((t) => [...uno.querySelectorAll("button")].find((b) => b.textContent.trim() === t));
+  assert.ok(!document.querySelector("main").textContent.includes("Comprobantes"), "quedó la tabla de comprobantes");
+  const [ver, leer, borrar] = ["Ver la foto", "Leer de nuevo", "Borrar"].map((t) => botonDe(uno, t));
   assert.match(leer.className, /sunmi-btn-slate|slate/);
-  assert.match(leer.parentElement.className, /gap-2/);
+  assert.match(borrar.className, /sunmi-border-danger/);
+  assert.match(borrar.className, /sunmi-text-danger/);
+  assert.equal([...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "+ Agregar comprobante").length, 1);
+  assert.equal(document.querySelector("main").textContent.split("Pedido contra facturas").length, 2);
   const antes = document.querySelectorAll("[data-sunmi-modal], [role=dialog]").length;
   await tocar(ver);
   assert.ok(document.querySelectorAll("[data-sunmi-modal], [role=dialog]").length > antes || document.querySelector("img[src*='155']"), "no abrió el visor");
@@ -656,12 +683,22 @@ test("punto 14 · la tabla de comprobantes de la computadora", async () => {
   const sinLeer = papel({ id: 156, estado: "SUBIDO", leidoEn: null, modeloLectura: null });
   const sinFotos = papel({ id: 157, fotos: 0, archivos: [], modeloLectura: "mcp" });
   await montar({ url: PEDIDO, ...conFactura({ papeles: [sinLeer, sinFotos] }) });
-  const dos = tablaDePapeles();
-  assert.equal(dos.querySelectorAll("input[type=checkbox]").length, 2);
-  assert.ok(dos.textContent.includes("Sin foto") && !dos.textContent.includes("vencidas"));
-  const primera = [...dos.querySelectorAll("button")].find((b) => b.textContent.trim() === "Leer");
-  assert.notEqual(primera.className, leer.className, "la primera lectura sigue siendo la principal");
-  assert.match(dos.closest(".mt-4").className, /md:mb-4/);
+  const [una, otra] = facturas();
+  assert.ok(una.querySelector("input[type=checkbox]") && otra.querySelector("input[type=checkbox]"));
+  assert.ok(otra.textContent.startsWith("Factura 2") && otra.textContent.includes("Sin foto") && !botonDe(otra, "Ver la foto"));
+  assert.match(botonDe(una, "Leer").className, /sunmi-btn-primary/, "la primera lectura es la principal");
+  await desmontar();
+  const enCurso = conFactura({ papeles: [{ ...sinLeer, leyendo: true }] });
+  // La lectura sigue: preguntar cómo va no contesta todavía.
+  enCurso.rutas["/api/compras-proveedor/comprobantes/leer/156"] = () => new Promise(() => {});
+  await montar({ url: PEDIDO, ...enCurso });
+  assert.match(facturas()[0].textContent, /[Ll]eyendo/);
+  await desmontar();
+
+  await montar({ url: PEDIDO, ...conFactura({ nacidoDeFactura: true, papeles: [papel({ fotos: 3, archivos: [1, 2, 3].map((id) => ({ id, orden: id, mime: "image/jpeg", tamanoBytes: 1 })) })] }) });
+  assert.ok(botonDe(facturas()[0], "Ver las 3 hojas"));
+  assert.match(texto(), /Productos del papel: 1 de 2 con producto/);
+  assert.ok(!texto().includes("Pedido contra facturas"));
 });
 
 test("punto 15 · el costo del producto extra va como plata", async () => {
@@ -702,4 +739,531 @@ test("el lápiz lleva y trae de dónde se vino, y nada más", async () => {
   assert.equal(vuelta("?unidad=MES&busqueda=1258&viene=recibir"), "/modulos/compras-proveedor/1258?unidad=MES&busqueda=1258&viene=recibir");
   assert.equal(vuelta(""), "/modulos/compras-proveedor/1258");
   assert.equal(vuelta("?otro=//malo.com&viene=recibir"), "/modulos/compras-proveedor/1258?viene=recibir");
+});
+
+// ── EL PEDIDO ABIERTO EN LA COMPUTADORA (2026-12-30, tercera pasada) ─────
+//
+// Las filas son las que contestó la conciliación en la #915
+// (`dividirSkyy915.fixture.json`), con otro id y otro nombre: nada escrito a mano.
+
+const { readFileSync } = await import("node:fs");
+const REALES = JSON.parse(readFileSync("components/compras-proveedor/dividirSkyy915.fixture.json", "utf8"));
+const copia = (x) => JSON.parse(JSON.stringify(x));
+const filaReal = (n, extra = {}) => ({
+  ...copia(REALES.filaDelRenglon), lineaId: n, pedidoDetalleId: 5000 + n, productoLocalId: 6000 + n, productoBaseId: 7000 + n,
+  producto: `Producto ${n}`, textoCrudo: `PAPEL ${n}`, nacidoDeFactura: false,
+  correccionDelPapel: { comprobanteId: 155, orden: n, cantidad: 84, importe: 722400, corregidoAMano: false }, ...extra,
+});
+const surtida = (n) => ({ ...copia(REALES.filaSurtido), lineaId: n, textoCrudo: `SURTIDO ${n}` });
+const sinProductoReal = (n) => ({ ...surtida(n), surtido: false, origen: null, textoCrudo: `SIN PRODUCTO ${n}`, correccionDelPapel: { comprobanteId: 155, orden: n, cantidad: 84, importe: 722400, corregidoAMano: false } });
+
+const TODO_PERMITIDO = { "/api/me": { ok: true, user: { id: 1, nombre: "Admin", permisos: ["*"] } } };
+/**
+ * El pedido con sus facturas y un servidor que se acuerda de lo que le mandan.
+ * `falla`: `{ ruta: motivo }`, se puede cambiar con la página montada.
+ */
+function pedidoCon(facturas, { nacidoDeFactura = false, sinComprobante = [], ...item } = {}) {
+  const grupos = facturas.map((filas, i) => ({
+    tipo: "COMPROBANTE",
+    comprobante: { id: 155 + i, estado: "CARGADO", identidad: null, letra: "A", totalDelPapel: 722400 * filas.length, totalAPagar: 722400 * filas.length, avisoDeImpuestos: null },
+    filas: copia(filas),
+  }));
+  const todas = () => grupos.flatMap((g) => g.filas);
+  const detalles = [...todas().filter((f) => f.pedidoDetalleId != null), ...sinComprobante].map((f) => ({
+    id: f.pedidoDetalleId, cantidad: f.cantidadPedida, precioCosto: f.costoCatalogo, unidad: "BULTO", cantidadRecibida: null, llegoSinPapel: null, productoLocalId: 6000 + f.pedidoDetalleId,
+    producto: { baseId: 7000 + f.pedidoDetalleId, base: { id: 7000 + f.pedidoDetalleId, nombre: f.producto, factor_pack: 12, precio_costo: f.costoCatalogo } },
+  }));
+  const falla = {};
+  const o = (ruta, hacer) => (cuerpo) => {
+    if (falla[ruta]) return { ok: false, error: falla[ruta] };
+    hacer(cuerpo);
+    return { ok: true };
+  };
+  const rutas = {
+    ...TODO_PERMITIDO,
+    "/api/compras-proveedor/conciliacion/1258": () => copia({
+      ok: true, grupos, sinComprobante, sinProductoDelChat: [], hayFaltantes: sinComprobante.length > 0, totales: {},
+      cobertura: { texto: `${detalles.length - sinComprobante.length} de ${detalles.length} llegaron` },
+    }),
+    "/api/compras-proveedor/comprobantes/listar": {
+      ok: true, items: grupos.map((g, i) => papel({ id: g.comprobante.id, numero: 20 + i, productosDelPapel: g.filas.length })), cuota: null,
+      cobertura: { totalPedido: detalles.length, nacidoDeFactura, productosDelPapel: todas().length, conProducto: todas().filter((f) => f.producto).length },
+    },
+    "/api/compras-proveedor/comprobantes/marcar-revisada": o("marcar", ({ lineaId, revisada }) => {
+      todas().find((f) => f.lineaId === lineaId).revisada = revisada;
+    }),
+    "/api/compras-proveedor/recepcion/correccion": o("correccion", () => {}),
+    "/api/compras-proveedor/comprobantes/dividir-renglon": () => copia(REALES.vistaAlAbrir),
+  };
+  for (const g of grupos) {
+    rutas[`/api/compras-proveedor/comprobantes/corregir/${g.comprobante.id}`] = o("papel", ({ renglones: puestos }) => {
+      for (const [orden, puesto] of Object.entries(puestos)) {
+        const f = g.filas.find((x) => x.correccionDelPapel?.orden === Number(orden));
+        if (puesto.noVino != null) f.noVino = puesto.noVino;
+        if (puesto.cantidad != null) f.cantidad = f.correccionDelPapel.cantidad = Number(puesto.cantidad);
+      }
+    });
+  }
+  return { url: PEDIDO, item: { detalles, nacidoDeFactura, ...item }, rutas, falla };
+}
+
+const panel = () => document.querySelector("[data-panel-corregir]");
+const fila = (n) => document.querySelector(`[data-linea="${n}"]`)?.closest("tr");
+const corregir = (n) => tocar([...fila(n).querySelectorAll("button")].find((b) => ["Corregir", "Elegir producto"].includes(b.textContent.trim())));
+const seguir = () => tocar(boton("✓ Revisado y seguir"));
+const enElPanel = () => panel().querySelector("h2")?.textContent ?? panel().textContent.trim();
+const campo = (etiqueta, donde = document) => donde.querySelector(`input[aria-label="${etiqueta}"]`);
+const escribir = async (el, v) => {
+  assert.ok(el, "no está el campo");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(el, v);
+    el.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await asentar();
+};
+const enUnaLinea = (e) => e.textContent.replace(/\s+/g, " ").trim();
+
+const ANCHOS = [768, 1024, 1280, 1366, 1920];
+const envase = { ...filaReal(90), pedidoDetalleId: null, producto: null, textoCrudo: "CAJON VACIO", envase: true, cantidad: 3, subtotal: 900 };
+const CASOS = {
+  "una factura": {
+    armar: () => pedidoCon([[filaReal(1), filaReal(2), envase]]),
+    mirar: () => {
+      assert.deepEqual([...document.querySelectorAll("th")].map((t) => t.textContent), ["Producto", "Factura", "Papel", "ERP", "Total", ""]);
+      assert.deepEqual(celdas(fila(1)).slice(0, 5), ["Producto 1", "7 PACK x12el papel dice 84 u", "$103.200,00por bulto", "$103.200,00+0,0 %", "$722.400,00"]);
+      assert.ok(boton("Recibir mercadería") && !texto().includes("Factura 2"));
+      const final = renglones().slice(2).map(enUnaLinea);
+      assert.deepEqual(final, ["Envases", "CAJON VACIO · 3$900,00"], "lo que no es mercadería va al final, con su título");
+      assert.equal(renglones()[2].cells.length, 1);
+    },
+  },
+  "varias facturas": {
+    armar: () => pedidoCon([[filaReal(1)], [filaReal(2), filaReal(3)]]),
+    mirar: () => {
+      assert.deepEqual(renglones().map((r) => (r.cells.length === 1 ? enUnaLinea(r) : r.querySelector("[data-linea]").dataset.linea)), ["Factura 1", "1", "Factura 2", "2", "3"]);
+      assert.deepEqual(facturas().map((f) => f.querySelector("span").textContent), ["Factura 1", "Factura 2"]);
+    },
+  },
+  "un renglón dividido": {
+    armar: () => pedidoCon([REALES.filasDivididas], { nacidoDeFactura: true }),
+    mirar: () => {
+      const [papelDividido, ...partes] = renglones();
+      assert.match(enUnaLinea(papelDividido), /SKYY SABORIZADOS.*Dividido en 3 productos/);
+      assert.ok(botonDe(papelDividido, "Modificar") && botonDe(papelDividido, "Deshacer"));
+      assert.equal(partes.length, 3);
+      for (const p of partes) assert.match(p.querySelector("[data-linea]").className, /pl-6/, "las partes van corridas hacia adentro");
+    },
+  },
+  "un surtido": {
+    armar: () => pedidoCon([[surtida(1), filaReal(2)]], { nacidoDeFactura: true }),
+    mirar: () => {
+      assert.match(botonDe(fila(1), "Dividir renglón")?.className ?? "", /sunmi-btn-primary/);
+      assert.ok(!botonDe(fila(2), "Dividir renglón"), "en los demás está adentro de Corregir");
+      assert.equal(boton("Recibir mercadería").disabled, true);
+      const motivo = document.querySelector("[data-no-deja-recibir]");
+      assert.ok(motivo.closest(".sunmi-fija-arriba"), "el motivo va al pie de la tarjeta de arriba");
+    },
+  },
+  "sin comprobantes": {
+    armar: () => ({ ...SIN_FACTURA, rutas: { ...SIN_FACTURA.rutas, ...TODO_PERMITIDO } }),
+    mirar: () => {
+      assert.ok(boton("Subir la factura") && boton("Llegó sin factura"));
+      assert.ok(!boton("Recibir mercadería") && !texto().includes("revisadas") && !document.querySelector("table"));
+    },
+  },
+  "sin factura": {
+    armar: () => ({ ...SIN_FACTURA, rutas: { ...SIN_FACTURA.rutas, ...TODO_PERMITIDO } }),
+    antes: () => tocar(boton("Llegó sin factura")),
+    mirar: () => {
+      assert.deepEqual([...document.querySelectorAll("th")].map((t) => t.textContent), ["Producto", "Llegó", "Costo", "Total", ""]);
+      assert.match(enUnaLinea(document.querySelector("[data-llego-sin-factura]")), /^Llegó sin factura · Contá lo que llegó\. El costo es el del pedido\.Tengo la factura$/);
+      assert.match(texto(), /Lo que entra, a costo del pedido\$162\.000,00/);
+      assert.ok(!texto().includes("Ganancia") && boton("+ Agregar producto extra"));
+    },
+  },
+  "nacida de factura": {
+    armar: () => pedidoCon([[filaReal(1, { nacidoDeFactura: true }), sinProductoReal(2)]], { nacidoDeFactura: true }),
+    mirar: () => {
+      assert.ok(texto().includes("Llegó sin pedido"));
+      assert.ok(!/pediste|falta \d/.test(texto()), "no hay pedido con qué comparar");
+      assert.match(botonDe(fila(2), "Elegir producto").className, /sunmi-btn-primary/);
+      assert.match(fila(2).className, /sunmi-fila-aviso/);
+      assert.match(texto(), /Productos del papel: 1 de 2 con producto/);
+    },
+  },
+};
+
+for (const px of ANCHOS) {
+  for (const [nombre, { armar, antes, mirar }] of Object.entries(CASOS)) {
+    test(`${px} px · ${nombre}`, async () => {
+      sessionStorage.clear();
+      await montar({ px, ...armar() });
+      await antes?.();
+      mirar();
+      assert.equal(tituloDeArriba, "Recibir mercadería");
+      assert.equal(volveres().length, 1);
+      assert.ok(volveres()[0].closest(".sunmi-fija-arriba"));
+      const conLista = Boolean(document.querySelector("table"));
+      assert.equal(Boolean(panel()), px >= 1280 && conLista, "el panel, desde 1280");
+      if (conLista && px >= 1280) assert.equal(enElPanel(), "Tocá Corregir en un producto", "se abrió uno solo al entrar");
+      if (conLista) {
+        assert.ok(boton("Recibir mercadería").closest(".sunmi-fija-arriba"));
+        assert.equal([...document.querySelectorAll("button.sunmi-btn-primary")].filter((b) => b.textContent.trim() === "Recibir mercadería").length, 1);
+        // Los filtros, a la izquierda y no a todo el ancho.
+        assert.match(boton(/^Todas/.exec(texto()) ? "Todas" : [...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("Todas")).textContent.trim()).parentElement.className, /inline-flex/);
+        assert.ok(document.querySelector("table").closest(".sunmi-caja-de-productos"));
+      }
+      const anular = boton("Anular pedido");
+      assert.ok(anular, "no está Anular pedido");
+      assert.doesNotMatch(anular.className, /w-full/);
+      assert.match(anular.className, /sunmi-border-danger/);
+      assert.ok(!anular.nextElementSibling && anular.parentElement.dataset.recepcionEscritorio === "", "va abajo y solo");
+      sessionStorage.clear();
+    });
+  }
+}
+
+const RECIBIDA = () => {
+  const o = pedidoCon([[filaReal(1, { revisada: true, cantidadRecibida: 7, unidadesFisicas: 84 }), filaReal(2, { revisada: true, cantidadRecibida: 7, unidadesFisicas: 84 })]], {
+    sinComprobante: [{ pedidoDetalleId: 5009, producto: "Suelto 9", cantidadPedida: 2, cantidadRecibida: 2, llegoSinPapel: true, unidad: "BULTO", costoCatalogo: 1000, factorPack: 12 }],
+  });
+  return { ...o, estado: "RECIBIDO", conElPedido: { cuentaPorPagar: { id: 4, total: 1444800, pagado: 0, saldo: 1444800, estado: "PENDIENTE", rotuloEstado: "Pendiente" } } };
+};
+for (const px of ANCHOS) {
+  test(`${px} px · recibida`, async () => {
+    await montar({ px, ...RECIBIDA() });
+    assert.equal(tituloDeArriba, "Pedido recibido");
+    assert.match(texto(), /Pedido #1258Recibido.*Arcor · llegó el 29\/12 a las 10:00/);
+    assert.deepEqual([...document.querySelectorAll("th")].map((t) => t.textContent), ["Producto", "Cantidad", "Costo", "Total"]);
+    assert.ok(texto().includes("Producto 1") && texto().includes("Este entró sin papel"));
+    assert.match(enUnaLinea(document.querySelector("table").querySelector("tfoot") ?? [...document.querySelectorAll("tr")].at(-1)), /^3 productos/);
+    assert.ok(texto().includes("Te facturó Arcor") && texto().includes("Pago al proveedor"));
+    assert.ok(!panel() && !boton("Recibir mercadería"));
+    // Al costado de la tabla desde 1024; antes, debajo.
+    const alCostado = hoja("Pago al proveedor").closest(".lg\\:grid-cols-3");
+    assert.ok(alCostado && alCostado.contains(document.querySelector("table")));
+  });
+  test(`${px} px · anulada`, async () => {
+    const o = RECIBIDA();
+    const anulacionDeLaRecepcion = { en: "2026-12-29T15:00:00.000Z", porNombre: "Paty", motivo: "Estaba repetida" };
+    await montar({ px, ...o, conElPedido: { ...o.conElPedido, anulacionDeLaRecepcion } });
+    assert.match(texto(), /Anulada por Paty el 29\/12\/2026 12:00 · Motivo: Estaba repetida/);
+    assert.ok(!texto().includes("Entró esto") && !texto().includes("Te facturó"), "habla de lo que entró, y se anuló");
+    assert.ok(!boton("Anular recepción"));
+    assert.equal(volveres().length, 1);
+  });
+}
+
+// ── CORREGIR AL COSTADO ──────────────────────────────────────────────────
+
+const deLaRuta = (r) => pedidas.filter((p) => p.ruta === `/api/compras-proveedor/${r}`);
+
+test("panel · «Revisado y seguir» guarda, marca y pasa al siguiente; al final, «Está todo revisado»", async () => {
+  await montar({ px: 1366, ...pedidoCon([[filaReal(1), filaReal(2), filaReal(3)]]) });
+  await corregir(2);
+  assert.equal(enElPanel(), "Producto 2");
+  assert.ok(panel().textContent.startsWith("Producto 2 de 3"));
+  assert.ok(!document.querySelector("[data-sunmi-modal]"), "abrió también la ventana");
+  assert.notEqual(fila(2).className, fila(1).className, "la elegida no se marca en la tabla");
+  await seguir();
+  assert.equal(enElPanel(), "Producto 3");
+  assert.equal(deLaRuta("recepcion/correccion")[0].cuerpo.pedidoDetalleId, 5002);
+  assert.match(enUnaLinea(fila(2)), /✓ CoincideCorregir$/);
+  assert.ok(!botonDe(fila(2), "✓ Coincide"), "ya revisada, es una insignia y no un botón");
+  assert.match(texto(), /1 \/ 3 revisadas2 sin revisar/);
+  await seguir();
+  // Después del último se vuelve al primero que falta.
+  assert.equal(enElPanel(), "Producto 1");
+  await seguir();
+  assert.equal(enElPanel(), "Está todo revisado");
+  assert.match(texto(), /3 \/ 3 revisadasTodo revisado/);
+  assert.deepEqual(renglones().map((r) => r.querySelector("[data-linea]").dataset.linea), ["1", "2", "3"], "las revisadas siguen en su lugar");
+});
+
+test("panel · primero los del filtro puesto y después los de toda la lista", async () => {
+  await montar({ px: 1366, ...pedidoCon([[filaReal(1), filaReal(2, { costoCatalogo: 90000, costoMaestroHoy: 90000 }), filaReal(3), filaReal(4, { costoCatalogo: 90000, costoMaestroHoy: 90000 })]]) });
+  const distintas = [...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("Distintas"));
+  await tocar(distintas);
+  assert.deepEqual(renglones().map((r) => r.querySelector("[data-linea]").dataset.linea), ["2", "4"]);
+  await tocar([...fila(4).querySelectorAll("button")].at(-1));
+  // Sin elegir el precio puede no avanzar: "No vino" también revisa y sigue.
+  await tocar(botonDe(panel(), "No vino"));
+  assert.equal(enElPanel(), "Producto 2");
+  await tocar(botonDe(panel(), "No vino"));
+  assert.ok(["Producto 1", "Producto 3"].includes(enElPanel()), enElPanel());
+});
+
+test("panel · con cambios sin guardar, tocar otro no los pierde", async () => {
+  await montar({ px: 1366, ...pedidoCon([[filaReal(1), filaReal(2)]]) });
+  await corregir(1);
+  await corregir(2);
+  assert.equal(enElPanel(), "Producto 2", "sin cambios pasa derecho");
+  await corregir(1);
+  await escribir(campo("Sueltas", panel()), "3");
+  await corregir(2);
+  assert.equal(enElPanel(), "Producto 1");
+  assert.ok(panel().textContent.includes("Hay cambios sin guardar"));
+  await tocar(boton("Seguir acá"));
+  assert.equal(campo("Sueltas", panel()).value, "3");
+  assert.ok(!boton("Seguir acá"));
+  await corregir(2);
+  await tocar(boton("Descartar y pasar al otro"));
+  assert.equal(enElPanel(), "Producto 2");
+  await corregir(1);
+  assert.notEqual(campo("Sueltas", panel()).value, "3", "se descartó");
+  assert.equal(deLaRuta("recepcion/correccion").length, 0);
+});
+
+for (const [ruta, px] of [["correccion", 1366], ["marcar", 1366], ["correccion", 1024]]) {
+  test(`${px} px · un guardado que falla (${ruta}) lo dice con el nombre y no queda revisado`, async () => {
+    const o = pedidoCon([[filaReal(1), filaReal(2)]]);
+    await montar({ px, ...o });
+    await corregir(1);
+    o.falla[ruta] = "Se cortó la conexión.";
+    await seguir();
+    assert.ok(document.body.textContent.includes("No se pudo guardar Producto 1: Se cortó la conexión."), todo().slice(-400));
+    assert.match(texto(), /0 \/ 2 revisadas/);
+    assert.ok(botonDe(fila(1), "✓ Coincide"), "la fila quedó como revisada");
+    delete o.falla[ruta];
+    await seguir();
+    assert.match(texto(), /1 \/ 2 revisadas/);
+    if (px >= 1280) assert.equal(enElPanel(), "Producto 2");
+    else assert.ok(!document.querySelector("[data-sunmi-modal]"), "en la ventana, se cierra");
+  });
+}
+
+test("de 768 a 1279 Corregir es la ventana centrada, y el celular no cambia", async () => {
+  for (const px of [768, 1279]) {
+    await montar({ px, ...pedidoCon([[filaReal(1)]]) });
+    await corregir(1);
+    assert.ok(document.querySelector("[data-sunmi-modal]") && !panel(), `${px}`);
+    await desmontar();
+  }
+});
+
+test("«Dividir renglón» en un renglón con producto está adentro de Corregir, y abre su ventana", async () => {
+  await montar({ px: 1366, ...pedidoCon([[filaReal(1, { nacidoDeFactura: true })]], { nacidoDeFactura: true }) });
+  await corregir(1);
+  const dividir = botonDe(panel(), "Dividir renglón");
+  assert.match(dividir.className, /slate/);
+  await tocar(dividir);
+  assert.match(document.querySelector("[data-sunmi-modal]").textContent, /Dividir renglón/);
+  assert.equal(enElPanel(), "Producto 1", "el panel sigue en el mismo");
+});
+
+// ── UN RENGLÓN SIN PRODUCTO ──────────────────────────────────────────────
+
+for (const px of [390, 1024, 1366]) {
+  test(`${px} px · sin producto se elige, o se corrige el papel, o se marca que no vino`, async () => {
+    const o = pedidoCon([[filaReal(1), sinProductoReal(2)]], { nacidoDeFactura: true });
+    await montar({ px, ...o });
+    await tocar(px < 768 ? [...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Corregir").at(-1) : botonDe(fila(2), "Elegir producto"));
+    const t = todo();
+    assert.ok(t.includes("Lo que dice el papel") && boton("No vino"), "no está lo que dice el papel");
+    assert.ok(!boton("✓ Revisado y seguir"));
+    assert.equal(boton("Guardar lo que dice el papel").disabled, true, "sin cambios no hay qué guardar");
+    await escribir(campo("Cantidad"), "48");
+    await tocar(boton("Guardar lo que dice el papel"));
+    const [{ cuerpo }] = deLaRuta("comprobantes/corregir/155");
+    assert.deepEqual(cuerpo.renglones[2], { cantidad: 48, importe: 722400 }, "el importe del papel no cambia");
+    assert.equal(deLaRuta("comprobantes/marcar-revisada").length, 0, "guardar el papel no lo da por revisado");
+    if (!boton("No vino")) await corregir(2);
+    await tocar(boton("No vino"));
+    assert.equal(deLaRuta("comprobantes/corregir/155").at(-1).cuerpo.renglones[2].noVino, true);
+    if (px < 768) return;
+    assert.match(enUnaLinea(fila(2)), /No vinoCorregir$/);
+    await corregir(2);
+    await tocar(boton("Vino: deshacer «No vino»"));
+    assert.equal(deLaRuta("comprobantes/corregir/155").at(-1).cuerpo.renglones[2].noVino, false);
+    assert.ok(botonDe(fila(2), "Elegir producto"), "deshecho, vuelve a faltar el producto");
+    if (px >= 1280) assert.equal(enElPanel(), "SIN PRODUCTO 2", "deshacer no es revisar: el panel no pasa a otro");
+  });
+}
+
+// ── LOS NÚMEROS Y LO QUE SE MANDA, IGUALES EN LAS DOS ─────────────────────
+
+test("los totales, la ganancia y lo que se manda al confirmar son los mismos que en el celular", async () => {
+  const visto = {};
+  for (const px of [390, 1366]) {
+    sessionStorage.clear();
+    const o = pedidoCon([[filaReal(1, { costoCatalogo: 120000, costoMaestroHoy: 120000, revisada: true }), filaReal(2, { revisada: true })]]);
+    o.rutas["/api/compras-proveedor/recibir/1258"] = { ok: true };
+    await montar({ px, ...o });
+    const importes = todo().match(/\$\s?[\d.]+,\d\d/g).map((x) => x.replace(/\s/g, ""));
+    await tocar([...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Recibir mercadería"));
+    await tocar(boton("Pendiente"));
+    await tocar(boton("Confirmar cierre de compra"));
+    visto[px] = { tiene: ["$1.444.800,00", "$1.562.400,00", "$117.600,00"].map((x) => importes.includes(x)), cuerpo: deLaRuta("recibir/1258")[0]?.cuerpo };
+    await desmontar();
+  }
+  assert.deepEqual(visto[390].tiene, [true, true, true]);
+  assert.ok(visto[390].cuerpo, "no se mandó nada");
+  assert.deepEqual(visto[1366], visto[390]);
+  sessionStorage.clear();
+});
+
+// ── SIN FACTURA ──────────────────────────────────────────────────────────
+
+const sinPapelCon = (n) => {
+  const sinComprobante = Array.from({ length: n }, (_, i) => ({ pedidoDetalleId: 5001 + i, producto: `Producto ${i + 1}`, cantidadPedida: 4, unidad: "BULTO", costoCatalogo: 1000 }));
+  const detalles = sinComprobante.map((d) => ({
+    id: d.pedidoDetalleId, cantidad: 4, precioCosto: 1000, unidad: "BULTO", cantidadRecibida: null, llegoSinPapel: null, productoLocalId: 6000 + d.pedidoDetalleId,
+    producto: { baseId: 7000 + d.pedidoDetalleId, base: { id: 7000 + d.pedidoDetalleId, nombre: d.producto, factor_pack: 10, precio_costo: 1000 } },
+  }));
+  return {
+    url: PEDIDO, item: { detalles },
+    rutas: {
+      ...SIN_FACTURA.rutas, ...TODO_PERMITIDO,
+      "/api/compras-proveedor/conciliacion/1258": { ok: true, ...filasDeConciliacion({ comprobantes: [], detalles: aplanarDetalles(detalles) }), sinProductoDelChat: [] },
+      "/api/compras-proveedor/recepcion/correccion": { ok: true },
+    },
+  };
+};
+
+for (const px of [390, 1366]) {
+  test(`${px} px · lo contado sin factura no se pierde al ir a «Tengo la factura» y volver, ni al recargar`, async () => {
+    sessionStorage.clear();
+    const o = { px, ...sinPapelCon(2) };
+    await montar(o);
+    await tocar(boton("Llegó sin factura"));
+    await tocar(px < 768 ? boton("Corregir") : botonDe(renglones()[0], "Corregir"));
+    await escribir([...document.querySelectorAll("input")].find((i) => /^Bultos/.test(i.getAttribute("aria-label") ?? "")), "3");
+    await tocar(boton("Faltante") ?? [...document.querySelectorAll("button")].find((b) => /falt/i.test(b.textContent) && b.hasAttribute("aria-pressed")));
+    await seguir();
+    const revisadas = () => /(\d) \/ 2/.exec(texto())?.[1] ?? /(\d) de 2/.exec(texto())?.[1];
+    // Revisada, la del celular queda en un renglón: se mira lo guardado.
+    const guardado = () => JSON.parse(sessionStorage.getItem(Object.keys(sessionStorage).find((k) => /recep/i.test(k))));
+    const entra = () => guardado().recibidos[5001] === 3 && (px < 768 || celdas(renglones()[0])[1].startsWith("3"));
+    assert.equal(revisadas(), "1");
+    assert.ok(entra());
+    if (px >= 768) assert.match(texto(), /Lo que entra, a costo del pedido\$7\.000,00/);
+    await tocar(boton("Tengo la factura"));
+    await tocar(boton("Llegó sin factura"));
+    assert.equal(revisadas(), "1", "al volver se perdió");
+    await recarga(o);
+    assert.equal(revisadas(), "1", "al recargar se perdió");
+    assert.ok(entra());
+    sessionStorage.clear();
+  });
+}
+
+test("sin factura · la ventana de cierre dice cuánto suma lo que entra, y no lo completa", async () => {
+  sessionStorage.clear();
+  for (const px of [1366, 390]) {
+    await montar({ px, ...sinPapelCon(1) });
+    await tocar(boton("Llegó sin factura"));
+    await tocar(boton("✓ Coincide"));
+    await tocar(boton("Recibir mercadería"));
+    assert.equal(todo().includes("Lo que entra suma $4.000,00 a costo del pedido."), px >= 768);
+    assert.equal(campo("Total a pagar al proveedor").value, "");
+    await desmontar();
+    sessionStorage.clear();
+  }
+});
+
+test("sin factura · el producto extra se agrega en una ventana con el buscador", async () => {
+  sessionStorage.clear();
+  await montar({ px: 1366, ...sinPapelCon(1) });
+  await tocar(boton("Llegó sin factura"));
+  const antes = document.querySelectorAll("input").length;
+  await tocar(boton("+ Agregar producto extra"));
+  const ventana = document.querySelector("[data-sunmi-modal]");
+  assert.ok(ventana.textContent.includes("Agregar producto extra"));
+  assert.ok(ventana.querySelector("input") && document.querySelectorAll("input").length > antes);
+  sessionStorage.clear();
+});
+
+test("«No están en ninguna boleta»: una fila por producto y el total al pie", async () => {
+  const suelto = { pedidoDetalleId: 5009, producto: "Suelto 9", cantidadPedida: 100, cantidadRecibida: null, llegoSinPapel: null, unidad: "UNIDAD", costoCatalogo: 1012.5, factorPack: 1 };
+  await montar({ px: 1366, ...pedidoCon([[filaReal(1)]], { sinComprobante: [suelto] }) });
+  const tarjeta = document.querySelector("[data-sin-boleta]");
+  assert.match(enUnaLinea(tarjeta), /Suelto 9Pediste 100 · costo del ERP \$1\.012,50/);
+  assert.match(enUnaLinea(tarjeta), /Sin papel: \$/);
+  await tocar([...tarjeta.querySelectorAll("button")].find((b) => b.textContent.includes("Llegó sin papel")));
+  assert.equal(deLaRuta("recepcion/correccion").at(-1).cuerpo.llegoSinPapel, true);
+  assert.match(enUnaLinea(document.querySelector("[data-sin-boleta]")), /Sin papel: \$101\.250,00/);
+});
+
+// ── LA TARJETA DE ARRIBA, EL PANEL Y LA FOTO, EN EL CSS ───────────────────
+
+test("lo que queda fijo: la tarjeta de arriba solo con 700 px de alto, y el panel con su desplazamiento", async () => {
+  const css = await leerCss("styles/sunmi.css");
+  const media = css.indexOf("@media (min-width: 768px) and (min-height: 700px)");
+  assert.match(cuerpoDe(css, media), /\.sunmi-fija-arriba\s*\{\s*position: sticky;/);
+  assert.equal([...css.matchAll(/\.sunmi-fija-arriba\s*\{[^}]*position: sticky/g)].length, 1, "también queda fija con la ventana baja");
+  assert.match(css, /\.sunmi-panel-al-costado\s*\{[^}]*position: sticky;[^}]*max-height: calc\(/);
+  await montar({ px: 1366, ...pedidoCon([[filaReal(1)]]) });
+  await corregir(1);
+  const cuerpo = panel().querySelector(".sunmi-cuerpo-de-hoja");
+  assert.match(cuerpo.className, /overflow-y-auto/);
+  assert.ok(!cuerpo.contains(boton("✓ Revisado y seguir")), "el botón se va con el desplazamiento");
+});
+
+const { default: VisorDeFoto } = await import("./VisorDeFoto.jsx");
+const visor = async (px, meta) => {
+  ancho = px;
+  const guardados = [];
+  globalThis.fetch = async (url, o) => {
+    if (o?.method === "POST") guardados.push(JSON.parse(o.body).giro);
+    return { ok: true, status: 200, json: async () => ({ ok: true, ...meta }) };
+  };
+  document.body.innerHTML = "<main></main>";
+  raiz = createRoot(document.querySelector("main"));
+  await act(async () => raiz.render(React.createElement(VisorDeFoto, { comprobanteId: 155, abierto: true, onCerrar() {} })));
+  await asentar();
+  return guardados;
+};
+const giroDeLaFoto = () => {
+  const img = document.querySelector("img[alt='La foto del comprobante']");
+  return Number(/(\d+)deg/.exec(img.style.transform || img.parentElement.style.getPropertyValue("--giro"))[1]);
+};
+
+for (const px of [390, 1366]) {
+  test(`${px} px · la foto no se gira dos veces: el EXIF lo aplica el navegador`, async () => {
+    // Lo que contestaba la ruta antes, con el giro del EXIF sumado.
+    for (const giroExif of [90, 180, 270, 0]) {
+      await visor(px, { giroExif, giroElegido: 0, giro: giroExif });
+      assert.equal(giroDeLaFoto(), 0, `con EXIF ${giroExif} sale dada vuelta`);
+      await desmontar();
+    }
+    const guardados = await visor(px, { giroElegido: 90 });
+    assert.equal(giroDeLaFoto(), 90, "el giro elegido a mano sí");
+    for (const espera of [180, 270, 0, 90]) {
+      await tocar(boton("Girar"));
+      assert.equal(giroDeLaFoto(), espera);
+    }
+    assert.deepEqual(guardados, [180, 270, 0, 90], "cuatro veces vuelve al principio");
+  });
+}
+
+test("la ruta de la foto manda solo el giro elegido, y nadie más lee el EXIF para el visor", async () => {
+  const ruta = (await leerCss("app/api/compras-proveedor/comprobantes/foto/[id]/route.js")).replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+  assert.match(ruta, /giroElegido/);
+  assert.doesNotMatch(ruta, /giroExif|orientacionExif/);
+});
+
+test("en la computadora la foto se abre con la hoja entera; un clic la agranda y otro la vuelve", async () => {
+  await visor(1366, { giroElegido: 0 });
+  assert.ok(document.body.textContent.includes("Hacé clic para agrandar") && !document.body.textContent.includes("dos dedos"));
+  const caja = () => document.querySelector(".sunmi-foto");
+  const medir = async (w, h) => {
+    const img = document.querySelector(".sunmi-foto img");
+    for (const [k, v] of [["naturalWidth", w], ["naturalHeight", h]]) Object.defineProperty(img, k, { value: v, configurable: true });
+    await act(async () => img.dispatchEvent(new window.Event("load", { bubbles: false })));
+  };
+  await medir(1000, 2000);
+  const hojaDeFoto = () => document.querySelector(".sunmi-foto-hoja");
+  assert.equal(hojaDeFoto().style.getPropertyValue("--proporcion"), "0.5");
+  assert.ok(!caja().hasAttribute("data-agrandada"));
+  await tocar(hojaDeFoto());
+  assert.ok(caja().hasAttribute("data-agrandada"));
+  await tocar(hojaDeFoto());
+  assert.ok(!caja().hasAttribute("data-agrandada"));
+  await tocar(boton("Girar"));
+  await medir(1000, 2000);
+  assert.equal(hojaDeFoto().style.getPropertyValue("--proporcion"), "2", "de costado, la hoja da vuelta su proporción");
+  assert.ok(hojaDeFoto().hasAttribute("data-decostado"));
+  await desmontar();
+  await visor(390, { giroElegido: 0 });
+  assert.ok(!caja() && document.body.textContent.includes("Con dos dedos se agranda."));
 });

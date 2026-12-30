@@ -79,8 +79,8 @@ test("la hoja ofrece aceptarlo, con los dos números de una unidad y sin adverte
   // cambio normal.
   assert.match(hoja, / El precio subió 52,6 % Tenías /);
   assert.doesNotMatch(hoja, /El precio no se puede comparar|Fijate si es este producto|El papel cobra/);
-  // Al lado de lo que tenías, el ERP contra el papel (2026-11-10): "−52,6 %".
-  assert.match(hoja, new RegExp(literal(`Tenías ${formatearMoneda(246)} / u −52,6 % · la factura trae ${formatearMoneda(375.35)} / u`)));
+  // Al lado de lo que tenías, nada: cuánto subió lo dice el título (2026-12-30).
+  assert.match(hoja, new RegExp(literal(`Tenías ${formatearMoneda(246)} / u · la factura trae ${formatearMoneda(375.35)} / u`)));
   assert.match(hoja, /Aceptar el precio nuevo/);
   assert.match(hoja, new RegExp(literal(`Pasa a ser tu costo: ${formatearMoneda(375.35)}. El margen se recalcula.`)));
   assert.match(hoja, /Dejar el que tenía/);
@@ -143,7 +143,7 @@ test("lo que no es un precio sigue sin poder aceptarse: un papel corrido, una es
 // 1. Viene marcada la opción del precio MÁS ALTO entre el ERP y el papel, en
 //    todos los casos de la hoja.
 // 2. Al lado del renglón ERP, un porcentaje con la pieza de las líneas
-//    normales, en la tarjeta y en la hoja. Desde el 2026-11-06 es cuánto varió
+//    normales, en la tarjeta (en la hoja solo el título, 2026-12-30). Desde el 2026-11-06 es cuánto varió
 //    el precio —"+" si subió—, verde si pagás menos y rojo si pagás más.
 // 3. Una diferencia mayor a la variación normal del proveedor alerta solo con
 //    el tono de la tarjeta, sin frases.
@@ -179,7 +179,7 @@ test("PICNIC: el papel sube 52,6 %, ninguna opción marcada, −52,6 % en rojo y
   const hoja = hojaHtml(f);
   assert.equal(marcada(hoja, "Aceptar el precio nuevo"), false, "el papel sube más del 35 %");
   assert.equal(marcada(hoja, "Dejar el que tenía"), false);
-  assert.ok(porcentaje(hoja, "−52,6 %", TONO_SUBA), "el precio subió: el ERP queda abajo, negativo");
+  assert.ok(!hoja.includes("−52,6 %"), "en la hoja, solo el título");
   const tarjeta = tarjetaHtml(f);
   assert.ok(porcentaje(tarjeta, "−52,6 %", TONO_SUBA), "la tarjeta dice el mismo porcentaje");
   assert.match(tarjeta, /sunmi-state-warning/, "+53 % es más que la variación normal del 10 %");
@@ -197,7 +197,6 @@ test("PICNIC con el ERP más caro, en el salto: +39,0 % con el color de baja, y 
   const f = picnic({ neto: 150 });
   assert.equal(loQueNoCuadra(f).que, "PRECIO");
   const hoja = hojaHtml(f);
-  assert.ok(porcentaje(hoja, "+39,0 %", TONO_BAJA));
   assert.match(aLaVista(React.createElement(HojaCorregirLinea, { fila: f, abierta: true, onCerrar() {} })), / El precio bajó 39,0 % /);
   assert.equal(marcada(hoja, "Aceptar el precio nuevo"), false);
   assert.equal(marcada(hoja, "Dejar el que tenía"), true);
@@ -211,7 +210,6 @@ test("fuera de la variación sin ser un salto, el ERP más caro: «Dejar» marca
   assert.equal(loQueNoCuadra(f), null, "no es un salto: la hoja compara normal");
   const hoja = hojaHtml(f);
   assert.equal(marcada(hoja, "Dejar el que tenía"), true, "fuera de la variación también viene marcado el más alto");
-  assert.ok(porcentaje(hoja, "+10,6 %", TONO_BAJA));
   assert.doesNotMatch(hoja, /no es normal para|Revisá la cantidad y el producto/, "sin frase de advertencia");
   const tarjeta = tarjetaHtml(f);
   assert.match(tarjeta, /sunmi-state-warning/);
@@ -227,9 +225,9 @@ test("fuera de la variación, el papel más caro: «Aceptar» marcado, color de 
   const hoja = hojaHtml(f);
   assert.equal(marcada(hoja, "Aceptar el precio nuevo"), true);
   assert.equal(marcada(hoja, "Dejar el que tenía"), false);
-  assert.ok(porcentaje(hoja, "−11,8 %", TONO_SUBA));
   assert.doesNotMatch(hoja, /no es normal para|Revisá la cantidad y el producto/);
   assert.match(tarjetaHtml(f), /sunmi-state-warning/);
+  assert.ok(porcentaje(tarjetaHtml(f), "−11,8 %", TONO_SUBA));
 });
 
 test("dentro de la variación normal no se pinta de alerta, y viene marcado el más alto", () => {
@@ -242,9 +240,8 @@ test("dentro de la variación normal no se pinta de alerta, y viene marcado el m
   assert.equal(marcada(hojaHtml(f), "Aceptar el precio nuevo"), true, "el papel es el más alto");
 });
 
-test("la pieza del porcentaje de la hoja es la del renglón ERP de la tarjeta, no una parecida", () => {
+test("la pieza del porcentaje es una sola, la de la tarjeta, y la hoja no arma otra", () => {
   const hoja = codigoDe("components/compras-proveedor/HojaCorregirLinea.jsx");
-  assert.match(hoja, /import \{ PorcentajeDelErp \} from "@\/components\/compras-proveedor\/TarjetaLineaFactura";/);
   assert.doesNotMatch(hoja, /tonoDelPorcentaje|textoDelPorcentaje/, "la hoja no arma su propio porcentaje");
   const tarjeta = codigoDe("components/compras-proveedor/TarjetaLineaFactura.jsx");
   assert.match(tarjeta, /<PorcentajeDelErp erp=\{renglones\.erp\} \/>/);

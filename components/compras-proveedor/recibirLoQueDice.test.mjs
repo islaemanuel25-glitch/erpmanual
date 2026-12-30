@@ -19,6 +19,7 @@ import TarjetaLineaFactura from "./TarjetaLineaFactura.jsx";
 import { filasDeConciliacion } from "@/lib/compras-proveedor/comprobante/filasDeConciliacion";
 import { gananciaDelDeposito, textoDeLaGanancia } from "@/lib/compras-proveedor/gananciaDelDeposito";
 import { opcionesDeFiltro } from "@/lib/compras-proveedor/estadoDeLineaFacturada";
+import { textoDeSinProductoDelChat } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 import { renglonesDeLaTarjeta, textoDeLoFacturado, textoDeLoPedido } from "@/lib/compras-proveedor/tarjetaDeRecepcion";
 
 const aLaVista = (el) =>
@@ -119,4 +120,40 @@ test("la ventana de cierre dice qué pasa con cada cosa que queda a medias, y so
   assert.match(cierre([conPrecio, { ...conPrecio, lineaId: 8, pedidoDetalleId: 6 }]), /En esos productos tu costo queda como está\./);
   const sinProducto = { ...igual, pedidoDetalleId: null, productoLocalId: null, costoCatalogo: null };
   assert.match(cierre([sinProducto]), /Lo que no tiene producto no entra al stock, aunque se paga\./);
+});
+
+// ── LOS TEXTOS DE CORREGIR Y EL AVISO QUE FRENA (2026-12-30) ─────────────
+
+const hojaDe = (fila) => aLaVista(React.createElement(HojaCorregirLinea, { fila, abierta: true, onCorregirPapel() {} }));
+
+test("un bulto de 1 se dice «unidades», en la frase y en el rótulo del campo", () => {
+  const deUno = { ...filaDe(), unidadPedido: "BULTO", factorPack: 1, cantidadPedida: 21, cantidad: 21 };
+  assert.equal(textoDeLoPedido(deUno), "21 unidades");
+  const hoja = hojaDe(deUno);
+  assert.match(hoja, /la factura dice 21 unidades/i);
+  assert.doesNotMatch(hoja, /\d+ bultos?\b|Bultos/);
+  assert.equal(textoDeLoPedido({ ...deUno, factorPack: 6 }), "21 bultos");
+});
+
+test("el porcentaje se dice una sola vez, en el título, y no al revés abajo", () => {
+  const hoja = hojaDe({ ...filaDe(), costoFactura: 2290.14, costoCatalogo: 2290.14, costoMaestroHoy: 2053.93, catalogoMovido: true });
+  assert.match(hoja, /El precio subió 11,5 %/);
+  assert.equal(hoja.match(/\d+,\d %/g).length, 1, hoja);
+});
+
+test("#473 · el importe del papel sin impuestos dice que lo es, y cuánto es con impuestos", () => {
+  const fila = { ...filaDe(), importeDelPapel: 46578.96, correccionDelPapel: { comprobanteId: 1, orden: 1, cantidad: 12, importe: 37563.68, corregidoAMano: false } };
+  const hoja = hojaDe(fila);
+  assert.match(hoja, /Importe sin impuestos/);
+  assert.match(hoja, /Con impuestos: \$ ?46\.578,96/);
+  const iguales = hojaDe({ ...fila, importeDelPapel: 37563.68 });
+  assert.doesNotMatch(iguales, /impuestos/);
+});
+
+test("#1227 · el aviso que frena nombra «Dividir renglón» solo si ese renglón se puede dividir", () => {
+  const combo = { ...filaDe(), productoLocalId: null, pedidoDetalleId: null, correccionDelPapel: { comprobanteId: 1, orden: 3, cantidad: 4, importe: 94818.44 } };
+  const renglones = [{ comprobanteId: 1, orden: 3, descripcion: "COMBO PANTENE + SECRET" }];
+  const aviso = (o) => textoDeSinProductoDelChat(renglones, { filas: [combo], ...o });
+  assert.equal(aviso({ sinPedidoPrevio: true }), "Antes de recibir, elegí el producto de «COMBO PANTENE + SECRET» en Corregir, tocá «Dividir renglón» si trae varios productos, o marcá que no vino.");
+  assert.doesNotMatch(aviso({ sinPedidoPrevio: false }), /Dividir/);
 });

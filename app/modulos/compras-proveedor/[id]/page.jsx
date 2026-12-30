@@ -49,14 +49,16 @@ import {
 import ProductosSinBoleta from "@/components/compras-proveedor/ProductosSinBoleta";
 import TarjetaContextoDelPedido from "@/components/compras-proveedor/TarjetaContextoDelPedido";
 import BloqueDeLaFactura, { TEXTO_TENGO_LA_FACTURA } from "@/components/compras-proveedor/BloqueDeLaFactura";
-import { FilaDeArriba } from "@/components/compras-proveedor/RecibirMercaderiaEscritorio";
+import RecepcionDeEscritorio from "@/components/compras-proveedor/RecepcionDeEscritorio";
+import { sumaDeLosTotales } from "@/lib/compras-proveedor/recepcion/listaDeLaRecepcion";
+import { loQueCambioEnLaBase } from "@/lib/compras-proveedor/recepcion/loQueCambioEnLaBase";
 import { formatearMoneda } from "@/lib/moneda";
 
 import { useUser } from "@/app/context/UserContext";
 import { PERMISO_REGISTRAR_PAGOS } from "@/lib/finanzas/pagosProveedores";
 import { urlDeCuentaPorPagar } from "@/lib/finanzas/contextoFinanzas";
 import { useAccionDePagina, useTituloDePagina } from "@/app/context/AccionDePaginaContext";
-import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
+import { useDesdeMd, useEntraElPanel } from "@/lib/layout/useEsEscritorio";
 import { consultaDelPedido, rutaDeVueltaARecibir } from "@/lib/compras-proveedor/volverARecibir";
 import useContextoActivo from "@/hooks/useContextoActivo";
 // Esta pantalla ya no importa `avisoCostoLinea`: el contador que lo usaba
@@ -165,6 +167,9 @@ export default function DetallePedidoProveedorPage({ params }) {
   const [recargarConciliacion, setRecargarConciliacion] = useState(0);
   // Cuántos productos traen los papeles, avisado por el panel de comprobantes.
   const [productosDelPapel, setProductosDelPapel] = useState(null);
+  // Los ids de las facturas en el orden en que el panel las numera: la tabla de
+  // la computadora las nombra igual.
+  const [ordenDeFacturas, setOrdenDeFacturas] = useState([]);
   // La lista de comprobantes del panel, cuando una corrección le cambia el
   // estado a un papel ("no cierra" → "cierra") sin pasar por el panel.
   const [recargarPapeles, setRecargarPapeles] = useState(0);
@@ -176,6 +181,14 @@ export default function DetallePedidoProveedorPage({ params }) {
   const [falloDeLaDivision, setFalloDeLaDivision] = useState(null);
   // La línea en la que la hoja sigue abierta después de crear desde la lista.
   const [seguirEnLaLinea, setSeguirEnLaLinea] = useState(null);
+  // La línea abierta que cambió en la base sin cerrarse —se guardó lo que dice
+  // el papel, se deshizo «No vino», se le quitó el producto—: `{ clave, desde }`,
+  // con la conciliación de antes. La próxima la vuelve a abrir como quedó.
+  const [refrescarLinea, setRefrescarLinea] = useState(null);
+  const noEsperarLaLinea = () => {
+    setSeguirEnLaLinea(null);
+    setRefrescarLinea(null);
+  };
   // La hoja que se abre antes de cerrar: pregunta por las líneas que ningún
   // comprobante trajo y dice qué queda a medias.
   const [cerrandoRecepcion, setCerrandoRecepcion] = useState(false);
@@ -246,7 +259,10 @@ export default function DetallePedidoProveedorPage({ params }) {
   // Solo en ENVIADO: los otros estados de esta ruta son de consulta y siguen
   // con su encabezado propio, que esta tanda no toca.
   const enRecepcion = pedido?.estado === "ENVIADO";
-  useTituloDePagina(enRecepcion ? "Recibir pedido" : null);
+  // En la computadora (desde 768 px) la composición es otra: ver
+  // `RecepcionDeEscritorio` y, ya recibido, la de `PedidoRecibido`.
+  const desdeMd = useDesdeMd() === true;
+  const conPanel = useEntraElPanel() === true;
   // ── Y UN PEDIDO CERRADO TAMBIÉN LLEVA EL VOLVER EN EL SHELL ───────────
   //
   // Su pantalla ya no dibuja el encabezado viejo —el que traía su propio
@@ -255,6 +271,8 @@ export default function DetallePedidoProveedorPage({ params }) {
   // Una recepción anulada se sigue viendo con esa pantalla (2026-12-07), y
   // lleva el mismo Volver.
   const yaRecibido = pedido?.estado === "RECIBIDO" || Boolean(pedido?.recepcionAnuladaEn);
+  const tituloDeEscritorio = enRecepcion ? "Recibir mercadería" : yaRecibido ? "Pedido recibido" : null;
+  useTituloDePagina(desdeMd ? tituloDeEscritorio : enRecepcion ? "Recibir pedido" : null);
   // La vuelta a la lista lleva el período y la búsqueda que trajo la URL. En el
   // celular la URL no trae nada y es la ruta pelada.
   //
@@ -273,17 +291,8 @@ export default function DetallePedidoProveedorPage({ params }) {
     [destinoDelVolver]
   );
   // La fila del shell que dibuja ese Volver es solo del celular: desde 768 px
-  // va el mismo botón acá, con la misma fila que la lista y AFUERA del relleno
-  // de esta pantalla: así queda en la misma esquina al ir de una a la otra.
-  const desdeMd = useDesdeMd();
-  const volverDeEscritorio =
-    desdeMd && destinoDelVolver ? (
-      <div className="w-full mb-3">
-        <FilaDeArriba botones={<SunmiBackButton href={destinoDelVolver} />} />
-      </div>
-    ) : null;
-  // Con esa fila arriba, el alto completo desbordaría siempre por lo que mide.
-  const claseDeLaPantalla = `sunmi-bg w-full ${volverDeEscritorio ? "" : "min-h-full "}p-2 lg:p-3`;
+  // va el mismo botón adentro de la tarjeta de arriba.
+  const volverDeEscritorio = destinoDelVolver ? <SunmiBackButton href={destinoDelVolver} /> : null;
 
   // Para recepción: cantidades recibidas editables
   const [recibidos, setRecibidos] = useState({});
@@ -298,13 +307,14 @@ export default function DetallePedidoProveedorPage({ params }) {
   // Es el mismo defecto que tenía el pedido en armado y se arregla con el mismo
   // mecanismo: el serializador vive en `retornoPedido.js`, al lado del otro, y
   // acá hay un solo par guardar/limpiar que usan todos los caminos.
-  const guardarRecepcion = useCallback((pid, rec, kg, sinFac = false) => {
+  const guardarRecepcion = useCallback((pid, rec, kg, sinFac = false, contado = {}) => {
     try {
       const enCurso = serializarRecepcionEnCurso({
         pedidoId: pid,
         recibidos: rec,
         kgRecibidos: kg,
         sinFactura: sinFac,
+        ...contado,
       });
       if (enCurso) sessionStorage.setItem(CLAVE_RECEPCION_EN_CURSO, JSON.stringify(enCurso));
       else sessionStorage.removeItem(CLAVE_RECEPCION_EN_CURSO);
@@ -354,6 +364,8 @@ export default function DetallePedidoProveedorPage({ params }) {
   const [extraResults, setExtraResults] = useState([]);
   const [extraLoading, setExtraLoading] = useState(false);
   const [extraAdding, setExtraAdding] = useState(null);
+  // En la computadora el buscador va en una ventana.
+  const [agregandoExtra, setAgregandoExtra] = useState(false);
 
   // Factura (totalFactura es computed, no editable). El total real ya no se
   // guarda acá: es la deuda con el proveedor y la resuelve el cierre.
@@ -377,7 +389,14 @@ export default function DetallePedidoProveedorPage({ params }) {
   // en el papel (Globo Rojo, BICARBONATO) solo hace falta el pedido nuevo —la
   // cantidad de ítems y el total del encabezado—, así que se relee por detrás
   // y no se toca nada más: lo del renglón ya lo dejó la hoja en la pantalla.
-  const cargar = async ({ porDetras = false } = {}) => {
+  //
+  // ── `completar`: Y TOMAR LO QUE EN LA BASE CAMBIÓ (2026-12-30) ──────────
+  //
+  // Corregir el papel o agregar un producto sí cambia cantidades en la base. Se
+  // compara contra lo último que ella dijo: lo nuevo o distinto entra a la
+  // pantalla, y lo demás —lo contado que todavía no se guardó— queda como está.
+  const delaBase = useRef({});
+  const cargar = async ({ porDetras = false, completar = false } = {}) => {
     if (!porDetras) setLoading(true);
     try {
       const res = await fetch(`/api/compras-proveedor/obtener?id=${id}`, {
@@ -390,7 +409,7 @@ export default function DetallePedidoProveedorPage({ params }) {
         setPagoParcial(Boolean(data.pagoParcial));
         setUbicacionDuena(data.ubicacionDuena || null);
         setAnulacionDeLaRecepcion(data.anulacionDeLaRecepcion || null);
-        if (porDetras) return;
+        if (porDetras && !completar) return;
         // Inicializar recibidos con la cantidad pedida
         const rec = {};
         for (const d of data.item.detalles || []) {
@@ -400,6 +419,43 @@ export default function DetallePedidoProveedorPage({ params }) {
         const alAbrir = kilosAlAbrirElPedido(data.item.detalles || []);
         const kgRec = alAbrir.kgRecibidos;
         kilosPorDefecto.current = alAbrir.porDefecto;
+
+        // ── LO CORREGIDO VUELVE DE LA BASE ──────────────────────────────
+        //
+        // Las sueltas, las unidades que entran al stock y el motivo se
+        // escriben al guardar la hoja, así que existen antes de recibir. Sin
+        // leerlos acá, la pantalla vuelve vacía después de un refresco y el
+        // trabajo hecho parece no haber ocurrido — y peor: el cierre vuelve a
+        // DEDUCIR la escala, que es el defecto de la hamburguesa del 242.
+        const sue = {};
+        const fis = {};
+        const mot = {};
+        const costosInit = {};
+        for (const d of data.item.detalles || []) {
+          if (d.unidadesSueltas != null) sue[d.id] = Number(d.unidadesSueltas);
+          if (d.unidadesFisicas != null) fis[d.id] = Number(d.unidadesFisicas);
+          if (d.motivoPrincipal) mot[d.id] = { principal: d.motivoPrincipal, detalle: d.motivoDetalle ?? "" };
+          // Costos editables (recepción Y borrador)
+          const c = d.precioCosto != null ? Number(d.precioCosto) : 0;
+          costosInit[d.id] = c > 0 ? c.toFixed(2) : "";
+        }
+
+        const antes = delaBase.current;
+        // Copias: a estos mapas se les pone encima lo guardado en la pestaña.
+        delaBase.current = {
+          recibidos: { ...rec }, kgRecibidos: { ...kgRec }, sueltas: { ...sue }, fisicas: { ...fis }, motivos: { ...mot }, costos: costosInit,
+        };
+        if (completar) {
+          const poner = {
+            recibidos: setRecibidos, kgRecibidos: setKgRecibidos, sueltas: setSueltas, fisicas: setFisicas, motivos: setMotivos, costos: setCostos,
+          };
+          for (const [mapa, ponerlo] of Object.entries(poner)) {
+            const nuevo = delaBase.current[mapa];
+            ponerlo((prev) => loQueCambioEnLaBase({ enPantalla: prev, antes: antes[mapa], ahora: nuevo }));
+          }
+          return;
+        }
+
         // ── LO GUARDADO PISA A LOS VALORES POR DEFECTO ──────────────────
         //
         // Los defaults de arriba son "lo pedido", que es de dónde se arranca a
@@ -420,38 +476,21 @@ export default function DetallePedidoProveedorPage({ params }) {
           // Se había elegido "Llegó sin factura": se vuelve ahí y no a la foto.
           // Es la vuelta del lápiz a editar producto.
           if (guardadaEnCurso.sinFactura === true) setSinFactura(true);
+          // Lo contado sin papel, que en la base no tiene dónde vivir entero:
+          // las marcas, y lo que un "✓ Coincide" dejó solo en la pantalla.
+          for (const [mapa, guardado] of [[sue, guardadaEnCurso.sueltas], [fis, guardadaEnCurso.fisicas], [mot, guardadaEnCurso.motivos]]) {
+            for (const [detId, valor] of Object.entries(guardado || {})) {
+              if (detId in rec) mapa[detId] = valor;
+            }
+          }
+          if (guardadaEnCurso.revisadas) setRevisadas((prev) => ({ ...prev, ...guardadaEnCurso.revisadas }));
         }
 
         setRecibidos(rec);
         setKgRecibidos(kgRec);
-
-        // ── LO CORREGIDO VUELVE DE LA BASE ──────────────────────────────
-        //
-        // Las sueltas, las unidades que entran al stock y el motivo se
-        // escriben al guardar la hoja, así que existen antes de recibir. Sin
-        // leerlos acá, la pantalla vuelve vacía después de un refresco y el
-        // trabajo hecho parece no haber ocurrido — y peor: el cierre vuelve a
-        // DEDUCIR la escala, que es el defecto de la hamburguesa del 242.
-        const sue = {};
-        const fis = {};
-        const mot = {};
-        for (const d of data.item.detalles || []) {
-          if (d.unidadesSueltas != null) sue[d.id] = Number(d.unidadesSueltas);
-          if (d.unidadesFisicas != null) fis[d.id] = Number(d.unidadesFisicas);
-          if (d.motivoPrincipal) mot[d.id] = { principal: d.motivoPrincipal, detalle: d.motivoDetalle ?? "" };
-        }
         setSueltas(sue);
         setFisicas(fis);
         setMotivos(mot);
-
-        // Costos editables (recepción Y borrador)
-        const costosInit = {};
-        let totalEst = 0;
-        for (const d of data.item.detalles || []) {
-          const c = d.precioCosto != null ? Number(d.precioCosto) : 0;
-          costosInit[d.id] = c > 0 ? c.toFixed(2) : "";
-          totalEst += (Number(d.cantidad) || 0) * c;
-        }
         setCostos(costosInit);
 
         // Edición en BORRADOR: cantidad pedida y unidad iniciales por línea
@@ -476,16 +515,6 @@ export default function DetallePedidoProveedorPage({ params }) {
   useEffect(() => {
     if (id) cargar();
   }, [id]);
-
-  // ── Y EN CADA CAMBIO: GUARDAR ───────────────────────────────────────────
-  //
-  // Solo con el pedido en ENVIADO, que es el único estado en el que se cuenta
-  // mercadería. En los demás los campos no se editan y guardar dejaría una
-  // clave que nadie va a restaurar.
-  useEffect(() => {
-    if (!pedido?.id || pedido.estado !== "ENVIADO") return;
-    guardarRecepcion(pedido.id, recibidos, kgRecibidos, sinFactura);
-  }, [pedido?.id, pedido?.estado, recibidos, kgRecibidos, sinFactura, guardarRecepcion]);
 
   // ── TRAER LA FACTURA LEÍDA ──────────────────────────────────────────────
   //
@@ -546,9 +575,12 @@ export default function DetallePedidoProveedorPage({ params }) {
           // "no hay papel". Preferimos decir que no se pudo saber antes que
           // afirmar algo falso sobre lo que entró.
           setFalloLaConciliacion(true);
+          noEsperarLaLinea();
         }
       } catch {
-        if (vigente) setFalloLaConciliacion(true);
+        if (!vigente) return;
+        setFalloLaConciliacion(true);
+        noEsperarLaLinea();
       }
     })();
     return () => {
@@ -624,6 +656,19 @@ export default function DetallePedidoProveedorPage({ params }) {
   // pedido: dos renglones pueden apuntar a la misma línea del pedido y marcar
   // uno marcaba el otro.
   const [revisadas, setRevisadas] = useState({});
+
+  // ── Y EN CADA CAMBIO: GUARDAR ───────────────────────────────────────────
+  //
+  // Solo con el pedido en ENVIADO, que es el único estado en el que se cuenta
+  // mercadería. En los demás los campos no se editan y guardar dejaría una
+  // clave que nadie va a restaurar.
+  //
+  // Va acá abajo porque también guarda lo contado sin papel —marcas, sueltas,
+  // lo que entra, motivos— y un `const` no existe antes de su declaración.
+  useEffect(() => {
+    if (!pedido?.id || pedido.estado !== "ENVIADO") return;
+    guardarRecepcion(pedido.id, recibidos, kgRecibidos, sinFactura, { sueltas, fisicas, motivos, revisadas });
+  }, [pedido?.id, pedido?.estado, recibidos, kgRecibidos, sinFactura, sueltas, fisicas, motivos, revisadas, guardarRecepcion]);
 
   // ── MARCAR ES ESCRIBIR, Y SE ESCRIBE APENAS OCURRE ─────────────────────
   //
@@ -864,7 +909,8 @@ export default function DetallePedidoProveedorPage({ params }) {
   // Secco #256: con un papel que no cierra, la hoja deja poner a mano lo que
   // dice un renglón. Va por la MISMA ruta que el bloque "Este papel no
   // cierra" —que guarda, registra y vuelve a hacer la cuenta— y después se
-  // recarga todo: si cerró, el papel vuelve a proponer costos.
+  // relee el pedido: si cerró, el papel vuelve a proponer costos. Por detrás
+  // (2026-12-30): la lista y la hoja se quedan donde están.
   const corregirPapel = useCallback(async ({ comprobanteId, orden, ...puesto }) => {
     try {
       const r = await fetch(`/api/compras-proveedor/comprobantes/corregir/${comprobanteId}`, {
@@ -879,7 +925,7 @@ export default function DetallePedidoProveedorPage({ params }) {
       // Corregir —o «No vino», que pasa por acá— puede cambiar si el papel
       // cierra: el aviso de la lista de comprobantes también se vuelve a pedir.
       setRecargarPapeles((n) => n + 1);
-      cargar();
+      cargar({ porDetras: true, completar: true });
       return { ok: true, cierra: d.cierra === true };
     } catch (e) {
       return { ok: false, error: e?.message || "No se pudo guardar lo que dice el papel." };
@@ -933,6 +979,53 @@ export default function DetallePedidoProveedorPage({ params }) {
       cargar({ porDetras: true });
       setRecargarConciliacion((n) => n + 1);
     });
+    ponerLoContado(datos);
+    // Guardar la hoja también es controlar el renglón: alguien lo miró, contó y
+    // decidió. Es el otro camino por el que una línea queda revisada — y se
+    // guarda por el mismo lugar, no por uno parecido.
+    marcarRevisada(datos, true);
+    setLineaACorregir(null);
+    // `cargar` se rearma en cada dibujo y lee solo el id del pedido, que no cambia.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marcarRevisada, guardarEnLaBase]);
+
+  // ── EN LA COMPUTADORA SE ESPERA A LA BASE (Emanuel, 2026-12-30) ─────────
+  //
+  // "Revisado y seguir" pasa al producto siguiente, así que un guardado que
+  // falla después quedaría sin que nadie lo vea. Primero se guarda y recién
+  // entonces la pantalla lo da por hecho; si no, se dice cuál fue.
+  const guardarYEsperar = useCallback(async (datos, fila) => {
+    const noSePudo = (motivo) => ({
+      ok: false,
+      error: `No se pudo guardar ${fila?.producto || fila?.textoCrudo || "este producto"}: ${motivo}`,
+    });
+    if (!datos?.pedidoDetalleId) return noSePudo("todavía no está en el pedido.");
+    const guardado = await guardarEnLaBase(datos);
+    if (!guardado.ok) return noSePudo(guardado.error);
+    ponerLoContado(datos);
+    const marca = await marcarRevisada(datos, true);
+    if (datos.lineaAgregada) {
+      cargar({ porDetras: true });
+      setRecargarConciliacion((n) => n + 1);
+    }
+    return marca.ok ? { ok: true } : noSePudo(marca.error);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marcarRevisada, guardarEnLaBase]);
+
+  // «No vino»: lo saca del papel por la misma corrección, que lo registra. Es
+  // una decisión sobre el producto, así que queda revisado; deshecho en un
+  // renglón que no tiene producto, vuelve a estar sin revisar.
+  const guardarNoVino = async (fila, noVino) => {
+    const delPapel = fila?.correccionDelPapel;
+    if (!delPapel) return { ok: false, error: "Este producto no se puede corregir." };
+    const r = await corregirPapel({ comprobanteId: delPapel.comprobanteId, orden: delPapel.orden, noVino });
+    if (!r?.ok) return r;
+    return marcarRevisada(fila, noVino || fila.productoBaseId != null);
+  };
+  const refrescarLaLinea = (fila) => setRefrescarLinea({ clave: claveDeFila(fila), desde: conciliacion });
+
+  function ponerLoContado(datos) {
+    const id = datos.pedidoDetalleId;
     if (datos.cantidadRecibida != null) {
       setRecibidos((prev) => ({ ...prev, [id]: datos.cantidadRecibida }));
     }
@@ -952,14 +1045,7 @@ export default function DetallePedidoProveedorPage({ params }) {
         ? { principal: datos.motivoPrincipal, detalle: datos.motivoDetalle }
         : undefined,
     }));
-    // Guardar la hoja también es controlar el renglón: alguien lo miró, contó y
-    // decidió. Es el otro camino por el que una línea queda revisada — y se
-    // guarda por el mismo lugar, no por uno parecido.
-    marcarRevisada(datos, true);
-    setLineaACorregir(null);
-    // `cargar` se rearma en cada dibujo y lee solo el id del pedido, que no cambia.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [marcarRevisada, guardarEnLaBase]);
+  }
 
   // Volver una línea a pendiente. El mismo gesto que "Desmarcar" en la ficha
   // de recepción de una transferencia: devuelve la línea y nada más. Borra
@@ -1048,13 +1134,14 @@ export default function DetallePedidoProveedorPage({ params }) {
       if (!d?.ok) return { ok: false, error: d?.queHacer || d?.error || "No se pudo vincular." };
       setRecargarConciliacion((n) => n + 1);
       // Creado desde la lista: la hoja sigue en esta línea (ver `seguirEnLaLinea`).
-      if (extra?.filaListaId) setSeguirEnLaLinea(claveDeFila(fila));
+      // Al costado de la lista, siempre: el panel sigue en el mismo producto.
+      if (extra?.filaListaId || conPanel) setSeguirEnLaLinea(claveDeFila(fila));
       else setLineaACorregir(null);
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e?.message || "No se pudo vincular." };
     }
-  }, [id]);
+  }, [id, conPanel]);
 
   // ── CREADO DESDE LA LISTA, LA HOJA NO SE CIERRA (Emanuel, 2026-11-18) ──
   //
@@ -1073,9 +1160,22 @@ export default function DetallePedidoProveedorPage({ params }) {
     }
   }, [filasDeFactura, seguirEnLaLinea]);
 
+  // La que cambió sin cerrarse: con la conciliación siguiente, como quedó. Si
+  // mientras tanto se pasó a otra o se cerró, no se la vuelve a abrir.
+  useEffect(() => {
+    if (!refrescarLinea || conciliacion === refrescarLinea.desde) return;
+    setRefrescarLinea(null);
+    setLineaACorregir((prev) =>
+      prev && claveDeFila(prev) === refrescarLinea.clave
+        ? filasDeFactura.find((f) => claveDeFila(f) === refrescarLinea.clave) ?? null
+        : prev
+    );
+  }, [conciliacion, filasDeFactura, refrescarLinea]);
+
   // Quitar el producto: la misma ruta que vincular, con DELETE. Al volver, la
   // línea queda sin producto y la hoja se cierra, igual que al vincular.
-  const quitarProductoDeLinea = useCallback(async (fila) => {
+  // Al costado de la lista queda abierta, para elegirle otro.
+  const quitarProductoDeLinea = async (fila) => {
     try {
       const r = await fetch("/api/compras-proveedor/comprobantes/vincular", {
         method: "DELETE",
@@ -1086,12 +1186,13 @@ export default function DetallePedidoProveedorPage({ params }) {
       const d = await r.json().catch(() => null);
       if (!d?.ok) return { ok: false, error: d?.queHacer || d?.error || "No se pudo quitar el producto." };
       setRecargarConciliacion((n) => n + 1);
-      setLineaACorregir(null);
+      if (conPanel) refrescarLaLinea(fila);
+      else setLineaACorregir(null);
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e?.message || "No se pudo quitar el producto." };
     }
-  }, [id]);
+  };
 
   // ── DIVIDIR UN RENGLÓN (#915) ─────────────────────────────────────────
   //
@@ -1112,8 +1213,11 @@ export default function DetallePedidoProveedorPage({ params }) {
       const { url, init } = pedidoDeDeshacer(lineaId);
       const r = await fetch(url, init);
       const d = await r.json().catch(() => null);
-      if (d?.ok) setRecargarConciliacion((n) => n + 1);
-      else setFalloDeLaDivision(d?.queHacer || d?.error || "No se pudo deshacer la división.");
+      if (d?.ok) {
+        // Si una de sus partes estaba abierta al costado, ya no existe.
+        setLineaACorregir((prev) => (prev?.divididaDeId === lineaId ? null : prev));
+        setRecargarConciliacion((n) => n + 1);
+      } else setFalloDeLaDivision(d?.queHacer || d?.error || "No se pudo deshacer la división.");
     } catch {
       setFalloDeLaDivision("No se pudo deshacer la división: se cortó la conexión. Fijate si sigue dividido.");
     } finally {
@@ -1291,7 +1395,15 @@ export default function DetallePedidoProveedorPage({ params }) {
 
   // Desde la hoja: en unidades, con lo que dice "Entra al stock" y el precio
   // del papel por unidad. Lo que no se pudo agregar se dice en la hoja.
+  //
+  // Agregada y sin poder guardar lo contado, el segundo intento usa la misma
+  // línea: volver a agregarla da "ya está en el pedido".
+  const yaAgregadas = useRef(new Map());
   const agregarAlPedidoDesdeElPapel = useCallback(async (fila, { unidades, precioPorUnidad }) => {
+    const agregada = `${fila?.lineaId}:${fila?.productoLocalId}`;
+    if (yaAgregadas.current.has(agregada)) {
+      return { ok: true, pedidoDetalleId: yaAgregadas.current.get(agregada) };
+    }
     try {
       const d = await agregarLineaAlPedido({
         productoLocalId: fila?.productoLocalId,
@@ -1303,6 +1415,7 @@ export default function DetallePedidoProveedorPage({ params }) {
       if (!d?.ok || d?.detalle?.id == null) {
         return { ok: false, error: d?.error || "No se pudo agregar este producto al pedido." };
       }
+      yaAgregadas.current.set(agregada, d.detalle.id);
       return { ok: true, pedidoDetalleId: d.detalle.id };
     } catch {
       return { ok: false, error: "No se pudo agregar este producto al pedido. Revisá la conexión y volvé a tocarlo." };
@@ -1322,7 +1435,9 @@ export default function DetallePedidoProveedorPage({ params }) {
       if (data.ok) {
         setExtraSearch("");
         setExtraResults([]);
-        await cargar();
+        setAgregandoExtra(false);
+        // Por detrás: lo contado hasta acá se queda en la pantalla.
+        await cargar({ porDetras: true, completar: true });
         // Sin factura, las filas salen de la conciliación: sin volver a
         // pedirla, lo agregado no aparecería en la lista.
         setRecargarConciliacion((n) => n + 1);
@@ -1469,7 +1584,7 @@ export default function DetallePedidoProveedorPage({ params }) {
   // sin producto: los dice el servidor con la misma regla con la que la
   // rechaza. En su orden: primero se divide, después se elige.
   const loQueNoDejaRecibir =
-    avisoDeSurtido ?? (sinPapel ? null : textoDeSinProductoDelChat(conciliacion?.sinProductoDelChat));
+    avisoDeSurtido ?? (sinPapel ? null : textoDeSinProductoDelChat(conciliacion?.sinProductoDelChat, { filas: filasDeLaRecepcion, sinPedidoPrevio }));
   // La vuelta atrás de "Llegó sin factura": el recuadro para subirla. Lo
   // contado queda en la pantalla y en la pestaña, y la elección se guarda sola.
   const tengoLaFactura = () => setSinFactura(false);
@@ -1491,12 +1606,8 @@ export default function DetallePedidoProveedorPage({ params }) {
   // proveedor, la tabla de resultados y `agregar-item`—, sin rediseñar nada: lo
   // único que cambió es dónde se dibuja. El título ya no pregunta por
   // `esBorrador`, que acá no puede ser cierto.
-  const panelAgregarProducto = (
-    <SunmiPanel className="ring-2 ring-inset sunmi-ring shadow-sm">
-      <div className="flex items-center pb-2 mb-3 border-b sunmi-divider">
-        <h3 className="text-[13px] font-semibold sunmi-text-strong">Agregar producto extra</h3>
-      </div>
-
+  const buscadorDeExtra = (
+    <>
       <SunmiInput
         type="text"
         placeholder="Buscar producto extra (nombre / SKU / código de barra)"
@@ -1550,6 +1661,14 @@ export default function DetallePedidoProveedorPage({ params }) {
           </SunmiTable>
         </div>
       )}
+    </>
+  );
+  const panelAgregarProducto = (
+    <SunmiPanel className="ring-2 ring-inset sunmi-ring shadow-sm">
+      <div className="flex items-center pb-2 mb-3 border-b sunmi-divider">
+        <h3 className="text-[13px] font-semibold sunmi-text-strong">Agregar producto extra</h3>
+      </div>
+      {buscadorDeExtra}
     </SunmiPanel>
   );
   const tieneFiambre = (pedido?.detalles || []).some(
@@ -1629,11 +1748,11 @@ export default function DetallePedidoProveedorPage({ params }) {
   // "Anulada" con quién, cuándo y por qué (2026-12-07).
   if (pedido.estado === "RECIBIDO" || pedido.recepcionAnuladaEn) {
     return (
-      <>
-      {volverDeEscritorio}
-      <div className={claseDeLaPantalla}>
+      <div className={desdeMd ? "sunmi-bg w-full" : "sunmi-bg w-full min-h-full p-2 lg:p-3"}>
         <PedidoRecibido
           pedido={pedido}
+          enEscritorio={desdeMd}
+          volver={volverDeEscritorio}
           sinPedidoPrevio={sinPedidoPrevio}
           comprobante={comprobanteActivo}
           // Lo mismo que se le pasa a la recepción, desde el mismo lugar: el
@@ -1660,6 +1779,339 @@ export default function DetallePedidoProveedorPage({ params }) {
           onAnulado={() => cargar({ porDetras: true })}
         />
       </div>
+    );
+  }
+
+  // ── LO QUE COMPARTEN EL CELULAR Y LA COMPUTADORA ────────────────────────
+  //
+  // Cada bloque se arma una vez y cada composición lo pone en su lugar.
+  const proveedorId = pedido.proveedor?.id ?? pedido.proveedorId ?? null;
+  const contextoDelPedido = {
+    // Nacido de la factura, los del PAPEL —el número del panel de abajo—: sus
+    // líneas son solo las que ya tienen producto.
+    cantItems: (sinPedidoPrevio && productosDelPapel) || pedido.detalles?.length || 0,
+    totalEstimado: computedTotalFactura,
+  };
+
+  // Los comprobantes del pedido: subir, ver, agrupar y leer.
+  const losComprobantes = proveedorId && (
+          <PanelComprobantes
+            pedidoId={pedido.id}
+            // Nacido de una factura: foto → se lee → se arma el pedido, sin un
+            // toque en el medio. Es el camino que se acordó y el único que deja
+            // el pedido con algo adentro.
+            leerAlSubir={sinPedidoPrevio}
+            proveedorId={proveedorId}
+            puedeRecibir={esRecepcion}
+            onCantidad={setHayComprobantes}
+            onMalLeidos={setMalLeidos}
+            onPapeles={setFirmaDeLosPapeles}
+            onOrden={setOrdenDeFacturas}
+            recargarLista={recargarPapeles}
+            sinPapel={esRecepcion && sinFactura}
+            onProductosDelPapel={setProductosDelPapel}
+            // Cuánto del pedido llegó, con la cuenta de la lista de abajo.
+            coberturaDelPedido={conciliacion?.cobertura ?? null}
+            avisosDeImpuestos={Object.fromEntries(
+              (conciliacion?.grupos || []).map((g) => [g?.comprobante?.id, g?.comprobante?.avisoDeImpuestos])
+            )}
+            // ── SIN COMPROBANTES Y RECIBIENDO: EL BLOQUE DE LA FACTURA ─────
+            //
+            // El panel sigue siendo el dueño de la subida —el endpoint, la
+            // validación de tamaño, los duplicados y el modal de "¿factura
+            // nueva u otra hoja?"—. Lo único que cambia es la cara del estado
+            // vacío, y los dos disparadores salen de él.
+            //
+            // "Llegó sin factura" abre la misma recepción de abajo, sin papel:
+            // las líneas del pedido como filas.
+            // ── UN SOLO BLOQUE DE COMPROBANTES, NO DOS QUE SE TURNAN ──────
+            //
+            // Antes en una pantalla se veía "Sacar foto" y en otra "Subir
+            // fotos", según hubiera o no un papel cargado. Eran las dos caras
+            // del mismo panel alternándose, y eso es lo que se veía desprolijo.
+            //
+            // La ranura solo dibuja el bloque grande cuando no hay ninguno: con
+            // uno cargado, lo que hace falta arriba es la lista, no volver a
+            // ofrecer la foto en tamaño protagonista. Debajo de la lista —o
+            // del bloque— el panel deja siempre «+ Agregar comprobante», con
+            // la misma subida: un pedido puede venir con varias boletas.
+            vacio={
+              esRecepcion && !sinFactura
+                ? ({ sacarFoto, subir, subiendo }) => (
+                    <BloqueDeLaFactura
+                      onSacarFoto={sacarFoto}
+                      onSubir={subir}
+                      // Sin pedido previo NO se ofrece "Llegó sin factura":
+                      // el pedido ES la factura, y sin papel no hay nada que
+                      // recibir —cero líneas—. Ofrecerlo mandaba a la rama
+                      // vieja, que es donde terminó el 240.
+                      onSinFactura={sinPedidoPrevio ? null : () => setSinFactura(true)}
+                      // Sí se ofrece cargarla a mano: la compra ya está pagada
+                      // y la mercadería llegó, aunque el papel no.
+                      onCargarAMano={sinPedidoPrevio ? () => setSinFactura(true) : null}
+                      subiendo={subiendo}
+                    />
+                  )
+                : null
+            }
+          />
+  );
+
+  // ── EL PAPEL QUE NO CIERRA SE ARREGLA ACÁ, ARRIBA DE TODO ───────────────
+  //
+  // Es el mismo bloque que la receta —`AsiLoEntendio`— y la diferencia es qué
+  // pasa con lo que se elige: allá solo recalcula en pantalla, acá se guarda en
+  // la línea del comprobante y el papel se vuelve a verificar con la misma
+  // puerta que usa la lectura.
+  //
+  // Va afuera de la lista a propósito: el papel que no cierra hay que poder
+  // arreglarlo se dibuje la lista que se dibuje. En el #242 estaba metido en la
+  // rama del pedido SIN papel y no aparecía nunca.
+  //
+  // Debajo, la receta que armó el sistema, para confirmar acá mismo: si el
+  // proveedor no tiene ninguna propuesta para el tipo de papel que llegó, no
+  // dibuja nada.
+  const losArreglosDelPapel = (
+    <>
+        {esRecepcion &&
+          malLeidos.map((id) => (
+            <CorregirComprobante key={id} comprobanteId={id} onCorregido={cargar} />
+          ))}
+        {esRecepcion && !sinPapel && (
+          <PropuestaEnLaRecepcion
+            proveedorId={proveedorId}
+            comprobantes={(conciliacion?.grupos || [])
+              .map((g) => g?.comprobante)
+              .filter(Boolean)}
+          />
+        )}
+    </>
+  );
+
+  // Sin papel, mientras llegan las líneas del pedido: las trae el endpoint de
+  // conciliación. Si no se pudo, se dice: una lista vacía se leería como un
+  // pedido sin nada que recibir.
+  const esperandoLasLineas = sinPapel && !conciliacion && (
+          <p
+            className={`text-sm2 text-center py-6 ${
+              falloLaConciliacion ? "sunmi-text-danger" : "sunmi-text-muted"
+            }`}
+          >
+            {falloLaConciliacion
+              ? "No se pudieron cargar los productos del pedido. Volvé a abrir la pantalla."
+              : "Cargando los productos del pedido…"}
+          </p>
+  );
+
+  // Con papel, las filas son los renglones leídos. Sin factura, las líneas del
+  // pedido con la misma forma —`filaSinPapel`—.
+  const hayLista = esRecepcion && (sinPapel ? conciliacion != null : filasDeFactura.length > 0);
+
+  // Los productos del pedido que no están en ninguna boleta. Sin pedido previo
+  // no hay ninguno: todo sale del papel.
+  const losSinBoleta = {
+    productos: huerfanas,
+    llegadas: llegadasSinPapel,
+    contados: recibidos,
+    onElegir: elegirSinPapel,
+    onCantidad: cantidadDeSinPapel,
+    deshabilitado: acting,
+    fallo: falloSinPapel,
+  };
+
+  // La hoja de corregir, lo que es igual en los dos. Cómo guarda y qué pasa
+  // después lo pone cada composición.
+  const hojaDeCorregir = {
+    sinPedidoPrevio,
+    // A quién se le compra. De acá sale en qué universo busca el buscador de la
+    // hoja: lo que se le compra a este proveedor, y no el catálogo entero.
+    proveedorId,
+    proveedorNombre: pedido.proveedor?.nombre ?? null,
+    // Mientras llega la conciliación con la línea vinculada, los botones quedan
+    // quietos: un segundo toque crearía otro producto.
+    guardando: seguirEnLaLinea != null || refrescarLinea != null,
+    onAceptarPrecio: aceptarPrecioDeLinea,
+    onDejarMiPrecio: dejarMiPrecioDeLinea,
+    onElegirLectura: elegirLecturaDeLinea,
+    onCorregirPapel: corregirPapel,
+    onVincular: vincularLinea,
+    onAgregarAlPedido: agregarAlPedidoDesdeElPapel,
+    onQuitarProducto: quitarProductoDeLinea,
+    onDesmarcar: desmarcarLinea,
+    onEditarProducto: sinPapel && puedeEditarProductoP ? irAEditarProducto : null,
+    puedeCrearProducto: puedeCrearProductoP,
+    // Cuánto se le mueve el precio a ESTE proveedor sin que sea raro. Decide
+    // qué viene marcado y cuándo la hoja frena.
+    variacionNormalPct: conciliacion?.proveedor?.variacionNormalPct,
+    // Cerrarla a propósito mientras se espera no la vuelve a abrir.
+    onCerrar: noEsperarLaLinea,
+  };
+
+  const lasVentanas = (
+    <>
+            <HojaDividirRenglon
+              abierta={dividiendo != null}
+              lineaId={dividiendo?.lineaId ?? null}
+              fila={dividiendo?.fila ?? null}
+              partesIniciales={dividiendo?.partesIniciales ?? null}
+              contexto={`Recepción #${pedido.id} · ${pedido.proveedor?.nombre || "Proveedor"}`}
+              proveedorId={proveedorId}
+              proveedorNombre={pedido.proveedor?.nombre ?? null}
+              onCerrar={() => setDividiendo(null)}
+              onGuardada={() => {
+                setDividiendo(null);
+                // El renglón que estaba abierto al costado ya no es uno.
+                setLineaACorregir(null);
+                setRecargarConciliacion((n) => n + 1);
+              }}
+            />
+            <HojaCerrarRecepcion
+              abierta={cerrandoRecepcion}
+              onCerrar={() => setCerrandoRecepcion(false)}
+              filas={filasDelCierre}
+              // Los mismos del grupo "No están en ninguna boleta", con lo que
+              // se eligió ahí: la hoja ya no pregunta, dice qué entra.
+              sinComprobante={huerfanas}
+              llegadas={llegadasSinPapel}
+              contados={recibidos}
+              sinPedidoPrevio={sinPedidoPrevio}
+              guardando={acting}
+              motivoDelFallo={motivoDelFallo}
+              // ── EL PAGO AL PROVEEDOR ──────────────────────────────────────
+              // El total impreso de CADA comprobante —null donde el papel no
+              // lo trae—, de la misma conciliación: la hoja decide con eso si
+              // el total se conoce o hay que escribirlo, igual que el servidor.
+              proveedor={pedido?.proveedor?.nombre || "el proveedor"}
+              // Lo que se le paga por cada papel: el total impreso o, en uno
+              // sin total, la suma de sus productos (`totalAPagarDelComprobante`).
+              totalesDeFacturas={(conciliacion?.grupos || []).map(
+                (g) => g?.comprobante?.totalAPagar ?? null
+              )}
+              puedeRegistrarPago={puedeRegistrarPago}
+              ubicacionDuena={ubicacionDuena}
+              // Una compra por cargar llega con su cuenta ya pagada desde la
+              // caja del POS: lo pagado cuenta y no se vuelve a pagar.
+              yaPagado={cuentaPorPagar?.pagado || 0}
+              loQueEntra={desdeMd && sinPapel ? sumaDeLosTotales(filasDeLaRecepcion) : null}
+              onConfirmar={(recibidosDelCierre, pagoAlProveedor) => {
+                setCerrandoRecepcion(false);
+                ejecutarAccion("recibir", {
+                  recibidos: recibidosDelCierre,
+                  // Lo que el papel dice del fiambre que viene en kilos son
+                  // kilos, y viajan en su mapa: ver `kilosDelCierre`.
+                  kgRecibidos: kilosDelCierre({ filas: filasDelCierre, kgRecibidos, porDefecto: kilosPorDefecto.current }),
+                  // Lo que no completa un bulto viaja como sueltas, nunca
+                  // como bultos con decimales: ver `sueltasDelCierre`.
+                  sueltas: sueltasDelCierre({
+                    filas: filasDelCierre,
+                    sinComprobante: huerfanas,
+                    llegadas: llegadasSinPapel,
+                    contados: recibidos,
+                    sueltas,
+                  }),
+                  pagoAlProveedor,
+                  costosExcluidos: costosQueNoSeTocan(filasDelCierre),
+                  // Las que entraron sin papel: el servidor les excluye el
+                  // costo y las suma al total a pagar, si las tiene guardadas así.
+                  llegaronSinPapel: llegaronSinPapel({
+                    sinComprobante: huerfanas,
+                    llegadas: llegadasSinPapel,
+                    contados: recibidos,
+                  }).map((d) => d.pedidoDetalleId),
+                });
+              }}
+            />
+    </>
+  );
+
+  // ── UN PEDIDO QUE NO VA A LLEGAR SE ANULA DESDE ACÁ ─────────────────────
+  //
+  // Golosimax #261 y Secco #256 esperaban con cero productos y sin factura, y
+  // desde el celular no había cómo sacarlos: anular solo se ofrecía antes de
+  // enviar (2026-10-22). Va al pie, afuera de la lista, porque esos pedidos no
+  // tienen lista. La confirmación es la del borrado de factura: con números, el
+  // rojo debajo del que cancela.
+  const ofreceAnular = esRecepcion && puedeAnularP && sePuedeAnular(pedido.estado);
+  const abrirAnular = () => {
+    setErrorAlAnular(null);
+    setAnulando(true);
+  };
+  const confirmacionDeAnular = anulando && (() => {
+          const d = textoDeAnular({
+            pedidoId: pedido.id,
+            proveedor: pedido.proveedor?.nombre ?? null,
+            productos: pedido.detalles?.length ?? 0,
+            // Las facturas vivas del pedido: las de la conciliación, que ya
+            // deja afuera las anuladas. Sin conciliación cargada, las del panel.
+            facturas: conciliacion?.grupos?.length ?? hayComprobantes ?? 0,
+          });
+          return (
+            <ConfirmarConNumeros
+              titulo="¿Anular este pedido?"
+              subtitulo={`Pedido #${pedido.id}`}
+              texto={d.texto}
+              aviso={d.aviso}
+              error={errorAlAnular}
+              textoNo="No, dejarlo"
+              textoSi="Sí, anularlo"
+              textoHaciendo="Anulando…"
+              trabajando={acting}
+              onNo={() => setAnulando(false)}
+              onSi={anularDesdeLaRecepcion}
+            />
+          );
+  })();
+
+  if (desdeMd && esRecepcion) {
+    return (
+      <>
+        <RecepcionDeEscritorio
+          contexto={{ ...contextoDelPedido, id: pedido.id, proveedor: pedido.proveedor?.nombre || "—" }}
+          sinPedidoPrevio={sinPedidoPrevio}
+          sinPapel={sinPapel}
+          volver={volverDeEscritorio}
+          comprobantes={losComprobantes}
+          arreglos={losArreglosDelPapel}
+          cargando={esperandoLasLineas}
+          hayLista={hayLista}
+          filas={filasDeLaRecepcion}
+          grupos={conciliacion?.grupos || []}
+          ordenDeFacturas={ordenDeFacturas}
+          totalDelPapel={totalDeLasFacturas}
+          noDejaRecibir={loQueNoDejaRecibir}
+          ocupado={acting}
+          onRecibir={() => setCerrandoRecepcion(true)}
+          onTengoLaFactura={tengoLaFactura}
+          revisadas={revisadas}
+          corregidas={motivos}
+          ocupadas={ocupadas}
+          onCoincide={aceptarLoQueDiceLaFactura}
+          abierta={lineaACorregir}
+          onAbrir={setLineaACorregir}
+          hoja={hojaDeCorregir}
+          onGuardar={guardarYEsperar}
+          onNoVino={guardarNoVino}
+          onRefrescar={refrescarLaLinea}
+          onDividir={abrirDivision}
+          onModificarDivision={modificarDivision}
+          onDeshacerDivision={deshacerDivisionDelRenglon}
+          deshaciendo={deshaciendoDivision}
+          falloDeLaDivision={falloDeLaDivision}
+          sinBoleta={losSinBoleta}
+          extra={
+            sinPapel
+              ? {
+                  abierto: agregandoExtra,
+                  onAbrir: () => setAgregandoExtra(true),
+                  onCerrar: () => setAgregandoExtra(false),
+                  contenido: buscadorDeExtra,
+                }
+              : null
+          }
+          onAnular={ofreceAnular ? abrirAnular : null}
+        />
+        {hayLista && lasVentanas}
+        {confirmacionDeAnular}
       </>
     );
   }
@@ -1672,9 +2124,7 @@ export default function DetallePedidoProveedorPage({ params }) {
     // raíz agrega `p-2` sobre el `p-4` del `<main>`. Eran siete píxeles por
     // lado, y es la diferencia que hacía que las dos pantallas no midieran
     // igual por más que las piezas de adentro fueran las mismas.
-    <>
-    {volverDeEscritorio}
-    <div className={claseDeLaPantalla}>
+    <div className="sunmi-bg w-full min-h-full p-2 lg:p-3">
       {/* ── Y SIN LA TARJETA QUE ENVOLVÍA TODO ──────────────────────────
           Acá había un `<SunmiCard>` alrededor de la pantalla entera. Ése es el
           origen de las cajas anidadas: la tarjeta de afuera, el panel adentro y
@@ -1761,10 +2211,7 @@ export default function DetallePedidoProveedorPage({ params }) {
           <TarjetaContextoDelPedido
             proveedorNombre={pedido.proveedor?.nombre || "—"}
             pedidoId={pedido.id}
-            // Nacido de la factura, los del PAPEL —el número del panel de
-            // abajo—: sus líneas son solo las que ya tienen producto.
-            cantItems={(sinPedidoPrevio && productosDelPapel) || pedido.detalles?.length || 0}
-            totalEstimado={computedTotalFactura}
+            {...contextoDelPedido}
             // No hubo pedido: "0 ítems · $0,00 estimado al pedir" habla de algo
             // que nunca se encargó, y el $0,00 se lee como un error.
             nacidoDeFactura={sinPedidoPrevio}
@@ -1783,64 +2230,7 @@ export default function DetallePedidoProveedorPage({ params }) {
 
         {/* Los comprobantes del pedido: subir, ver, agrupar y leer. La
             conciliación línea por línea contra el pedido viene después. */}
-        {(pedido.proveedor?.id ?? pedido.proveedorId) && (
-          <PanelComprobantes
-            pedidoId={pedido.id}
-            // Nacido de una factura: foto → se lee → se arma el pedido, sin un
-            // toque en el medio. Es el camino que se acordó y el único que deja
-            // el pedido con algo adentro.
-            leerAlSubir={sinPedidoPrevio}
-            proveedorId={pedido.proveedor?.id ?? pedido.proveedorId}
-            puedeRecibir={esRecepcion}
-            onCantidad={setHayComprobantes}
-            onMalLeidos={setMalLeidos}
-            onPapeles={setFirmaDeLosPapeles}
-            recargarLista={recargarPapeles}
-            sinPapel={esRecepcion && sinFactura}
-            onProductosDelPapel={setProductosDelPapel}
-            // Cuánto del pedido llegó, con la cuenta de la lista de abajo.
-            coberturaDelPedido={conciliacion?.cobertura ?? null}
-            // ── SIN COMPROBANTES Y RECIBIENDO: EL BLOQUE DE LA FACTURA ─────
-            //
-            // El panel sigue siendo el dueño de la subida —el endpoint, la
-            // validación de tamaño, los duplicados y el modal de "¿factura
-            // nueva u otra hoja?"—. Lo único que cambia es la cara del estado
-            // vacío, y los dos disparadores salen de él.
-            //
-            // "Llegó sin factura" abre la misma recepción de abajo, sin papel:
-            // las líneas del pedido como filas.
-            // ── UN SOLO BLOQUE DE COMPROBANTES, NO DOS QUE SE TURNAN ──────
-            //
-            // Antes en una pantalla se veía "Sacar foto" y en otra "Subir
-            // fotos", según hubiera o no un papel cargado. Eran las dos caras
-            // del mismo panel alternándose, y eso es lo que se veía desprolijo.
-            //
-            // La ranura solo dibuja el bloque grande cuando no hay ninguno: con
-            // uno cargado, lo que hace falta arriba es la lista, no volver a
-            // ofrecer la foto en tamaño protagonista. Debajo de la lista —o
-            // del bloque— el panel deja siempre «+ Agregar comprobante», con
-            // la misma subida: un pedido puede venir con varias boletas.
-            vacio={
-              esRecepcion && !sinFactura
-                ? ({ sacarFoto, subir, subiendo }) => (
-                    <BloqueDeLaFactura
-                      onSacarFoto={sacarFoto}
-                      onSubir={subir}
-                      // Sin pedido previo NO se ofrece "Llegó sin factura":
-                      // el pedido ES la factura, y sin papel no hay nada que
-                      // recibir —cero líneas—. Ofrecerlo mandaba a la rama
-                      // vieja, que es donde terminó el 240.
-                      onSinFactura={sinPedidoPrevio ? null : () => setSinFactura(true)}
-                      // Sí se ofrece cargarla a mano: la compra ya está pagada
-                      // y la mercadería llegó, aunque el papel no.
-                      onCargarAMano={sinPedidoPrevio ? () => setSinFactura(true) : null}
-                      subiendo={subiendo}
-                    />
-                  )
-                : null
-            }
-          />
-        )}
+        {losComprobantes}
 
         {/* ── TODO LO DE ABAJO ES EL CONTEO CONTRA EL PEDIDO ──────────────
             Recibiendo y sin ningún comprobante todavía, no se dibuja: en ese
@@ -1887,38 +2277,8 @@ export default function DetallePedidoProveedorPage({ params }) {
 
             Va afuera de las dos ramas a propósito: el papel que no cierra hay
             que poder arreglarlo se dibuje la lista que se dibuje. */}
-        {esRecepcion &&
-          malLeidos.map((id) => (
-            <CorregirComprobante key={id} comprobanteId={id} onCorregido={cargar} />
-          ))}
-
-        {/* ── LA RECETA QUE ARMÓ EL SISTEMA, PARA CONFIRMAR ACÁ MISMO ────
-            El mismo bloque de Recetas de facturas, arriba de los productos del
-            papel. Si el proveedor no tiene ninguna propuesta para el tipo de
-            papel que llegó, no dibuja nada. */}
-        {esRecepcion && !sinPapel && (
-          <PropuestaEnLaRecepcion
-            proveedorId={pedido.proveedor?.id ?? pedido.proveedorId ?? null}
-            comprobantes={(conciliacion?.grupos || [])
-              .map((g) => g?.comprobante)
-              .filter(Boolean)}
-          />
-        )}
-
-        {/* ── SIN PAPEL, MIENTRAS LLEGAN LAS LÍNEAS DEL PEDIDO ───────────
-            Las trae el endpoint de conciliación. Si no se pudo, se dice: una
-            lista vacía se leería como un pedido sin nada que recibir. */}
-        {sinPapel && !conciliacion && (
-          <p
-            className={`text-sm2 text-center py-6 ${
-              falloLaConciliacion ? "sunmi-text-danger" : "sunmi-text-muted"
-            }`}
-          >
-            {falloLaConciliacion
-              ? "No se pudieron cargar los productos del pedido. Volvé a abrir la pantalla."
-              : "Cargando los productos del pedido…"}
-          </p>
-        )}
+        {losArreglosDelPapel}
+        {esperandoLasLineas}
         {/* Sin la lista no está la tarjeta que lo ofrece, y la salida tiene que
             estar igual. */}
         {sinPapel && falloLaConciliacion && !conciliacion && (
@@ -1933,11 +2293,9 @@ export default function DetallePedidoProveedorPage({ params }) {
         )}
 
         {/* ── LA RECEPCIÓN, UNA SOLA ──────────────────────────────────────
-            Con papel, las filas son los renglones leídos. Sin factura, las
-            líneas del pedido con la misma forma —`filaSinPapel`—. La lista, la
-            tarjeta, las dos hojas y el botón son los mismos. */}
-        {esRecepcion &&
-          (sinPapel ? conciliacion != null : filasDeFactura.length > 0) && (
+            Con papel o sin él (`hayLista`): la lista, la tarjeta, las dos hojas
+            y el botón son los mismos. */}
+        {hayLista && (
           <>
             {falloDeLaDivision && <p className="text-sm2 sunmi-text-danger break-words">{falloDeLaDivision}</p>}
             <ListaDeLaFactura
@@ -1978,15 +2336,7 @@ export default function DetallePedidoProveedorPage({ params }) {
                 sinPapel ? (
                   panelAgregarProducto
                 ) : (
-                  <ProductosSinBoleta
-                    productos={huerfanas}
-                    llegadas={llegadasSinPapel}
-                    contados={recibidos}
-                    onElegir={elegirSinPapel}
-                    onCantidad={cantidadDeSinPapel}
-                    deshabilitado={acting}
-                    fallo={falloSinPapel}
-                  />
+                  <ProductosSinBoleta {...losSinBoleta} />
                 )
               }
               accionDelPie={
@@ -2019,175 +2369,47 @@ export default function DetallePedidoProveedorPage({ params }) {
                 </>
               }
             />
-            <HojaDividirRenglon
-              abierta={dividiendo != null}
-              lineaId={dividiendo?.lineaId ?? null}
-              fila={dividiendo?.fila ?? null}
-              partesIniciales={dividiendo?.partesIniciales ?? null}
-              contexto={`Recepción #${pedido.id} · ${pedido.proveedor?.nombre || "Proveedor"}`}
-              proveedorId={pedido.proveedor?.id ?? pedido.proveedorId ?? null}
-              proveedorNombre={pedido.proveedor?.nombre ?? null}
-              onCerrar={() => setDividiendo(null)}
-              onGuardada={() => {
-                setDividiendo(null);
-                setRecargarConciliacion((n) => n + 1);
-              }}
-            />
             <HojaCorregirLinea
-              sinPedidoPrevio={sinPedidoPrevio}
-              // A quién se le compra. De acá sale en qué universo busca el
-              // buscador de la hoja: lo que se le compra a este proveedor, y no
-              // el catálogo entero.
-              proveedorId={pedido.proveedor?.id ?? pedido.proveedorId ?? null}
-              proveedorNombre={pedido.proveedor?.nombre ?? null}
+              {...hojaDeCorregir}
               fila={lineaACorregir}
               abierta={!!lineaACorregir}
               onCerrar={() => {
-                // Cerrarla a propósito mientras se espera no la vuelve a abrir.
-                setSeguirEnLaLinea(null);
+                hojaDeCorregir.onCerrar();
                 setLineaACorregir(null);
               }}
-              // Mientras llega la conciliación con la línea vinculada, los
-              // botones quedan quietos: un segundo toque crearía otro producto.
-              guardando={seguirEnLaLinea != null}
-              onAceptarPrecio={aceptarPrecioDeLinea}
-              onDejarMiPrecio={dejarMiPrecioDeLinea}
               onGuardar={guardarCorreccion}
-              onElegirLectura={elegirLecturaDeLinea}
-              onCorregirPapel={corregirPapel}
-              // «No vino»: lo saca del papel por la misma corrección, que lo
-              // registra, y queda revisado —es una decisión sobre el producto—.
+              onPapelGuardado={refrescarLaLinea}
               onNoVino={async (fila, noVino) => {
-                const delPapel = fila?.correccionDelPapel;
-                if (!delPapel) return;
-                const r = await corregirPapel({ comprobanteId: delPapel.comprobanteId, orden: delPapel.orden, noVino });
-                if (r?.ok) {
-                  marcarRevisada(fila, true);
-                  setLineaACorregir(null);
-                }
+                const r = await guardarNoVino(fila, noVino);
+                if (r?.ok) setLineaACorregir(null);
+                return r;
               }}
-              onVincular={vincularLinea}
-              onAgregarAlPedido={agregarAlPedidoDesdeElPapel}
-              onQuitarProducto={quitarProductoDeLinea}
-              onDesmarcar={desmarcarLinea}
-              onEditarProducto={sinPapel && puedeEditarProductoP ? irAEditarProducto : null}
-              puedeCrearProducto={puedeCrearProductoP}
               // El eco optimista manda mientras exista; si no, lo que dice la
               // base. La misma regla que usa la lista, y por eso el botón
               // "Desmarcar" aparece justo cuando el tilde está puesto.
               revisada={
                 revisadas[claveDeFila(lineaACorregir)] ?? lineaACorregir?.revisada === true
               }
-              // Cuánto se le mueve el precio a ESTE proveedor sin que sea raro.
-              // Decide qué viene marcado y cuándo la hoja frena.
-              variacionNormalPct={conciliacion?.proveedor?.variacionNormalPct}
             />
-
-            <HojaCerrarRecepcion
-              abierta={cerrandoRecepcion}
-              onCerrar={() => setCerrandoRecepcion(false)}
-              filas={filasDelCierre}
-              // Los mismos del grupo "No están en ninguna boleta", con lo que
-              // se eligió ahí: la hoja ya no pregunta, dice qué entra.
-              sinComprobante={huerfanas}
-              llegadas={llegadasSinPapel}
-              contados={recibidos}
-              sinPedidoPrevio={sinPedidoPrevio}
-              guardando={acting}
-              motivoDelFallo={motivoDelFallo}
-              // ── EL PAGO AL PROVEEDOR ──────────────────────────────────────
-              // El total impreso de CADA comprobante —null donde el papel no
-              // lo trae—, de la misma conciliación: la hoja decide con eso si
-              // el total se conoce o hay que escribirlo, igual que el servidor.
-              proveedor={pedido?.proveedor?.nombre || "el proveedor"}
-              // Lo que se le paga por cada papel: el total impreso o, en uno
-              // sin total, la suma de sus productos (`totalAPagarDelComprobante`).
-              totalesDeFacturas={(conciliacion?.grupos || []).map(
-                (g) => g?.comprobante?.totalAPagar ?? null
-              )}
-              puedeRegistrarPago={puedeRegistrarPago}
-              ubicacionDuena={ubicacionDuena}
-              // Una compra por cargar llega con su cuenta ya pagada desde la
-              // caja del POS: lo pagado cuenta y no se vuelve a pagar.
-              yaPagado={cuentaPorPagar?.pagado || 0}
-              onConfirmar={(recibidosDelCierre, pagoAlProveedor) => {
-                setCerrandoRecepcion(false);
-                ejecutarAccion("recibir", {
-                  recibidos: recibidosDelCierre,
-                  // Lo que el papel dice del fiambre que viene en kilos son
-                  // kilos, y viajan en su mapa: ver `kilosDelCierre`.
-                  kgRecibidos: kilosDelCierre({ filas: filasDelCierre, kgRecibidos, porDefecto: kilosPorDefecto.current }),
-                  // Lo que no completa un bulto viaja como sueltas, nunca
-                  // como bultos con decimales: ver `sueltasDelCierre`.
-                  sueltas: sueltasDelCierre({
-                    filas: filasDelCierre,
-                    sinComprobante: huerfanas,
-                    llegadas: llegadasSinPapel,
-                    contados: recibidos,
-                    sueltas,
-                  }),
-                  pagoAlProveedor,
-                  costosExcluidos: costosQueNoSeTocan(filasDelCierre),
-                  // Las que entraron sin papel: el servidor les excluye el
-                  // costo y las suma al total a pagar, si las tiene guardadas así.
-                  llegaronSinPapel: llegaronSinPapel({
-                    sinComprobante: huerfanas,
-                    llegadas: llegadasSinPapel,
-                    contados: recibidos,
-                  }).map((d) => d.pedidoDetalleId),
-                });
-              }}
-            />
+            {lasVentanas}
           </>
         )}
 
-        {/* ── UN PEDIDO QUE NO VA A LLEGAR SE ANULA DESDE ACÁ ───────────────
-            Golosimax #261 y Secco #256 esperaban con cero productos y sin
-            factura, y desde el celular no había cómo sacarlos: anular solo se
-            ofrecía antes de enviar (2026-10-22). Va al pie, afuera de la lista,
-            porque esos pedidos no tienen lista. La confirmación es la del
-            borrado de factura: con números, el rojo debajo del que cancela. */}
-        {esRecepcion && puedeAnularP && sePuedeAnular(pedido.estado) && (
+        {/* Un pedido que no va a llegar se anula desde acá (`ofreceAnular`). */}
+        {ofreceAnular && (
           <div className="mt-6 flex flex-col">
             <SunmiButton
               color="red"
               type="button"
               disabled={acting}
-              onClick={() => {
-                setErrorAlAnular(null);
-                setAnulando(true);
-              }}
+              onClick={abrirAnular}
               className="w-full min-h-toque justify-center text-sm3"
             >
               Anular pedido
             </SunmiButton>
           </div>
         )}
-        {anulando && (() => {
-          const d = textoDeAnular({
-            pedidoId: pedido.id,
-            proveedor: pedido.proveedor?.nombre ?? null,
-            productos: pedido.detalles?.length ?? 0,
-            // Las facturas vivas del pedido: las de la conciliación, que ya
-            // deja afuera las anuladas. Sin conciliación cargada, las del panel.
-            facturas: conciliacion?.grupos?.length ?? hayComprobantes ?? 0,
-          });
-          return (
-            <ConfirmarConNumeros
-              titulo="¿Anular este pedido?"
-              subtitulo={`Pedido #${pedido.id}`}
-              texto={d.texto}
-              aviso={d.aviso}
-              error={errorAlAnular}
-              textoNo="No, dejarlo"
-              textoSi="Sí, anularlo"
-              textoHaciendo="Anulando…"
-              trabajando={acting}
-              onNo={() => setAnulando(false)}
-              onSi={anularDesdeLaRecepcion}
-            />
-          );
-        })()}
+        {confirmacionDeAnular}
 
         {/* ── LA RAMA VIEJA YA NO EXISTE RECIBIENDO ───────────────────────
             Acá caía "Llegó sin factura": "Detalle (N productos)" con las
@@ -2311,6 +2533,5 @@ export default function DetallePedidoProveedorPage({ params }) {
         )}
       </>
     </div>
-    </>
   );
 }

@@ -1031,11 +1031,12 @@ que hace falta para elegir una pieza y para dibujarla.
   `px-3 py-2.5`), `cargando`, `vacio`, `onSort`, `ordenClave`, `ordenDir`,
   `tonoFila`, `filaExpandible`, `onClickFila`, `filaSeleccionada`, `pie`,
   `stickyHeader`, `maxHeightClass` (`max-h-[70dvh]`), `scrollId`, `altoLibre`,
-  `className`.
+  `className`. **`filaCompleta(fila)`** (2026-12-30): si devuelve algo, esa fila
+  es una sola celda del ancho de la tabla —el título de un grupo—.
 - `SunmiTableRow` — 22 / 32. Props: `children`, `selected`, `onClick`,
   `className`, `tono`, `intensidad` (`ambiente`). Los tonos son las clases
-  `sunmi-fila-*`: `ok`, `atencion`, `alerta`, `apagado`, `fuerte`, `ambiente`,
-  `seleccionada`. Tamaño de fila 12 px, en `TAMANO_DE_FILA`.
+  `sunmi-fila-*`: `ok`, `atencion` (acento), `aviso` (advertencia), `alerta`,
+  `apagado`, `fuerte`, `ambiente`, `seleccionada`. Tamaño de fila 12 px, en `TAMANO_DE_FILA`.
 - `SunmiTableEmpty` — 19 / 22. Props: `message` ("Sin datos disponibles"),
   `colSpan` (50). 12 px, itálica, `py-3`.
 - `SunmiPaginador` — 7 / 7. Props: `page`, `pageSize`, `totalPages`, `totalItems`,

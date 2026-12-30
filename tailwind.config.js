@@ -275,6 +275,9 @@ module.exports = {
         // esto un importe de ocho cifras no entra en su columna, así que por
         // debajo se desplaza de costado. A 1024 con la barra lateral hay 915.
         tablaRecibir: "890px",
+        // La de los productos de un pedido, en la misma pantalla: entra entera
+        // en los dos tercios de una ventana de 1280 y a todo el ancho a 1024.
+        tablaProductos: "740px",
       },
 
       // ── EL BORDE DE LA LÍNEA CORREGIDA ────────────────────────────────
@@ -331,9 +334,11 @@ module.exports = {
         "9p": "9%",
         "10p": "10%",
         "11p": "11%",
+        "13p": "13%",
         "14p": "14%",
         "15p": "15%",
         "18p": "18%",
+        "22p": "22%",
         // El recuadro del período con lugar fijo: entra "mié 23 de septiembre
         // al mar 29 de septiembre" con sus dos flechas.
         periodo: "300px",

@@ -607,16 +607,100 @@
    por encima y no ocupa nada.
 
    `sunmi-cuerpo-de-hoja` es lo mismo para el cuerpo de una ventana: la barra va
-   en el margen de la tarjeta y no arriba de los botones de la derecha. */
+   en el margen de la tarjeta y no arriba de los botones de la derecha. El
+   relleno descuenta los 8 px de la barra, así el contenido termina donde
+   terminan los botones del pie; y arriba se separa del encabezado. */
 @media (min-width: 768px) {
   .sunmi-lugar-de-barra {
     scrollbar-gutter: stable;
   }
   .sunmi-cuerpo-de-hoja {
     scrollbar-gutter: stable;
+    margin-top: 0.75rem;
     margin-right: -0.75rem;
-    padding-right: 0.75rem;
+    padding-right: calc(0.75rem - 8px);
   }
+}
+
+/* ── LA TARJETA FIJA ARRIBA Y EL PANEL AL COSTADO (2026-12-30) ─────────────
+
+   Recibir un pedido en la computadora: la tarjeta de arriba, con el botón de
+   recibir, queda a la vista mientras la lista se desplaza. Con una ventana baja
+   —menos de 700 px— se comería media pantalla y no queda fija.
+
+   El `1rem` es el relleno del `<main>`, que es quien se desplaza: lo que queda
+   pegado se apoya adentro de ese relleno, así que sin descontarlo la lista se
+   vería pasar por arriba de la tarjeta. El fondo es el de la página por lo mismo.
+
+   El panel empieza donde termina la tarjeta y no pasa del alto que se ve. Las
+   dos medidas las deja `components/compras-proveedor/RecepcionDeEscritorio.jsx`,
+   porque la tarjeta mide distinto si trae o no el motivo que no deja recibir. */
+:root {
+  --alto-arriba: 0px;
+  --alto-visible: 100vh;
+}
+.sunmi-fija-arriba {
+  margin-top: -1rem;
+  padding-top: 1rem;
+  background: var(--app-bg);
+}
+@media (min-width: 768px) and (min-height: 700px) {
+  .sunmi-fija-arriba {
+    position: sticky;
+    top: -1rem;
+    z-index: 10;
+    padding-bottom: 0.5rem;
+    margin-bottom: -0.5rem;
+  }
+}
+.sunmi-panel-al-costado {
+  position: sticky;
+  top: max(0px, var(--alto-arriba) - 1rem);
+  max-height: calc(var(--alto-visible) - max(1rem, var(--alto-arriba)) - 1rem);
+}
+
+/* ── LA FOTO DEL PAPEL, EN LA COMPUTADORA (2026-12-30) ─────────────────────
+
+   La hoja entera a la vista: el ancho es el que deja entrar el alto. Girada un
+   cuarto de vuelta la hoja da vuelta su proporción, y la imagen, que gira sobre
+   su centro, toma el alto por ancho. Los 10rem son el encabezado y el pie de la
+   ventana. Agrandada, la misma hoja al doble, y se desplaza. */
+.sunmi-foto {
+  --alto-foto: calc(90vh - 10rem);
+  max-height: var(--alto-foto);
+  overflow: hidden;
+}
+.sunmi-foto-hoja {
+  /* Las dos llegan de la foto cargada, en el estilo de la hoja. */
+  --proporcion: 1;
+  --giro: 0deg;
+  position: relative;
+  width: min(100%, calc(var(--alto-foto) * var(--proporcion)));
+  aspect-ratio: var(--proporcion);
+  margin-inline: auto;
+  overflow: hidden;
+  container-type: size;
+  cursor: zoom-in;
+}
+.sunmi-foto-hoja img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100cqw;
+  height: 100cqh;
+  max-width: none;
+  transform: translate(-50%, -50%) rotate(var(--giro));
+}
+.sunmi-foto-hoja[data-decostado] img {
+  width: 100cqh;
+  height: 100cqw;
+}
+.sunmi-foto[data-agrandada] {
+  overflow: auto;
+}
+.sunmi-foto[data-agrandada] .sunmi-foto-hoja {
+  width: 200%;
+  cursor: zoom-out;
 }
 
 /* ── LA COLUMNA DE LA ACCIÓN, SIEMPRE A LA VISTA (2026-12-30) ──────────────
@@ -624,25 +708,64 @@
    Cuando la tabla no entra se desplaza de costado, y lo que quedaba afuera era
    justo el botón. Se pregunta por el ancho de la CAJA y no el de la ventana:
    con el menú al costado o arriba la misma ventana deja lugares distintos. Los
-   890 px son `min-w-tablaRecibir`; una consulta de contenedor no lee variables,
-   y un candado compara los dos números. Donde entra entera no se aplica nada.
+   890 px son `min-w-tablaRecibir` y los 740, `min-w-tablaProductos` (los
+   productos de un pedido); una consulta de contenedor no lee variables, y un
+   candado compara los números. Donde entra entera no se aplica nada.
 
-   El fondo es opaco porque las otras columnas pasan por abajo. */
+   El fondo es opaco porque las otras columnas pasan por abajo.
+
+   ── Y SE VE QUE HAY ALGO TAPADO ─────────────────────────────────────────
+
+   La columna cortaba el importe a la mitad y "$853.05" se leía como un número
+   entero. Mientras tape algo lleva borde y sombra de su lado izquierdo; con la
+   tabla corrida hasta el final ya no tapa nada y se le van (donde el navegador
+   sabe seguir el desplazamiento; donde no, quedan). */
 .sunmi-caja-de-tabla {
-  container-type: inline-size;
+  container: caja-de-tabla / inline-size;
 }
-@container (max-width: 889.98px) {
+.sunmi-caja-de-productos {
+  container: caja-de-productos / inline-size;
+}
+@container caja-de-tabla (max-width: 889.98px) {
   .sunmi-columna-fija {
     position: sticky;
     right: 0;
     z-index: 1;
     background-color: var(--app-bg);
     background-image: linear-gradient(var(--card-bg), var(--card-bg));
-    box-shadow: -1px 0 0 var(--app-border);
+    box-shadow: var(--sombra-columna-fija);
   }
   th.sunmi-columna-fija {
     background-image: linear-gradient(var(--table-header-bg), var(--table-header-bg));
   }
+}
+@container caja-de-productos (max-width: 739.98px) {
+  .sunmi-columna-fija {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background-color: var(--app-bg);
+    background-image: linear-gradient(var(--card-bg), var(--card-bg));
+    box-shadow: var(--sombra-columna-fija);
+  }
+  th.sunmi-columna-fija {
+    background-image: linear-gradient(var(--table-header-bg), var(--table-header-bg));
+  }
+}
+.sunmi-caja-de-tabla,
+.sunmi-caja-de-productos {
+  --sombra-columna-fija: -1px 0 0 var(--app-border), -8px 0 8px -4px color-mix(in srgb, var(--app-fg) 25%, transparent);
+}
+/* Sin desplazamiento de costado la línea de tiempo no corre y esto no pinta nada. */
+@supports (animation-timeline: scroll(x nearest)) {
+  .sunmi-columna-fija {
+    animation: sunmi-ya-no-tapa linear both;
+    animation-timeline: scroll(x nearest);
+  }
+}
+@keyframes sunmi-ya-no-tapa {
+  from, 99% { box-shadow: var(--sombra-columna-fija); }
+  to { box-shadow: none; }
 }
 
 /* EL PIE ANCLADO: la superficie del panel, y OPACA.
@@ -760,6 +883,7 @@
 .sunmi-fila-ok       { --fila-color: var(--pos-success); }
 .sunmi-fila-alerta   { --fila-color: var(--pos-danger); }
 .sunmi-fila-atencion { --fila-color: var(--pos-accent); }
+.sunmi-fila-aviso    { --fila-color: var(--pos-warning); }
 /* "Apagado" es el tono que no pinta: atenúa. Es lo que se quiere para una fila
    anulada, que tiene que seguir legible y auditable sin competir con las
    vigentes. Al no declarar `--fila-color`, la intensidad no lo afecta. */

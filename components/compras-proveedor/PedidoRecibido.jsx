@@ -56,6 +56,8 @@
 import { useState } from "react";
 
 import SunmiCard from "@/components/sunmi/SunmiCard";
+import SunmiButton from "@/components/sunmi/SunmiButton";
+import SunmiTable from "@/components/sunmi/SunmiTable";
 import SunmiLinkButton from "@/components/sunmi/SunmiLinkButton";
 import SunmiBotonAncho from "@/components/sunmi/SunmiBotonAncho";
 import HojaDeAnular from "@/components/finanzas/pagos/HojaDeAnular";
@@ -117,6 +119,69 @@ function RenglonDePlata({ rotulo, valor, fuerte = false, porcentaje = null }) {
   );
 }
 
+const TITULO_ENTRO = "Entró esto";
+const NUMERO_DE_TABLA = "tabular-nums whitespace-nowrap";
+
+const COLUMNAS_DE_LO_QUE_ENTRO = [
+  { clave: "producto", titulo: "Producto", render: ({ r }) => <span className="break-words sunmi-text-strong">{r.producto}</span> },
+  { clave: "cantidad", titulo: "Cantidad", align: "der", tdClassName: NUMERO_DE_TABLA, render: ({ r }) => textoDeCantidad(r) },
+  {
+    clave: "costo",
+    titulo: "Costo",
+    align: "der",
+    tdClassName: NUMERO_DE_TABLA,
+    render: ({ r }) => (r.costo != null ? `${formatearMoneda(r.costo)} ${textoDelPrecioPorUnidad(r)}` : "—"),
+  },
+  {
+    clave: "total",
+    titulo: "Total",
+    align: "der",
+    tdClassName: `${NUMERO_DE_TABLA} font-semibold sunmi-text-strong`,
+    render: ({ r }) => (r.total == null ? "—" : formatearMoneda(r.total)),
+  },
+];
+
+/** Lo que entró, en la computadora: los del papel y, en su grupo, los que no venían en él. */
+function TablaDeLoQueEntro({ delPapel, sinPapel, tituloSinPapel, bajadaSinPapel }) {
+  const todos = [...delPapel, ...sinPapel];
+  const enGrupo = delPapel.length > 0 && sinPapel.length > 0;
+  const filas = [
+    ...delPapel.map((r, i) => ({ clave: `papel-${r.pedidoDetalleId ?? i}`, r })),
+    ...(sinPapel.length > 0 && (enGrupo || bajadaSinPapel) ? [{ clave: "sin-papel", titulo: tituloSinPapel }] : []),
+    ...sinPapel.map((r, i) => ({ clave: `suelto-${r.pedidoDetalleId ?? i}`, r })),
+  ];
+  const suma = todos.reduce((acc, r) => acc + Math.round((r.total ?? 0) * 100), 0) / 100;
+  return (
+    <div className="space-y-1">
+      <span className="block text-sm3 font-medium sunmi-text-strong">{TITULO_ENTRO}</span>
+      <div className="overflow-hidden rounded-xl2 border sunmi-border sunmi-bg-card">
+        <SunmiTable
+          className="text-sm3"
+          densidad="comoda"
+          columnas={COLUMNAS_DE_LO_QUE_ENTRO}
+          filas={filas}
+          claveFila={(f) => f.clave}
+          claseFila={(f) => (f.titulo ? "text-sm3 sunmi-surface-soft" : "text-sm3")}
+          filaCompleta={(f) =>
+            f.titulo ? (
+              <>
+                <span className="block font-medium sunmi-text-strong">{f.titulo}</span>
+                {bajadaSinPapel && <span className="block text-sm2 sunmi-text-muted">{bajadaSinPapel}</span>}
+              </>
+            ) : null
+          }
+          pie={{
+            etiqueta: `${todos.length} ${todos.length === 1 ? "producto" : "productos"}`,
+            valores: { total: formatearMoneda(suma) },
+            alineacion: "izq",
+            className: "text-sm3 font-semibold tabular-nums whitespace-nowrap sunmi-text-strong",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function PedidoRecibido({
   pedido,
   /** El total IMPRESO del papel. Es lo que muestra el rótulo "Te facturó". */
@@ -145,6 +210,10 @@ export default function PedidoRecibido({
   anulacion = null,
   // Después de anular: la página relee el pedido.
   onAnulado = null,
+  /** Desde 768 px: la tarjeta de arriba con los botones, y lo que entró en una tabla. */
+  enEscritorio = false,
+  /** El botón de volver, que en la computadora va en la tarjeta de arriba. */
+  volver = null,
 }) {
   const [anulando, setAnulando] = useState(false);
   const anulada = Boolean(anulacion);
@@ -186,49 +255,46 @@ export default function PedidoRecibido({
   const { delPapel, sinPapel } = loQueEntro({ filas, sinComprobante: hayPapel ? entraronSinPapel : sinComprobante });
   const productosDelPapel = cuantosProductos(filas);
 
-  return (
-    <section className="space-y-3">
-      {/* ── 1 · QUÉ ES Y CUÁNDO LLEGÓ ──────────────────────────────────────
-          Dos renglones. Las cuatro fechas de flujo —creado, confirmado,
-          enviado, anulado— se fueron: después de recibir, la única que alguien
-          busca es cuándo llegó. */}
-      <SunmiCard className="p-3 space-y-1">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-semibold sunmi-text-strong truncate">Pedido #{pedido?.id}</span>
-          {anulada ? <SunmiPill color={COLOR_ANULADO}>Anulada</SunmiPill> : <SunmiPill color="green">Recibido</SunmiPill>}
-          {pagoParcial && <PagoParcial />}
-        </div>
-        <p className="text-sm2 sunmi-text-muted truncate">
-          {proveedor} · llegó el {diaMesAR(pedido?.fechaRecibido)} a las{" "}
-          {horaAR(pedido?.fechaRecibido)}
-        </p>
-        {anulada && <LineaDeAnulacion anulacion={anulacion} palabra="Anulada" />}
-      </SunmiCard>
+  // ── CADA BLOQUE UNA VEZ; EL CELULAR Y LA COMPUTADORA LOS ACOMODAN ─────
+  //
+  // Lo que se dice y cuándo se dice es lo mismo en los dos: lo único que cambia
+  // es dónde va cada tarjeta y que en la computadora lo que entró es una tabla.
 
-      {ofreceAnular && (
-        <SunmiBotonAncho tipo="peligro" onClick={() => setAnulando(true)}>
-          Anular recepción
-        </SunmiBotonAncho>
-      )}
+  // ── 1 · QUÉ ES Y CUÁNDO LLEGÓ ─────────────────────────────────────────
+  // Las cuatro fechas de flujo —creado, confirmado, enviado, anulado— se
+  // fueron: después de recibir, la única que alguien busca es cuándo llegó.
+  const insignias = (
+    <>
+      {anulada ? <SunmiPill color={COLOR_ANULADO}>Anulada</SunmiPill> : <SunmiPill color="green">Recibido</SunmiPill>}
+      {pagoParcial && <PagoParcial />}
+    </>
+  );
+  const cuandoLlego = (
+    <p className="text-sm2 sunmi-text-muted truncate">
+      {proveedor} · llegó el {diaMesAR(pedido?.fechaRecibido)} a las{" "}
+      {horaAR(pedido?.fechaRecibido)}
+    </p>
+  );
+  const quienAnulo = anulada && <LineaDeAnulacion anulacion={anulacion} palabra="Anulada" />;
+  const abrirAnular = () => setAnulando(true);
 
-      {anulando && (
-        <HojaDeAnular
-          titulo="Anular recepción"
-          url={`/api/compras-proveedor/recepcion/anular/${pedido?.id}`}
-          onCerrar={() => setAnulando(false)}
-          onAnulado={(j) => {
-            setAnulando(false);
-            onAnulado?.(j);
-          }}
-        />
-      )}
+  const hojaDeAnular = anulando && (
+    <HojaDeAnular
+      titulo="Anular recepción"
+      url={`/api/compras-proveedor/recepcion/anular/${pedido?.id}`}
+      onCerrar={() => setAnulando(false)}
+      onAnulado={(j) => {
+        setAnulando(false);
+        onAnulado?.(j);
+      }}
+    />
+  );
 
-      {/* ── RECIBIDA SIN CERRAR, Y LO QUE SE CORRIGIÓ A MANO ──────────────
-          Para la segunda revisión (Secco #256): se recibió con un papel que
-          no cerraba —entró el stock y ningún costo se tocó— o alguien puso a
-          mano lo que dice un renglón. Las dos cosas las tiene que ver quien
-          revisa, dichas como el resto de los textos de esta pantalla. */}
-      {!anulada && (pedido?.recibidoSinCerrar || correccionesManuales.length > 0) && (
+  // ── RECIBIDA SIN CERRAR, Y LO QUE SE CORRIGIÓ A MANO ──────────────────
+  // Para la segunda revisión (Secco #256): se recibió con un papel que no
+  // cerraba —entró el stock y ningún costo se tocó— o alguien puso a mano lo
+  // que dice un renglón. Las dos cosas las tiene que ver quien revisa.
+  const loQueRevisar = !anulada && (pedido?.recibidoSinCerrar || correccionesManuales.length > 0) && (
         <SunmiCard className="p-3 space-y-1">
           {pedido?.recibidoSinCerrar && (
             <p className="text-sm2 sunmi-text-muted break-words">{pedido.motivoSinCerrar}</p>
@@ -239,13 +305,13 @@ export default function PedidoRecibido({
             </p>
           ))}
         </SunmiCard>
-      )}
+      );
 
-      {/* ── EL PAGO AL PROVEEDOR ──────────────────────────────────────────
-          Cuatro datos y un acceso: cuánto facturó, cuánto se pagó, cuánto
-          falta y cómo quedó. El historial de pagos vive en Finanzas y no se
-          copia acá: una segunda lista de pagos sería una segunda fuente. */}
-      {cuentaPorPagar && (
+  // ── EL PAGO AL PROVEEDOR ──────────────────────────────────────────────
+  // Cuatro datos y un acceso: cuánto facturó, cuánto se pagó, cuánto falta y
+  // cómo quedó. El historial de pagos vive en Finanzas y no se copia acá: una
+  // segunda lista de pagos sería una segunda fuente.
+  const elPago = cuentaPorPagar && (
         <SunmiCard className="p-3 space-y-dato">
           <div className="flex items-center justify-between gap-renglon">
             <span className="text-sm3 sunmi-text-strong">Pago al proveedor</span>
@@ -264,15 +330,13 @@ export default function PedidoRecibido({
             </SunmiLinkButton>
           )}
         </SunmiCard>
-      )}
+      );
 
-      {/* ── MIENTRAS NO SE SABE, NO SE AFIRMA ────────────────────────────
-          Cada estado dice lo suyo. Lo que no puede pasar —y es de donde salió
-          este bloque— es que "todavía no pregunté" se dibuje con el mismo
-          cartel que "no hay papel". */}
-      {/* Anulada, lo que sigue no se dibuja: habla del papel y de lo que
-          entró, y las facturas se anularon con la recepción. */}
-      {!anulada && (
+  // ── MIENTRAS NO SE SABE, NO SE AFIRMA ────────────────────────────────
+  // Cada estado dice lo suyo. Lo que no puede pasar —y es de donde salió este
+  // bloque— es que "todavía no pregunté" se dibuje con el mismo cartel que "no
+  // hay papel".
+  const comoEstaElPapel = (
       <>
       {estadoDelPapel === PAPEL.CARGANDO && <SunmiLoader />}
 
@@ -302,12 +366,13 @@ export default function PedidoRecibido({
           </p>
         </SunmiCard>
       )}
+      </>
+  );
 
-      {/* ── 2 · LA PLATA, ARRIBA Y EN CASTELLANO ───────────────────────────
-          "Te facturó" y "a tus precios vale" en vez de factura y precio del
-          ERP; la ganancia en grande porque es la respuesta, y debajo, en
-          chico, qué significa. */}
-      {hayPapel && (
+  // ── 2 · LA PLATA, ARRIBA Y EN CASTELLANO ───────────────────────────────
+  // "Te facturó" y "a tus precios vale" en vez de factura y precio del ERP; la
+  // ganancia en grande porque es la respuesta, y debajo, en chico, qué significa.
+  const laPlata = hayPapel && (
       <SunmiCard className="p-3 space-y-dato">
         {/* ── "TE FACTURÓ" ES LO QUE FACTURA EL PAPEL ─────────────────────
             El mismo defecto que se arregló en la recepción con `b02d7ae7`, del
@@ -335,14 +400,14 @@ export default function PedidoRecibido({
           .
         </p>
       </SunmiCard>
-      )}
+      );
 
-      {/* ── 3 · UNA SOLA TARJETA DEL PAPEL ─────────────────────────────────
-          Antes había dos contando lo mismo: la tabla de comprobantes, con su
-          cuadradito de seleccionar y sus columnas de sistema, y la tarjeta de
-          la conciliación que decía "Sin número todavía · Sin total". Queda
-          una, y dice en criollo lo único que hay que saber del papel. */}
-      {comprobante && (
+  // ── 3 · UNA SOLA TARJETA DEL PAPEL ─────────────────────────────────────
+  // Antes había dos contando lo mismo: la tabla de comprobantes, con su
+  // cuadradito de seleccionar y sus columnas de sistema, y la tarjeta de la
+  // conciliación que decía "Sin número todavía · Sin total". Queda una, y dice
+  // en criollo lo único que hay que saber del papel.
+  const elPapel = comprobante && (
         <SunmiCard className="p-3 space-y-dato">
           <span className="text-sm3 sunmi-text-strong break-words">
             {/* EL NÚMERO CUENTA PRODUCTOS, NO RENGLONES. Acá decía
@@ -359,7 +424,109 @@ export default function PedidoRecibido({
               : "El total del papel coincidió con la suma de sus productos."}
           </p>
         </SunmiCard>
+      );
+
+  // ── 5 · LOS QUE NO VENÍAN EN EL PAPEL ──────────────────────────────────
+  // Entraron con la cantidad pedida porque el cierre viejo completaba lo que
+  // nadie declaraba. Se dice con todas las letras: es el único lugar donde
+  // alguien puede notar que algo no llegó.
+  //
+  // Y EL TÍTULO DEPENDE DE SI HAY PAPEL. Sin papel, estas líneas no son "las
+  // que el papel no trajo": son todo lo que entró, y llamarlas por la ausencia
+  // de algo que no existe es la misma clase de frase falsa que trajo esta
+  // corrección.
+  const losSinPapel = sinPedidoPrevio ? [] : sinPapel;
+  const tituloSinPapel = !hayPapel
+    ? TITULO_ENTRO
+    : sinPapel.length === 1
+      ? "Este entró sin papel"
+      : `Estos ${sinPapel.length} entraron sin papel`;
+  const bajadaSinPapel = hayPapel
+    ? "No estaban en ninguna boleta y se recibieron igual, al costo que ya tenía el ERP."
+    : null;
+
+  if (enEscritorio) {
+    const hayColumna = Boolean(elPago || (!anulada && (laPlata || elPapel)));
+    return (
+      <section className="flex flex-col gap-3" data-pedido-recibido>
+        <SunmiCard className="px-6 py-4 flex items-center gap-6">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg3 font-bold sunmi-text-strong">{`Pedido #${pedido?.id}`}</h2>
+              {insignias}
+            </div>
+            {cuandoLlego}
+            {quienAnulo}
+          </div>
+          <div className="shrink-0 flex items-center gap-3">
+            {ofreceAnular && (
+              <SunmiButton
+                color="ghost"
+                type="button"
+                onClick={abrirAnular}
+                className="border sunmi-border-danger sunmi-text-danger"
+              >
+                Anular recepción
+              </SunmiButton>
+            )}
+            {volver}
+          </div>
+        </SunmiCard>
+        {hojaDeAnular}
+        {loQueRevisar}
+        {!anulada && comoEstaElPapel}
+        {/* Desde 1024 la plata va al costado de lo que entró; antes, debajo. */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 items-start gap-4">
+          {!anulada && (delPapel.length > 0 || losSinPapel.length > 0) && (
+            <div className={hayColumna ? "min-w-0 lg:col-span-2" : "min-w-0 lg:col-span-3"}>
+              <TablaDeLoQueEntro
+                delPapel={delPapel}
+                sinPapel={losSinPapel}
+                tituloSinPapel={tituloSinPapel}
+                bajadaSinPapel={bajadaSinPapel}
+              />
+            </div>
+          )}
+          {hayColumna && (
+            <div className="min-w-0 space-y-3">
+              {!anulada && laPlata}
+              {elPago}
+              {!anulada && elPapel}
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-3">
+      <SunmiCard className="p-3 space-y-1">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-semibold sunmi-text-strong truncate">Pedido #{pedido?.id}</span>
+          {insignias}
+        </div>
+        {cuandoLlego}
+        {quienAnulo}
+      </SunmiCard>
+
+      {ofreceAnular && (
+        <SunmiBotonAncho tipo="peligro" onClick={abrirAnular}>
+          Anular recepción
+        </SunmiBotonAncho>
       )}
+
+      {hojaDeAnular}
+      {loQueRevisar}
+      {elPago}
+
+      {/* Anulada, lo que sigue no se dibuja: habla del papel y de lo que
+          entró, y las facturas se anularon con la recepción. */}
+      {!anulada && (
+      <>
+      {comoEstaElPapel}
+      {laPlata}
+      {elPapel}
 
       {/* ── 4 · ENTRÓ ESTO ─────────────────────────────────────────────────
           Un renglón por producto en UNA tarjeta con separadores finos. Antes
@@ -367,7 +534,7 @@ export default function PedidoRecibido({
           para operar, y acá no hay nada que operar. */}
       {delPapel.length > 0 && (
         <div className="space-y-1">
-          <span className="block text-sm3 font-medium sunmi-text-strong">Entró esto</span>
+          <span className="block text-sm3 font-medium sunmi-text-strong">{TITULO_ENTRO}</span>
           <SunmiCard className="p-3 space-y-renglon">
             {delPapel.map((r, i) => (
               <div key={r.pedidoDetalleId ?? i} className="space-y-renglon">
@@ -379,31 +546,14 @@ export default function PedidoRecibido({
         </div>
       )}
 
-      {/* ── 5 · LOS QUE NO VENÍAN EN EL PAPEL ──────────────────────────────
-          Entraron con la cantidad pedida porque el cierre viejo completaba lo
-          que nadie declaraba. Se dice con todas las letras: es el único lugar
-          donde alguien puede notar que algo no llegó.
-
-          Y EL TÍTULO DEPENDE DE SI HAY PAPEL. Sin papel, estas líneas no son
-          "las que el papel no trajo": son todo lo que entró, y llamarlas por la
-          ausencia de algo que no existe es la misma clase de frase falsa que
-          trajo esta corrección. */}
-      {sinPapel.length > 0 && !sinPedidoPrevio && (
+      {losSinPapel.length > 0 && (
         <div className="space-y-1">
-          <span className="block text-sm3 font-medium sunmi-text-strong">
-            {!hayPapel
-              ? "Entró esto"
-              : sinPapel.length === 1
-                ? "Este entró sin papel"
-                : `Estos ${sinPapel.length} entraron sin papel`}
-          </span>
+          <span className="block text-sm3 font-medium sunmi-text-strong">{tituloSinPapel}</span>
           <SunmiCard className="p-3 space-y-renglon">
-            {hayPapel && (
-              <p className="text-sm2 sunmi-text-muted break-words">
-                No estaban en ninguna boleta y se recibieron igual, al costo que ya tenía el ERP.
-              </p>
+            {bajadaSinPapel && (
+              <p className="text-sm2 sunmi-text-muted break-words">{bajadaSinPapel}</p>
             )}
-            {sinPapel.map((r, i) => (
+            {losSinPapel.map((r, i) => (
               <div key={r.pedidoDetalleId ?? i} className="space-y-renglon">
                 {/* El separador va entre renglones. Con la frase de arriba
                     presente también va antes del primero, porque ahí separa del

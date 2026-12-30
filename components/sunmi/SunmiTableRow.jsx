@@ -59,7 +59,7 @@ export default function SunmiTableRow({
   selected = false,
   onClick,
   className = "",
-  /** "ok" | "alerta" | "atencion" | "apagado" | null */
+  /** "ok" | "alerta" | "atencion" (acento) | "aviso" (advertencia) | "apagado" | null */
   tono = null,
   /** "ambiente" | "fuerte". Ambiente es lo de siempre. */
   intensidad = "ambiente",

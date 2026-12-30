@@ -43,8 +43,11 @@ test("CORREGIR UN PRODUCTO DEL PAPEL VUELVE A PEDIR LA LISTA DE COMPROBANTES, NO
 
 test("«NO VINO» PASA POR LA MISMA CORRECCIÓN, ASÍ QUE TAMBIÉN REFRESCA EL ESTADO DEL PAPEL", () => {
   const p = codigoDe(PAGINA);
-  const noVino = p.slice(p.indexOf("onNoVino={async"), p.indexOf("onVincular=", p.indexOf("onNoVino={async")));
-  assert.match(noVino, /await corregirPapel\(\{/);
+  const desde = p.indexOf("const guardarNoVino = async");
+  assert.match(p.slice(desde, p.indexOf("\n  };", desde)), /await corregirPapel\(\{/);
+  // Y los dos dibujos pasan por ahí.
+  assert.match(p, /onNoVino=\{async \(fila, noVino\) => \{\s*const r = await guardarNoVino\(fila, noVino\);/);
+  assert.match(p, /onNoVino=\{guardarNoVino\}/);
 });
 
 test("EL PANEL VUELVE A CARGAR SU LISTA CUANDO SUBE LA SEÑAL, Y NO EN LA PRIMERA VUELTA", () => {

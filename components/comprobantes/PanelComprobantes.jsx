@@ -30,18 +30,10 @@ import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiActionCard from "@/components/sunmi/SunmiActionCard";
 import SunmiInput from "@/components/sunmi/SunmiInput";
-import SunmiTable from "@/components/sunmi/SunmiTable";
-import SunmiTableRow from "@/components/sunmi/SunmiTableRow";
-import SunmiTableEmpty from "@/components/sunmi/SunmiTableEmpty";
 import SunmiModalLayout from "@/components/sunmi/SunmiModalLayout";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import VisorDeFoto from "@/components/compras-proveedor/VisorDeFoto";
 import ConfirmarConNumeros from "@/components/compras-proveedor/ConfirmarConNumeros";
-import {
-  BAJADA_FACTURA_ESCRITORIO,
-  TITULO_FACTURA_ESCRITORIO,
-} from "@/components/compras-proveedor/BloqueDeLaFactura";
-import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 
 import {
@@ -98,11 +90,55 @@ function tamano(bytes) {
 
 const identidad = identidadDelComprobante;
 
+/** Cómo se llama una factura del pedido, por su lugar en la lista. */
+export const nombreDeFactura = (i) => `Factura ${i + 1}`;
+
+const cuantosProductos = (n) => `${n} ${n === 1 ? "producto" : "productos"}`;
+
 /**
- * La tira de aviso: barra de color, frase corta en negrita, detalle chico.
- * `enTabla`: la de la computadora, que dice solo cómo salió la lectura.
+ * El pedido contra todas las facturas: `{ rotulo, texto, tono }`, o null. Si el
+ * pedido nació de la factura se cuenta contra el papel: sus líneas salen de los
+ * productos que se pudieron atar, así que "N de N llegaron" no podía decir otra
+ * cosa y escondía los que todavía no tienen producto (Coca-Cola #259).
  */
-function Aviso({ estado, enTabla = false }) {
+function loQueDiceLaCobertura(cobertura, hayPapeles) {
+  if (cobertura?.nacidoDeFactura) {
+    if (!(cobertura.productosDelPapel > 0)) return null;
+    return {
+      rotulo: "Productos del papel",
+      texto: `${cobertura.conProducto} de ${cobertura.productosDelPapel} con producto`,
+      tono: cobertura.conProducto === cobertura.productosDelPapel ? TONOS.ok : TONOS.neutro,
+    };
+  }
+  // Está desde que hay una factura, aunque la cuenta todavía no haya llegado:
+  // aparecer después empujaría la lista.
+  if (!hayPapeles) return null;
+  return {
+    rotulo: "Pedido contra facturas",
+    texto: cobertura?.cubiertas != null ? `${cobertura.cubiertas} de ${cobertura.totalPedido} llegaron` : "Comparando…",
+    tono: cobertura?.cubiertas != null && cobertura.sinCubrir === 0 ? TONOS.ok : TONOS.neutro,
+  };
+}
+
+/**
+ * Lo que hay que saber de un papel, debajo de su fila en la computadora: que no
+ * trae total o puede faltar una hoja, y que no salió como los del proveedor. El
+ * que no cierra no lleva: arriba de los productos está el bloque que lo arregla.
+ */
+function avisosDeLaFila(c, avisoDeImpuestos) {
+  const estado = comoSeDice(c.estado);
+  return [
+    c.estado === "SIN_TOTAL"
+      ? textoDelPapelSinTotal({ leidos: c.productosDelPapel, vistos: c.lineasEnElPapel, hojaImpresa: c.hojaImpresa })
+      : estado.tono === "aviso"
+        ? `${estado.titulo}. ${estado.detalle}`
+        : null,
+    avisoDeImpuestos,
+  ].filter(Boolean);
+}
+
+/** La tira de aviso: barra de color, frase corta en negrita, detalle chico. */
+function Aviso({ estado }) {
   const v = comoSeDice(estado);
   // ── EL CARTEL ROJO DE "NO SE PUDO LEER BIEN" YA NO VA ────────────────
   //
@@ -122,7 +158,7 @@ function Aviso({ estado, enTabla = false }) {
       <div className="w-1 rounded shrink-0 bg-current" aria-hidden />
       <div className="min-w-0">
         <p className="text-xs font-bold">{v.titulo}</p>
-        <p className="text-sm2 sunmi-text-muted leading-snug">{(enTabla && v.detalleDeTabla) || v.detalle}</p>
+        <p className="text-sm2 sunmi-text-muted leading-snug">{v.detalle}</p>
       </div>
     </div>
   );
@@ -251,9 +287,18 @@ export default function PanelComprobantes({
   sinPapel = false,
   /** Cuántos productos traen los papeles, avisado hacia afuera: el número del renglón de arriba. */
   onProductosDelPapel = null,
+  /**
+   * Los ids de los papeles en el orden de la lista, avisado hacia afuera: la
+   * tabla de productos de la computadora nombra cada grupo igual que acá
+   * (`nombreDeFactura`), y el nombre es el lugar en esta lista.
+   */
+  onOrden = null,
+  /** `{ comprobanteId: "Este papel no trae impuestos…" }`, para la fila de la computadora. */
+  avisosDeImpuestos = null,
 }) {
   const router = useRouter();
-  const desdeMd = useDesdeMd();
+  // Desde 768 px cada papel es una fila fina y la tarjeta no lleva título.
+  const enFilas = useDesdeMd() === true;
   const [items, setItems] = useState([]);
   const [coberturaListada, setCoberturaListada] = useState(null);
   const cobertura =
@@ -292,6 +337,7 @@ export default function PanelComprobantes({
       const d = await r.json();
       if (d.ok) {
         setItems(d.items || []);
+        onOrden?.((d.items || []).map((c) => c.id));
         onCantidad?.((d.items || []).length);
         onMalLeidos?.((d.items || []).filter((c) => c.estado === "MAL_LEIDO").map((c) => c.id));
         onPapeles?.((d.items || []).map((c) => `${c.id}:${c.estado}:${c.leidoEn ?? ""}`).join("|"));
@@ -675,7 +721,7 @@ export default function PanelComprobantes({
   const alternar = (id) =>
     setSeleccion((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
-  // El cuadradito de la tabla elige cuáles unir: con uno solo no hay con qué.
+  // El cuadradito de la fila elige cuáles unir: con uno solo no hay con qué.
   const sePuedenUnir = items.length > 1;
 
   // ── AGREGAR OTRO COMPROBANTE, DEBAJO DE LA LISTA ───────────────────────
@@ -692,7 +738,7 @@ export default function PanelComprobantes({
       type="button"
       disabled={subiendo}
       onClick={() => inputRef.current?.click()}
-      className="mt-2 w-full min-h-toque justify-center text-sm3 font-bold"
+      className={enFilas ? "" : "mt-2 w-full min-h-toque justify-center text-sm3 font-bold"}
     >
       {subiendo ? "Subiendo…" : "+ Agregar comprobante"}
     </SunmiButton>
@@ -703,8 +749,41 @@ export default function PanelComprobantes({
   const sinNadaQueMostrar = sinPapel && items.length === 0;
   if (sinNadaQueMostrar && !mensaje && !subiendo) return null;
 
+  const camposDeArchivo = (
+    <>
+      <SunmiInput
+        ref={inputRef}
+        type="file"
+        multiple
+        accept="image/*,application/pdf,.xlsx,.xls"
+        className="hidden"
+        onChange={alElegirArchivos}
+      />
+      {/* El de la cámara. Mismo `onChange` y misma subida: lo único que
+          cambia es de dónde sale el archivo. */}
+      <SunmiInput
+        ref={inputCamaraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={alElegirArchivos}
+      />
+    </>
+  );
+  const loCubierto = loQueDiceLaCobertura(cobertura, items.length > 0);
+
+  // En la computadora el recuadro para subir la factura es su propia tarjeta:
+  // adentro de otra quedaban dos bordes, uno dentro del otro.
+  const soloElRecuadro = enFilas && vacio && items.length === 0;
+  const Marco = soloElRecuadro ? "div" : SunmiCard;
+
   return (
-    <SunmiCard className="mt-4 md:mb-4">
+    // Recibiendo en la computadora la separación la pone la pantalla.
+    <Marco className={!enFilas ? "mt-4 md:mb-4" : soloElRecuadro ? "" : puedeRecibir ? "px-6 py-3" : "px-6 py-3 my-4"}>
+      {enFilas ? (
+        camposDeArchivo
+      ) : (
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div>
           <h3 className="text-sm font-bold sunmi-text-strong">Comprobantes</h3>
@@ -719,9 +798,7 @@ export default function PanelComprobantes({
             {sinNadaQueMostrar
               ? null
               : resumen.total === 0
-              ? desdeMd
-                ? `${TITULO_FACTURA_ESCRITORIO}. ${BAJADA_FACTURA_ESCRITORIO}`
-                : "Sacá una foto de la factura. Si es larga, sacá una por hoja, en orden."
+              ? "Sacá una foto de la factura. Si es larga, sacá una por hoja, en orden."
               : `${resumen.total} ${resumen.total === 1 ? "factura" : "facturas"}` +
                 // Un pedido nacido de la factura no tiene "productos del
                 // pedido" propios: son los del papel que se pudieron atar. Ahí
@@ -770,25 +847,9 @@ export default function PanelComprobantes({
             )}
           </div>
         )}
-        <SunmiInput
-          ref={inputRef}
-          type="file"
-          multiple
-          accept="image/*,application/pdf,.xlsx,.xls"
-          className="hidden"
-          onChange={alElegirArchivos}
-        />
-        {/* El de la cámara. Mismo `onChange` y misma subida: lo único que
-            cambia es de dónde sale el archivo. */}
-        <SunmiInput
-          ref={inputCamaraRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="hidden"
-          onChange={alElegirArchivos}
-        />
+        {camposDeArchivo}
       </div>
+      )}
 
       {/* ── LA COBERTURA DEL PEDIDO ─────────────────────────────────────
           Contra TODOS los comprobantes, no contra cada uno: un pedido se cubre
@@ -851,84 +912,105 @@ export default function PanelComprobantes({
           subir: () => inputRef.current?.click(),
           subiendo,
         })
+      ) : enFilas ? (
+        // ── LA COMPUTADORA: UNA FILA FINA POR FACTURA ─────────────────────
+        //
+        // A la izquierda los papeles, cada uno en su fila y con su aviso
+        // debajo; a la derecha, una sola vez, lo que habla de todos.
+        <div className="flex flex-col lg:flex-row lg:items-start gap-3" data-facturas>
+          <div className="min-w-0 flex-1 flex flex-col gap-2">
+            {items.length === 0 && <p className="text-sm3 sunmi-text-muted">Todavía no hay facturas</p>}
+            {items.map((c, i) => {
+              const enLectura = leyendo === c.id || c.leyendo === true;
+              const chip = chipDeFactura(c.estado, { leyendo: enLectura });
+              return (
+                <div key={c.id} className="flex flex-col gap-dato" data-factura={c.id}>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    {sePuedenUnir && (
+                      <SunmiInput
+                        type="checkbox"
+                        className="w-4"
+                        checked={seleccion.includes(c.id)}
+                        onChange={() => alternar(c.id)}
+                        aria-label={`Elegir comprobante ${c.id}`}
+                      />
+                    )}
+                    <span className="text-sm3 font-semibold sunmi-text-strong">{nombreDeFactura(i)}</span>
+                    <span className="text-sm3 sunmi-text-muted tabular-nums">
+                      {[
+                        identidad(c),
+                        c.productosDelPapel ? cuantosProductos(c.productosDelPapel) : null,
+                        c.fotos === 0 ? "Sin foto" : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                    <span className={`text-sm3 font-semibold ${TONOS[chip.tono] || TONOS.neutro}`}>{chip.texto}</span>
+                    <div className="flex items-center gap-2">
+                      {c.fotos > 0 && (
+                        <SunmiButton
+                          color="slate"
+                          type="button"
+                          onClick={() => setMirandoFoto({ comprobanteId: c.id, orden: 1 })}
+                        >
+                          {c.fotos === 1 ? "Ver la foto" : `Ver las ${c.fotos} hojas`}
+                        </SunmiButton>
+                      )}
+                      {/* Leído, volver a leer no es lo principal de la fila. */}
+                      {puedeRecibir && c.fotos > 0 && (
+                        <SunmiButton
+                          color={c.leidoEn ? "slate" : "primary"}
+                          type="button"
+                          disabled={enLectura}
+                          onClick={() => leer(c.id)}
+                        >
+                          {enLectura ? "Leyendo…" : c.leidoEn ? TEXTO_LEER_DE_NUEVO : "Leer"}
+                        </SunmiButton>
+                      )}
+                      {puedeRecibir && sePuedeBorrar(c).ok && (
+                        <SunmiButton
+                          color="ghost"
+                          type="button"
+                          className="border sunmi-border-danger sunmi-text-danger"
+                          aria-label={`Borrar la factura ${i + 1}`}
+                          onClick={() => setBorrando(c)}
+                        >
+                          Borrar
+                        </SunmiButton>
+                      )}
+                    </div>
+                  </div>
+                  {avisosDeLaFila(c, avisosDeImpuestos?.[c.id]).map((aviso) => (
+                    <p key={aviso} className="text-sm2 sunmi-text-warning break-words">
+                      {aviso}
+                    </p>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+          <div className="lg:shrink-0 min-h-boton flex flex-wrap items-center justify-end gap-3">
+            {loCubierto && (
+              <span className="text-sm3 sunmi-text-strong">
+                {loCubierto.rotulo}: <span className={`font-semibold ${loCubierto.tono}`}>{loCubierto.texto}</span>
+              </span>
+            )}
+            {puedeRecibir && seleccion.length >= 2 && (
+              <SunmiButton color="slate" type="button" onClick={unir}>
+                Unir {seleccion.length} en uno
+              </SunmiButton>
+            )}
+            {/* Con una sola sin leer alcanza el "Leer" de su fila. */}
+            {puedeRecibir && resumen.sinLeer > 1 && (
+              <SunmiButton color="slate" type="button" disabled={leyendo != null || subiendo} onClick={leerLasQueFaltan}>
+                {leyendo != null ? "Leyendo…" : `Leer las ${resumen.sinLeer} sin leer`}
+              </SunmiButton>
+            )}
+            {botonAgregar}
+          </div>
+        </div>
       ) : (
         <>
-          {/* ── Escritorio: tabla ────────────────────────────────────── */}
-          <div className="hidden md:block overflow-x-auto rounded border sunmi-border">
-            <SunmiTable headers={[...(sePuedenUnir ? [""] : []), "Comprobante", "Estado", "Fotos", "Productos", ""]}>
-              {items.length === 0 ? (
-                <SunmiTableEmpty message="Todavía no hay comprobantes" />
-              ) : (
-                items.map((c) => (
-                  <SunmiTableRow key={c.id}>
-                    {sePuedenUnir && (
-                      <td className="px-2 py-1.5 align-top">
-                        <SunmiInput
-                          type="checkbox"
-                          className="w-4"
-                          checked={seleccion.includes(c.id)}
-                          onChange={() => alternar(c.id)}
-                          aria-label={`Elegir comprobante ${c.id}`}
-                        />
-                      </td>
-                    )}
-                    <td className="px-3 py-1.5 align-top">
-                      <p className="text-xs font-bold sunmi-text-strong">{identidad(c)}</p>
-                      <p className="text-sm2 sunmi-text-muted">
-                        {c.proveedor?.nombre} · {fechaHoraAR(c.createdAt)}
-                      </p>
-                    </td>
-                    <td className="px-3 py-1.5 align-top max-w-[22rem]">
-                      <Aviso estado={c.estado} enTabla />
-                    </td>
-                    <td className="px-3 py-1.5 align-top text-xs">
-                      {c.fotos === 0 ? (
-                        <span className="sunmi-text-muted">Sin foto</span>
-                      ) : (
-                        <>
-                          {c.fotos}
-                          {c.fotos > 1 && (
-                            <span className="sunmi-text-muted"> hojas</span>
-                          )}
-                        </>
-                      )}
-                    </td>
-                    <td className="px-3 py-1.5 align-top text-xs">{c._count?.lineas ?? 0}</td>
-                    <td className="px-3 py-1.5 align-top whitespace-nowrap">
-                      <div className="flex justify-end gap-2">
-                        {c.fotos > 0 && (
-                          <SunmiButton
-                            color="slate"
-                            type="button"
-                            onClick={() => setMirandoFoto({ comprobanteId: c.id, orden: 1 })}
-                          >
-                            {c.fotos === 1 ? "Ver la foto" : `Ver las ${c.fotos} hojas`}
-                          </SunmiButton>
-                        )}
-                        {/* Leído, volver a leer no es lo principal de la fila. */}
-                        {puedeRecibir && c.fotos > 0 && (
-                          <SunmiButton
-                            color={c.leidoEn ? "slate" : "primary"}
-                            type="button"
-                            disabled={leyendo === c.id}
-                            onClick={() => leer(c.id)}
-                          >
-                            {leyendo === c.id ? "Leyendo…" : c.leidoEn ? TEXTO_LEER_DE_NUEVO : "Leer"}
-                          </SunmiButton>
-                        )}
-                        {puedeRecibir && sePuedeBorrar(c).ok && (
-                          <SunmiButton color="slate" type="button" onClick={() => setBorrando(c)}>
-                            Borrar
-                          </SunmiButton>
-                        )}
-                      </div>
-                    </td>
-                  </SunmiTableRow>
-                ))
-              )}
-            </SunmiTable>
-          </div>
-
           {/* ── UNA FILA POR FACTURA ─────────────────────────────────
               Antes era una tarjeta por COMPROBANTE con su estado explicado en
               tres renglones, su modelo de lectura y sus botones. Con una
@@ -1047,33 +1129,10 @@ export default function PanelComprobantes({
               Sus líneas salen de los productos del papel que se pudieron
               atar, así que "N de N llegaron" no podía decir otra cosa y
               escondía los que todavía no tienen producto (Coca-Cola #259). */}
-          {cobertura?.nacidoDeFactura
-            ? cobertura.productosDelPapel > 0 && (
-                <div className="md:hidden mt-2 pt-2 border-t sunmi-border flex items-center justify-between gap-2">
-                  <span className="text-xs sunmi-text-strong">Productos del papel</span>
-                  <span
-                    className={`text-xs font-bold shrink-0 ${
-                      cobertura.conProducto === cobertura.productosDelPapel ? TONOS.ok : TONOS.neutro
-                    }`}
-                  >
-                    {`${cobertura.conProducto} de ${cobertura.productosDelPapel} con producto`}
-                  </span>
-                </div>
-              )
-            : // El renglón está desde que hay una factura, aunque la cuenta
-              // todavía no haya llegado: aparecer después empujaría la lista.
-              items.length > 0 && (
+          {loCubierto && (
             <div className="md:hidden mt-2 pt-2 border-t sunmi-border flex items-center justify-between gap-2">
-              <span className="text-xs sunmi-text-strong">Pedido contra facturas</span>
-              <span
-                className={`text-xs font-bold shrink-0 ${
-                  cobertura?.cubiertas != null && cobertura.sinCubrir === 0 ? TONOS.ok : TONOS.neutro
-                }`}
-              >
-                {cobertura?.cubiertas != null
-                  ? `${cobertura.cubiertas} de ${cobertura.totalPedido} llegaron`
-                  : "Comparando…"}
-              </span>
+              <span className="text-xs sunmi-text-strong">{loCubierto.rotulo}</span>
+              <span className={`text-xs font-bold shrink-0 ${loCubierto.tono}`}>{loCubierto.texto}</span>
             </div>
           )}
         </>
@@ -1200,6 +1259,6 @@ export default function PanelComprobantes({
           onCerrar={() => setMirandoFoto(null)}
         />
       )}
-    </SunmiCard>
+    </Marco>
   );
 }

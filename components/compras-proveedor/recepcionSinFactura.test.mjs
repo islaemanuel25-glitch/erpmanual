@@ -340,7 +340,7 @@ test("LA PÁGINA: UNA SOLA RECEPCIÓN, UN SOLO RECIBIR, Y EL LÁPIZ SOLO SIN PAP
   // corregido en la contraprueba contra `erpazul_al`.
   assert.match(p, /if \(extra\?\.costosExcluidos\?\.length\) bodyData\.costosExcluidos = extra\.costosExcluidos;/);
   assert.match(p, /filas=\{filasDeLaRecepcion\}/);
-  assert.match(p, /onEditarProducto=\{sinPapel && puedeEditarProductoP \? irAEditarProducto : null\}/);
+  assert.match(p, /onEditarProducto: sinPapel && puedeEditarProductoP \? irAEditarProducto : null,/);
   assert.match(p, /origen: ORIGENES\.PEDIDO_DETALLE/);
   // "Llegó sin factura" solo se ofrece sin comprobantes: vive en el estado
   // vacío del panel, que el panel dibuja únicamente cuando no hay ninguno.

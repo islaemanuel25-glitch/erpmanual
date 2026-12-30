@@ -50,10 +50,13 @@ test("SR1. después de agregar la línea, el pedido se relee POR DETRÁS", () =>
 
 test("SR2. por detrás no prende «Cargando...» ni rearma las cantidades de la pantalla", () => {
   const c = CARGAR();
-  assert.match(c, /const cargar = async \(\{ porDetras = false \} = \{\}\) => \{\s*if \(!porDetras\) setLoading\(true\);/);
+  assert.match(c, /const cargar = async \(\{ porDetras = false, completar = false \} = \{\}\) => \{\s*if \(!porDetras\) setLoading\(true\);/);
   assert.match(c, /finally \{\s*if \(!porDetras\) setLoading\(false\);\s*\}/);
   // Sale apenas tiene el pedido nuevo: antes de tocar lo que se está contando.
-  const sale = c.indexOf("if (porDetras) return;");
+  // Con `completar` sigue, y toma solo lo que en la base cambió (2026-12-30).
+  const sale = c.indexOf("if (porDetras && !completar) return;");
+  const cambios = c.slice(c.indexOf("if (completar) {"), c.indexOf("return;", c.indexOf("if (completar) {")));
+  assert.match(cambios, /ponerlo\(\(prev\) => loQueCambioEnLaBase\(/);
   const pedido = c.indexOf("setPedido(data.item);");
   assert.ok(pedido > 0 && sale > pedido, "sale antes de tener el pedido nuevo");
   for (const pisa of ["setRecibidos(rec)", "setKgRecibidos(kgRec)", "setSueltas(sue)", "setFisicas(fis)", "setMotivos(mot)", "setCostos(costosInit)"]) {
@@ -66,10 +69,16 @@ test("SR2. por detrás no prende «Cargando...» ni rearma las cantidades de la 
 
 test("SR3. el renglón queda como uno normal: revisado, con lo contado en su línea nueva, y la hoja se cierra", () => {
   const g = GUARDAR();
-  assert.match(g, /const id = datos\?\.pedidoDetalleId;/);
-  assert.match(g, /setRecibidos\(\(prev\) => \(\{ \.\.\.prev, \[id\]: datos\.cantidadRecibida \}\)\);/);
-  assert.match(g, /setFisicas\(\(prev\) => \(\{ \.\.\.prev, \[id\]: datos\.unidadesFisicas \?\? null \}\)\);/);
-  assert.match(g, /marcarRevisada\(datos, true\);\s*setLineaACorregir\(null\);/);
+  const poner = tramo("function ponerLoContado(datos)", "\n  }\n");
+  assert.match(poner, /const id = datos\.pedidoDetalleId;/);
+  assert.match(poner, /setRecibidos\(\(prev\) => \(\{ \.\.\.prev, \[id\]: datos\.cantidadRecibida \}\)\);/);
+  assert.match(poner, /setFisicas\(\(prev\) => \(\{ \.\.\.prev, \[id\]: datos\.unidadesFisicas \?\? null \}\)\);/);
+  assert.match(g, /ponerLoContado\(datos\);\s*marcarRevisada\(datos, true\);\s*setLineaACorregir\(null\);/);
+  // La computadora espera a la base y recién ahí lo da por hecho, con lo mismo.
+  assert.match(
+    tramo("const guardarYEsperar = useCallback", "}, [marcarRevisada, guardarEnLaBase]);"),
+    /if \(!guardado\.ok\) return noSePudo\(guardado\.error\);\s*ponerLoContado\(datos\);\s*const marca = await marcarRevisada\(datos, true\);/
+  );
   // Un renglón normal no relee nada: es el mismo camino sin la línea nueva.
   assert.ok(g.indexOf("if (!datos.lineaAgregada) return;") > 0);
 });

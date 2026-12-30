@@ -129,11 +129,11 @@ const columnas = (onRecibir) => [
 ];
 
 /**
- * La fila de arriba, la misma en los dos pasos y en el pedido abierto: así el
+ * La fila de arriba, la misma en la lista y en "sin pedido": así el
  * Volver no cambia de lugar. Si no entra todo en un renglón, los botones pasan ARRIBA
  * (`wrap-reverse`) y el Volver sigue en la misma esquina.
  */
-export function FilaDeArriba({ children, botones }) {
+function FilaDeArriba({ children, botones }) {
   return (
     <div className="flex flex-wrap-reverse items-center gap-3">
       {children}

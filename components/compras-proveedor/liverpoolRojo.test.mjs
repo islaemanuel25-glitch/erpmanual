@@ -104,10 +104,13 @@ test("1 · CONTRAPRUEBA: SIN DIFERENCIA EL RENGLÓN QUEDA APAGADO", async () => 
 // 2026-11-10): el ERP $13.200 queda 12,1 % arriba del papel $11.600, "+12,1 %"
 // en el color de éxito del tema. Del 06/11 al 09/11 decía "−12,1 %" (la
 // historia en `porcentajeDelErpReglaDel26.test.mjs`).
-test("2 · EL PAPEL 12,1 % MÁS BARATO DICE +12,1 % EN VERDE, EN LA TARJETA Y EN LA HOJA", async () => {
+//
+// Desde el 2026-12-30 el porcentaje va solo en la tarjeta: en la hoja
+// contradecía al título, que dice la variación del papel ("El precio subió…").
+test("2 · EL PAPEL 12,1 % MÁS BARATO DICE +12,1 % EN VERDE EN LA TARJETA, Y EN LA HOJA NO VA", async () => {
   const f = liverpool();
-  for (const html of [renderToStaticMarkup(React.createElement(TarjetaLineaFactura, { fila: f })), await hojaMontada(f)]) {
-    assert.match(html, /sunmi-text-success">\+12,1 %</);
-    assert.doesNotMatch(html, /−12,1 %/);
-  }
+  const tarjeta = renderToStaticMarkup(React.createElement(TarjetaLineaFactura, { fila: f }));
+  assert.match(tarjeta, /sunmi-text-success">\+12,1 %</);
+  assert.doesNotMatch(tarjeta, /−12,1 %/);
+  assert.doesNotMatch(await hojaMontada(f), /[+−]12,1 %/);
 });

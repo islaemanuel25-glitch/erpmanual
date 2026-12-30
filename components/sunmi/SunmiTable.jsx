@@ -165,6 +165,13 @@ export default function SunmiTable({
   claseFila,
   /** (fila) => ReactNode | null. Devolver null es "esta fila no está abierta". */
   filaExpandible,
+  /**
+   * (fila) => ReactNode | null. Con algo, ESA fila es una sola celda del ancho
+   * de la tabla en vez de sus columnas: el título de un grupo entre las filas de
+   * productos. Salió de la recepción contra la factura en la computadora
+   * (2026-12-30), donde cada factura y cada grupo del papel llevan su título.
+   */
+  filaCompleta,
   onClickFila,
   filaSeleccionada,
   /**
@@ -229,6 +236,20 @@ export default function SunmiTable({
 
     return filas.map((fila, i) => {
       const clave = claveFila ? claveFila(fila, i) : (fila?.id ?? i);
+      const entera = filaCompleta ? filaCompleta(fila) : null;
+      if (entera) {
+        return (
+          <SunmiTableRow
+            key={clave}
+            tono={tonoFila ? tonoFila(fila) : null}
+            className={claseFila ? claseFila(fila) || "" : ""}
+          >
+            <td colSpan={columnasTotales} className={d.td}>
+              {entera}
+            </td>
+          </SunmiTableRow>
+        );
+      }
       const detalle = filaExpandible ? filaExpandible(fila) : null;
       return (
         <Fragment key={clave}>

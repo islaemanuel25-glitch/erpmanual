@@ -30,7 +30,16 @@ import SunmiPill from "@/components/sunmi/SunmiPill";
 import { TEXTO_TENGO_LA_FACTURA } from "./BloqueDeLaFactura";
 import TarjetaLineaFactura from "./TarjetaLineaFactura";
 import TarjetaRenglonDividido from "./TarjetaRenglonDividido";
-import { sePuedeDividir } from "@/lib/compras-proveedor/recepcion/renglonDividido";
+import {
+  BAJADA_CONTAR_SIN_FACTURA,
+  SIN_RESULTADOS,
+  TITULO_SIN_FACTURA,
+  divisionQueAbre,
+  filaRevisada,
+  gruposDelFinal,
+  ofreceDividir,
+  porcentajeEntreParentesis,
+} from "@/lib/compras-proveedor/recepcion/listaDeLaRecepcion";
 import { formatearMoneda } from "@/lib/moneda";
 // El catálogo que dice el estado del papel en castellano. Sin esto, el último
 // `||` devolvía el nombre crudo del enum —"MAL_LEIDO"— al celular.
@@ -76,9 +85,7 @@ function RenglonDeImporte({ rotulo, valor, porcentaje = null, fuerte = false, te
         {/* Un renglón sin importe que decir —el cambio de mercadería— lleva
             su leyenda en lugar de un $0,00 que se leería como "vale cero". */}
         {texto ?? formatearMoneda(valor)}
-        {porcentaje != null
-          ? ` (${porcentaje < 0 ? "−" : ""}${Math.abs(porcentaje).toFixed(1).replace(".", ",")} %)`
-          : ""}
+        {porcentaje != null ? ` ${porcentajeEntreParentesis(porcentaje)}` : ""}
       </span>
     </span>
   );
@@ -236,7 +243,7 @@ export default function ListaDeLaFactura({
   // La clave sale de `claveDeFila`: el renglón del papel cuando hay papel, y la
   // línea del pedido cuando llegó sin factura. Es la misma que usa la página
   // para escribir el eco, así que no pueden mirar dos lugares distintos.
-  const yaRevisada = (f) => revisadas?.[claveDeFila(f)] ?? f?.revisada === true;
+  const yaRevisada = (f) => filaRevisada(f, revisadas);
   const resumen = useMemo(
     () => ({
       revisadas: (filas || []).filter(yaRevisada).length,
@@ -266,11 +273,11 @@ export default function ListaDeLaFactura({
           // comparan contra un papel que no llegó.
           <>
             <div className="flex items-center gap-2 min-w-0">
-              <span className="font-semibold sunmi-text-strong truncate">Llegó sin factura</span>
+              <span className="font-semibold sunmi-text-strong truncate">{TITULO_SIN_FACTURA}</span>
               <SunmiPill color="amber">Sin papel</SunmiPill>
             </div>
             <p className="text-sm2 sunmi-text-muted break-words">
-              Contá lo que llegó. El costo es el del pedido.
+              {BAJADA_CONTAR_SIN_FACTURA}
             </p>
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-sm2 sunmi-text-muted">
@@ -399,7 +406,7 @@ export default function ListaDeLaFactura({
         <>
           {visibles.length === 0 && (
             <p className="text-center py-6 sunmi-text-muted text-sm2">
-              No hay productos que coincidan con este filtro.
+              {SIN_RESULTADOS}
             </p>
           )}
           {visibles.map((f, i) => {
@@ -407,22 +414,18 @@ export default function ListaDeLaFactura({
             // El original ya no es una fila (no cuenta); lo que dice el papel
             // viaja en cada parte (`renglonOriginal`) y se dibuja una vez,
             // antes de la primera parte que se ve.
-            const division = f.divididaDeId;
-            const abreDivision =
-              division != null && f.renglonOriginal && !visibles.slice(0, i).some((g) => g.divididaDeId === division);
-            const partesDeLaDivision = abreDivision ? filas.filter((g) => g.divididaDeId === division) : [];
-            // Sin confirmar, la división se modifica o se deshace; confirmada,
-            // `correccionDelPapel` es null y no queda nada que hacer.
-            const divisionAbierta = sinPedidoPrevio && f.correccionDelPapel != null;
+            // Sin confirmar, la división se modifica o se deshace; confirmada
+            // no queda nada que hacer (`abierta`).
+            const division = divisionQueAbre(visibles, i, { filas, sinPedidoPrevio });
             return (
               <Fragment key={claveDeFila(f)}>
-                {abreDivision && (
+                {division && (
                   <TarjetaRenglonDividido
-                    renglon={f.renglonOriginal}
-                    cantidadDePartes={partesDeLaDivision.length}
+                    renglon={division.renglon}
+                    cantidadDePartes={division.partes.length}
                     ocupado={ocupado}
-                    onModificar={divisionAbierta && onModificarDivision ? () => onModificarDivision(division, partesDeLaDivision) : null}
-                    onDeshacer={divisionAbierta && onDeshacerDivision ? () => onDeshacerDivision(division) : null}
+                    onModificar={division.abierta && onModificarDivision ? () => onModificarDivision(division.lineaId, division.partes) : null}
+                    onDeshacer={division.abierta && onDeshacerDivision ? () => onDeshacerDivision(division.lineaId) : null}
                   />
                 )}
                 <TarjetaLineaFactura
@@ -432,82 +435,25 @@ export default function ListaDeLaFactura({
                   onCorregir={onCorregir}
                   onCoincide={onCoincide}
                   guardando={ocupadas[claveDeFila(f)] === true}
-                  onDividir={onDividir && sePuedeDividir(f, { sinPedidoPrevio }) ? onDividir : null}
+                  onDividir={onDividir && ofreceDividir(f, { sinPedidoPrevio }) ? onDividir : null}
                   dividirDestacado={f.surtido === true}
                 />
               </Fragment>
             );
           })}
-          {envases.some((f) => f.cargo) && (
-            <>
-              {/* El flete o el servicio logístico: no es producto, y su costo
-                  ya está repartido en el de cada producto (`cargos.js`). */}
-              <SunmiSeparator label="Cargos repartidos en el costo" />
-              {envases.filter((f) => f.cargo).map((f) => (
-                <RenglonDeImporte
-                  key={claveDeFila(f)}
-                  rotulo={`${f.textoCrudo ?? "Cargo"} · ${f.cantidad ?? "—"}`}
-                  valor={f.subtotal}
-                />
+          {/* Lo que no es producto, por grupo: el flete ya repartido en el costo
+              (`cargos.js`), el cargo que entra aparte y no lo toca (2026-12-10,
+              el exhibidor de Pritty), el descuento que ya lo bajó
+              (`descuentosDelPapel`), el cambio de mercadería, que es neto cero
+              (`marcarRenglonesDeCambio`), y los envases. */}
+          {gruposDelFinal(envases).map((grupo) => (
+            <Fragment key={grupo.titulo}>
+              <SunmiSeparator label={grupo.titulo} />
+              {grupo.renglones.map((r) => (
+                <RenglonDeImporte key={r.clave} rotulo={r.rotulo} valor={r.valor} texto={r.texto} />
               ))}
-            </>
-          )}
-          {envases.some((f) => f.cargoAparte) && (
-            <>
-              {/* Un cargo que entra aparte (2026-12-10, el exhibidor de
-                  Pritty): suma a la cuenta por su importe y no toca el costo
-                  de ningún producto. */}
-              <SunmiSeparator label="Cargos aparte, fuera del costo" />
-              {envases.filter((f) => f.cargoAparte).map((f) => (
-                <RenglonDeImporte
-                  key={claveDeFila(f)}
-                  rotulo={`${f.textoCrudo ?? "Cargo"} · ${f.cantidad ?? "—"}`}
-                  valor={f.subtotal}
-                />
-              ))}
-            </>
-          )}
-          {envases.some((f) => f.descuento) && (
-            <>
-              {/* Un descuento del papel: no es producto, y su importe ya bajó
-                  el costo de los productos que nombra (`descuentosDelPapel`). */}
-              <SunmiSeparator label="Descuentos repartidos en el costo" />
-              {envases.filter((f) => f.descuento).map((f) => (
-                <RenglonDeImporte
-                  key={claveDeFila(f)}
-                  rotulo={`${f.textoCrudo ?? "Descuento"} · ${f.cantidad ?? "—"}`}
-                  valor={f.subtotal}
-                />
-              ))}
-            </>
-          )}
-          {envases.some((f) => f.cambio) && (
-            <>
-              {/* Un cambio de mercadería: neto cero, no suma a la cuenta ni
-                  entra al stock, y no se pide nada (`marcarRenglonesDeCambio`). */}
-              <SunmiSeparator label="Cambios de mercadería" />
-              {envases.filter((f) => f.cambio).map((f) => (
-                <RenglonDeImporte
-                  key={claveDeFila(f)}
-                  rotulo={f.textoCrudo ?? "Cambio"}
-                  valor={0}
-                  texto="Cambio · no suma"
-                />
-              ))}
-            </>
-          )}
-          {envases.some((f) => !f.cargo && !f.cargoAparte && !f.descuento && !f.cambio) && (
-            <>
-              <SunmiSeparator label="Envases" />
-              {envases.filter((f) => !f.cargo && !f.cargoAparte && !f.descuento && !f.cambio).map((f) => (
-                <RenglonDeImporte
-                  key={claveDeFila(f)}
-                  rotulo={`${f.textoCrudo ?? "Envase"} · ${f.cantidad ?? "—"}`}
-                  valor={f.subtotal}
-                />
-              ))}
-            </>
-          )}
+            </Fragment>
+          ))}
         </>
       }
       // ── LA ACCIÓN VA AL FINAL DE LA LISTA, NO PEGADA AL PIE ─────────────

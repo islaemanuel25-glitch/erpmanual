@@ -761,6 +761,8 @@ test("LOS FORMULARIOS NO SE CIERRAN AL TOCAR EL VELO, Y LOS DEMÁS SÍ", () => {
     // misma. Es una CONFIRMACIÓN: adentro no hay nada escrito, y cerrar sin
     // querer deja todo como estaba. `false`, como estaba en el panel.
     "components/compras-proveedor/ConfirmarConNumeros.jsx": false,
+    // Agregar un producto extra a lo que llegó sin factura: es un buscador.
+    "components/compras-proveedor/RecepcionDeEscritorio.jsx": false,
     // Aplicar una corrección histórica de caja: es una CONFIRMACIÓN, aunque la
     // acción sea la más delicada de la caja. Lo único escrito adentro es el
     // código repetido, y cerrar sin querer deja todo sin aplicar, que es la

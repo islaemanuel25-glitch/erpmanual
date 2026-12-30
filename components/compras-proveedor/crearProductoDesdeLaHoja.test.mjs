@@ -190,7 +190,8 @@ test("al crear, se vincula por el camino de siempre; cancelar no crea ni vincula
 test("el botón sigue al permiso de crear productos", () => {
   const pagina = codigoDe("app/modulos/compras-proveedor/[id]/page.jsx");
   assert.match(pagina, /const puedeCrearProductoP = esAdminP \|\| permisosP\.includes\("productos\.crear"\);/);
-  assert.match(pagina, /puedeCrearProducto=\{puedeCrearProductoP\}/);
+  // En las props que comparten el celular y la computadora.
+  assert.match(pagina, /const hojaDeCorregir = \{[\s\S]*?puedeCrearProducto: puedeCrearProductoP,[\s\S]*?\n  \};/);
   const ruta = codigoDe("app/api/productos/crear/route.js");
   assert.match(ruta, /checkPerm\(session, "productos\.crear"\)/);
 });

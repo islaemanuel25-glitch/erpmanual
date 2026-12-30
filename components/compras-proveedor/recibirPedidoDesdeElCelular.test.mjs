@@ -50,9 +50,9 @@ const LISTAR = "app/api/compras-proveedor/comprobantes/listar/route.js";
 
 test("1 · LA TARJETA DEL CELULAR OFRECE BORRAR, AL LADO Y NO ADENTRO", () => {
   const c = codigoDe(PANEL);
-  // La lista del celular, desde su contenedor hasta la cobertura.
+  // La lista del celular, desde su contenedor hasta el botón de agregar.
   const inicio = c.indexOf('<div className="md:hidden flex flex-col gap-1">');
-  const fin = c.indexOf("cobertura?.nacidoDeFactura", inicio);
+  const fin = c.indexOf("{botonAgregar}", inicio);
   assert.ok(inicio > 0 && fin > inicio, "no se encontró la lista del celular; revisá este candado");
   const lista = c.slice(inicio, fin);
   // El botón está, con la misma regla que la tabla de escritorio y la hoja.
@@ -135,10 +135,9 @@ test("2 · EL BOTÓN VA AL PIE DE LA RECEPCIÓN, CON PERMISO, Y USA LA RUTA DE S
   const p = codigoDe(RECEPCION);
   // Afuera de la lista —los pedidos sin productos no la tienen— y colgado de
   // la recepción, con el permiso que pide la ruta.
-  assert.match(
-    p,
-    /\{esRecepcion && puedeAnularP && sePuedeAnular\(pedido\.estado\) && \([\s\S]{0,200}?<SunmiButton\s+color="red"[\s\S]*?Anular pedido/
-  );
+  assert.match(p, /const ofreceAnular = esRecepcion && puedeAnularP && sePuedeAnular\(pedido\.estado\);/);
+  assert.match(p, /\{ofreceAnular && \([\s\S]{0,200}?<SunmiButton\s+color="red"[\s\S]*?Anular pedido/);
+  assert.match(p, /onAnular=\{ofreceAnular \? abrirAnular : null\}/);
   assert.match(p, /const puedeAnularP = esAdminP \|\| permisosP\.includes\("compras\.crear"\)/);
   const boton = p.indexOf("Anular pedido\n");
   const lista = p.lastIndexOf("<ListaDeLaFactura");
@@ -188,7 +187,7 @@ test("3 · LA TARJETA CUENTA PRODUCTOS DEL PAPEL, Y EL PEDIDO NACIDO DE FACTURA 
   assert.match(lista, /c\.productosDelPapel === 1 \? "producto" : "productos"/);
   assert.ok(!/c\._count\?\.lineas\s*\?\s*` · \$\{c\._count\.lineas\}/.test(c), "la tarjeta volvió a contar renglones");
   // Nacido de factura: "N de M con producto", no "N de N llegaron".
-  assert.match(c, /cobertura\?\.nacidoDeFactura\s*\?\s*cobertura\.productosDelPapel > 0/);
+  assert.match(c, /if \(cobertura\?\.nacidoDeFactura\) \{\s*if \(!\(cobertura\.productosDelPapel > 0\)\) return null;/);
   assert.match(c, /`\$\{cobertura\.conProducto\} de \$\{cobertura\.productosDelPapel\} con producto`/);
   // El pedido normal sigue igual.
   assert.match(c, /`\$\{cobertura\.cubiertas\} de \$\{cobertura\.totalPedido\} llegaron`/);

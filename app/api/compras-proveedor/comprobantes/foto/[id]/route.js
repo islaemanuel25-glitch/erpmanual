@@ -24,15 +24,13 @@
 // es la ventana funcionando, y se contesta 410 con eso dicho.
 
 import { NextResponse } from "next/server";
-import { readFile, open } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { comprobantesDeLaUbicacion } from "@/lib/compras/scope";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
-import { giroDeLaFoto, giroTotal } from "@/lib/imagen/orientacionExif";
-
 export async function GET(req, { params }) {
   try {
     const ctx = await resolveLocalAndGrupo(req);
@@ -72,33 +70,13 @@ export async function GET(req, { params }) {
     // bajar la foto, que pesa cinco megas, para poder dibujarla derecha desde
     // el primer cuadro en vez de mostrarla mal y corregirla después.
     //
-    // Se leen solo los primeros 64 KB del archivo: el EXIF vive al principio y
-    // cargar la foto entera para sacar un número sería traer cinco megas a la
-    // memoria del proceso que atiende a los cinco locales.
+    // Solo el giro que eligió una persona. El del EXIF lo aplica el navegador
+    // al dibujar la imagen: sumarlo acá la giraba dos veces (#473).
     const soloMeta = new URL(req.url).searchParams.get("meta") === "1";
     if (soloMeta) {
-      let exif = 0;
-      try {
-        const fd = await open(archivo.ubicacion, "r");
-        try {
-          const buf = Buffer.alloc(64 * 1024);
-          const { bytesRead } = await fd.read(buf, 0, buf.length, 0);
-          exif = giroDeLaFoto(buf.subarray(0, bytesRead));
-        } finally {
-          await fd.close();
-        }
-      } catch {
-        // Sin poder leer la cabecera se contesta cero, que es lo que se venía
-        // haciendo. Una foto que no se puede mirar no es un error de esta
-        // pregunta: la ruta de la imagen lo dirá cuando la pidan.
-        exif = 0;
-      }
-      const elegido = Number(archivo.giroGrados) || 0;
       return NextResponse.json({
         ok: true,
-        giroExif: exif,
-        giroElegido: elegido,
-        giro: giroTotal({ exif, elegido }),
+        giroElegido: Number(archivo.giroGrados) || 0,
         mime: archivo.mime || "image/jpeg",
       });
     }
@@ -149,8 +127,8 @@ export async function GET(req, { params }) {
  * es trabajo repetido sobre algo que ya se resolvió una vez.
  *
  * Se guarda el giro RELATIVO a lo que la persona ve —o sea, sobre la foto ya
- * enderezada por el EXIF— porque es lo que ella tocó. Sumarlos al mostrar es lo
- * que hace que tocar «Girar» cuatro veces devuelva la foto a donde estaba.
+ * enderezada por el navegador— porque es lo que ella tocó. Tocar «Girar» cuatro
+ * veces devuelve la foto a donde estaba.
  *
  * NO TOCA LA FOTO: escribe un número en una columna. El archivo es el documento
  * y queda exactamente como salió del celular.

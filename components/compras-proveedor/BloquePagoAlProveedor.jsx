@@ -62,6 +62,8 @@ export default function BloquePagoAlProveedor({
   deshabilitado = false,
   /** Lo pagado desde la caja del POS antes de recibir: una compra por cargar. */
   yaPagado = 0,
+  /** Sin factura, en la computadora: lo que suma lo contado al costo del pedido. */
+  loQueEntra = null,
 }) {
   const { estado, totalEscrito, totalConfirmado, montoAhora, medio, turnoId, vencimiento } = valor;
   // Por función y no sobre `valor`: la búsqueda de turnos contesta tarde, y
@@ -98,6 +100,11 @@ export default function BloquePagoAlProveedor({
           {sinPapel ? (
             <span className="text-sm2 sunmi-text-muted break-words">
               Llegó sin factura. Escribí lo que le vas a pagar al proveedor por esta mercadería.
+              {/* Para comparar, no para completarlo: el costo del pedido puede
+                  no ser lo que se acordó pagar. */}
+              {loQueEntra != null && (
+                <span className="block tabular-nums">{`Lo que entra suma ${formatearMoneda(loQueEntra)} a costo del pedido.`}</span>
+              )}
             </span>
           ) : (
           <span className="text-sm2 sunmi-text-muted break-words">

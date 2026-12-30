@@ -8,7 +8,8 @@
 // (ERP − papel) ÷ ERP, `erpContraElPapelPct`: el ERP más caro que el papel,
 // "+" y el color de éxito del tema; más barato, "−" y el de peligro; el mismo
 // precio, el tono neutro (`tonoDelErpContraElPapel`). Texto y tono salen de
-// `renglonesDeLaTarjeta`, para la tarjeta y para el "Tenías…" de Corregir.
+// `renglonesDeLaTarjeta`, para la tarjeta y la tabla de la computadora. El
+// "Tenías…" de Corregir no lo lleva desde el 2026-12-30.
 //
 // El título de Corregir dice lo que pasa con el precio, (papel − ERP) ÷ ERP
 // (`variacionDelPrecioPct`): "El precio subió 11,4 %" al lado de un ERP que
@@ -99,9 +100,11 @@ for (const [nombre, fila, texto, tono, porque] of [
   });
 }
 
-test("LA HOJA: el título dice lo que pasó con el precio y el «Tenías…» el ERP contra el papel", () => {
-  assert.match(hoja(MANI), / El precio bajó 53,8 % /);
-  assert.match(hoja(MANI), /Tenías [^%]*\+53,8 %/);
-  assert.match(hoja(DURAZNO), / El precio subió 2,3 % /);
-  assert.match(hoja(DURAZNO), /Tenías [^%]*−2,3 %/);
+test("LA HOJA: el título dice lo que pasó con el precio, y es el único porcentaje", () => {
+  // "Tenías $20.888,00 −11,5 %" debajo de "El precio subió 11,5 %" se leía como
+  // que se contradecían (2026-12-30): el de la tarjeta queda en la tarjeta.
+  assert.match(hoja(MANI), / El precio bajó 53,8 % Tenías \S+ \/ \S+ · la factura trae /);
+  assert.doesNotMatch(hoja(MANI), /[+−]53,8 %/);
+  assert.match(hoja(DURAZNO), / El precio subió 2,3 % Tenías \S+ \/ \S+ · la factura trae /);
+  assert.doesNotMatch(hoja(DURAZNO), /[+−]2,3 %/);
 });

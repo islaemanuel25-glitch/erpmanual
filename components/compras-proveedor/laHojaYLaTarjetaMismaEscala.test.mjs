@@ -236,8 +236,7 @@ test("LA HOJA PIDE KILOS, PRECARGADOS CON LOS DEL PAPEL", () => {
   assert.match(hoja, /\{entraEnKilos && !cantidadEnKilos && \(/);
   // Precargado con lo pesado antes, y si no con lo que dice el papel. NUNCA
   // con el peso de referencia del producto, que es una estimación.
-  assert.match(hoja, /fila\.kgRecibidos != null/);
-  assert.match(hoja, /: fila\.peso != null/);
+  assert.match(hoja, /kilos: aTexto\(fila\.kgRecibidos \?\? fila\.peso\)/);
   assert.ok(!/pesoRefKg|pesoReferenciaKg/.test(hoja), "la hoja se llenó con una estimación");
   // Lo que entra al stock son esos kilos, y la franja lo dice en kg.
   // (lo que solo se recibe en kilos entra con el casillero, que son kilos).

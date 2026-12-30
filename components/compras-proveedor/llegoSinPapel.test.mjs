@@ -165,7 +165,9 @@ test("EL SERVIDOR: solo vale lo guardado, no escribe costo, suma a la deuda y de
 
 test("LA PANTALLA: el grupo va debajo de los comprobantes y el cierre manda lo elegido", () => {
   const p = codigoDe("app/modulos/compras-proveedor/[id]/page.jsx");
-  assert.match(p, /<ProductosSinBoleta\s+productos=\{huerfanas\}/);
+  assert.match(p, /const losSinBoleta = \{\s*productos: huerfanas,/);
+  assert.match(p, /<ProductosSinBoleta \{\.\.\.losSinBoleta\} \/>/);
+  assert.match(p, /sinBoleta=\{losSinBoleta\}/);
   assert.match(p, /llegaronSinPapel: llegaronSinPapel\(\{/);
   assert.match(p, /bodyData\.llegaronSinPapel = extra\.llegaronSinPapel/);
   assert.match(p, /\(g\) => g\?\.comprobante\?\.totalAPagar \?\? null/);

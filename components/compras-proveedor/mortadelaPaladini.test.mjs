@@ -175,26 +175,24 @@ test("LIVERPOOL, ≈10 VECES LA UNIDAD CON BULTO DE 10: GANA EL PACK DE 10 (+2 %
 // es el ERP contra el papel —más barato, "−" y rojo; más caro, "+" y verde—.
 // El título de Corregir sigue diciendo cuánto varió el precio. Del 06/11 al
 // 09/11 la tarjeta y el «Tenías…» decían el número del título ("+3,3 %").
-test("SUBIÓ: −3,3 % EN ROJO EN LA TARJETA Y EN EL «TENÍAS…», Y EL TÍTULO DICE SUBIÓ 3,3 %", () => {
+// Y desde el 2026-12-30 el «Tenías…» no lleva porcentaje: el del título alcanza.
+test("SUBIÓ: −3,3 % EN ROJO EN LA TARJETA, Y EN LA HOJA SOLO EL TÍTULO, QUE DICE SUBIÓ 3,3 %", () => {
   const f = fila();
   assert.equal(Math.round(variacionDelPrecioPct({ papel: 41330.09, erp: 40000.01 }) * 10) / 10, 3.3);
   assert.match(tarjeta(f), /sunmi-text-danger">−3,3 %</);
-  assert.match(hojaHtml(f), /Tenías[\s\S]*?sunmi-text-danger">−3,3 %</, "el «Tenías…» con el mismo número y color");
   const h = hoja(f);
   assert.match(h, / El precio subió 3,3 % /);
-  assert.match(h, /Tenías [^%]*−3,3 %/);
-  assert.ok(!/\+3,3 %/.test(h), "ningún «+3,3 %» en la hoja");
+  assert.match(h, /Tenías /);
+  assert.ok(!/[+−]3,3 %/.test(h), "ningún otro porcentaje en la hoja");
 });
 
 test("BAJÓ: EL ERP QUEDA ARRIBA, «+» Y VERDE; EL TÍTULO DICE BAJÓ", () => {
   const f = fila({ neto: 38000 });
   assert.equal(renglonesDeLaTarjeta(f).erp.texto, "+5,0 %");
   assert.match(tarjeta(f), /sunmi-text-success">\+5,0 %</);
-  assert.match(hojaHtml(f), /Tenías[\s\S]*?sunmi-text-success">\+5,0 %</);
   const h = hoja(f);
   assert.match(h, / El precio bajó 5,0 % /);
-  assert.match(h, /Tenías [^%]*\+5,0 %/);
-  assert.ok(!/−5,0 %/.test(h));
+  assert.ok(!/[+−]5,0 %/.test(h));
 });
 
 // ── PUNTO 3: "ANTES DECIDISTE…" ─────────────────────────────────────────

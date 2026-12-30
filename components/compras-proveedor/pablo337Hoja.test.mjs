@@ -157,9 +157,9 @@ test("2 · LOS DOS PRECIOS JUNTOS VAN EN LA MISMA UNIDAD, DICHA AL LADO", () => 
   const hoja = aLaVista(React.createElement(HojaCorregirLinea, { fila: f, abierta: true, onCerrar() {}, onGuardar() {}, onCorregirPapel() {}, onAceptarPrecio() {}, onDejarMiPrecio() {} }));
   assert.match(hoja, new RegExp(`Dejás tu precio · ${formatearMoneda(40140).replace(/\$/g, "\\$")} / pack`));
   const codigo = codigoDe("components/compras-proveedor/HojaCorregirLinea.jsx");
-  // Con el porcentaje del renglón ERP al lado de lo que tenías (2026-10-29).
+  // Sin porcentaje al lado de lo que tenías: lo dice el título (2026-12-30).
   // Y con pack, el papel dice el pack y la unidad (2026-11-07).
-  assert.match(codigo, /Tenías \{formatearMoneda\(tenias\)\} \/ \{unidad\} <PorcentajeDelErp erp=\{erpDeLaTarjeta\} \/> · la factura trae\{" "\}\s*\{papelConPack \? papelConPack\.texto : `\$\{formatearMoneda\(trae\)\} \/ \$\{unidad\}`\}/);
+  assert.match(codigo, /Tenías \{formatearMoneda\(tenias\)\} \/ \{unidad\} · la factura trae\{" "\}\s*\{papelConPack \? papelConPack\.texto : `\$\{formatearMoneda\(trae\)\} \/ \$\{unidad\}`\}/);
   // Los de siempre, salvo un pack intermedio, que va por unidad como la
   // tarjeta (Colombres, 7UP LATA X 6, 2026-11-07).
   assert.match(codigo, /: losDosPrecios\(tuPrecio, fila\.costoFactura, unidadDelPrecio\);/);

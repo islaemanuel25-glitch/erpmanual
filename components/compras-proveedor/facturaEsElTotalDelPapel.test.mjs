@@ -146,9 +146,12 @@ test("Y LA PANTALLA DE RECIBIDO DICE LO MISMO, POR EL MISMO CAMINO", () => {
   // Las dos sacan el total del MISMO lugar: el comprobante activo. Dos
   // pantallas que dicen "te facturó" no pueden tomar ese número de dos lados.
   const pagina = codigoDe("app/modulos/compras-proveedor/[id]/page.jsx");
+  // Tres desde el 2026-12-30: la recepción de la computadora es la tercera.
+  const escritorio = codigoDe("components/compras-proveedor/RecepcionDeEscritorio.jsx");
+  assert.match(escritorio, /gananciaDelDeposito\(filas, \{ totalDelPapel \}\)/);
   assert.equal(
     (pagina.match(/totalDelPapel=\{totalDeLasFacturas\}/g) || []).length,
-    2,
-    "una de las dos pantallas dejó de recibir el total del papel"
+    3,
+    "una de las tres pantallas dejó de recibir el total del papel"
   );
 });
