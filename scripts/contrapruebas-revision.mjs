@@ -1319,7 +1319,7 @@ const CASOS = [
     // El calendario se mudó de PantallaTesoreria al selector compartido el
     // 2026-10-12 ("Turnos y cierres" usa el mismo); el candado mira ahí.
     archivo: "components/periodo/SelectorDePeriodo.jsx",
-    de: "          onChangeHasta={sinCambio}\n",
+    de: "      onChangeHasta={sinCambio}\n",
     a: "",
     candado: "[5b] «Aplicar» del calendario llega: la pantalla pasa todo lo que el kit llama al aplicar",
     suite: "components/tesoreria/tesoreriaMovil.test.mjs",
