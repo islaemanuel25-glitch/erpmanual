@@ -1102,6 +1102,345 @@ test("los totales, la ganancia y lo que se manda al confirmar son los mismos que
   sessionStorage.clear();
 });
 
+// ── LO QUE SE CONTÓ ES LO QUE ENTRA (2026-12-30, cuarta pasada) ──────────
+//
+// La entrega de dos papeles del pedido 593 (`vinos593.fixture.json`), por
+// `conciliar`, que es lo que contesta la ruta. El servidor guarda lo que le
+// mandan y contesta con lo que tiene guardado en ese momento.
+
+const VINOS = JSON.parse(readFileSync("lib/compras-proveedor/comprobante/vinos593.fixture.json", "utf8"));
+const { conciliar } = await import("@/lib/compras-proveedor/comprobante/conciliacionDelPedido.js");
+const TORO = 3785;
+const delCodigo = (codigo, comprobanteId = 87) => copia(VINOS.lineas.find((l) => l.codigoProveedor === codigo && l.comprobanteId === comprobanteId));
+/** El mismo renglón con otra cantidad y al precio del ERP: no hay nada que decidir. */
+const conCantidad = (linea, cantidad, porBulto = false) => {
+  const { baseId } = VINOS.detalles.find((d) => d.id === linea.pedidoDetalleId);
+  const ficha = VINOS.fichas.find((b) => b.id === baseId);
+  const netoUnitario = porBulto ? ficha.precio_costo : ficha.precio_costo / ficha.factor_pack;
+  const importe = cantidad * netoUnitario;
+  return {
+    ...linea, cantidad, netoUnitario, subtotalImpreso: importe, costoFinalRenglon: importe,
+    enQueViene: porBulto ? "bulto de 12" : "unidad", unidadElegida: porBulto ? "POR_BULTO" : "POR_UNIDAD",
+  };
+};
+/** El vino Toro: 5 packs de 12. */
+const toro = (cantidad = 60) => conCantidad(delCodigo("45620"), cantidad);
+/** Otro, 5 packs de 6. */
+const otroVino = (codigo = "87353") => conCantidad(delCodigo(codigo), 30);
+
+function entrega(lineas) {
+  const fichas = new Map(VINOS.fichas.map((b) => [b.id, b]));
+  const detalles = VINOS.detalles
+    .filter((d) => lineas.some((l) => l.pedidoDetalleId === d.id))
+    .map((d) => ({ ...d, cantidad: 5, llegoSinPapel: null, producto: { id: d.productoLocalId, baseId: d.baseId, base: fichas.get(d.baseId) } }));
+  const comprobantes = VINOS.comprobantes.filter((k) => lineas.some((l) => l.comprobanteId === k.id));
+  // `espera[ruta]`: la respuesta se arma al llegar el pedido y sale cuando se cumple.
+  const espera = {};
+  const contesta = (ruta, armar) => async (cuerpo) => {
+    const respuesta = copia(armar(cuerpo));
+    await espera[ruta];
+    return respuesta;
+  };
+  const conciliacion = () => {
+    const r = conciliar({
+      pedido: { id: 593, estado: "ENVIADO", proveedorId: 9, nacidoDeFactura: false },
+      detallesPlanos: aplanarDetalles(detalles),
+      // El total es el de los renglones que quedaron, sin impuestos.
+      comprobantes: comprobantes.map((k) => {
+        const suyas = lineas.filter((l) => l.comprobanteId === k.id);
+        const totalLeido = suyas.reduce((a, l) => a + l.subtotalImpreso, 0);
+        return { ...k, totalLeido, netoLeido: null, ivaLeido: null, conceptosDelPieLeidos: [], proveedor: { id: 9, nombre: "Vinos" }, lineas: suyas };
+      }),
+      contexto: {
+        datos: { codigosProveedor: [], productos: [] }, catalogo: [], catalogoNormalizado: [], decisionPorBase: new Map(),
+        nombrePorBase: new Map(VINOS.fichas.map((b) => [b.id, b.nombre])), datosPorBase: fichas,
+      },
+      porProductoLocal: new Map(detalles.map((d) => [d.productoLocalId, { id: d.productoLocalId, baseId: d.baseId }])),
+      variacionNormalPct: 10,
+    });
+    return { ok: true, ...r, sinProductoDelChat: [], variacionNormalPct: 10 };
+  };
+  const rutas = {
+    ...TODO_PERMITIDO,
+    "/api/compras-proveedor/obtener": contesta("obtener", () => ({
+      ok: true,
+      item: {
+        id: 593, estado: "ENVIADO", proveedorId: 9, proveedor: { id: 9, nombre: "Vinos" }, deposito: { id: 1, nombre: "Depósito" }, detalles,
+        createdAt: "2026-12-24T18:05:00-03:00", fechaEnviado: "2026-12-24T18:05:00-03:00", fechaRecibido: null,
+      },
+    })),
+    "/api/compras-proveedor/conciliacion/593": contesta("conciliacion", conciliacion),
+    "/api/compras-proveedor/comprobantes/listar": {
+      ok: true, items: comprobantes.map((k) => papel({ id: k.id, numero: k.numero, productosDelPapel: 1 })), cuota: null,
+      cobertura: { totalPedido: detalles.length, nacidoDeFactura: false, productosDelPapel: lineas.length, conProducto: lineas.length },
+    },
+    "/api/compras-proveedor/comprobantes/marcar-revisada": contesta("marcar", ({ lineaId, revisada }) => {
+      lineas.find((l) => l.id === lineaId).revisadoEnRecepcion = revisada;
+      return { ok: true };
+    }),
+    "/api/compras-proveedor/recepcion/correccion": contesta("correccion", ({ pedidoId, pedidoDetalleId, unidadElegida, unidadesPorFacturada, ...puesto }) => {
+      Object.assign(detalles.find((d) => d.id === pedidoDetalleId), puesto);
+      return { ok: true };
+    }),
+    "/api/compras-proveedor/recibir/593": { ok: true },
+  };
+  for (const k of comprobantes) {
+    rutas[`/api/compras-proveedor/comprobantes/corregir/${k.id}`] = contesta("papel", ({ renglones: puestos }) => {
+      for (const [orden, puesto] of Object.entries(puestos)) {
+        const l = lineas.find((x) => x.comprobanteId === k.id && x.orden === Number(orden));
+        if (puesto.importe != null) l.subtotalImpreso = l.costoFinalRenglon = Number(puesto.importe);
+      }
+      return { ok: true };
+    });
+  }
+  return { url: "/modulos/compras-proveedor/593?viene=recibir", rutas, espera, detalles, lineas };
+}
+
+const losQueDicen = (t) => [...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === t);
+/** Abre el renglón que está en ese lugar: con "Corregir" o, en el celular ya revisado, tocándolo. */
+const abrirEl = (i) =>
+  tocar([...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Corregir" || b.getAttribute("aria-label")?.startsWith("Ver VINO"))[i]);
+const desmarcarEl = async (i) => {
+  await abrirEl(i);
+  await tocar(boton("Desmarcar este producto"));
+};
+const campoDeBultos = () => [...document.querySelectorAll("input")].find((e) => /^(Bultos|Packs?)/i.test(e.getAttribute("aria-label") ?? ""));
+const contar = async (bultos, sueltas = null) => {
+  await escribir(campoDeBultos(), String(bultos));
+  if (sueltas !== null) await escribir(campo("Sueltas"), String(sueltas));
+  // Los motivos son los mismos llegue de menos o de más.
+  const motivo = boton("Faltante");
+  if (motivo && motivo.getAttribute("aria-pressed") !== "true") await tocar(motivo);
+  await seguir();
+};
+/** Abre el cierre, confirma y devuelve lo que se manda a recibir. */
+const loQueSeManda = async () => {
+  await tocar(boton("Recibir mercadería"));
+  const alCerrar = todo();
+  await tocar(boton("Pendiente"));
+  const total = campo("Total a pagar al proveedor");
+  if (total && !total.value) await escribir(total, "100000");
+  if (boton("Confirmo que el total es éste")) await tocar(boton("Confirmo que el total es éste"));
+  await tocar(boton("Confirmar cierre de compra"));
+  const enviado = deLaRuta("recibir/593").at(-1)?.cuerpo;
+  assert.ok(enviado, `no se mandó nada: ${todo().slice(-600)}`);
+  return { ...enviado, alCerrar };
+};
+const delToro = ({ recibidos, sueltas, fisicas }) => [recibidos?.[TORO] ?? null, sueltas?.[TORO] ?? null, fisicas?.[TORO] ?? null];
+const enLaPestana = () => JSON.parse(sessionStorage.getItem("comprasRecepcionEnCurso"));
+
+for (const px of [390, 1366]) {
+  const montarEntrega = async (lineas) => {
+    sessionStorage.clear();
+    const o = entrega(lineas);
+    await montar({ px, ...o });
+    return o;
+  };
+
+  test(`${px} px · contado en Corregir, al recibir viaja lo contado`, async () => {
+    for (const [bultos, sueltas, esperado] of [[0, null, [0, 0]], [3, null, [3, 36]], [3, 5, [3, 41]]]) {
+      await montarEntrega([toro()]);
+      await abrirEl(0);
+      await contar(bultos, sueltas);
+      const enviado = await loQueSeManda();
+      const [recibidos, sueltasQueVan, fisicas] = delToro(enviado);
+      assert.deepEqual([recibidos, fisicas], esperado, `${bultos} y ${sueltas}`);
+      assert.equal(sueltasQueVan ?? 0, sueltas ?? 0);
+      assert.ok(!/sin mirar/.test(enviado.alCerrar), "está todo revisado y dice que falta mirar");
+      await desmontar();
+    }
+  });
+
+  test(`${px} px · «Coincide» manda lo del papel, y lo que no completa un bulto va como sueltas`, async () => {
+    for (const [unidades, esperado] of [[60, [5, 0, 60]], [65, [5, 5, 65]]]) {
+      await montarEntrega([toro(unidades)]);
+      // Con 65 contra 5 pedidos no hay «Coincide»: se abre y se cuenta eso.
+      if (unidades === 60) await tocar(boton("✓ Coincide"));
+      else {
+        await abrirEl(0);
+        await contar(5, 5);
+      }
+      const enviado = await loQueSeManda();
+      const [r, s, f] = delToro(enviado);
+      assert.deepEqual([r, s ?? 0, f], esperado, `${unidades} unidades`);
+      assert.ok(!/sin mirar/.test(enviado.alCerrar));
+      await desmontar();
+      // Sin tocar nada también manda el papel, y no lo pedido.
+      await montarEntrega([toro(unidades)]);
+      const [r2, s2] = delToro(await loQueSeManda());
+      assert.deepEqual([r2, s2 ?? 0], esperado.slice(0, 2), "sin revisar");
+      await desmontar();
+      // Marcado en otro teléfono, sin contar: lo pedido que se ve no es un conteo.
+      await montarEntrega([{ ...toro(unidades), revisadoEnRecepcion: true }]);
+      const [r3, s3, f3] = delToro(await loQueSeManda());
+      assert.deepEqual([r3, s3 ?? 0, f3], esperado, "marcado en otro lado");
+      await desmontar();
+    }
+  });
+
+  test(`${px} px · dos renglones sin juntar de la misma línea: «Coincide» en los dos manda la suma`, async () => {
+    await montarEntrega([conCantidad(delCodigo("45620"), 5, true), conCantidad(delCodigo("45620", 88), 60)]);
+    assert.equal(losQueDicen("✓ Coincide").length, 2, "se juntaron");
+    await tocar(losQueDicen("✓ Coincide")[0]);
+    await tocar(losQueDicen("✓ Coincide")[0]);
+    assert.equal(deLaRuta("comprobantes/marcar-revisada").length, 2);
+    assert.equal(enLaPestana().recibidos[TORO], 10, "en la pantalla quedó lo de uno solo");
+    const [r, s, f] = delToro(await loQueSeManda());
+    assert.deepEqual([r, s ?? 0, f], [10, 0, 120]);
+  });
+
+  test(`${px} px · contado 3, desmarcado y «Coincide»: manda el papel, también después de recargar`, async () => {
+    for (const recargar of [false, true]) {
+      const o = await montarEntrega([toro()]);
+      await abrirEl(0);
+      await contar(3);
+      await desmarcarEl(0);
+      await tocar(boton("✓ Coincide"));
+      if (recargar) await recarga({ px, ...o });
+      const [r, s, f] = delToro(await loQueSeManda());
+      assert.deepEqual([r, s ?? 0, f], [5, 0, 60], recargar ? "recargada" : "en el momento");
+      await desmontar();
+    }
+  });
+
+  test(`${px} px · una relectura que salió antes de guardar no pisa lo guardado`, async () => {
+    const o = await montarEntrega([toro()]);
+    await abrirEl(0);
+    await contar(3);
+    await abrirEl(0);
+    let soltar;
+    o.espera.obtener = new Promise((r) => { soltar = r; });
+    await escribir(campo("Importe"), "80000");
+    const antes = deLaRuta("obtener").length;
+    await contar(4);
+    assert.equal(deLaRuta("comprobantes/corregir/87").length, 1, "no corrigió el papel");
+    assert.equal(deLaRuta("obtener").length, antes + 1, "no volvió a leer el pedido");
+    assert.equal(o.detalles[0].cantidadRecibida, 4);
+    soltar();
+    await asentar();
+    assert.equal(enLaPestana().recibidos[TORO], 4);
+    assert.deepEqual(delToro(await loQueSeManda()).filter((_, i) => i !== 1), [4, 48]);
+  });
+
+  test(`${px} px · guardado 3, desmarcado y «Coincide»: corregir el papel de otro no lo vuelve a 3, y lo que cambió en la base entra`, async () => {
+    const o = await montarEntrega([toro(), otroVino(), otroVino("87349")]);
+    const otro = o.lineas[2].pedidoDetalleId;
+    await abrirEl(0);
+    await contar(3);
+    await desmarcarEl(0);
+    await tocar(losQueDicen("✓ Coincide")[0]);
+    assert.equal(enLaPestana().recibidos[TORO], 5);
+    // Mientras tanto, en otro teléfono se contó uno que acá nadie tocó.
+    Object.assign(o.detalles.find((d) => d.id === otro), { cantidadRecibida: 2, unidadesFisicas: 24 });
+    await abrirEl(1);
+    await escribir(campo("Importe"), String(o.lineas[1].subtotalImpreso * 0.95));
+    const antes = deLaRuta("obtener").length;
+    await seguir();
+    assert.equal(deLaRuta("obtener").length, antes + 1, "no volvió a leer el pedido");
+    assert.equal(enLaPestana().recibidos[TORO], 5, "volvió lo de antes");
+    assert.equal(enLaPestana().recibidos[otro], 2, "no entró lo que cambió en la base");
+  });
+}
+
+// ── EL PANEL ABIERTO MIENTRAS SE HACE OTRA COSA ──────────────────────────
+
+test("panel · con algo escrito, «Recibir mercadería» no abre el cierre: avisa", async () => {
+  sessionStorage.clear();
+  const cierreAbierto = () => Boolean(boton("Confirmar cierre de compra"));
+  await montar({ px: 1366, ...entrega([toro(), otroVino()]) });
+  await abrirEl(0);
+  await escribir(campoDeBultos(), "2");
+  await tocar(boton("Recibir mercadería"));
+  assert.ok(!cierreAbierto(), "abrió el cierre");
+  assert.ok(panel().textContent.includes("Hay cambios sin guardar"));
+  assert.ok(!boton("Descartar y pasar al otro"));
+  await tocar(boton("Seguir acá"));
+  assert.equal(campoDeBultos().value, "2");
+  assert.ok(!boton("Descartar y recibir"));
+  await tocar(boton("Recibir mercadería"));
+  await tocar(boton("Descartar y recibir"));
+  assert.ok(cierreAbierto());
+  assert.equal(deLaRuta("recepcion/correccion").length, 0, "guardó lo descartado");
+  await desmontar();
+  sessionStorage.clear();
+  await montar({ px: 1366, ...entrega([toro(), otroVino()]) });
+  await abrirEl(0);
+  await tocar(boton("Recibir mercadería"));
+  assert.ok(cierreAbierto(), "sin cambios abre derecho");
+  sessionStorage.clear();
+});
+
+test("panel · con algo escrito, «Tengo la factura» avisa, y sin cambios va derecho", async () => {
+  sessionStorage.clear();
+  const armar = async () => {
+    await montar({ px: 1366, ...sinPapelCon(2) });
+    await tocar(boton("Llegó sin factura"));
+    await abrirEl(0);
+  };
+  await armar();
+  await escribir(campoDeBultos(), "2");
+  await tocar(boton("Tengo la factura"));
+  assert.ok(boton("Tengo la factura") && panel().textContent.includes("Hay cambios sin guardar"));
+  await tocar(boton("Seguir acá"));
+  assert.equal(campoDeBultos().value, "2");
+  await tocar(boton("Tengo la factura"));
+  await tocar(boton("Descartar y seguir"));
+  assert.ok(boton("Llegó sin factura") && !boton("Tengo la factura"));
+  await desmontar();
+  sessionStorage.clear();
+  await armar();
+  await tocar(boton("Tengo la factura"));
+  assert.ok(boton("Llegó sin factura"));
+  sessionStorage.clear();
+});
+
+test("panel · mientras se guarda un producto, «Recibir mercadería» está apagado desde el primer pedido", async () => {
+  sessionStorage.clear();
+  const o = entrega([toro(), otroVino()]);
+  await montar({ px: 1366, ...o });
+  await abrirEl(0);
+  await escribir(campo("Importe"), "80000");
+  let soltar;
+  o.espera.papel = new Promise((r) => { soltar = r; });
+  await seguir();
+  assert.equal(deLaRuta("recepcion/correccion").length, 0, "el papel se guarda primero");
+  assert.equal(boton("Recibir mercadería").disabled, true);
+  soltar();
+  await asentar();
+  assert.equal(boton("Recibir mercadería").disabled, false);
+  sessionStorage.clear();
+});
+
+test("panel · la conciliación que llega tarde pone al día el producto abierto, salvo que tenga algo escrito", async () => {
+  for (const [escrito, cambiando] of [[false, false], [true, false], [false, true]]) {
+    sessionStorage.clear();
+    const o = entrega([toro(), otroVino()]);
+    await montar({ px: 1366, ...o });
+    const precio = () => campo("Importe", panel()).value;
+    await abrirEl(0);
+    await escribir(campo("Importe"), "80000");
+    let soltar;
+    o.espera.conciliacion = new Promise((r) => { soltar = r; });
+    // En la base cambió también el del que sigue.
+    o.lineas[1].subtotalImpreso = o.lineas[1].costoFinalRenglon = 99000;
+    await seguir();
+    const segundo = enElPanel();
+    const viejo = precio();
+    assert.notEqual(viejo, "99000");
+    if (escrito) await escribir(campoDeBultos(), "2");
+    if (cambiando) await tocar(botonDe(panel(), "Cambiar"));
+    assert.equal(Boolean(campo("Importe", panel())), !cambiando);
+    soltar();
+    await asentar();
+    assert.equal(enElPanel(), segundo);
+    if (cambiando) assert.ok(!campo("Importe", panel()), "se cerró «Cambiar» solo");
+    else assert.equal(precio(), escrito ? viejo : "99000");
+    if (escrito) assert.equal(campoDeBultos().value, "2", "le pisó lo escrito");
+    await desmontar();
+  }
+  sessionStorage.clear();
+});
+
 // ── SIN FACTURA ──────────────────────────────────────────────────────────
 
 const sinPapelCon = (n) => {

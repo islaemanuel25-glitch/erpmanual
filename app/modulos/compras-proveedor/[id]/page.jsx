@@ -44,14 +44,21 @@ import {
   kilosAlAbrirElPedido,
   kilosDelCierre,
   llegaronSinPapel,
+  loContadoDelCierre,
   sueltasDelCierre,
 } from "@/lib/compras-proveedor/cierreDeRecepcion";
 import ProductosSinBoleta from "@/components/compras-proveedor/ProductosSinBoleta";
 import TarjetaContextoDelPedido from "@/components/compras-proveedor/TarjetaContextoDelPedido";
 import BloqueDeLaFactura, { TEXTO_TENGO_LA_FACTURA } from "@/components/compras-proveedor/BloqueDeLaFactura";
 import RecepcionDeEscritorio from "@/components/compras-proveedor/RecepcionDeEscritorio";
-import { sumaDeLosTotales } from "@/lib/compras-proveedor/recepcion/listaDeLaRecepcion";
-import { loQueCambioEnLaBase } from "@/lib/compras-proveedor/recepcion/loQueCambioEnLaBase";
+import { filaRevisada, sumaDeLosTotales } from "@/lib/compras-proveedor/recepcion/listaDeLaRecepcion";
+import {
+  anotarEnLaBase,
+  loGuardado,
+  loQueCambioEnLaBase,
+  relojDeGuardados,
+  sinLoViejo,
+} from "@/lib/compras-proveedor/recepcion/loQueCambioEnLaBase";
 import { formatearMoneda } from "@/lib/moneda";
 
 import { useUser } from "@/app/context/UserContext";
@@ -396,24 +403,37 @@ export default function DetallePedidoProveedorPage({ params }) {
   // compara contra lo último que ella dijo: lo nuevo o distinto entra a la
   // pantalla, y lo demás —lo contado que todavía no se guardó— queda como está.
   const delaBase = useRef({});
+  // Una relectura no pisa lo que se guardó después de que salió, ni lo que ya
+  // trajo una más nueva. Ver `loQueCambioEnLaBase.js`.
+  const [guardados] = useState(relojDeGuardados);
+  const ultimaRelectura = useRef(0);
+  // Lo que se pone solo en una línea que nadie contó: lo pedido. No es un
+  // conteo, salvo que alguien lo cargue. Ver `loContadoDelCierre`.
+  const pedidasPorDefecto = useRef({});
+  const contadasAca = useRef(new Set());
   const cargar = async ({ porDetras = false, completar = false } = {}) => {
     if (!porDetras) setLoading(true);
+    const salida = guardados.salir();
     try {
       const res = await fetch(`/api/compras-proveedor/obtener?id=${id}`, {
         credentials: "include",
       });
       const data = await res.json();
       if (data.ok) {
+        if (porDetras && salida < ultimaRelectura.current) return;
         setPedido(data.item);
         setCuentaPorPagar(data.cuentaPorPagar || null);
         setPagoParcial(Boolean(data.pagoParcial));
         setUbicacionDuena(data.ubicacionDuena || null);
         setAnulacionDeLaRecepcion(data.anulacionDeLaRecepcion || null);
         if (porDetras && !completar) return;
+        ultimaRelectura.current = salida;
         // Inicializar recibidos con la cantidad pedida
         const rec = {};
+        pedidasPorDefecto.current = {};
         for (const d of data.item.detalles || []) {
           rec[d.id] = Number(d.cantidadRecibida ?? d.cantidad);
+          if (d.cantidadRecibida == null && !contadasAca.current.has(d.id)) pedidasPorDefecto.current[d.id] = rec[d.id];
         }
         // Para fiambres: los kg, con la misma función que el MCP.
         const alAbrir = kilosAlAbrirElPedido(data.item.detalles || []);
@@ -450,8 +470,10 @@ export default function DetallePedidoProveedorPage({ params }) {
             recibidos: setRecibidos, kgRecibidos: setKgRecibidos, sueltas: setSueltas, fisicas: setFisicas, motivos: setMotivos, costos: setCostos,
           };
           for (const [mapa, ponerlo] of Object.entries(poner)) {
-            const nuevo = delaBase.current[mapa];
-            ponerlo((prev) => loQueCambioEnLaBase({ enPantalla: prev, antes: antes[mapa], ahora: nuevo }));
+            const deAntes = antes[mapa];
+            const nuevo = sinLoViejo({ antes: deAntes, ahora: delaBase.current[mapa], guardadas: guardados.despuesDe(mapa, salida) });
+            delaBase.current[mapa] = nuevo;
+            ponerlo((prev) => loQueCambioEnLaBase({ enPantalla: prev, antes: deAntes, ahora: nuevo }));
           }
           return;
         }
@@ -483,6 +505,7 @@ export default function DetallePedidoProveedorPage({ params }) {
               if (detId in rec) mapa[detId] = valor;
             }
           }
+          if (guardadaEnCurso.comoElPapel) setComoElPapel(guardadaEnCurso.comoElPapel);
           if (guardadaEnCurso.revisadas) setRevisadas((prev) => ({ ...prev, ...guardadaEnCurso.revisadas }));
         }
 
@@ -628,6 +651,8 @@ export default function DetallePedidoProveedorPage({ params }) {
   // de `det.unidad`, un TERCER lugar además de la tarjeta y de la hoja, y sobre
   // la Hamburguesa del pedido 242 los tres no coincidían.
   const [fisicas, setFisicas] = useState({});
+  // Las líneas en las que lo último fue "✓ Coincide": entra lo del papel.
+  const [comoElPapel, setComoElPapel] = useState({});
   const [motivos, setMotivos] = useState({});
   // ── UN MOTIVO VIEJO NO QUEDA A LA VISTA (Mauro, 2026-11-06) ─────────────
   //
@@ -667,8 +692,8 @@ export default function DetallePedidoProveedorPage({ params }) {
   // lo que entra, motivos— y un `const` no existe antes de su declaración.
   useEffect(() => {
     if (!pedido?.id || pedido.estado !== "ENVIADO") return;
-    guardarRecepcion(pedido.id, recibidos, kgRecibidos, sinFactura, { sueltas, fisicas, motivos, revisadas });
-  }, [pedido?.id, pedido?.estado, recibidos, kgRecibidos, sinFactura, sueltas, fisicas, motivos, revisadas, guardarRecepcion]);
+    guardarRecepcion(pedido.id, recibidos, kgRecibidos, sinFactura, { sueltas, fisicas, motivos, revisadas, comoElPapel });
+  }, [pedido?.id, pedido?.estado, recibidos, kgRecibidos, sinFactura, sueltas, fisicas, motivos, revisadas, comoElPapel, guardarRecepcion]);
 
   // ── MARCAR ES ESCRIBIR, Y SE ESCRIBE APENAS OCURRE ─────────────────────
   //
@@ -820,10 +845,12 @@ export default function DetallePedidoProveedorPage({ params }) {
   const [ocupadas, setOcupadas] = useState({});
   // Lo que hay en pantalla AHORA, para saber a qué volver si el pedido falla.
   const enPantalla = useRef({});
-  enPantalla.current = { recibidos, kgRecibidos, fisicas };
+  enPantalla.current = { recibidos, kgRecibidos, fisicas, comoElPapel, filasDeFactura };
   const aceptarLoQueDiceLaFactura = useCallback(async (fila) => {
-    const SETTERS = { recibidos: setRecibidos, kgRecibidos: setKgRecibidos, fisicas: setFisicas };
+    const SETTERS = { recibidos: setRecibidos, kgRecibidos: setKgRecibidos, fisicas: setFisicas, comoElPapel: setComoElPapel };
+    let termino = null;
     const r = await tocarCoincide(fila, {
+      renglones: fila.sinPapel ? undefined : enPantalla.current.filasDeFactura,
       enCurso: coincidiendo.current,
       ocupar: (clave, ocupado) =>
         setOcupadas((prev) => {
@@ -834,7 +861,9 @@ export default function DetallePedidoProveedorPage({ params }) {
         }),
       poner: (det, puesto) => {
         const habia = {};
-        for (const [mapa, valor] of Object.entries(puesto)) {
+        // Lo que pone el toque no lo pisa una relectura que ya venía en camino.
+        termino = guardados.guardar(det, Object.keys(puesto));
+        for (const [mapa, valor] of Object.entries(fila.sinPapel ? puesto : { ...puesto, comoElPapel: true })) {
           const actual = enPantalla.current[mapa] ?? {};
           habia[mapa] = { tenia: det in actual, valor: actual[det] };
           SETTERS[mapa]((prev) => ({ ...prev, [det]: valor }));
@@ -854,6 +883,7 @@ export default function DetallePedidoProveedorPage({ params }) {
       marcar: (f, decision) => marcarRevisada(f, true, { decision, unidad: f?.unidad?.elegida }),
       avisar: showError,
     });
+    termino?.(r.ok);
     if (!r.ok) return;
     // ── EL COSTO QUE VIAJA AL CIERRE ES EL QUE SE ACEPTÓ ─────────────────
     //
@@ -865,7 +895,22 @@ export default function DetallePedidoProveedorPage({ params }) {
     }
     // Las filas de este renglón, como las manda la conciliación, en su lugar.
     if (r.respuesta.filas?.length) setConciliacion((prev) => reemplazarFilas(prev, r.respuesta.filas));
-  }, [marcarRevisada]);
+  }, [marcarRevisada, guardados]);
+
+  /** Guarda algo de una línea del pedido y, si salió, lo anota como lo último que dijo la base. */
+  const guardarLaLinea = useCallback(async (detId, datos, mandar) => {
+    const guardado = loGuardado(datos);
+    const termino = guardados.guardar(detId, Object.keys(guardado));
+    let quedo = false;
+    try {
+      const d = await mandar();
+      quedo = d?.ok === true;
+      if (quedo) delaBase.current = anotarEnLaBase(delaBase.current, detId, guardado);
+      return d;
+    } finally {
+      termino(quedo);
+    }
+  }, [guardados]);
 
   // ── CORREGIR ES ESCRIBIR, Y SE ESCRIBE APENAS OCURRE ───────────────────
   //
@@ -875,7 +920,7 @@ export default function DetallePedidoProveedorPage({ params }) {
   // tenían medio remedio en el `sessionStorage`, que se muere al cerrar la
   // pestaña, y las sueltas, las unidades que entran y el motivo no tenían nada.
   const guardarEnLaBase = useCallback(async (datos) => {
-    try {
+    const mandar = async () => {
       const r = await fetch("/api/compras-proveedor/recepcion/correccion", {
         method: "POST",
         credentials: "include",
@@ -896,13 +941,16 @@ export default function DetallePedidoProveedorPage({ params }) {
           unidadesPorFacturada: datos?.unidadesPorFacturada ?? null,
         }),
       });
-      const d = await r.json().catch(() => null);
+      return r.json().catch(() => null);
+    };
+    try {
+      const d = await guardarLaLinea(datos.pedidoDetalleId, datos, mandar);
       if (!d?.ok) return { ok: false, error: d?.queHacer || d?.error || "No se pudo guardar." };
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e?.message || "No se pudo guardar." };
     }
-  }, [id]);
+  }, [id, guardarLaLinea]);
 
   // ── LO QUE DICE EL PAPEL, CORREGIDO A MANO ──────────────────────────────
   //
@@ -1028,6 +1076,9 @@ export default function DetallePedidoProveedorPage({ params }) {
     const id = datos.pedidoDetalleId;
     if (datos.cantidadRecibida != null) {
       setRecibidos((prev) => ({ ...prev, [id]: datos.cantidadRecibida }));
+      contadasAca.current.add(id);
+      delete pedidasPorDefecto.current[id];
+      setComoElPapel((prev) => ({ ...prev, [id]: false }));
     }
     setSueltas((prev) => ({ ...prev, [id]: datos.unidadesSueltas }));
     // Las unidades que la hoja dijo que entran, tal cual. El servidor las usa
@@ -1070,20 +1121,23 @@ export default function DetallePedidoProveedorPage({ params }) {
   const [llegadasSinPapel, setLlegadasSinPapel] = useState({});
   const [falloSinPapel, setFalloSinPapel] = useState(null);
   const guardarSinPapel = useCallback(async (pedidoDetalleId, datos, { recargar = true } = {}) => {
-    try {
+    const mandar = async () => {
       const r = await fetch("/api/compras-proveedor/recepcion/correccion", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pedidoId: Number(id), pedidoDetalleId, ...datos }),
       });
-      const d = await r.json().catch(() => null);
+      return r.json().catch(() => null);
+    };
+    try {
+      const d = await guardarLaLinea(pedidoDetalleId, datos, mandar);
       setFalloSinPapel(d?.ok ? null : d?.queHacer || d?.error || "No se pudo guardar lo que llegó sin papel.");
       if (recargar) setRecargarConciliacion((n) => n + 1);
     } catch {
       setFalloSinPapel("No se pudo guardar lo que llegó sin papel. Revisá la conexión y volvé a tocarlo.");
     }
-  }, [id]);
+  }, [id, guardarLaLinea]);
   const elegirSinPapel = useCallback((d, valor) => {
     const detId = d.pedidoDetalleId;
     setLlegadasSinPapel((p) => ({ ...p, [detId]: valor }));
@@ -1255,7 +1309,7 @@ export default function DetallePedidoProveedorPage({ params }) {
           recibidos: extra?.recibidos ?? recibidos,
           kgRecibidos: extra?.kgRecibidos ?? kgRecibidos,
           sueltas: extra?.sueltas ?? sueltas,
-          fisicas,
+          fisicas: extra?.fisicas ?? fisicas,
           motivos,
           costos,
           // La deuda y el pago inicial, como los decidió la hoja. `totalReal`
@@ -1588,11 +1642,19 @@ export default function DetallePedidoProveedorPage({ params }) {
   // La vuelta atrás de "Llegó sin factura": el recuadro para subirla. Lo
   // contado queda en la pantalla y en la pestaña, y la elección se guarda sola.
   const tengoLaFactura = () => setSinFactura(false);
-  // La hoja de cierre cuenta las que faltan mirar con `revisada`. Con papel la
-  // trae la base; sin papel vive en el eco de la pantalla.
-  const filasDelCierre = sinPapel
-    ? filasSinPapel.map((f) => ({ ...f, revisada: revisadas[claveDeFila(f)] === true }))
-    : filasDeFactura;
+  // El cierre mira las que faltan revisar, y si lo contado vale, con la marca
+  // que se ve en la lista: la de la fila es la de la última conciliación, y
+  // guardar Corregir no la vuelve a pedir (2026-12-30). En uno que no vino la
+  // marca no dice que alguien contó.
+  const filasDelCierre = filasDeLaRecepcion.map((f) => ({ ...f, revisada: f.noVino !== true && filaRevisada(f, revisadas) }));
+  const delCierre = loContadoDelCierre({
+    filas: filasDelCierre,
+    recibidos,
+    sueltas,
+    fisicas,
+    comoElPapel,
+    porDefecto: pedidasPorDefecto.current,
+  });
   // ── LOS QUE NO ESTÁN EN NINGUNA BOLETA ───────────────────────────────────
   //
   // Los mismos para el grupo de la pantalla y para la hoja de cierre. Sin
@@ -1973,7 +2035,7 @@ export default function DetallePedidoProveedorPage({ params }) {
               // se eligió ahí: la hoja ya no pregunta, dice qué entra.
               sinComprobante={huerfanas}
               llegadas={llegadasSinPapel}
-              contados={recibidos}
+              contados={delCierre.contados}
               sinPedidoPrevio={sinPedidoPrevio}
               guardando={acting}
               motivoDelFallo={motivoDelFallo}
@@ -2006,9 +2068,10 @@ export default function DetallePedidoProveedorPage({ params }) {
                     filas: filasDelCierre,
                     sinComprobante: huerfanas,
                     llegadas: llegadasSinPapel,
-                    contados: recibidos,
-                    sueltas,
+                    contados: delCierre.contados,
+                    sueltas: delCierre.sueltas,
                   }),
+                  fisicas: delCierre.fisicas,
                   pagoAlProveedor,
                   costosExcluidos: costosQueNoSeTocan(filasDelCierre),
                   // Las que entraron sin papel: el servidor les excluye el

@@ -576,6 +576,13 @@ export default function HojaCorregirLinea({
   alCostado = null,
   /** Ref donde la hoja deja si hay algo escrito sin guardar. */
   sinGuardar = null,
+  /** (guardando): empezó y terminó de guardar. "Revisado y seguir" son varios pedidos. */
+  alGuardar = null,
+  /**
+   * Ref con la fila que llega, cuando es la misma que estaba, puesta al día: no
+   * se pierde el error a la vista ni se cierra lo que se abrió con "Cambiar".
+   */
+  conservar = null,
 }) {
   // La fila la armó `filaSinPapel`: es una línea del pedido que llegó sin
   // factura. Lo que habla del papel —lo que dice, el vínculo, la decisión de
@@ -804,6 +811,9 @@ export default function HojaCorregirLinea({
     unidadesDelPapel > 0 && Number.isFinite(importeDelRenglon) ? importeDelRenglon / unidadesDelPapel : null;
 
   useEffect(() => {
+    // Vale una sola vez: al volver más tarde a este producto se arranca limpio.
+    const puestaAlDia = conservar?.current != null && conservar.current === fila;
+    if (conservar) conservar.current = null;
     if (!abierta || !fila) return;
     // El fiambre de peso variable que viene en kilos: el papel no dice cuántas
     // piezas llegaron, así que el campo arranca VACÍO —no contado— y no con los
@@ -864,10 +874,11 @@ export default function HojaCorregirLinea({
     // Solo si la diferencia es el factor del bulto NO VIENE MARCADO NADA y
     // guardar no avanza hasta que alguien elija. La cuenta es `opcionAlAbrir`.
     setAceptaPrecio(inicial.aceptaPrecio);
+    if (puestaAlDia) return;
     setCambiandoPrecio(false);
     setError("");
     setCambiandoProducto(false);
-  }, [abierta, fila, sugerida.marcado, saltoAceptable, deUnaUnidad?.papel, deUnaUnidad?.erp, bultoDelPapel, unidadesQueCierran]);
+  }, [abierta, fila, sugerida.marcado, saltoAceptable, deUnaUnidad?.papel, deUnaUnidad?.erp, bultoDelPapel, unidadesQueCierran, conservar]);
 
   // ── ¿ESTE PRODUCTO ENTRA AL STOCK EN KILOS? ───────────────────────────
   //
@@ -1058,6 +1069,16 @@ export default function HojaCorregirLinea({
     setError("");
     const r = await onNoVino?.(fila, !fila.noVino);
     if (r && r.ok === false) setError(r.error || "No se pudo guardar.");
+  };
+
+  /** Lo que se guarda con un toque, dicho de punta a punta a quien monta la hoja. */
+  const avisandoQueGuarda = (hacer) => async () => {
+    alGuardar?.(true);
+    try {
+      await hacer();
+    } finally {
+      alGuardar?.(false);
+    }
   };
 
   const guardar = async () => {
@@ -1290,10 +1311,10 @@ export default function HojaCorregirLinea({
           color="slate"
           type="button"
           disabled={guardando || !cambioElPapel}
-          onClick={async () => {
+          onClick={avisandoQueGuarda(async () => {
             setError("");
             if (await guardarElPapel()) onPapelGuardado?.(fila);
-          }}
+          })}
           className="w-full min-h-toque justify-center text-sm3"
         >
           {TEXTO_GUARDAR_EL_PAPEL}
@@ -1342,7 +1363,7 @@ export default function HojaCorregirLinea({
               color="primary"
               type="button"
               disabled={guardando}
-              onClick={guardar}
+              onClick={avisandoQueGuarda(guardar)}
               className="w-full min-h-toque justify-center text-sm3"
             >
               {guardando ? "Guardando…" : "✓ Revisado y seguir"}

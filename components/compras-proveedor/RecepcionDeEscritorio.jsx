@@ -49,6 +49,8 @@ export const TEXTO_AGREGAR_EXTRA = "+ Agregar producto extra";
 export const TITULO_SIN_GUARDAR = "Hay cambios sin guardar";
 export const TEXTO_SEGUIR_ACA = "Seguir acá";
 export const TEXTO_DESCARTAR = "Descartar y pasar al otro";
+export const TEXTO_DESCARTAR_Y_RECIBIR = "Descartar y recibir";
+export const TEXTO_DESCARTAR_Y_SEGUIR = "Descartar y seguir";
 
 /**
  * Las dos medidas que usa `.sunmi-panel-al-costado`: cuánto ocupa arriba lo que
@@ -177,22 +179,49 @@ export default function RecepcionDeEscritorio({
   // ── QUÉ PRODUCTO ESTÁ ABIERTO ───────────────────────────────────────────
   const claveAbierta = abierta ? claveDeFila(abierta) : null;
   const sinGuardar = useRef(false);
-  // El que se tocó con cambios sin guardar en el abierto: espera la respuesta.
+  // Lo que se tocó con cambios sin guardar en el abierto: `{ texto, hacer }`,
+  // el botón que los descarta y lo que sigue. Espera la respuesta.
   const [pendiente, setPendiente] = useState(null);
   const [guardando, setGuardando] = useState(false);
+  const guardandoAlgo = guardando || hoja.guardando === true;
   // Lo que hay AHORA, para lo que sigue después de esperar a la base.
   const ahora = useRef({});
   ahora.current = { filas, visibles, claveAbierta, conPanel, yaRevisada };
 
+  const hayCambios = () => Boolean(abierta) && conPanel && sinGuardar.current;
   const abrir = (f) => {
     if (abierta && claveDeFila(f) === claveAbierta) return setPendiente(null);
-    if (abierta && conPanel && sinGuardar.current) return setPendiente(f);
+    if (hayCambios()) return setPendiente({ texto: TEXTO_DESCARTAR, hacer: () => onAbrir(f) });
     setPendiente(null);
     return onAbrir(f);
   };
   const cerrar = () => {
     setPendiente(null);
     onAbrir(null);
+  };
+  // Con el panel, estos dos quedan a mano con un producto a medio corregir: sin
+  // preguntar, entraba lo que decía antes (2026-12-30).
+  const cerrarYTengoLaFactura = () => {
+    cerrar();
+    onTengoLaFactura();
+  };
+  const tengoLaFactura = () => {
+    if (hayCambios()) setPendiente({ texto: TEXTO_DESCARTAR_Y_SEGUIR, hacer: cerrarYTengoLaFactura });
+    else cerrarYTengoLaFactura();
+  };
+  const recibir = () => {
+    if (!hayCambios()) {
+      setPendiente(null);
+      onRecibir();
+      return;
+    }
+    setPendiente({
+      texto: TEXTO_DESCARTAR_Y_RECIBIR,
+      hacer: () => {
+        onAbrir(null);
+        onRecibir();
+      },
+    });
   };
   /** Al siguiente sin revisar; en la ventana, se cierra. Si mientras se guardaba
    *  se pasó a otro producto, no se lo saca de ahí. */
@@ -254,6 +283,20 @@ export default function RecepcionDeEscritorio({
     if (hayLista && !sigueEnLaLista) onAbrir(null);
   }, [hayLista, sigueEnLaLista, onAbrir]);
 
+  // Llegó una conciliación nueva: el panel muestra la fila nueva del producto
+  // abierto, y si tiene cambios escritos no se le toca nada. El que la página
+  // está esperando (`hoja.guardando`) lo pone ella.
+  const conservar = useRef(null);
+  const ponerAlDia = useRef(null);
+  ponerAlDia.current = () => {
+    if (!abierta || !conPanel || sinGuardar.current || hoja.guardando) return;
+    const nueva = todas.find((f) => claveDeFila(f) === claveAbierta);
+    if (!nueva || nueva === abierta) return;
+    conservar.current = nueva;
+    onAbrir(nueva);
+  };
+  useEffect(() => ponerAlDia.current(), [grupos]);
+
   const lugar = filas.findIndex((f) => claveDeFila(f) === claveAbierta);
   const avisoSinGuardar = pendiente && (
     <SunmiAviso tono="warning" titulo={TITULO_SIN_GUARDAR}>
@@ -266,10 +309,10 @@ export default function RecepcionDeEscritorio({
           type="button"
           onClick={() => {
             setPendiente(null);
-            onAbrir(pendiente);
+            pendiente.hacer();
           }}
         >
-          {TEXTO_DESCARTAR}
+          {pendiente.texto}
         </SunmiButton>
       </span>
     </SunmiAviso>
@@ -312,7 +355,7 @@ export default function RecepcionDeEscritorio({
             <div className="shrink-0 ml-auto flex items-center gap-3">
               {volver}
               {hayLista && (
-                <SunmiButton color="primary" type="button" disabled={ocupado || noDejaRecibir != null} onClick={onRecibir}>
+                <SunmiButton color="primary" type="button" disabled={ocupado || guardandoAlgo || noDejaRecibir != null} onClick={recibir}>
                   {ocupado ? "Procesando..." : TEXTO_RECIBIR}
                 </SunmiButton>
               )}
@@ -339,10 +382,7 @@ export default function RecepcionDeEscritorio({
           <SunmiButton
             color="slate"
             type="button"
-            onClick={() => {
-              cerrar();
-              onTengoLaFactura();
-            }}
+            onClick={tengoLaFactura}
           >
             {TEXTO_TENGO_LA_FACTURA}
           </SunmiButton>
@@ -396,7 +436,9 @@ export default function RecepcionDeEscritorio({
                   fila={abierta}
                   abierta={!!abierta}
                   revisada={abierta ? yaRevisada(abierta) : false}
-                  guardando={guardando || hoja.guardando}
+                  guardando={guardandoAlgo}
+                  alGuardar={setGuardando}
+                  conservar={conservar}
                   onCerrar={() => {
                     hoja.onCerrar?.();
                     cerrar();

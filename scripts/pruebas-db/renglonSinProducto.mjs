@@ -15,6 +15,8 @@
 //     productos. Corregida la cantidad a 48, «Dividir renglón» reparte 48 —con
 //     el renglón leído por unidad y como bulto de 12— y el importe no cambia.
 //  C. Lo que ya andaba: corregir de 7 a 8 cajas sigue siendo de cajas.
+//  D. Lo contado en Corregir es lo que entra: contado 0 de 5 no mueve stock,
+//     contado 3 de 5 entra 3, con el cuerpo que arma la pantalla.
 //
 // NO se corre contra producción: `clientePrisma.mjs` en ESCRITURA exige host
 // local y NODE_ENV distinto de production, y aborta si no.
@@ -37,7 +39,11 @@ const R = {
   corregir: await import("../../app/api/compras-proveedor/comprobantes/corregir/[id]/route.js"),
   recibir: await import("../../app/api/compras-proveedor/recibir/[id]/route.js"),
   conciliacion: await import("../../app/api/compras-proveedor/conciliacion/[pedidoId]/route.js"),
+  correccion: await import("../../app/api/compras-proveedor/recepcion/correccion/route.js"),
+  marcar: await import("../../app/api/compras-proveedor/comprobantes/marcar-revisada/route.js"),
 };
+const { loContadoDelCierre, recibidosDelCierre, sueltasDelCierre } = await import("../../lib/compras-proveedor/cierreDeRecepcion.js");
+const { filaRevisada } = await import("../../lib/compras-proveedor/recepcion/listaDeLaRecepcion.js");
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ARNÉS
@@ -243,6 +249,42 @@ try {
     requerir("se corrige a 8", (await corregir(linea, { cantidad: 8, importe: 96000 })).ok === true);
     const vista = await dividir(uDep, linea.id, [{ productoId: a.baseId, cantidad: 48 }, { productoId: b.baseId, cantidad: 48 }], { soloVer: true });
     igual("8 cajas de 12 son 96 unidades", vista.renglonDelPapel?.cantidadEnUnidades, 96);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════════
+  seccion("D · Lo contado en Corregir es lo que entra: 0 no mueve stock");
+  // ═════════════════════════════════════════════════════════════════════════
+  for (const [contado, entran] of [[0, 0], [3, 36]]) {
+    const p = await producto(`FERNET ${contado}`, { factor: 12, costo: 12000 });
+    await vinculo(p, `D${contado}${marca}`, `FERNET ${contado}`);
+    const { pedidoId, linea } = await preparar({ codigoProveedor: `D${contado}${marca}`, descripcion: `FERNET ${contado}`, cantidad: 5, enQueViene: "bulto", unidadesPorBulto: 12, precioUnitario: 12000, subtotal: 60000 });
+    const det = linea.pedidoDetalleId;
+    // La conciliación que tiene la pantalla es la de antes de contar.
+    const filas = (await conciliacionDe(pedidoId)).grupos.flatMap((g) => g.filas);
+    const guardado = await comoPantalla(uDep, R.correccion, "POST", "/api/compras-proveedor/recepcion/correccion", {
+      contexto: enDep, cuerpo: { pedidoId, pedidoDetalleId: det, cantidadRecibida: contado, unidadesSueltas: 0, unidadesFisicas: entran, motivoPrincipal: "FALTANTE" },
+    });
+    requerir(`contado ${contado}: se guarda`, guardado.ok === true, json(guardado));
+    const marcado = await comoPantalla(uDep, R.marcar, "POST", "/api/compras-proveedor/comprobantes/marcar-revisada", { contexto: enDep, cuerpo: { pedidoId, lineaId: linea.id, revisada: true } });
+    requerir(`contado ${contado}: se marca revisado`, marcado.ok === true, json(marcado));
+    const delCierre = {
+      filas: filas.map((f) => ({ ...f, revisada: filaRevisada(f, { [linea.id]: true }) })),
+    };
+    const pantalla = loContadoDelCierre({ ...delCierre, recibidos: { [det]: contado }, sueltas: { [det]: 0 }, fisicas: { [det]: entran } });
+    const cierre = await comoPantalla(uDep, R.recibir, "POST", `/api/compras-proveedor/recibir/${pedidoId}`, {
+      params: { id: String(pedidoId) }, contexto: enDep,
+      cuerpo: {
+        recibidos: recibidosDelCierre({ ...delCierre, contados: pantalla.contados }),
+        sueltas: sueltasDelCierre({ ...delCierre, contados: pantalla.contados, sueltas: pantalla.sueltas }),
+        fisicas: pantalla.fisicas,
+        motivos: { [det]: { principal: "FALTANTE", detalle: "" } },
+        pagoAlProveedor: { estado: "PENDIENTE", totalAPagar: "60000", totalConfirmado: true },
+      },
+    });
+    requerir(`contado ${contado}: se cierra`, cierre.ok === true, json(cierre).slice(0, 300));
+    igual(`contado ${contado}: entran ${entran} al stock`, await stockDe(p), 10 + entran);
+    const quedo = await c.pedidoProveedorDetalle.findUnique({ where: { id: det }, select: { cantidadRecibida: true } });
+    igual(`contado ${contado}: y queda como recibido`, n(quedo.cantidadRecibida), contado);
   }
 } catch (e) {
   fallas.push(`[excepción] ${e.stack || e.message}`);
