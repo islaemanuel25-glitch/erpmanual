@@ -1409,6 +1409,15 @@ const CASOS = [
     candado: "2b. lo que queda en la Bitácora es lo que guarda la base, y el deshacer lo devuelve",
     suite: "lib/stock/limitesEnLote.test.mjs",
   },
+  {
+    n: "PR-1.1",
+    defecto: "el regalo en renglón aparte se queda sin leer y sus 12 vuelven a ser 12 bultos",
+    archivo: "lib/compras-proveedor/comprobante/leerElRegaloComoElPago.js",
+    de: "        if (!pago) return l;",
+    a: "        return l;",
+    candado: "48 + 12 en bultos, el regalo después: cada renglón en unidades, y la suma",
+    suite: "lib/compras-proveedor/comprobante/leerElRegaloComoElPago.test.mjs",
+  },
   // `lib/semanaOperativa/unaSolaFuente.test.mjs` NO está acá, y no por olvido:
   // enumera con `git ls-files`, y la copia descartable de este script no lleva
   // `.git`, así que ahí el archivo entero explota antes de llegar al candado y el
@@ -1440,8 +1449,16 @@ const correr = (raiz, suite) => {
   }
 };
 
+// Con argumentos, solo esas: `node scripts/contrapruebas-revision.mjs PR-1.1 PR-1.2`.
+const pedidas = process.argv.slice(2);
+const aCorrer = pedidas.length ? CASOS.filter((c) => pedidas.includes(String(c.n))) : CASOS;
+if (pedidas.length && aCorrer.length < pedidas.length) {
+  console.error("Alguna de las contrapruebas pedidas no existe.");
+  process.exit(2);
+}
+
 let fallas = 0;
-for (const c of CASOS) {
+for (const c of aCorrer) {
   const raiz = copiar();
   const archivo = path.join(raiz, c.archivo);
   const antes = fs.readFileSync(archivo, "utf8");
@@ -1475,5 +1492,5 @@ for (const c of CASOS) {
   fs.rmSync(raiz, { recursive: true, force: true });
 }
 
-console.log(fallas === 0 ? `\n${CASOS.length}/${CASOS.length} contrapruebas en rojo, como corresponde` : `\n${fallas} contrapruebas NO probaron nada`);
+console.log(fallas === 0 ? `\n${aCorrer.length}/${aCorrer.length} contrapruebas en rojo, como corresponde` : `\n${fallas} contrapruebas NO probaron nada`);
 process.exit(fallas === 0 ? 0 : 1);
