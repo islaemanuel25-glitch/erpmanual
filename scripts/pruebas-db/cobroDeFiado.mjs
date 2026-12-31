@@ -22,6 +22,7 @@ const assert = (await import("node:assert/strict")).default;
 const { montarLocalPos, abrirCaja, pedido, leer, retenerFila } = await import("./lib/aud2Fixture.mjs");
 const { esperarEnTabla } = await import("./carreraForzada.mjs");
 const rutaPago = await import("../../app/api/clientes/[id]/cuenta-corriente/pagos/route.js");
+const rutaCuenta = await import("../../app/api/clientes/[id]/cuenta-corriente/route.js");
 const rutaResumen = await import("../../app/api/pos-ventas/turnos/resumen/route.js");
 const rutaIniciar = await import("../../app/api/pos-ventas/cierres/iniciar/route.js");
 const rutaCorte = await import("../../app/api/pos-ventas/cierres/[token]/route.js");
@@ -50,7 +51,16 @@ async function montar(marca) {
     ));
   const cobros = () => prisma.movimientoCuenta.findMany({ where: { clienteId: cliente.id, tipo: "PAGO" }, orderBy: { id: "asc" } });
   const deCaja = () => prisma.cajaMovimiento.findMany({ where: { turno: { localId: f.local.id } }, orderBy: { id: "asc" } });
-  return { ...f, cliente, cobrar, cobros, deCaja };
+  // Lo que lee la lista de la cuenta corriente: con qué se pagó y si entró a la caja.
+  const enLaCuenta = async () => {
+    const r = await leer(await rutaCuenta.GET(
+      pedido(`http://ci/api/clientes/${cliente.id}/cuenta-corriente?localId=${f.local.id}`, f.quien, null, "GET"),
+      { params: Promise.resolve({ id: String(cliente.id) }) },
+    ));
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return r.items.map((i) => [i.tipo, i.medio, i.entroALaCaja]);
+  };
+  return { ...f, cliente, cobrar, cobros, deCaja, enLaCuenta };
 }
 const clave = () => `cf-${Date.now()}-${(n += 1)}`;
 const resumenDe = async (f, turnoId) => leer(await rutaResumen.GET(pedido(`http://ci/api/pos-ventas/turnos/resumen?turnoId=${turnoId}`, f.quien, null, "GET")));
@@ -78,6 +88,7 @@ test("1 · en efectivo entra al turno, suma una vez y el cierre da diferencia 0"
     [turnoId, "INGRESO", 1500, f.cuenta.id, "Cobro de cuenta corriente: Marta", cobro.cajaMovimientoId],
   );
   assert.deepEqual([cobro.medio, cobro.direccion, Number(cobro.monto)], ["EFECTIVO", "CREDITO", 1500]);
+  assert.deepEqual(await f.enLaCuenta(), [["PAGO", "EFECTIVO", true]]);
 
   // El esperado sube $1.500, y no es un ingreso manual ni una venta.
   const s = await resumenDe(f, turnoId);
@@ -178,6 +189,7 @@ test("4 · con otro medio no toca la caja y Tesorería lo suma a ese medio, sin 
   const r = await f.cobrar({ monto: 1500, medio: "MERCADOPAGO", turnoId, idempotencyKey: clave() });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual([(await f.cobros())[0].cajaMovimientoId, (await f.deCaja()).length], [null, 0]);
+  assert.deepEqual(await f.enLaCuenta(), [["PAGO", "MERCADOPAGO", false]]);
 
   const { resumen, cajas } = await tesoreriaDeHoy(f);
   const mp = resumen.cobradoPorMedio.find((m) => m.medio === "MERCADOPAGO");
@@ -194,6 +206,7 @@ test("5 · un cobro de antes, sin medio, sigue avisado como sin ubicar", async (
   const { resumen } = await tesoreriaDeHoy(f);
   assert.deepEqual([resumen.cobrosCuentaCorrienteSinUbicar.monto, resumen.cobrosCuentaCorrienteSinUbicar.cantidad], [700, 1]);
   assert.equal(resumen.cobradoPorPosDeclarado, 0);
+  assert.deepEqual(await f.enLaCuenta(), [["PAGO", null, false]]);
 });
 
 let pasadas = 0;

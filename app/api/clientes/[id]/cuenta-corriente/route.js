@@ -88,6 +88,10 @@ export async function GET(req, context) {
       monto: Number(m.monto),
       ventaId: m.ventaId,
       nota: m.nota,
+      // Con qué se cobró y si entró a la caja. `medio` null: no es un cobro, o
+      // es de antes de guardarlo.
+      medio: m.medio,
+      entroALaCaja: m.cajaMovimientoId != null,
       createdAt: m.createdAt.toISOString(),
     }));
 

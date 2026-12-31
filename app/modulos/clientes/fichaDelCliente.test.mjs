@@ -35,6 +35,7 @@ let pedidos = [];
 let idas = [];
 let turnos = [];
 let cobrado = [];
+let deLaCuenta = [];
 
 const respuesta = (cuerpo, status = 200) => ({ ok: status < 400, status, json: async () => cuerpo });
 const asentar = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -52,7 +53,7 @@ async function abrirFicha() {
     if (u.pathname === "/api/me") return respuesta({ ok: true, user: { id: 1, nombre: "Admin", email: "a@a", rolId: 1, localId: null, permisos: ["*"] } });
     if (u.pathname === "/api/contexto-activo/get") return contexto;
     if (u.pathname === "/api/clientes/7") return respuesta({ ok: true, cliente: CLIENTE });
-    if (u.pathname === "/api/clientes/7/cuenta-corriente") return respuesta({ ok: true, items: [], saldo: 1500 });
+    if (u.pathname === "/api/clientes/7/cuenta-corriente") return respuesta({ ok: true, items: deLaCuenta, saldo: 1500 });
     if (u.pathname === "/api/finanzas/pagos-proveedores/turnos-operativos") return respuesta({ ok: true, turnos });
     if (u.pathname === "/api/clientes/7/cuenta-corriente/pagos") {
       cobrado.push(JSON.parse(opciones.body));
@@ -147,6 +148,29 @@ test("con otro medio no pide ni manda caja", async () => {
   assert.ok(!texto().includes("Turno de caja"));
   await tocar(boton("Registrar"));
   assert.deepEqual([cobrado[0].medio, cobrado[0].turnoId], ["MERCADOPAGO", null]);
+});
+
+test("cada cobro dice con qué se pagó y si entró a la caja; los de antes, solo Pago", async () => {
+  // La forma que manda GET /api/clientes/[id]/cuenta-corriente (`cobroDeFiado.mjs`, casos 1, 4 y 5).
+  const item = (id, extra) => ({ id, tipo: "PAGO", direccion: "CREDITO", monto: 1500, ventaId: null, nota: null, createdAt: "2026-12-31T12:00:00.000Z", medio: null, entroALaCaja: false, ...extra });
+  deLaCuenta = [
+    item(4, { medio: "EFECTIVO", entroALaCaja: true }),
+    item(3, { medio: "MERCADOPAGO" }),
+    item(2, {}),
+    item(1, { tipo: "VENTA", direccion: "DEBITO", ventaId: 9 }),
+  ];
+  try {
+    await abrirFicha();
+    await act(async () => soltarContexto(CONTEXTO));
+    await asentar();
+    await tocar(boton("Cuenta Corriente"));
+    const tipos = [...document.querySelectorAll("tbody tr")].map((tr) => [...tr.children[1].children].map((x) => x.textContent));
+    assert.deepEqual(tipos, [["Pago", "Efectivo · entró a la caja"], ["Pago", "Mercado Pago · no entró a la caja"], ["Pago"], ["Venta"]]);
+  } finally {
+    deLaCuenta = [];
+  }
+  // La lista de clientes dibuja el renglón con la misma pieza.
+  assert.match(readFileSync("app/modulos/clientes/page.jsx", "utf8"), /<TipoDeMovimientoCC mov=\{m\} \/>/);
 });
 
 test("las dos pantallas cobran con el mismo formulario", () => {

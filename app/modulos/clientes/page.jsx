@@ -17,6 +17,7 @@ import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
 import ModalMergeClientes from "@/components/clientes/ModalMergeClientes";
 import FormularioCobroFiado from "@/components/clientes/FormularioCobroFiado";
+import TipoDeMovimientoCC from "@/components/clientes/TipoDeMovimientoCC";
 import SinPermisos from "@/components/auth/SinPermisos";
 import { construirOpcionesVinculo } from "@/lib/ventas-internas/configurarVinculo";
 import { nuevaClaveDePago } from "@/lib/finanzas/pagosProveedores";
@@ -1667,8 +1668,6 @@ function ModalCuentaCorriente({ cliente, local, onCerrar }) {
       maximumFractionDigits: 2,
     });
 
-  const tipoLabel = { VENTA: "Venta", PAGO: "Pago", AJUSTE: "Ajuste" };
-
   return (
     <SunmiModalLayout
       open
@@ -1827,7 +1826,7 @@ function ModalCuentaCorriente({ cliente, local, onCerrar }) {
                     {formatFecha(m.createdAt)}
                   </td>
                   <td className="px-2 py-1.5 text-sm">
-                    {tipoLabel[m.tipo] || m.tipo}
+                    <TipoDeMovimientoCC mov={m} />
                   </td>
                   <td className="px-2 py-1.5 text-sm sunmi-text-muted">
                     {m.nota || "-"}

@@ -6,6 +6,7 @@ import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import { nuevaClaveDePago } from "@/lib/finanzas/pagosProveedores";
 import useContextoActivo from "@/hooks/useContextoActivo";
 import FormularioCobroFiado from "@/components/clientes/FormularioCobroFiado";
+import TipoDeMovimientoCC from "@/components/clientes/TipoDeMovimientoCC";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiBackButton from "@/components/sunmi/SunmiBackButton";
@@ -574,8 +575,6 @@ function TabCuentaCorriente({ cliente, local }) {
       maximumFractionDigits: 2,
     });
 
-  const tipoLabel = { VENTA: "Venta", PAGO: "Pago", AJUSTE: "Ajuste" };
-
   return (
     <SunmiCard className="p-4">
       <SunmiSeparator label="Cuenta Corriente" />
@@ -717,7 +716,7 @@ function TabCuentaCorriente({ cliente, local }) {
             {movimientos.map((mov) => (
               <SunmiTableRow key={mov.id}>
                 <td className="px-2 py-1.5 text-sm">{formatFecha(mov.createdAt)}</td>
-                <td className="px-2 py-1.5 text-sm">{tipoLabel[mov.tipo] || mov.tipo}</td>
+                <td className="px-2 py-1.5 text-sm"><TipoDeMovimientoCC mov={mov} /></td>
                 <td
                   className={`px-2 py-1.5 font-mono text-sm ${
                     mov.tipo === "PAGO" || mov.direccion === "CREDITO"
