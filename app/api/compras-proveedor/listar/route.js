@@ -1,9 +1,7 @@
 // app/api/compras-proveedor/listar/route.js
 import { NextResponse } from "next/server";
 
-// LA FÓRMULA ECONÓMICA ÚNICA DEL MÓDULO. Acá se multiplicaba en crudo, que es
-// lo que esta función existe para que nadie haga.
-import { totalPedido } from "@/lib/compras-proveedor/calculoPedido";
+import { estimadoAlPedir, preciosDeAntesDeAceptar } from "@/lib/compras-proveedor/estimadoAlPedir";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
@@ -77,20 +75,20 @@ export async function GET(req) {
           // Lo único que se sabe al mandar el pedido es lo que se calculó al
           // pedirlo, que es la suma de cantidad × costo de cada línea.
           //
-          // Se traen los dos campos y se suma acá en vez de pedir un
-          // `aggregate` aparte por pedido: son dos números por línea y el
-          // listado ya trae como mucho una página de pedidos.
-          // `unidad` y los datos del PRODUCTO van porque la plata de una línea
+          // Se traen los dos campos y se suma en `estimadoAlPedir` en vez de
+          // pedir un `aggregate` aparte por pedido: son dos números por línea y
+          // el listado ya trae como mucho una página de pedidos.
+          // Los datos del PRODUCTO van porque la plata de una línea
           // NO es siempre cantidad × costo: `subtotalLinea` —la fórmula
           // económica única del módulo— valoriza el fiambre por KILO, que es
           // piezas × peso por pieza × costo por kilo. Sin estos campos esta
           // ruta no puede ni preguntar, y por eso multiplicaba en crudo.
           detalles: {
             select: {
+              id: true,
               cantidad: true,
               precioCosto: true,
-              unidad: true,
-              kgRecibidos: true,
+              createdAt: true,
               producto: {
                 select: {
                   base: {
@@ -140,6 +138,8 @@ export async function GET(req) {
       }
     }
 
+    const deAntesDeAceptar = await preciosDeAntesDeAceptar(prisma, items.map((p) => p.id));
+
     const mapped = items.map((p) => ({
       id: p.id,
       estado: p.estado,
@@ -149,25 +149,8 @@ export async function GET(req) {
       depositoNombre: p.deposito.nombre,
       depositoId: p.deposito.id,
       cantItems: p._count.detalles,
-      // ESTIMADO, y el nombre lo dice. Una línea sin costo cargado no suma
-      // cero: no suma, igual que en el texto del pedido. Si ninguna tiene
-      // costo el total da 0, y la pantalla lo muestra como lo que es —no se
-      // sabe cuánto vale— en vez de afirmar que vale nada.
-      totalEstimado: totalPedido(
-        (p.detalles || [])
-          // Una línea sin costo cargado no suma CERO: no suma. Si ninguna
-          // tiene costo el total da 0 y la pantalla lo muestra como lo que es
-          // —no se sabe cuánto vale— en vez de afirmar que vale nada.
-          .filter((d) => Number(d.precioCosto) > 0)
-          .map((d) => ({
-            base: d.producto?.base ?? null,
-            cantidad: d.cantidad,
-            costo: d.precioCosto,
-            // Los kilos pesados al recibir, si ya se pesó. `subtotalLinea` los
-            // prefiere sobre el peso de referencia, que es una estimación.
-            kg: d.kgRecibidos ?? undefined,
-          }))
-      ),
+      // ESTIMADO AL PEDIR, el mismo número que el detalle.
+      totalEstimado: estimadoAlPedir(p, deAntesDeAceptar),
       // ── LO QUE FACTURÓ EL PAPEL, CUANDO HAY PAPEL ─────────────────────
       //
       // `null` mientras no haya ninguno leído, y ahí manda el estimado. Un

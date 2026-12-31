@@ -6,6 +6,7 @@ import { checkPerm } from "@/lib/authorize";
 import { ownerLocalIdDePedido, pedidoEnAlcance } from "@/lib/compras/scope";
 import { SELECT_CUENTA, nombresDeQuienAnulo, serializarCuenta } from "@/lib/finanzas/pagosProveedoresServer";
 import { esPagoParcial } from "@/lib/compras-proveedor/saldoAlRecibir";
+import { estimadoAlPedir, preciosDeAntesDeAceptar } from "@/lib/compras-proveedor/estimadoAlPedir";
 
 export async function GET(req) {
   try {
@@ -101,7 +102,7 @@ export async function GET(req) {
       : null;
     return NextResponse.json({
       ok: true,
-      item,
+      item: { ...item, totalEstimado: estimadoAlPedir(item, await preciosDeAntesDeAceptar(prisma, [pedido.id])) },
       anulacionDeLaRecepcion,
       ubicacionDuena,
       cuentaPorPagar: cuenta,

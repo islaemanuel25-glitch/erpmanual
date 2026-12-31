@@ -112,6 +112,12 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   contado —`loContado`, que pone `filasConLoContado` en cada dibujo— o, sin
   contar, lo del papel. "Ganás" es la resta de los dos importes que se ven.
   **[VERIFICADO]**
+- **El estimado al pedir es el del día del pedido** (2026-12-31): lo pedido por el
+  costo que tenía la línea antes de aceptar un precio (`precioPedidoPrevio`). Lo
+  contado, los kilos pesados y lo agregado con el pedido ya enviado no lo
+  cambian. La cuenta es una, `estimadoAlPedir.js`, y la muestran la bandeja y el
+  detalle. En un pedido viejo con un precio aceptado dos veces, el primero ya se
+  había perdido. **[VERIFICADO]**
 - **Un bulto incompleto se dice en unidades** ("6 u", "1 PACK x24 y 6 u"), nunca
   con decimales: `cantidadesEnTexto.js`. **[VERIFICADO]**
 - **El margen nunca se toca desde compras**, pero el precio de venta **sí** se

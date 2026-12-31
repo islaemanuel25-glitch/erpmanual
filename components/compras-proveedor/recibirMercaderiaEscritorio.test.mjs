@@ -659,6 +659,16 @@ test("punto 13 · en la computadora un solo botón que abre archivos; en el celu
   assert.ok(hoja("Sacale una foto a la factura"));
 });
 
+test("390 px · una factura que nunca tuvo foto dice «Sin foto»; «vencidas», solo si las hubo", async () => {
+  const sinFotos = { fotos: 0, archivos: [] };
+  for (const [cual, dice, noDice] of [[sinFotos, "Sin foto", "vencidas"], [{ ...sinFotos, imagenBorradaEn: "2026-12-30T03:00:00.000Z" }, "fotos vencidas", "Sin foto"]]) {
+    await montar({ px: 390, url: PEDIDO, ...conFactura({ papeles: [papel(cual)] }) });
+    const tarjeta = [...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("Factura 1"));
+    assert.ok(tarjeta?.textContent.includes(dice) && !tarjeta.textContent.includes(noDice), tarjeta?.textContent);
+    await desmontar();
+  }
+});
+
 const facturas = () => [...document.querySelectorAll("[data-factura]")];
 const botonDe = (donde, t) => [...donde.querySelectorAll("button")].find((b) => b.textContent.trim() === t);
 
@@ -1300,6 +1310,18 @@ for (const px of [390, 1366]) {
     await desmarcarEl(0);
     assert.ok(!/contaste/.test(todo()));
     assert.equal(distintas(), 0);
+  });
+
+  test(`${px} px · corregir lo que llegó no cambia el estimado al pedir`, async () => {
+    sessionStorage.clear();
+    const o = entrega([toro()]);
+    o.delPedido.totalEstimado = 54600;
+    await montar({ px, ...o });
+    assert.match(todo(), /\$54\.600,00 estimado al pedir/);
+    await abrirEl(0);
+    await contar(3);
+    assert.match(todo(), /\$54\.600,00 estimado al pedir/);
+    await desmontar();
   });
 
   test(`${px} px · al confirmar, el pedido recibido espera la respuesta nueva: nada de antes a la vista`, async () => {

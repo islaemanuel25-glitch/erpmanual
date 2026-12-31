@@ -240,7 +240,7 @@ async function armar({ marca, clienteId, conLocal }) {
   }
 
   return {
-    grupo, dep, local, proveedor, herramienta, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, vincular, conciliacionDe, filasDe, marcar, contar, noVino, elegirPrecio,
+    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, vincular, conciliacionDe, filasDe, marcar, contar, noVino, elegirPrecio,
     detalleDe, stockDe, costoDe, cerrarPorPantalla, cerrarPorChat,
   };
 }

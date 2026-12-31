@@ -77,10 +77,6 @@ import useContextoActivo from "@/hooks/useContextoActivo";
 // pedido y no la de cuando llega. El módulo sigue igual y lo usa `/nueva`.
 import SinPermisos from "@/components/auth/SinPermisos";
 import useAccionesEnvioPedido from "@/hooks/useAccionesEnvioPedido";
-// Sólo `subtotalLinea`: `permiteToggleUnidad` y `unidadDisplay` los usaba el
-// editor de borrador que se borró. Los dos siguen vivos en el módulo y los usan
-// `/nueva` y `CarritoPedido`, así que no se tocaron ahí.
-import { subtotalLinea } from "@/lib/compras-proveedor/calculoPedido";
 import {
   CLAVE_RECEPCION_EN_CURSO,
   serializarRecepcionEnCurso,
@@ -371,10 +367,6 @@ export default function DetallePedidoProveedorPage({ params }) {
   // Costos editables por ítem (en recepción Y en borrador)
   const [costos, setCostos] = useState({});
 
-  // Edición en BORRADOR: cantidad pedida y unidad por línea
-  const [cantidadesEdit, setCantidadesEdit] = useState({});
-  const [unidadesEdit, setUnidadesEdit] = useState({});
-
   // Buscar producto extra (recepción)
   const [extraSearch, setExtraSearch] = useState("");
   const [extraResults, setExtraResults] = useState([]);
@@ -524,16 +516,6 @@ export default function DetallePedidoProveedorPage({ params }) {
         setFisicas(fis);
         setMotivos(mot);
         setCostos(costosInit);
-
-        // Edición en BORRADOR: cantidad pedida y unidad iniciales por línea
-        const cantInit = {};
-        const uniInit = {};
-        for (const d of data.item.detalles || []) {
-          cantInit[d.id] = String(Number(d.cantidad) || 1);
-          uniInit[d.id] = d.unidad || "BULTO";
-        }
-        setCantidadesEdit(cantInit);
-        setUnidadesEdit(uniInit);
 
         // Factura
         setNroFactura(data.item.nroFactura || "");
@@ -1663,7 +1645,6 @@ export default function DetallePedidoProveedorPage({ params }) {
   if (pedido.estado === "BORRADOR") return null;
 
   const esRecepcion = pedido.estado === "ENVIADO";
-  const esBorrador = pedido.estado === "BORRADOR";
 
   // ── RECIBIENDO SIN PAPEL ──────────────────────────────────────────────────
   //
@@ -1791,30 +1772,6 @@ export default function DetallePedidoProveedorPage({ params }) {
     (d) => d.producto?.base?.modoCompraProveedor === "UNIDAD"
   );
 
-  // Subtotal económico de una línea según el estado (fuente única: calculoPedido).
-  // Fiambre → kg × costo (kg reales en recepción/recibido, piezas×pesoRef en borrador).
-  const calcLineaDetalle = (d) => {
-    const base = d.producto?.base;
-    let cant, costo, kg;
-    if (esBorrador) {
-      cant = Number(cantidadesEdit[d.id] ?? d.cantidad) || 0;
-      costo = Number(costos[d.id] ?? d.precioCosto ?? 0) || 0;
-      kg = null; // se deriva piezas × pesoRef dentro de subtotalLinea
-    } else if (esRecepcion) {
-      cant = Number(recibidos[d.id]) || 0;
-      costo = Number(costos[d.id] ?? d.precioCosto ?? 0) || 0;
-      kg =
-        kgRecibidos[d.id] != null && kgRecibidos[d.id] !== ""
-          ? Number(kgRecibidos[d.id])
-          : null;
-    } else {
-      cant = Number(d.cantidadRecibida ?? d.cantidad) || 0;
-      costo = Number(d.precioCosto) || 0;
-      kg = d.kgRecibidos != null ? Number(d.kgRecibidos) : null;
-    }
-    return subtotalLinea({ base, cantidad: cant, costo, kg });
-  };
-
   // ── ACÁ SE CONTABA "N líneas tienen un costo distinto del catálogo" ────────
   //
   // SE SACÓ EL 2026-08-17 porque hacía la comparación de la pantalla equivocada.
@@ -1844,12 +1801,6 @@ export default function DetallePedidoProveedorPage({ params }) {
   // `contarLineasConAviso` y `textoContadorAvisos` NO SE BORRARON: siguen en
   // `lib/compras-proveedor/avisoCostoLinea` y los usa `/nueva`, que es donde el
   // aviso sirve. Lo que se fue es este consumidor, no el módulo.
-
-  // Total estimado/factura reactivo = suma de subtotales económicos.
-  const computedTotalFactura = (pedido?.detalles || []).reduce(
-    (acc, d) => acc + (calcLineaDetalle(d).subtotal || 0),
-    0
-  );
 
   // ── UN PEDIDO RECIBIDO ES OTRA PANTALLA, Y SALE ACÁ ────────────────────
   //
@@ -1906,7 +1857,8 @@ export default function DetallePedidoProveedorPage({ params }) {
     // Nacido de la factura, los del PAPEL —el número del panel de abajo—: sus
     // líneas son solo las que ya tienen producto.
     cantItems: (sinPedidoPrevio && productosDelPapel) || pedido.detalles?.length || 0,
-    totalEstimado: computedTotalFactura,
+    // Lo que se estimó el día del pedido, no lo contado: `estimadoAlPedir`.
+    totalEstimado: pedido.totalEstimado ?? 0,
   };
 
   // Los comprobantes del pedido: subir, ver, agrupar y leer.
