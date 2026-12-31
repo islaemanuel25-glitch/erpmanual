@@ -37,6 +37,7 @@ const { GET: statsDia } = await import("@/app/api/pos-ventas/stats-dia/route.js"
 let permisos = [];
 let conPin = false;
 let pedidasDeStats = 0;
+let demoraDeStats = null; // una promesa: la ruta todavía no contestó
 const operador = { operadorId: 3, nombre: "Ana", localId: 2 };
 globalThis.fetch = async (url) => {
   const { pathname } = new URL(url, "http://localhost");
@@ -52,6 +53,7 @@ globalThis.fetch = async (url) => {
       return contesta({ ok: true, turno: { id: 7, localId: 2, apertura: new Date().toISOString(), montoInicial: 0 } });
     case "/api/pos-ventas/stats-dia":
       pedidasDeStats += 1;
+      await demoraDeStats;
       return contesta({ ok: true, stats: { ventas: 4, total: 15600, items: 9 } });
     default:
       return contesta({ ok: true, items: [], ventas: [], productos: [] });
@@ -123,3 +125,17 @@ for (const [quien, suyos] of [["el encargado", DEL_ENCARGADO], ["el administrado
     assert.equal(document.body.textContent.match(/15\.600/g).length, 2);
   });
 }
+
+test("hasta que la ruta contesta no se muestra ninguna cifra: ni «0 ventas $0»", async () => {
+  [permisos, conPin] = [["*"], false];
+  let contestar;
+  demoraDeStats = new Promise((r) => { contestar = r; });
+  await montar();
+  assert.ok(barra(), "el POS no se montó");
+  assert.ok(pedidasDeStats > 0, "la ruta no se pidió: la prueba no prueba nada");
+  assert.doesNotMatch(document.body.textContent, /\d ventas/);
+  contestar();
+  await asentar();
+  assert.match(document.body.textContent, /4 ventas\$15\.600/);
+  demoraDeStats = null;
+});

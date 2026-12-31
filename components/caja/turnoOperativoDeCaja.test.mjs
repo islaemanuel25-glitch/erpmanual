@@ -45,6 +45,15 @@ test("[TO-CC7] una caja sin turno dice «Sin turno asignado» y no ofrece correg
   assert.doesNotMatch(html, /<button/);
 });
 
+test("[TO-CC7] «Sin turno asignado» toma en la compu el color de la barra, y en el celular sigue apagado", () => {
+  const clases = montar({ id: 7, turnoOperativo: null }).match(/class="([^"]*)"/)[1].split(" ");
+  assert.ok(clases.includes("sunmi-text-muted"), "el celular cambió");
+  assert.ok(clases.includes("md:text-inherit"), "en la compu no hereda el color de la barra");
+  // Y lo que hereda ES el de la barra: el mismo del título.
+  const encabezado = leer("components/Header.jsx");
+  assert.match(encabezado, /\{bajada && <div className=\{`hidden md:block [^`]*\$\{theme\.header\.text\}`\}>/);
+});
+
 test("[TO-CC] va debajo del título, en la bajada del shell, y no en la barra de acciones de la caja", () => {
   const pos = leer("app/modulos/pos-ventas/page.jsx");
   assert.equal((pos.match(/<TurnoOperativoDeCaja\b/g) || []).length, 1);

@@ -10,10 +10,11 @@ function formatPrecio(n) {
 }
 
 /**
- * Hook que carga stats del dia y actualiza cada 30s.
+ * Hook que carga stats del dia y actualiza cada 30s. `null` mientras no
+ * contestó la ruta: arrancar en cero mostraba "0 ventas $0" en un día vendido.
  */
 export function useStatsDelDia(localId) {
-  const [stats, setStats] = useState({ ventas: 0, total: 0, items: 0 });
+  const [stats, setStats] = useState(null);
 
   useEffect(() => {
     if (!localId) return;
@@ -44,6 +45,7 @@ export function useStatsDelDia(localId) {
  */
 function StatsDelDia({ localId }) {
   const stats = useStatsDelDia(localId);
+  if (!stats) return null;
 
   return (
     <div className="flex items-center gap-3 text-[11px]">

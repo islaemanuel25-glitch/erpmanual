@@ -115,7 +115,7 @@ export default function Header({ onOpenMobileMenu }) {
         <h1 className={`text-xl font-semibold hidden md:block ${theme.header.text}`}>
           {titulo}
         </h1>
-        {bajada && <div className="hidden md:block min-w-0 text-sm3">{bajada}</div>}
+        {bajada && <div className={`hidden md:block min-w-0 text-sm3 ${theme.header.text}`}>{bajada}</div>}
         {showHomeBtn && (
           <Link
             href={homeRoute}

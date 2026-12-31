@@ -39,7 +39,9 @@ export default function TurnoOperativoDeCaja({ caja, onCorregido, onRequiereOper
   const [hoja, setHoja] = useState(null); // null = cerrada; si no, { cargando, opciones, elegido, error, guardando }
 
   if (!caja?.turnoOperativo) {
-    return <span className="sunmi-text-muted">{ROTULO_SIN_TURNO}</span>;
+    // En la compu hereda el color de la barra del encabezado: el apagado sale
+    // del color de la página, no del de la barra, y ahí casi no se leía.
+    return <span className="sunmi-text-muted md:text-inherit">{ROTULO_SIN_TURNO}</span>;
   }
 
   const actualId = caja.turnoOperativo.id;
