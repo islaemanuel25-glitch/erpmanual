@@ -8,6 +8,7 @@
 //  B. Los kilos: los que se pesaron mandan, y de lo que nadie pesó, los del papel
 //     en proporción a lo contado, sin guardarse como pesados.
 //  C. Por kilo sin peso de referencia: si el papel cobra el kilo, son kilos.
+//     Y dicho por el chat, el cero es un cero: con su motivo.
 //  D. Un pedido sin factura (solo por la pantalla: el chat exige el papel).
 //  E. Y lo que dice de él cada lugar: la hoja, la fila, el total y Pedido recibido.
 
@@ -123,6 +124,16 @@ await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, asy
     });
     igual("la hoja compara el kilo", /Tenías \$6\.000,00 \/ kg · la factura trae \$8\.000,00 \/ kg/.test(visto), true);
     await comprobar("aceptado el precio: entran los 12 kg y el costo es el del papel", acepta, await E.cerrarPorPantalla(acepta.P), { entran: 12, recibida: 12, motivo: null, costo: 8000 });
+  }
+
+  seccion("C · Cero dicho por el chat");
+  for (const [cual, { f, papel, deuda }] of Object.entries(PAPELES)) {
+    const e = await entrega(f, papel);
+    const r = await E.cerrarPorChat(e.P, { renglones: [{ renglon: 1, cantidad: 0, motivo: FALTANTE }] });
+    const { aIngresar, kilos, diferenciaContraElPapel, diferenciaContraElPedido } = r.vista.datos?.renglones?.[0]?.cantidad ?? {};
+    // Con los kilos en su columna se cuentan piezas, y al lado los kilos.
+    igual(`${cual}: dice que entra cero, y cuánto falta`, [aIngresar, kilos, diferenciaContraElPapel, diferenciaContraElPedido], f.columna === null ? [0, undefined, -41, -41] : [0, 0, undefined, -10]);
+    await comprobar(`${cual}: no entra nada y queda contado con su motivo`, { ...e, P: { ...e.P, total: deuda } }, r, { entran: 0, recibida: 0, motivo: FALTANTE });
   }
 
   seccion("D · Un pedido sin factura: se pidieron 10");

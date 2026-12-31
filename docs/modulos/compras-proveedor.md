@@ -147,6 +147,9 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   `lib/compras-proveedor/cierreDeRecepcion.js`; lo cuidan
   `scripts/pruebas-db/loContadoEntra.mjs` y `loContadoConRegaloYKilos.mjs`, que usan
   la hoja de Corregir de verdad. **[VERIFICADO]**
+- **El cero dicho por el chat** (2026-12-31): en lo que va por kilo,
+  `previsualizar_confirmar_recepcion` dice 0 kilos y cuánto falta, y al confirmar
+  queda contado en cero con su motivo. `leerRecepcion`, `lib/mcp/herramientasCompras.js`. **[VERIFICADO]**
 - **Sin factura, lo que va por kilo se dice y se valoriza en kilos** (2026-12-31):
   los pesados, o lo contado por lo que pesa cada pieza —8 salames de 4 kg a $6.000
   son 32 kg y $192.000—. La hoja, la fila, el encabezado, el cierre y el pedido
