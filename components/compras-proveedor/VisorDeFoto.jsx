@@ -41,7 +41,7 @@ export const TEXTO_AYUDA_ESCRITORIO = "Hacé clic para agrandar";
 export const TEXTO_AYUDA_AGRANDADA = "Hacé clic para ver la hoja entera";
 
 /** La foto en la computadora: la hoja entera, y con un clic, agrandada. */
-function FotoEntera({ src, giro, decostado, grande, setGrande }) {
+function FotoEntera({ src, giro, decostado, agrandada, onAgrandar }) {
   // Lo que mide la foto ya enderezada por el navegador; hasta que carga, una hoja.
   const [medidas, setMedidas] = useState({ ancho: 210, alto: 297 });
   const caja = useRef(null);
@@ -51,13 +51,13 @@ function FotoEntera({ src, giro, decostado, grande, setGrande }) {
   // Agrandada, queda en el medio lo que se tocó.
   useLayoutEffect(() => {
     const c = caja.current;
-    if (!c || !grande || !punto.current) return;
+    if (!c || !agrandada || !punto.current) return;
     c.scrollLeft = punto.current.x * c.scrollWidth - c.clientWidth / 2;
     c.scrollTop = punto.current.y * c.scrollHeight - c.clientHeight / 2;
-  }, [grande]);
+  }, [agrandada]);
 
   return (
-    <div ref={caja} className="sunmi-foto" data-agrandada={grande ? "" : undefined}>
+    <div ref={caja} className="sunmi-foto" data-agrandada={agrandada ? "" : undefined}>
       <div
         className="sunmi-foto-hoja"
         data-decostado={decostado ? "" : undefined}
@@ -65,7 +65,7 @@ function FotoEntera({ src, giro, decostado, grande, setGrande }) {
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           punto.current = { x: (e.clientX - r.left) / (r.width || 1), y: (e.clientY - r.top) / (r.height || 1) };
-          setGrande((g) => !g);
+          onAgrandar();
         }}
       >
         <img
@@ -170,7 +170,7 @@ export default function VisorDeFoto({ comprobanteId, orden = 1, abierto = false,
     >
       {desdeMd && !cargandoGiro ? (
         // La clave: girada, la foto se vuelve a medir.
-        <FotoEntera key={giro} src={src} giro={giro} decostado={decostado} grande={grande} setGrande={setGrande} />
+        <FotoEntera key={giro} src={src} giro={giro} decostado={decostado} agrandada={grande} onAgrandar={() => setGrande((g) => !g)} />
       ) : (
         // ── EL ANCHO COMPLETO, Y DOS DEDOS PARA AGRANDAR ──────────────────
         // `touch-action: pinch-zoom` deja el gesto de dos dedos al navegador, que

@@ -84,8 +84,18 @@ test("cada prueba puede salir con error: si no, su rojo no llega a la corrida", 
   // `process.exit(0)` y `process.exit(2)` (el aborto por falta de URL o de
   // secreto) no cuentan: hace falta una salida que dependa de las fallas.
   const salidaConFallas = /process\.exit\(\s*(?!0\s*\)|2\s*\))[^)\s][^)]*\)|process\.exitCode\s*=/;
-  const mudas = pruebasDeBase(archivosDelRepo).filter((a) => !salidaConFallas.test(sinComentarios(readFileSync(a, "utf8"))));
+  const sale = (texto) => salidaConFallas.test(texto);
+  // O se la da el arnés que comparten las entregas, `correr`: tiene que
+  // importarlo Y correr adentro, y el que sale es él.
+  const ARNES = `${CARPETA}lib/entregaPreparada.mjs`;
+  const delArnes = sinComentarios(readFileSync(ARNES, "utf8")).split(/export async function correr\(/)[1] ?? "";
+  assert.ok(sale(delArnes), "el arnés ya no sale con error");
+  const correConElArnes = (texto) =>
+    /import \{[^}]*\bcorrer\b[^}]*\} from "\.\/lib\/entregaPreparada\.mjs"/.test(texto) && /^await correr\(/m.test(texto);
+  const muda = (texto) => !sale(texto) && !correConElArnes(texto);
+  const mudas = pruebasDeBase(archivosDelRepo).filter((a) => muda(sinComentarios(readFileSync(a, "utf8"))));
   assert.deepEqual(mudas, []);
+  assert.ok(muda('import { igual } from "./lib/entregaPreparada.mjs";\nigual("a", 1, 2);'), "importar el arnés sin correr adentro no alcanza");
 });
 
 test("npm run test:db es este corredor", () => {
