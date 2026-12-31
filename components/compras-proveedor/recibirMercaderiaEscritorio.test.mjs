@@ -1567,6 +1567,32 @@ for (const px of [390, 1366]) {
     }
   });
 
+  test(`${px} px · 5 + 1: «A tus precios» y la ganancia cambian al guardar el renglón, sin recargar`, async () => {
+    const dice = (vale, gana, que) => {
+      assert.ok(todo().includes("Ganancia sobre 1 de 1 productos"), que);
+      assert.ok(todo().includes(`A tus precios: ${vale}`), `${que}: ${/A tus precios: \S+/.exec(todo())?.[0]}`);
+      assert.ok(todo().includes(gana), `${que}: no dice ${gana}`);
+    };
+    // Se pagaron $298.592,75 y entran 6 bultos a $55.000.
+    await montarRegalo(55000);
+    dice("$330.000,00", "$31.407,25", "al entrar");
+    const lecturas = deLaRuta("obtener").length;
+    await abrirEl(0);
+    await escribir(campoDeBultos(), "5");
+    await tocar(boton("Faltante"));
+    await tocar(opcion("Dejar el que tenía"));
+    await seguir();
+    dice("$275.000,00", "−$23.592,75", "con 5 contados");
+    assert.equal(deLaRuta("obtener").length, lecturas, "recargó la página");
+    await desmontar();
+    // Aceptado el dividido, ganancia cero.
+    await montarRegalo(42900);
+    await abrirEl(0);
+    await seguir();
+    dice("$298.592,75", "$0,00", "aceptado el dividido");
+    await desmontar();
+  });
+
   test(`${px} px · 5 + 1: contar de menos cambia el costo a la vista, sin borrar lo contado, y es el que se guarda`, async () => {
     const o = await montarRegalo(42900);
     await abrirEl(0);
