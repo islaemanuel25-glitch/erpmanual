@@ -72,7 +72,10 @@ test("EL RÓTULO «Factura» MUESTRA EL TOTAL DEL PAPEL, NO ESA SUMA", () => {
 
 test("Y LA GANANCIA DICE SOBRE CUÁNTOS SE CALCULÓ, EN EL RÓTULO", () => {
   const lista = codigoDe("components/compras-proveedor/ListaDeLaFactura.jsx");
-  assert.match(lista, /Ganancia sobre \$\{cuenta\.enLaCuenta\} de \$\{cuenta\.total\} productos/);
+  // PRODUCTOS, no renglones, en el celular y en la computadora (2026-12-31).
+  const rotulo = /Ganancia sobre \$\{cuenta\.productosEnLaCuenta\} de \$\{cuenta\.productos\} productos/;
+  assert.match(lista, rotulo);
+  assert.match(codigoDe("components/compras-proveedor/RecepcionDeEscritorio.jsx"), rotulo);
   // Y "Al precio del ERP" ya no va como un importe suelto arriba: se leía como
   // si hablara del papel entero.
   assert.ok(!/rotulo="Al precio del ERP"/.test(lista));

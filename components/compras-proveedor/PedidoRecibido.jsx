@@ -71,7 +71,8 @@ import SunmiLoader from "@/components/sunmi/SunmiLoader";
 import { diaMesAR, horaAR } from "@/lib/fechas/formatearFechaHora";
 import { formatearMoneda } from "@/lib/moneda";
 import { textoDeLaCorreccionManual } from "@/lib/compras-proveedor/comprobante/correccionManual";
-import { gananciaDelDeposito } from "@/lib/compras-proveedor/gananciaDelDeposito";
+import { gananciaDelDeposito, textoDeLaGanancia } from "@/lib/compras-proveedor/gananciaDelDeposito";
+import { textoDelPorcentaje } from "@/lib/compras-proveedor/recepcion/listaDeLaRecepcion";
 import {
   cuantosProductos,
   loQueEntro,
@@ -99,7 +100,7 @@ function RenglonDeProducto({ r }) {
 }
 
 /** Los tres números de plata, con el rótulo en castellano. */
-function RenglonDePlata({ rotulo, valor, fuerte = false, porcentaje = null }) {
+function RenglonDePlata({ rotulo, valor, fuerte = false }) {
   return (
     <div className="flex items-baseline justify-between gap-renglon">
       <span className={fuerte ? "text-sm3 sunmi-text-strong" : "text-sm2 sunmi-text-muted"}>
@@ -111,9 +112,6 @@ function RenglonDePlata({ rotulo, valor, fuerte = false, porcentaje = null }) {
         }`}
       >
         {formatearMoneda(valor)}
-        {porcentaje != null
-          ? ` (${porcentaje < 0 ? "−" : ""}${Math.abs(porcentaje).toFixed(1).replace(".", ",")} %)`
-          : ""}
       </span>
     </div>
   );
@@ -389,15 +387,21 @@ export default function PedidoRecibido({
           rotulo={`Te facturó ${proveedor}`}
           valor={totalDelPapel != null || cuenta.esLaResta ? cuenta.factura : cuenta.facturado}
         />
+        {/* Lo que se resta no siempre es el total del papel —percepciones, algo que
+            no vino, un producto sin tu precio—: ahí se muestra lo que sí, para que
+            "Ganás" sea la resta de los dos importes de arriba (2026-12-31). */}
+        {!cuenta.esLaResta && totalDelPapel != null && (
+          <RenglonDePlata rotulo="De eso, lo que se compara" valor={cuenta.facturado} />
+        )}
         <RenglonDePlata rotulo="A tus precios vale" valor={cuenta.interno} />
         <SunmiSeparator />
         <RenglonDePlata rotulo="Ganás" valor={cuenta.ganancia} fuerte />
         <p className="text-sm2 sunmi-text-muted break-words">
           Es lo que gana el depósito con esta compra
           {cuenta.porcentaje != null
-            ? `: ${Math.abs(cuenta.porcentaje).toFixed(1).replace(".", ",")} %`
+            ? `: ${textoDelPorcentaje(cuenta.porcentaje)}`
             : ""}
-          .
+          .{cuenta.afuera > 0 ? ` ${textoDeLaGanancia(cuenta)}` : ""}
         </p>
       </SunmiCard>
       );

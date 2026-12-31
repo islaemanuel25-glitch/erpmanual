@@ -379,7 +379,7 @@ export default function ListaDeLaFactura({
                 estaba en una línea chica abajo y los tres importes se leían como
                 si hablaran del papel entero. Ahora el rótulo lo dice. */}
             <RenglonDeImporte
-              rotulo={`Ganancia sobre ${cuenta.enLaCuenta} de ${cuenta.total} productos`}
+              rotulo={`Ganancia sobre ${cuenta.productosEnLaCuenta} de ${cuenta.productos} productos`}
               valor={cuenta.ganancia}
               porcentaje={cuenta.porcentaje}
               fuerte

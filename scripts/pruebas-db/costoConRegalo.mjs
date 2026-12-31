@@ -18,6 +18,7 @@
 //  D. Varios pagos, varios regalos y varios papeles; escalas distintas y un
 //     papel sin leer.
 //  E. Regalo de otro producto, regalo sin pago y entrega sin regalos.
+//  G. La ganancia: lo que se pagó contra tu precio por todo lo que entra.
 //  F. El producto nuevo, creado desde el papel.
 
 import { correr, igual, json, n, ok, requerir, seccion } from "./lib/entregaPreparada.mjs";
@@ -25,6 +26,7 @@ import { correr, igual, json, n, ok, requerir, seccion } from "./lib/entregaPrep
 import { costoPropioParaDecidir, hayDiferenciaDePrecio, hayQueDecidirElPrecio, saltoDePrecioAceptable } from "@/lib/compras-proveedor/estadoDeLineaFacturada";
 import { textoDelBonificado } from "@/lib/compras-proveedor/tarjetaDeRecepcion";
 import { costoQueProponeElPapel, filaConLoContado } from "@/lib/compras-proveedor/costoConRegalo";
+import { gananciaDelDeposito } from "@/lib/compras-proveedor/gananciaDelDeposito";
 import { decisionDeCostoSugerida } from "@/lib/compras-proveedor/decisionDeCostoSugerida";
 import { DECISION_DE_PRECIO } from "@/lib/compras-proveedor/decisionDePrecio";
 import { conElRegaloDelProductoNuevo, costoDelRenglonParaElAlta } from "@/lib/compras-proveedor/altaDesdeElPapel";
@@ -247,6 +249,26 @@ await correr({ marca: "ci-costo-regalo", clienteId: 8104, conLocal: true }, asyn
     requerir(`regalo de otro producto: se cierra por ${quien}`, r.ok === true, (r.texto ?? json(r)).slice(0, 500));
     igual(`regalo de otro producto: el pago no se divide, por ${quien}`, await loQueQuedo(pagado, P), esperado(PAGO, 30, DEUDA));
     igual(`y el regalado entra con su costo, por ${quien}`, await loQueQuedo(regalado, P), esperado(30000, 6, DEUDA));
+  }
+
+  seccion("G · La ganancia: lo que se pagó contra todo lo que entra");
+  for (const [elegir, aTusPrecios] of [["erp", 80000], ["papel", 63000]]) {
+    // 3 pagas a $21.000 y 1 de regalo, con el costo en $20.000. Aceptado el
+    // dividido, ese producto da ganancia cero.
+    const p = await producto(20000, { factor: 1 });
+    const P = await E.preparar([renglon(p, 3, 21000), renglon(p, 1, 0)]);
+    const cuenta = async () => {
+      const g = await E.conciliacionDe(P);
+      const r = gananciaDelDeposito(g.grupos.flatMap((x) => x.filas), { totalDelPapel: g.grupos[0].comprobante.totalDelPapel });
+      return [r.factura, r.interno, r.ganancia, r.productosEnLaCuenta, r.productos, r.esLaResta];
+    };
+    igual("antes de decidir", await cuenta(), [63000, 80000, 17000, 1, 1, true]);
+    await revisarElPago(P, { elegir });
+    const espero = [63000, aTusPrecios, aTusPrecios - 63000, 1, 1, true];
+    igual(`eligiendo ${elegir}, en la lista`, await cuenta(), espero);
+    const r = await E.cerrarPorPantalla(P);
+    requerir("se cierra", r.ok === true, json(r).slice(0, 400));
+    igual(`eligiendo ${elegir}, en el pedido recibido`, await cuenta(), espero);
   }
 
   seccion("F · El producto nuevo, creado desde el papel");

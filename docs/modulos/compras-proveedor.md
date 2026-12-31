@@ -105,6 +105,15 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
     propone.
   - Lo cuidan `costoConRegalo.test.mjs` y `scripts/pruebas-db/costoConRegalo.mjs`,
     por la pantalla y por el chat. **[VERIFICADO]**
+- **La ganancia es tu precio por todo lo que entra, menos lo que se pagó**
+  (2026-12-31): 3 pagas a $21.000 y 1 de regalo, a $20.000, dan 80.000 − 63.000.
+  La cuenta es por producto (`gananciaDelDeposito`), la misma en la lista y en el
+  pedido recibido; con el costo dividido aceptado da cero. Lo que entra es lo
+  contado —`loContado`, que pone `filasConLoContado` en cada dibujo— o, sin
+  contar, lo del papel. "Ganás" es la resta de los dos importes que se ven.
+  **[VERIFICADO]**
+- **Un bulto incompleto se dice en unidades** ("6 u", "1 PACK x24 y 6 u"), nunca
+  con decimales: `cantidadesEnTexto.js`. **[VERIFICADO]**
 - **El margen nunca se toca desde compras**, pero el precio de venta **sí** se
   recalcula en todas las ubicaciones, usando el margen de **cada una** —
   `costoMaestro.js:11-14` y `:136`.

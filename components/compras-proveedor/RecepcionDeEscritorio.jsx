@@ -343,7 +343,7 @@ export default function RecepcionDeEscritorio({
                   <>
                     <Importe rotulo="Factura" valor={formatearMoneda(cuenta.factura)} />
                     <Importe
-                      rotulo={`Ganancia sobre ${cuenta.enLaCuenta} de ${cuenta.total} productos`}
+                      rotulo={`Ganancia sobre ${cuenta.productosEnLaCuenta} de ${cuenta.productos} productos`}
                       valor={`${formatearMoneda(cuenta.ganancia)} ${porcentajeEntreParentesis(cuenta.porcentaje)}`.trim()}
                       debajo={`A tus precios: ${formatearMoneda(cuenta.interno)}`}
                       tono={cuenta.ganancia < 0 ? "sunmi-text-danger" : "sunmi-text-strong"}
@@ -361,7 +361,7 @@ export default function RecepcionDeEscritorio({
               )}
             </div>
           </div>
-          {hayLista && !sinPapel && cuenta.afuera > 0 && (
+          {hayLista && !sinPapel && !cuenta.esLaResta && (
             <p className="text-sm2 sunmi-text-muted tabular-nums break-words">{textoDeLaGanancia(cuenta)}</p>
           )}
           {hayLista && noDejaRecibir && (
