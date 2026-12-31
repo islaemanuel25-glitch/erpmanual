@@ -78,8 +78,10 @@ const _eqDate = (a, b) => _dayOf(a) === _dayOf(b);
 // Campos MAESTROS que edita `editarBase` y NO edita `editarOverride`. Se comparan
 // SOLO campos que el formulario reenvía fielmente (sin inyección de defaults que
 // falsee un cambio): quedan fuera los recompuestos por el front (modo_pedido,
-// modo_envio, recargoServicioDefaultPct) y los que no viajan (modo_stock,
-// pesoPromedioKg). `factor_pack` se trata aparte (el form lo fuerza a 1 en "unidad").
+// modo_envio, modo_stock, recargoServicioDefaultPct). El peso promedio no está
+// porque el formulario no lo manda: lo calculan las recepciones, y lo que no viaja
+// no se toca (`splitUiToDb`). `factor_pack` se trata aparte (el form lo fuerza a 1
+// en "unidad").
 // Los overrides locales (precio_venta/margen/activo/recargoServicioPct) NO son maestros.
 const CAMPOS_FICHA_MAESTRA = [
   ["nombre", _eqStr], ["descripcion", _eqStr], ["sku", _eqStr],
@@ -107,14 +109,14 @@ function _factorNorm(v, unidadAlmacenada) {
 
 /** Devuelve el nombre del primer campo maestro cambiado respecto de la base, o null. */
 function detectarCambioFichaMaestra(baseData, base) {
+  // Lo que no vino no cambia nada.
   for (const [k, eq] of CAMPOS_FICHA_MAESTRA) {
-    if (!eq(baseData[k], base[k])) return k;
+    if (baseData[k] !== undefined && !eq(baseData[k], base[k])) return k;
   }
-  if (!_eqNum(_factorNorm(baseData.factor_pack, base?.unidad_medida), _factorNorm(base?.factor_pack, base?.unidad_medida))) {
+  if (baseData.factor_pack !== undefined && !_eqNum(_factorNorm(baseData.factor_pack, base?.unidad_medida), _factorNorm(base?.factor_pack, base?.unidad_medida))) {
     return "factor_pack";
   }
-  // Los nombres de la unidad y del bulto (tercer nivel de empaque) solo se
-  // comparan si el cliente los mandó: uno que no los maneja no los cambia.
+  // Los nombres de la unidad y del bulto (tercer nivel de empaque).
   for (const k of ["nombre_unidad", "nombre_bulto"]) {
     if (baseData[k] !== undefined && !_eqStr(baseData[k], base?.[k])) return k;
   }
@@ -212,10 +214,7 @@ export async function PUT(req, context) {
     const { grupoId } = scope;
 
     // Existencia + pertenencia al grupo del alcance.
-    const baseScope = await prisma.productoBase.findUnique({
-      where: { id: baseId },
-      select: { id: true, grupoId: true, es_combo: true, creadoEnLocalId: true, precio_costo: true, sueltos_por_unidad: true },
-    });
+    const baseScope = await prisma.productoBase.findUnique({ where: { id: baseId } });
     if (!baseScope) {
       return NextResponse.json({ ok: false, error: "Producto no encontrado" }, { status: 404 });
     }
@@ -273,7 +272,9 @@ export async function PUT(req, context) {
       v === "" || v === null || v === undefined || Number.isNaN(Number(v))
         ? null
         : Number(v);
-    const provIds = [toNum(payload.proveedor_id), toNum(payload.proveedor2_id), toNum(payload.proveedor3_id)]
+    /** Lo que mandaron o, si no vino, lo que la ficha tiene. */
+    const comoQueda = (campo) => (payload[campo] === undefined ? baseScope[campo] : payload[campo]);
+    const provIds = ["proveedor_id", "proveedor2_id", "proveedor3_id"].map((campo) => toNum(comoQueda(campo)))
       .filter((v) => v !== null && v !== 0);
     const provSet = new Set(provIds);
     if (provSet.size !== provIds.length) {
@@ -285,8 +286,8 @@ export async function PUT(req, context) {
 
     // Normalizar y validar códigos de barra (principal + secundario)
     const norm = normalizarCodigosBarra({
-      codigoBarra: payload.codigo_barra,
-      codigoBarraSecundario: payload.codigo_barra_secundario,
+      codigoBarra: comoQueda("codigo_barra"),
+      codigoBarraSecundario: comoQueda("codigo_barra_secundario"),
     });
     if (!norm.ok) {
       return NextResponse.json({ ok: false, error: norm.error }, { status: 400 });
@@ -295,7 +296,7 @@ export async function PUT(req, context) {
     // baseScope ya resuelto arriba (existencia + pertenencia al grupo del alcance).
     if (baseScope) {
       // Impedir convertir un producto en combo (o viceversa) desde este editor.
-      if (Boolean(payload.es_combo) !== esComboBase(baseScope)) {
+      if (Boolean(comoQueda("es_combo")) !== esComboBase(baseScope)) {
         return NextResponse.json(
           { ok: false, error: "No se puede convertir un producto en combo ni un combo en producto normal." },
           { status: 400 }
@@ -329,11 +330,15 @@ export async function PUT(req, context) {
       }
     }
 
-    payload.codigo_barra = norm.principal;
-    payload.codigo_barra_secundario = norm.secundario;
+    if (payload.codigo_barra !== undefined || payload.codigo_barra_secundario !== undefined) {
+      payload.codigo_barra = norm.principal;
+      payload.codigo_barra_secundario = norm.secundario;
+    }
 
     // separar base vs local con snake_case
     const { baseData, localData } = splitUiToDb(payload);
+    // La ficha como queda: lo que vino, sobre lo que tiene.
+    const queda = { ...baseScope, ...Object.fromEntries(Object.entries(baseData).filter(([, v]) => v !== undefined)) };
 
     // ── CÓDIGO DE BARRAS PROPIO POR UBICACIÓN (opcional) ──────────────────
     // Tercer código, independiente de los dos globales de la base; vive en el
@@ -397,7 +402,7 @@ export async function PUT(req, context) {
       return NextResponse.json({ ok: false, error: sueltos.error, campo: "sueltos_por_unidad" }, { status: 400 });
     }
     const sueltosFinales = sueltos.ok ? sueltos.valor : baseScope.sueltos_por_unidad ?? null;
-    if (sueltosFinales !== null && baseData.unidad_medida === "kg") {
+    if (sueltosFinales !== null && queda.unidad_medida === "kg") {
       return NextResponse.json({ ok: false, error: TEXTO_CAMBIO_DE_ESCALA.KG, campo: "sueltos_por_unidad" }, { status: 400 });
     }
     // La configuración operativa, con la misma función que el formulario,
@@ -406,8 +411,8 @@ export async function PUT(req, context) {
     // kg— y la de esta ruta, la venta por pieza del depósito solo en kg
     // (Mogul Gusanitos Extreme, 2026-11-16). Un servicio no se configura: el
     // formulario tampoco lo valida.
-    if (baseData.modalidad !== "IMPORTE_VARIABLE") {
-      const configuracion = validarConfiguracionOperativa(baseData);
+    if (queda.modalidad !== "IMPORTE_VARIABLE") {
+      const configuracion = validarConfiguracionOperativa(queda);
       if (!configuracion.ok) {
         return NextResponse.json(
           { ok: false, error: textoDeLosErrores(configuracion.errores), campo: campoDelError(configuracion.errores) },
@@ -423,13 +428,13 @@ export async function PUT(req, context) {
     if (ruta === "base") {
       if (sueltos.ok && sueltos.valor !== (baseScope.sueltos_por_unidad ?? null)) {
         const cambio = await prisma.$transaction((tx) =>
-          cambiarSueltosPorUnidad(tx, { baseId, nuevo: sueltos.valor, unidadMedida: baseData.unidad_medida })
+          cambiarSueltosPorUnidad(tx, { baseId, nuevo: sueltos.valor, unidadMedida: queda.unidad_medida })
         );
         if (!cambio.ok) {
           return NextResponse.json({ ok: false, error: cambio.error, campo: "sueltos_por_unidad" }, { status: 409 });
         }
       }
-      resp = await editarBase(baseId, baseData, operandoEnLocalId, localData, escribir, duenoLocalId);
+      resp = await editarBase(baseId, baseData, queda, operandoEnLocalId, localData, escribir, duenoLocalId);
     } else {
       // Los sueltos por unidad son de la ficha maestra, como el factor.
       if (sueltos.ok && sueltos.valor !== (baseScope.sueltos_por_unidad ?? null)) {
@@ -441,8 +446,7 @@ export async function PUT(req, context) {
       // ruta === "override": producto de depósito editado desde un local. Solo se
       // persiste el override. Si el payload intenta cambiar la ficha maestra (que este
       // alcance NO guarda), rechazar en vez de devolver un éxito engañoso.
-      const baseFull = await prisma.productoBase.findUnique({ where: { id: baseId } });
-      const campoMaestro = detectarCambioFichaMaestra(baseData, baseFull || {});
+      const campoMaestro = detectarCambioFichaMaestra(baseData, baseScope);
       if (campoMaestro) {
         return NextResponse.json(
           { ok: false, error: mensajeFichaMaestraNoEditable(), campo: campoMaestro },
@@ -508,7 +512,7 @@ export async function PUT(req, context) {
    EDITAR PRODUCTO BASE — FIX FINAL
    ============================================================ */
 
-async function editarBase(baseId, baseData, operandoEnLocalId, localData, escribir, duenoLocalId) {
+async function editarBase(baseId, baseData, queda, operandoEnLocalId, localData, escribir, duenoLocalId) {
   // ── EL "ANTES" SE LEE ANTES, QUE ES LO ÚNICO QUE LO HACE POSIBLE ─────────
   //
   // Para decidir en qué ubicaciones el precio efectivo CAMBIA hay que conocer el
@@ -540,101 +544,34 @@ async function editarBase(baseId, baseData, operandoEnLocalId, localData, escrib
   const propia = ubicacionesAntes.find((u) => u.localId === opId) ?? null;
   const ventaAnteriorPropia = precioDeLaUbicacion(ventaAnteriorDeLaFicha, propia?.precio_venta);
   const reglaNueva = reglaQueQueda({
-    ficha: { ...fichaAntes, unidad_medida: baseData.unidad_medida, factor_pack: baseData.factor_pack, redondeo_100: baseData.redondeo_100 },
+    ficha: { ...fichaAntes, unidad_medida: queda.unidad_medida, factor_pack: queda.factor_pack, redondeo_100: queda.redondeo_100 },
     vigente: reglaQueVale({ ficha: fichaAntes, fila: propia, duena: propia }),
     pedido: { margen: baseData.margen, reglaPrecio: localData.reglaPrecio, recargoFijoUnidad: localData.recargoFijoUnidad, precio_venta: baseData.precio_venta },
     precioActual: ventaAnteriorPropia,
     costo: baseData.precio_costo ?? fichaAntes.precio_costo,
   });
 
+  // Lo que no vino es `undefined` y Prisma no lo escribe. Los sueltos por unidad
+  // ya los guardó `cambiarSueltosPorUnidad`, con su reinterpretación.
+  const cambiaElPedido = ["modo_pedido", "unidad_medida", "factor_pack"].some((campo) => baseData[campo] !== undefined);
+  const recargoServicio = validarRecargoServicioPct(baseData.recargoServicioDefaultPct);
   const dataFinal = {
-    nombre: baseData.nombre,
-    descripcion: baseData.descripcion,
-    sku: baseData.sku,
-    codigo_barra: baseData.codigo_barra,
-    codigo_barra_secundario: baseData.codigo_barra_secundario,
-
-    unidad_medida: baseData.unidad_medida,
-    factor_pack: baseData.factor_pack,
-    modo_pedido: modoPedidoValido(baseData.modo_pedido, baseData.unidad_medida, baseData.factor_pack),
-
-    peso_kg: baseData.peso_kg,
-    volumen_ml: baseData.volumen_ml,
-
+    ...baseData,
+    modo_pedido: cambiaElPedido ? modoPedidoValido(queda.modo_pedido, queda.unidad_medida, queda.factor_pack) : undefined,
     // `?? undefined`: el costo es NOT NULL en el schema, así que un null (costo
-    // ausente o bloqueado por propiedad) significa "no cambiar", nunca "borrar".
-    // Elimina el borrado accidental del costo al editar sin tocarlo.
+    // bloqueado por propiedad) significa "no cambiar", nunca "borrar".
     precio_costo: baseData.precio_costo ?? undefined,
-    precio_venta: baseData.precio_venta,
     margen: reglaNueva?.margen ?? baseData.margen,
-
-    precio_sugerido: baseData.precio_sugerido,
-    iva_porcentaje: baseData.iva_porcentaje,
-
-    fecha_vencimiento: baseData.fecha_vencimiento,
-
-    redondeo_100: baseData.redondeo_100,
-    activo: baseData.activo,
-
-    imagen_url: baseData.imagen_url,
-    es_combo: baseData.es_combo,
-
-    // Servicios de importe variable: modalidad + recargo default (validado server-side).
-    modalidad: baseData.modalidad === "IMPORTE_VARIABLE" ? "IMPORTE_VARIABLE" : "NORMAL",
+    // El recargo de un servicio, validado acá; lo que no es un servicio no lleva.
     recargoServicioDefaultPct:
-      baseData.modalidad === "IMPORTE_VARIABLE"
-        ? (validarRecargoServicioPct(baseData.recargoServicioDefaultPct).valido
-            ? validarRecargoServicioPct(baseData.recargoServicioDefaultPct).pct
-            : 0)
-        : null,
-
-    categoria_id: baseData.categoria_id ? Number(baseData.categoria_id) : null,
-    proveedor_id: baseData.proveedor_id ? Number(baseData.proveedor_id) : null,
-    proveedor2_id: baseData.proveedor2_id ? Number(baseData.proveedor2_id) : null,
-    proveedor3_id: baseData.proveedor3_id ? Number(baseData.proveedor3_id) : null,
-    area_fisica_id: baseData.area_fisica_id ? Number(baseData.area_fisica_id) : null,
+      baseData.modalidad === "NORMAL"
+        ? null
+        : queda.modalidad !== "IMPORTE_VARIABLE" || baseData.recargoServicioDefaultPct === undefined
+          ? undefined
+          : recargoServicio.valido
+            ? recargoServicio.pct
+            : 0,
   };
-
-  // Tercer nivel de empaque: los nombres de la unidad y del bulto, si vinieron.
-  // Son rótulos: no cambian ninguna cantidad. Los sueltos por unidad ya los
-  // guardó `cambiarSueltosPorUnidad`, con su reinterpretación.
-  if (baseData.nombre_unidad !== undefined) dataFinal.nombre_unidad = baseData.nombre_unidad;
-  if (baseData.nombre_bulto !== undefined) dataFinal.nombre_bulto = baseData.nombre_bulto;
-
-  // Fiambre fields
-  if (baseData.modoCompraProveedor !== undefined) {
-    dataFinal.modoCompraProveedor = baseData.modoCompraProveedor;
-  }
-  if (baseData.pesoReferenciaKg !== undefined) {
-    dataFinal.pesoReferenciaKg = baseData.pesoReferenciaKg;
-  }
-  if (baseData.pesoEsFijo !== undefined) {
-    dataFinal.pesoEsFijo = baseData.pesoEsFijo;
-  }
-  if (baseData.modoVentaDeposito !== undefined) {
-    dataFinal.modoVentaDeposito = baseData.modoVentaDeposito;
-  }
-  if (baseData.pesoPromedioKg !== undefined) {
-    dataFinal.pesoPromedioKg = baseData.pesoPromedioKg;
-  }
-  if (baseData.actualizaPromedioPorRecepcion !== undefined) {
-    dataFinal.actualizaPromedioPorRecepcion = baseData.actualizaPromedioPorRecepcion;
-  }
-
-  // Agregar modo_envio y modo_stock solo si están disponibles (después de migración)
-  if (baseData.modo_envio !== undefined) {
-    dataFinal.modo_envio = baseData.modo_envio;
-  } else if (baseData.unidad_medida === "cajon") {
-    dataFinal.modo_envio = "SOLO_BULTO";
-  } else {
-    dataFinal.modo_envio = "MIXTO";
-  }
-
-  if (baseData.modo_stock !== undefined) {
-    dataFinal.modo_stock = baseData.modo_stock;
-  } else {
-    dataFinal.modo_stock = "BULTO";
-  }
 
   let updated;
   try {
@@ -771,7 +708,7 @@ async function editarBase(baseId, baseData, operandoEnLocalId, localData, escrib
   // que cambian.
   const idsRevisados = localesQueQuedanRevisados(ubicacionesAntes, {
     baseAnterior: ventaAnteriorDeLaFicha,
-    nuevo: dataFinal.precio_venta,
+    nuevo: updated.precio_venta,
   });
 
   if (idsRevisados.length > 0) {
@@ -843,10 +780,14 @@ async function editarOverride(baseId, localId, localData, escribir, duenoLocalId
         // del depósito: el costo sigue bloqueado, pero cómo el local arma su precio
         // es decisión del local.
         ...reglaNueva,
-        // Override por local del recargo del servicio: null = heredar base.
-        recargoServicioPct: validarRecargoServicioPct(localData.recargoServicioPct).valido
-          ? validarRecargoServicioPct(localData.recargoServicioPct).pct
-          : null,
+        // Override por local del recargo del servicio: null = heredar base, y
+        // vacío no es 0 %.
+        recargoServicioPct:
+          localData.recargoServicioPct == null
+            ? localData.recargoServicioPct
+            : validarRecargoServicioPct(localData.recargoServicioPct).valido
+              ? validarRecargoServicioPct(localData.recargoServicioPct).pct
+              : null,
         nombre: null,
         descripcion: null,
         ...marcaDeRevision,

@@ -109,13 +109,7 @@ async function editarCostoPorLaRuta({ baseId, costo, sesion, grupoId, localId })
   // ── SE MANDA LA FICHA ENTERA, COMO EL FORMULARIO ─────────────────────────
   //
   // `productos/editar` es el PUT del formulario de producto: arma la ficha
-  // completa con `splitUiToDb(payload)` y pone en NULL todo lo que no venga. Con
-  // un cuerpo mínimo `{precio_costo}` deja `nombre` y `precio_venta` en null y
-  // Prisma rechaza el update por columnas no nulables.
-  //
-  // La primera corrida real dio 500 por eso, y el mensaje que llegó fue "Error
-  // interno" —el mismo agujero que CLAUDE.md tiene anotado—: hubo que ir al
-  // stderr del runner para ver el PrismaClientValidationError.
+  // completa con `splitUiToDb(payload)`.
   //
   // Así que se lee el producto y se reenvía tal cual, cambiando SOLO el costo.
   // Es lo que hace una persona: abre el producto, corrige el costo y guarda.
