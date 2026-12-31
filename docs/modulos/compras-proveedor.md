@@ -147,6 +147,8 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   `lib/compras-proveedor/cierreDeRecepcion.js`; lo cuidan
   `scripts/pruebas-db/loContadoEntra.mjs` y `loContadoConRegaloYKilos.mjs`, que usan
   la hoja de Corregir de verdad. **[VERIFICADO]**
+- **Lo que "No vino" cuenta en "Distintas"** (2026-12-31), no en "Coinciden": el
+  papel lo cobra y no entró. `pasaFiltro`, `lib/compras-proveedor/estadoDeLineaFacturada.js`. **[VERIFICADO]**
 - **Por kilo sin peso de referencia en la ficha** (2026-12-31): si la cuenta del
   renglón da el kilo —la cantidad tiene decimales, o lo que cobra por cada uno está
   a menos de un 35 % del costo por kilo— la cantidad del papel son kilos: se compara

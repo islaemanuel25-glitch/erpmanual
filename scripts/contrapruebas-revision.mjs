@@ -1498,7 +1498,7 @@ const CASOS = [
     n: "RM-2.1-filtro",
     defecto: "Distintas no trae las contadas distinto",
     archivo: "lib/compras-proveedor/estadoDeLineaFacturada.js",
-    de: "const contadoDistinto = Boolean(fila?.loContado?.faltan);",
+    de: "const contadoDistinto = fila?.noVino === true || Boolean(fila?.loContado?.faltan);",
     a: "const contadoDistinto = false;",
     candado: "«Distintas» trae la contada distinto, y deja de ser de las que coinciden",
     suite: "lib/compras-proveedor/recepcion/loContadoALaVista.test.mjs",
