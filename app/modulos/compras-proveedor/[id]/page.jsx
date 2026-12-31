@@ -1630,7 +1630,10 @@ export default function DetallePedidoProveedorPage({ params }) {
   //
   // Vale también para una compra nacida de "Pagar → Proveedor" que se carga a
   // mano: es el mismo camino, y sus filas salen de "Agregar producto".
-  const sinPapel = esRecepcion && sinFactura && hayComprobantes === 0;
+  //
+  // Y con una foto que no se pudo leer (2026-12-31): no trajo ningún renglón,
+  // así que las filas son las mismas que sin papel y la foto queda guardada.
+  const sinPapel = esRecepcion && sinFactura && (hayComprobantes === 0 || filasDeFactura.length === 0);
   // Las filas son las líneas del pedido, con la forma de una fila de la
   // conciliación, y con lo que se lleva contado: la tarjeta compara eso contra
   // lo pedido para decir si falta o sobra.
@@ -1859,6 +1862,9 @@ export default function DetallePedidoProveedorPage({ params }) {
             onOrden={setOrdenDeFacturas}
             recargarLista={recargarPapeles}
             sinPapel={esRecepcion && sinFactura}
+            onCargarAMano={
+              esRecepcion && !sinFactura && conciliacion && filasDeFactura.length === 0 ? () => setSinFactura(true) : null
+            }
             onProductosDelPapel={setProductosDelPapel}
             // Cuánto del pedido llegó, con la cuenta de la lista de abajo.
             coberturaDelPedido={conciliacion?.cobertura ?? null}

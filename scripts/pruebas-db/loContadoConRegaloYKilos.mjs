@@ -9,7 +9,8 @@
 //     en proporción a lo contado, sin guardarse como pesados.
 //  C. Por kilo sin peso de referencia: si el papel cobra el kilo, son kilos.
 //     Y dicho por el chat, el cero es un cero: con su motivo.
-//  D. Un pedido sin factura (solo por la pantalla: el chat exige el papel).
+//  D. Un pedido sin factura (solo por la pantalla: el chat exige el papel), y
+//     con una foto que no se pudo leer.
 //  E. Y lo que dice de él cada lugar: la hoja, la fila, el total y Pedido recibido.
 
 import { correr, igual, requerir, seccion } from "./lib/entregaPreparada.mjs";
@@ -144,6 +145,15 @@ await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, asy
       const queda = contadas ?? 10;
       await comprobar(`${forma}: ${contadas === null ? "sin tocar nada" : `contadas ${contadas}`}`, e, await E.cerrarPorPantalla(e.P), { entran: queda * (f.sinPapel ?? f.suma), recibida: queda, motivo: motivoEnLaHoja(queda, 10) });
     }
+  }
+
+  seccion("D · La foto no se pudo leer y se carga a mano: entra igual y la foto queda");
+  {
+    const e = await E.pedirSinFactura({ costo: COSTO, margenes: { dep: 30, local: 40 }, ...FORMAS["por unidad"].ficha }, 10);
+    const papel = await E.papelSinLeer(e.P);
+    await contarEnCorregir(e.P, 8, 10);
+    await comprobar("contadas 8", e, await E.cerrarPorPantalla(e.P), { entran: 8, recibida: 8, motivo: motivoEnLaHoja(8, 10) });
+    igual("la foto sigue en el pedido", await c.comprobanteProveedor.count({ where: { id: papel.id, pedidoId: e.P.pedidoId } }), 1);
   }
 
   seccion("E · Sin factura: la hoja, la fila, el total y Pedido recibido dicen lo que entra");

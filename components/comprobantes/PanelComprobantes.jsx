@@ -30,8 +30,10 @@ import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiActionCard from "@/components/sunmi/SunmiActionCard";
 import SunmiInput from "@/components/sunmi/SunmiInput";
+import SunmiLinkButton from "@/components/sunmi/SunmiLinkButton";
 import SunmiModalLayout from "@/components/sunmi/SunmiModalLayout";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
+import { TEXTO_CARGAR_A_MANO } from "@/components/compras-proveedor/BloqueDeLaFactura";
 import VisorDeFoto from "@/components/compras-proveedor/VisorDeFoto";
 import ConfirmarConNumeros from "@/components/compras-proveedor/ConfirmarConNumeros";
 import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
@@ -285,6 +287,12 @@ export default function PanelComprobantes({
    * sigue montado: es el que avisa si aparece un papel.
    */
   sinPapel = false,
+  /**
+   * Cargar los productos a mano con la foto ya subida: se ofrece cuando ninguna
+   * trajo renglones, y la foto queda. Antes había que borrarla para que el
+   * botón apareciera.
+   */
+  onCargarAMano = null,
   /** Cuántos productos traen los papeles, avisado hacia afuera: el número del renglón de arriba. */
   onProductosDelPapel = null,
   /**
@@ -771,6 +779,8 @@ export default function PanelComprobantes({
       />
     </>
   );
+  const nadaLeido =
+    items.length > 0 && leyendo == null && !subiendo && items.every((c) => c.leyendo !== true && !c.renglonesDelPapel);
   const loCubierto = loQueDiceLaCobertura(cobertura, items.length > 0);
 
   // En la computadora el recuadro para subir la factura es su propia tarjeta:
@@ -1137,6 +1147,14 @@ export default function PanelComprobantes({
             </div>
           )}
         </>
+      )}
+
+      {onCargarAMano && nadaLeido && (
+        <div className="mt-2 flex justify-center">
+          <SunmiLinkButton onClick={onCargarAMano} className="text-sm3 font-medium sunmi-text-accent">
+            {TEXTO_CARGAR_A_MANO}
+          </SunmiLinkButton>
+        </div>
       )}
 
       {/* ── Confirmar el borrado ─────────────────────────────────────────

@@ -215,6 +215,9 @@ export function precioDeLaUnidad(cantidad, importe, pack = null, enKilos = false
   return `Precio ${enKilos ? "del kilo" : "de la unidad"}: ${hay ? formatearMoneda(i / c) : "—"}`;
 }
 
+const TEXTO_ELEGI_EL_MOTIVO = "Elegí por qué la cantidad no coincide.";
+const TEXTO_CONTA_QUE_PASO = "Contá qué pasó.";
+
 /**
  * UN BLOQUE DE LA HOJA: línea fina arriba, título, y su contenido.
  *
@@ -225,9 +228,9 @@ export function precioDeLaUnidad(cantidad, importe, pack = null, enKilos = false
  * `accion` es la ranura de la derecha del título, para el "Cambiar" del precio
  * ya decidido. Vacía no reserva espacio.
  */
-function Bloque({ titulo, accion = null, children }) {
+function Bloque({ titulo, accion = null, ref = null, children }) {
   return (
-    <section className="border-t sunmi-divider pt-renglon flex flex-col gap-renglon">
+    <section ref={ref} className="border-t sunmi-divider pt-renglon flex flex-col gap-renglon">
       <div className="flex items-center justify-between gap-renglon">
         <span className="text-sm3 font-medium sunmi-text-strong">{titulo}</span>
         {accion}
@@ -874,6 +877,7 @@ export default function HojaCorregirLinea({
   // computadora la lista queda a mano al lado, y tocar otro producto con esto a
   // medio escribir lo perdía. Lo lee quien monta la hoja, por `sinGuardar`.
   const alAbrirLaHoja = useRef(null);
+  const bloqueDelMotivo = useRef(null);
   useEffect(() => {
     if (!sinGuardar) return;
     const ahora = { bultos, sueltas, kilosEscritos, motivo, detalleMotivo, papelCantidad, papelImporte, aceptaPrecio };
@@ -1191,14 +1195,21 @@ export default function HojaCorregirLinea({
     }
   };
 
+  // Al pie de la hoja no se veía, y parecía que «Revisado y seguir» no andaba:
+  // se dice donde se elige, y la hoja va hasta ahí.
+  const pedirElMotivo = (texto) => {
+    setError(texto);
+    bloqueDelMotivo.current?.scrollIntoView?.({ block: "center" });
+  };
+
   const guardar = async () => {
     setError("");
     if (cantidadDifiere && !motivo) {
-      setError("Elegí por qué la cantidad no coincide.");
+      pedirElMotivo(TEXTO_ELEGI_EL_MOTIVO);
       return;
     }
     if (cantidadDifiere && motivoExigeDetalle(motivo) && !detalleMotivo.trim()) {
-      setError("Contá qué pasó.");
+      pedirElMotivo(TEXTO_CONTA_QUE_PASO);
       return;
     }
     if (hayQuePesar) {
@@ -1462,6 +1473,7 @@ export default function HojaCorregirLinea({
     </Bloque>
   );
   const elError = error ? <span className="text-sm3 sunmi-text-danger">{error}</span> : null;
+  const faltaElMotivo = error === TEXTO_ELEGI_EL_MOTIVO || error === TEXTO_CONTA_QUE_PASO;
   const botonDividir = onDividir && (
     <SunmiButton
       color={fila.surtido === true ? "primary" : "slate"}
@@ -1787,7 +1799,7 @@ export default function HojaCorregirLinea({
               El único bloque condicional que queda, y no por estilo: sin
               diferencia no hay por qué preguntar por qué difiere. */}
           {cantidadDifiere && (
-            <Bloque titulo="Motivo de la diferencia">
+            <Bloque titulo="Motivo de la diferencia" ref={bloqueDelMotivo}>
               <div className="flex flex-wrap gap-dentroFiltro">
                 {MOTIVOS.map((m) => (
                   <SunmiButton
@@ -1795,7 +1807,10 @@ export default function HojaCorregirLinea({
                     color={motivo === m.valor ? "primary" : "slate"}
                     type="button"
                     aria-pressed={motivo === m.valor}
-                    onClick={() => setMotivo(m.valor)}
+                    onClick={() => {
+                      setMotivo(m.valor);
+                      if (faltaElMotivo) setError("");
+                    }}
                     className="flex-1 min-h-toque justify-center rounded-control text-sm3"
                   >
                     {m.texto}
@@ -1812,6 +1827,7 @@ export default function HojaCorregirLinea({
                   className="w-full min-h-toque px-4 text-sm3"
                 />
               )}
+              {faltaElMotivo && elError}
             </Bloque>
           )}
 
@@ -1986,7 +2002,7 @@ export default function HojaCorregirLinea({
           </Bloque>
           )}
 
-          {elError}
+          {!faltaElMotivo && elError}
         </>
       )}
     </>

@@ -695,6 +695,11 @@
   width: 100cqh;
   height: 100cqw;
 }
+/* En el teléfono, de costado: todo el ancho, y el alto que le toque. */
+.sunmi-foto-hoja[data-al-ancho] {
+  width: 100%;
+  cursor: auto;
+}
 .sunmi-foto[data-agrandada] {
   overflow: auto;
 }
@@ -777,7 +782,8 @@ tr[data-seleccionada] > .sunmi-columna-fija {
    El total entra hasta $99.999.999,99. Con la ventana angosta los dos botones
    van uno arriba del otro, y el lugar que sobraba a su izquierda es del total:
    a 768 px con el menú al costado la caja mide 673 y la tabla entra entera. */
-.sunmi-columna-cantidad { width: 88px; }
+.sunmi-columna-cantidad,
+.sunmi-columna-factura { width: 88px; }
 .sunmi-columna-precio,
 .sunmi-columna-papel { width: 98px; }
 .sunmi-columna-total { width: 118px; }
@@ -789,6 +795,13 @@ tr[data-seleccionada] > .sunmi-columna-fija {
   .sunmi-columna-precio { width: 110px; }
   /* "$59.718,55 el pack de 6" en un renglón. */
   .sunmi-columna-papel { width: 155px; }
+}
+/* Lo contado va debajo de lo facturado y se partía en seis renglones. */
+@container caja-de-productos (min-width: 880px) {
+  .sunmi-columna-factura { width: 150px; }
+}
+@container caja-de-productos (min-width: 1000px) {
+  .sunmi-columna-factura { width: 200px; }
 }
 
 /* Sin desplazamiento de costado la línea de tiempo no corre y esto no pinta nada. */

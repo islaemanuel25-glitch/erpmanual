@@ -201,6 +201,10 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   papel no trae total, se suman sus líneas, y la cantidad que el papel dio en kilos no
   se multiplica por el peso de la pieza —la 1309 daba $698.920 con una factura de
   $311.080—. El chat dice "20.2 kg". `loQueDicenLosPapeles`, `estimadoAlPedir.js`. **[VERIFICADO]**
+- **Con una foto que no se pudo leer se carga a mano sin borrarla** (2026-12-31):
+  «Cargar a mano, sin papel» aparece debajo del papel cuando ninguno trajo renglones,
+  abre las mismas filas que «Llegó sin factura» y la foto queda en el pedido.
+  `sinPapel` en `app/modulos/compras-proveedor/[id]/page.jsx`. **[VERIFICADO]**
 - **Un bulto incompleto se dice en unidades** ("6 u", "1 PACK x24 y 6 u"), nunca
   con decimales: `cantidadesEnTexto.js`. **[VERIFICADO]**
 - **El margen nunca se toca desde compras**, pero el precio de venta **sí** se

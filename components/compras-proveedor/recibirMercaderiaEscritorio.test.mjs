@@ -651,6 +651,48 @@ test("punto 12 · «Cargar a mano, sin papel» también tiene la vuelta", async 
   sessionStorage.clear();
 });
 
+// La foto se subió y la lectura falló: el papel está, sin ningún renglón.
+const FOTO_SIN_LEER = papel({ estado: "PENDIENTE_LECTURA", leidoEn: null, modeloLectura: null, _count: { lineas: 0 }, lineasVinculadas: 0, productosDelPapel: 0, conProducto: 0, renglonesDelPapel: 0 });
+const conFotoSinLeer = (nacidoDeFactura, extra = {}) => {
+  const foto = { ...FOTO_SIN_LEER, ...extra };
+  return {
+    url: PEDIDO,
+    item: { detalles: DETALLES, nacidoDeFactura },
+    rutas: {
+      "/api/compras-proveedor/comprobantes/listar": { ok: true, items: [foto], cobertura: { totalPedido: 1, nacidoDeFactura, productosDelPapel: 0, conProducto: 0 }, cuota: null },
+      "/api/compras-proveedor/conciliacion/1258": { ok: true, ...filasDeConciliacion({ comprobantes: [{ ...foto, lineas: [] }], detalles: aplanarDetalles(DETALLES), nacidoDeFactura }), sinProductoDelChat: [] },
+    },
+  };
+};
+for (const px of [1366, 390]) {
+  for (const nacido of [true, false]) {
+    test(`${px} px · 9.2 · con una foto que no se pudo leer se carga a mano sin borrarla (${nacido ? "nacida de factura" : "pedido"})`, async () => {
+      sessionStorage.clear();
+      await montar({ px, ...conFotoSinLeer(nacido) });
+      await tocar(boton("Cargar a mano, sin papel"));
+      assert.ok(hoja("Marlboro 20 Crafted Box"), "no aparecen los productos");
+      assert.ok(boton("Recibir mercadería"));
+      assert.match(texto(), /Factura 1/, "se perdió la foto");
+      assert.ok(!boton("Cargar a mano, sin papel"));
+      assert.ok(!pedidas.some((p) => p.ruta.includes("/borrar/")));
+      await tocar(boton("Tengo la factura"));
+      assert.ok(boton("Cargar a mano, sin papel"));
+      sessionStorage.clear();
+    });
+  }
+}
+
+test("9.2 · con la factura leída, o leyéndose, no se ofrece cargar a mano", async () => {
+  sessionStorage.clear();
+  await montar({ url: PEDIDO, ...conFactura({ nacidoDeFactura: true }) });
+  assert.ok(!boton("Cargar a mano, sin papel"));
+  await desmontar();
+  const enCurso = conFotoSinLeer(true, { leyendo: true });
+  enCurso.rutas["/api/compras-proveedor/comprobantes/leer/155"] = () => new Promise(() => {});
+  await montar(enCurso);
+  assert.ok(!boton("Cargar a mano, sin papel"));
+});
+
 test("punto 13 · en la computadora un solo botón que abre archivos; en el celular, los dos de siempre", async () => {
   sessionStorage.clear();
   await montar(SIN_FACTURA);
@@ -1887,15 +1929,21 @@ test("la tabla de productos entra entera desde 768 px, y el total nunca queda ta
   assert.ok(parseFloat(minWidth.tablaProductos) <= LUGAR_A_768, "a 768 hay que correrla de costado");
   await montar({ px: 820, ...pedidoCon([[filaReal(1)]]) });
   const clases = [...document.querySelectorAll("th")].map((t) => [...t.classList].find((c) => c.startsWith("sunmi-columna-") && c !== "sunmi-columna-fija"));
-  assert.deepEqual(clases, [undefined, "sunmi-columna-cantidad", "sunmi-columna-papel", "sunmi-columna-precio", "sunmi-columna-total", "sunmi-columna-acciones"]);
+  assert.deepEqual(clases, [undefined, "sunmi-columna-factura", "sunmi-columna-papel", "sunmi-columna-precio", "sunmi-columna-total", "sunmi-columna-acciones"]);
   // Sin consulta de contenedor: la medida de la ventana angosta.
-  const angosta = css.slice(css.indexOf(".sunmi-columna-cantidad {"), css.indexOf("@container caja-de-productos (min-width: 740px)"));
+  const angosta = css.slice(css.indexOf(".sunmi-columna-cantidad,"), css.indexOf("@container caja-de-productos (min-width: 740px)"));
   const ancho = (c) => Number(new RegExp(`\\.${c}(?:,\\s*\\.[\\w-]+)*\\s*\\{ width: (\\d+)px`).exec(angosta)[1]);
   const fijas = clases.slice(1).map(ancho);
   assert.ok(parseFloat(minWidth.tablaProductos) - fijas.reduce((a, b) => a + b) >= 120, "no queda lugar para el nombre");
   // "$99.999.999,99" en 13 px seminegrita mide 103, y la celda tiene 7 de cada lado.
   assert.ok(ancho("sunmi-columna-total") >= 117);
   assert.match(document.querySelector("tr[data-sunmi-row] .sunmi-columna-fija > span").className, /flex-wrap/, "angosta, los dos botones no entran al lado");
+  // 9.4: con lugar, lo contado no se parte en seis renglones, y el nombre no se achica.
+  for (const [caja, factura] of [[880, 150], [1000, 200]]) {
+    assert.match(css, new RegExp(`\\(min-width: ${caja}px\\) \\{\\s*\\.sunmi-columna-factura \\{ width: ${factura}px`));
+    // Desde 800 px: precio 110, papel 155, total 118 y acciones 148.
+    assert.ok(caja - (factura + 110 + 155 + 118 + 148) >= 181, `a ${caja} el nombre queda más angosto que a 800`);
+  }
 });
 
 test("el fondo del renglón sigue en la columna fija: el tono y el del marcado", async () => {
@@ -2003,6 +2051,25 @@ for (const px of [390, 1366]) {
     assert.deepEqual(guardados, [180, 270, 0, 90], "cuatro veces vuelve al principio");
   });
 }
+
+test("390 px · 9.3 · girada, la foto entra entera a lo ancho y se llega a los cuatro bordes", async () => {
+  await visor(390, { giroElegido: 90 });
+  const img = document.querySelector("img[alt='La foto del comprobante']");
+  for (const [k, v] of [["naturalWidth", 1000], ["naturalHeight", 2000]]) Object.defineProperty(img, k, { value: v, configurable: true });
+  await act(async () => img.dispatchEvent(new window.Event("load", { bubbles: false })));
+  const h = img.parentElement;
+  // La hoja mide lo que la foto ya girada: nada queda a la izquierda del cero.
+  assert.ok(h.matches(".sunmi-foto-hoja[data-al-ancho][data-decostado]"));
+  assert.equal(h.style.getPropertyValue("--proporcion"), "2");
+  assert.equal(img.style.width, "", "vuelve a medir el alto de la pantalla");
+  assert.match(h.parentElement.className, /overflow-auto/);
+  assert.equal(h.parentElement.style.touchAction, "pan-x pan-y pinch-zoom", "con un dedo no se desliza");
+  assert.match(await leerCss("styles/sunmi.css"), /\.sunmi-foto-hoja\[data-al-ancho\] \{\s*width: 100%;/);
+  await desmontar();
+  // Derecha sigue como estaba.
+  await visor(390, { giroElegido: 0 });
+  assert.ok(!document.querySelector(".sunmi-foto-hoja"));
+});
 
 test("la ruta de la foto manda solo el giro elegido, y nadie más lee el EXIF para el visor", async () => {
   const ruta = (await leerCss("app/api/compras-proveedor/comprobantes/foto/[id]/route.js")).replace(/(^|[^:])\/\/[^\n]*/g, "$1");

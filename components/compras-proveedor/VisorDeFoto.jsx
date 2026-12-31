@@ -40,13 +40,35 @@ export const TEXTO_AYUDA = "Con dos dedos se agranda.";
 export const TEXTO_AYUDA_ESCRITORIO = "Hacé clic para agrandar";
 export const TEXTO_AYUDA_AGRANDADA = "Hacé clic para ver la hoja entera";
 
-/** La foto en la computadora: la hoja entera, y con un clic, agrandada. */
-function FotoEntera({ src, giro, decostado, agrandada, onAgrandar }) {
+/** La foto con el giro puesto, en una hoja que mide lo que la foto ya girada. */
+function HojaDeFoto({ src, giro, decostado, alAncho = false, onClick }) {
   // Lo que mide la foto ya enderezada por el navegador; hasta que carga, una hoja.
   const [medidas, setMedidas] = useState({ ancho: 210, alto: 297 });
+  const proporcion = decostado ? medidas.alto / medidas.ancho : medidas.ancho / medidas.alto;
+  return (
+    <div
+      className="sunmi-foto-hoja"
+      data-decostado={decostado ? "" : undefined}
+      data-al-ancho={alAncho ? "" : undefined}
+      style={{ "--proporcion": String(proporcion), "--giro": `${giro}deg` }}
+      onClick={onClick}
+    >
+      <img
+        src={src}
+        alt="La foto del comprobante"
+        onLoad={(e) => {
+          const { naturalWidth: ancho, naturalHeight: alto } = e.currentTarget;
+          if (ancho > 0 && alto > 0) setMedidas({ ancho, alto });
+        }}
+      />
+    </div>
+  );
+}
+
+/** La foto en la computadora: la hoja entera, y con un clic, agrandada. */
+function FotoEntera({ src, giro, decostado, agrandada, onAgrandar }) {
   const caja = useRef(null);
   const punto = useRef(null);
-  const proporcion = decostado ? medidas.alto / medidas.ancho : medidas.ancho / medidas.alto;
 
   // Agrandada, queda en el medio lo que se tocó.
   useLayoutEffect(() => {
@@ -58,25 +80,16 @@ function FotoEntera({ src, giro, decostado, agrandada, onAgrandar }) {
 
   return (
     <div ref={caja} className="sunmi-foto" data-agrandada={agrandada ? "" : undefined}>
-      <div
-        className="sunmi-foto-hoja"
-        data-decostado={decostado ? "" : undefined}
-        style={{ "--proporcion": String(proporcion), "--giro": `${giro}deg` }}
+      <HojaDeFoto
+        src={src}
+        giro={giro}
+        decostado={decostado}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           punto.current = { x: (e.clientX - r.left) / (r.width || 1), y: (e.clientY - r.top) / (r.height || 1) };
           onAgrandar();
         }}
-      >
-        <img
-          src={src}
-          alt="La foto del comprobante"
-          onLoad={(e) => {
-            const { naturalWidth: ancho, naturalHeight: alto } = e.currentTarget;
-            if (ancho > 0 && alto > 0) setMedidas({ ancho, alto });
-          }}
-        />
-      </div>
+      />
     </div>
   );
 }
@@ -173,25 +186,22 @@ export default function VisorDeFoto({ comprobanteId, orden = 1, abierto = false,
         <FotoEntera key={giro} src={src} giro={giro} decostado={decostado} agrandada={grande} onAgrandar={() => setGrande((g) => !g)} />
       ) : (
         // ── EL ANCHO COMPLETO, Y DOS DEDOS PARA AGRANDAR ──────────────────
-        // `touch-action: pinch-zoom` deja el gesto de dos dedos al navegador, que
-        // lo hace mejor que cualquier cosa escrita acá: sin saltos y sin perder
-        // nitidez. El scroll queda para moverse por la foto ya agrandada.
-        <div className="w-full overflow-auto" style={{ touchAction: "pinch-zoom" }}>
+        // El gesto de dos dedos es del navegador, que lo hace mejor que cualquier
+        // cosa escrita acá: sin saltos y sin perder nitidez. Con un dedo se
+        // desliza, y así se llega a los cuatro bordes de la foto agrandada.
+        <div className="w-full overflow-auto" style={{ touchAction: "pan-x pan-y pinch-zoom" }}>
           {cargandoGiro ? (
             <p className="text-sm3 sunmi-text-muted py-4 text-center">Abriendo la foto…</p>
+          ) : decostado ? (
+            // De costado entra entera a lo ancho: girar la imagen sola dejaba la
+            // mitad afuera por la izquierda, adonde no se puede deslizar.
+            <HojaDeFoto key={giro} src={src} giro={giro} decostado alAncho />
           ) : (
             <img
               src={src}
               alt="La foto del comprobante"
-              className={`block ${decostado ? "h-auto max-w-none" : "w-full h-auto"}`}
-              style={{
-                transform: `rotate(${giro}deg)`,
-                // El giro pivotea en el centro, que es donde la foto se queda
-                // quieta al girar. Con el origen arriba a la izquierda —el de
-                // fábrica— una foto girada 90° se va de la pantalla.
-                transformOrigin: "center center",
-                ...(decostado ? { width: "100vh", marginInline: "auto" } : {}),
-              }}
+              className="block w-full h-auto"
+              style={{ transform: `rotate(${giro}deg)` }}
             />
           )}
         </div>

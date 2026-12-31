@@ -158,12 +158,13 @@ test("LA RAMA VIEJA DE ENVIADO NO SE DIBUJA PARA UN PEDIDO NACIDO DE FACTURA", (
   // se abría nunca para un pedido nacido de factura. Una compra nacida de
   // "Pagar → Proveedor" quedaba así sin forma de cargarse sin foto. Ahora se
   // abre para él, pero SOLO por "Cargar a mano, sin papel", y sigue cerrado
-  // con papel subido. Lo que no cambia: la salida "Llegó sin factura" —la de
+  // con papel LEÍDO: con una foto que no trajo ningún renglón se abre igual
+  // (2026-12-31), y la foto queda. Lo que no cambia: la salida "Llegó sin factura" —la de
   // un pedido normal— sigue sin ofrecerse para él (abajo).
   assert.match(
     pagina,
-    /const sinPapel = esRecepcion && sinFactura && hayComprobantes === 0;/,
-    "el camino sin papel se abre con papel subido"
+    /const sinPapel = esRecepcion && sinFactura && \(hayComprobantes === 0 \|\| filasDeFactura\.length === 0\);/,
+    "el camino sin papel se abre con papel leído"
   );
   assert.match(
     pagina,

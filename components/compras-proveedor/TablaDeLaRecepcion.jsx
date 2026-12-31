@@ -303,7 +303,7 @@ export default function TablaDeLaRecepcion({
       ]
     : [
         producto,
-        deNumero("factura", "Factura", "sunmi-columna-cantidad", cantidad),
+        deNumero("factura", "Factura", "sunmi-columna-factura", cantidad),
         deNumero("papel", "Papel", "sunmi-columna-papel", (f, d) => <Papel papel={d.renglones.papel} />),
         deNumero("erp", "ERP", "sunmi-columna-precio", (f, d) => <Erp erp={d.renglones.erp} />),
         total,
