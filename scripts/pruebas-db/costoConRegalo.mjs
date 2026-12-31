@@ -38,7 +38,7 @@ const MARGENES = { dep: 40, local: 60 };
 const pesos = (x) => Math.round(x * 100) / 100;
 
 await correr({ marca: "ci-costo-regalo", clienteId: 8104, conLocal: true }, async (E) => {
-  const { c, dep, local, renglon, marcar, contar, noVino, filasDe, elegirPrecio, MOTIVO_DIFERENCIA } = E;
+  const { c, dep, local, renglon, marcar, contar, noVino, filasDe, elegirPrecio, loQueQuedo, MOTIVO_DIFERENCIA } = E;
   const producto = (costo, extra) => E.producto({ costo, factor: 6, margenes: MARGENES, ...extra });
 
   /**
@@ -62,14 +62,6 @@ await correr({ marca: "ci-costo-regalo", clienteId: 8104, conLocal: true }, asyn
     return elMasAlto;
   }
 
-  /** Lo que quedó: costo, venta del depósito y del local, unidades y deuda. */
-  async function loQueQuedo(p, P) {
-    const { locales, precio_costo } = await c.productoBase.findUnique({ where: { id: p.baseId }, select: { precio_costo: true, locales: { select: { localId: true, precio_costo: true, precio_venta: true } } } });
-    const de = (u) => locales.find((l) => l.localId === u.id);
-    const cuenta = await c.cuentaPorPagarProveedor.findUnique({ where: { pedidoProveedorId: P.pedidoId } });
-    igual("el costo de cada ubicación es el de la ficha", [n(de(dep).precio_costo), n(de(local).precio_costo)], [n(precio_costo), n(precio_costo)]);
-    return { costo: n(precio_costo), venta: n(de(dep).precio_venta), ventaLocal: n(de(local).precio_venta), entran: await E.stockDe(p), deuda: n(cuenta?.total) };
-  }
   const esperado = (costo, entran, deuda) => ({ costo, venta: pesos(costo * 1.4), ventaLocal: pesos(costo * 1.6), entran, deuda: pesos(deuda) });
 
   /**

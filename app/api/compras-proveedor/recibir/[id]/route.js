@@ -5,7 +5,7 @@ import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { subtotalLinea } from "@/lib/compras-proveedor/calculoPedido";
 import { costoLineaAMaestro, actualizarCostoRealProducto, precargarCostoReal, conSuUbicacion } from "@/lib/compras-proveedor/costoMaestro";
-import { localPropietarioDelCosto } from "@/lib/productos/propiedadCosto";
+import { localPropietarioDelCosto, puedeEditarCosto } from "@/lib/productos/propiedadCosto";
 import { filaNuevaDeUbicacion } from "@/lib/precios/reglaDeLaUbicacion";
 import { bultosEnFraccion, comoViene, escalaDelCosto } from "@/lib/unidades/reglaDeUnidades";
 import { esFiambreFijoEnUbicacion, elDepositoCuentaPorKilo, seRecibeEnKilos, sueltosParaCongelar, toUnidades } from "@/lib/conversiones/stock";
@@ -35,7 +35,7 @@ import { unidadesFisicasDe } from "@/lib/transferencias/recepcion";
 import { laCantidadCuadraDeLaFila } from "@/lib/compras-proveedor/laCantidadCuadraConElPrecio";
 import { cargarConciliacion } from "@/lib/compras-proveedor/comprobante/conciliacionDelPedido";
 import { costoQueProponeElPapel } from "@/lib/compras-proveedor/costoConRegalo";
-import { costoMaestroDeLaLectura, filasDelPapelPorDetalle, loQueEntraEnElCierre } from "@/lib/compras-proveedor/lecturaDelCierre";
+import { aceptadoQueNoEntraria, costoMaestroDeLaLectura, filasDelPapelPorDetalle, loQueEntraEnElCierre } from "@/lib/compras-proveedor/lecturaDelCierre";
 import { pedidoEnAlcance, ownerLocalIdDePedido } from "@/lib/compras/scope";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { ErrorParaLaPersona, esParaLaPersona } from "@/lib/compras-proveedor/errorParaLaPersona";
@@ -770,6 +770,7 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
         ...RENGLON_VIGENTE,
       },
       select: {
+        id: true,
         pedidoDetalleId: true,
         cantidad: true,
         // Para saber si la cantidad del papel SON kilos —el fiambre de peso
@@ -825,7 +826,7 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
     const decisionesDelProveedor = pedido.proveedorId
       ? await prisma.decisionDePrecioProveedor.findMany({
           where: { grupoId, proveedorId: pedido.proveedorId },
-          select: { productoBaseId: true, decision: true, precioFacturado: true, costoMaestroObservado: true },
+          select: { productoBaseId: true, decision: true, precioFacturado: true, costoMaestroObservado: true, comprobanteLineaId: true },
         })
       : [];
     const decisionPorBase = new Map(decisionesDelProveedor.map((d) => [d.productoBaseId, d]));
@@ -837,6 +838,14 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
         mismoPrecio(d.precioFacturado, costo) &&
         mismoCatalogoQueAlDecidir(d, base?.precio_costo)
       );
+    };
+    // La decisión es una por producto y proveedor: "dejar el que tenía" vale acá
+    // si se eligió sobre un renglón de esta recepción, no en otra. Sin renglón
+    // —se volvió a leer el papel— no se sabe de cuál fue y se respeta.
+    const renglonesDeAca = new Set(lineasDelPapel.map((l) => l.id));
+    const seDejoElQueTenia = (base) => {
+      const d = base?.id != null ? decisionPorBase.get(base.id) : null;
+      return d?.decision === DECISION_DE_PRECIO.DEJA_EL_MIO && (d.comprobanteLineaId == null || renglonesDeAca.has(d.comprobanteLineaId));
     };
     // ── CUÁNTO SE LE MUEVE EL PRECIO A ESTE PROVEEDOR ───────────────────
     //
@@ -1445,6 +1454,25 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
         const escribeCosto = fronteraCostoActiva
           ? decision.escribe
           : !costosExcluidos.has(det.id) && Number.isFinite(costoMaestro) && costoMaestro > 0;
+
+        // ── LO QUE SE ACEPTÓ Y NO VA A ENTRAR, SE DICE (2026-12-31) ─────────
+        //
+        // Aceptar un costo y que el producto quede como estaba no puede pasar
+        // callado: ver `aceptadoQueNoEntraria`. Un local que compra un producto
+        // del depósito nunca le mueve el costo: ahí no hay nada que reclamar.
+        const { pl } = precargaDelCosto.get(det.productoLocalId) ?? {};
+        const sinEntrar =
+          !escribeCosto && costoElegido === null && !costosExcluidos.has(det.id) &&
+          puedeEditarCosto(ownerLocalId, pl?.base?.creadoEnLocalId ?? null, pedido.depositoId)
+            ? aceptadoQueNoEntraria({ filas: filasConPapel, base, dejado: seDejoElQueTenia(base) })
+            : null;
+        if (sinEntrar) {
+          throw new ErrorParaLaPersona(
+            `${base?.nombre || "Un producto"}: aceptaste ${formatearMoneda(sinEntrar.aceptado)} y ese costo no entraría` +
+              `${sinEntrar.seMovioLaFicha ? `, porque el del producto cambió después (hoy es ${formatearMoneda(Number(base?.precio_costo ?? 0))})` : ", porque cambió lo que dice el papel"}. ` +
+              `Abrí Corregir, volvé a elegir qué precio queda y cerrá de nuevo. No entró nada.`
+          );
+        }
 
         // ── LO QUE SE ESCRIBE SE MUEVE LO MISMO QUE LO QUE SE VIO (2026-11-07) ──
         //

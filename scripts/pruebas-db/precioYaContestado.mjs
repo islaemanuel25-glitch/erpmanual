@@ -85,10 +85,7 @@ await correr({ marca: "ci-ya-contestado", clienteId: 8131 }, async (E) => {
     ["por bulto con regalo", { factor: 6 }, 42900, (p) => [renglon(p, 5, 59718.55, DE_6), renglon(p, 1, 0, DE_6)], 49765.46, 36, true],
     ["por unidad con regalo, y la división no da exacta", { factor: 1 }, 1100, (p) => [renglon(p, 5, 1520), renglon(p, 1, 0)], 1266.67, 6, true],
     ["por unidad de un producto con bulto", { factor: 6 }, 5500, (p) => [renglon(p, 18, 1100)], 6600, 18, true],
-    // Por kilo y sin regalo, el cierre no escribe el costo aceptado (`precioDeLaLectura`
-    // da null sin unidad). Ya era así antes de esta tanda, que no cambia lo que se
-    // escribe: se anota lo que pasa hoy.
-    ["por kilo, suba mayor", KILO, 4900, (p) => [porKilo(p, 10, 6000)], 4900, 10, true],
+    ["por kilo, suba mayor", KILO, 4900, (p) => [porKilo(p, 10, 6000)], 6000, 10, true],
     ["por kilo con regalo", KILO, 4900, (p) => [porKilo(p, 10, 6000), porKilo(p, 2, 0)], 5000, 12, true],
   ];
   for (const [t, ficha, erp, papel, acepta, entran, pregunta] of FORMAS) {

@@ -102,8 +102,9 @@ async function armar({ marca, clienteId, conLocal }) {
    * Un producto con 10 de stock y su código del proveedor.
    *
    * @param margenes  `{ dep, local }`: el % de cada ubicación
+   * @param ficha     otros campos de la ficha (un fiambre por pieza)
    */
-  async function producto({ costo = 12000, factor = 12, enKilos = false, margenes = {} } = {}) {
+  async function producto({ costo = 12000, factor = 12, enKilos = false, margenes = {}, ficha = {} } = {}) {
     cuantos += 1;
     const codigo = `P${cuantos}${marca}`;
     const venta = (pct) => Math.round(costo * (1 + pct / 100) * 100) / 100;
@@ -115,6 +116,7 @@ async function armar({ marca, clienteId, conLocal }) {
         ...(enKilos ? { pesoReferenciaKg: 4 } : {}),
         modoCompraProveedor: enKilos || factor === 1 ? "UNIDAD" : "BULTO",
         precio_costo: costo, precio_venta: venta(margenes.dep ?? 100), margen: margenes.dep ?? null, activo: true,
+        ...ficha,
       },
     });
     const enUbicacion = (localId, pct) =>
@@ -172,13 +174,16 @@ async function armar({ marca, clienteId, conLocal }) {
   const filasDe = async (P) => (await conciliacionDe(P)).grupos.flatMap((g) => g.filas);
   const marcar = (P, i, revisada, extra = {}) =>
     comoPantalla(R.marcar, "POST", "/api/compras-proveedor/comprobantes/marcar-revisada", { cuerpo: { pedidoId: P.pedidoId, lineaId: P.lineas[i].id, revisada, ...extra } });
-  /** Lo que guarda Corregir al contar: los enteros, las sueltas y las unidades. */
-  const contar = (P, unidades, { factor = 12, kilos = null, motivo = MOTIVO_DIFERENCIA.FALTANTE } = {}) =>
+  /**
+   * Lo que guarda Corregir al contar: los enteros, las sueltas y las unidades. De
+   * lo que se pesa, los kilos, y las piezas solo si se contaron.
+   */
+  const contar = (P, unidades, { factor = 12, kilos = null, piezas = null, motivo = MOTIVO_DIFERENCIA.FALTANTE } = {}) =>
     comoPantalla(R.correccion, "POST", "/api/compras-proveedor/recepcion/correccion", {
       cuerpo: {
         pedidoId: P.pedidoId, pedidoDetalleId: P.det, motivoPrincipal: motivo,
         ...(kilos !== null
-          ? { cantidadRecibida: kilos, unidadesSueltas: 0, unidadesFisicas: null, kgRecibidos: kilos }
+          ? { cantidadRecibida: piezas, unidadesSueltas: null, unidadesFisicas: piezas === null ? null : kilos, kgRecibidos: kilos }
           : { cantidadRecibida: Math.floor(unidades / factor), unidadesSueltas: unidades % factor, unidadesFisicas: unidades }),
       },
     });
@@ -202,6 +207,15 @@ async function armar({ marca, clienteId, conLocal }) {
     c.pedidoProveedorDetalle.findUnique({ where: { id: P.det }, select: { cantidad: true, cantidadRecibida: true, unidadesSueltas: true, unidadesFisicas: true, kgRecibidos: true, motivoPrincipal: true, precioCosto: true } });
   const stockDe = async (p) => n((await c.stockLocal.findFirst({ where: { localId: dep.id, productoId: p.plId } })).cantidad) - 10;
   const costoDe = async (p) => n((await c.productoBase.findUnique({ where: { id: p.baseId }, select: { precio_costo: true } })).precio_costo);
+
+  /** Lo que quedó: costo, venta del depósito y del local, lo que entró y la deuda. */
+  async function loQueQuedo(p, P) {
+    const { locales, precio_costo } = await c.productoBase.findUnique({ where: { id: p.baseId }, select: { precio_costo: true, locales: { select: { localId: true, precio_costo: true, precio_venta: true } } } });
+    const de = (u) => locales.find((l) => l.localId === u.id);
+    const cuenta = await c.cuentaPorPagarProveedor.findUnique({ where: { pedidoProveedorId: P.pedidoId } });
+    igual("el costo de cada ubicación es el de la ficha", [n(de(dep).precio_costo), n(de(local).precio_costo)], [n(precio_costo), n(precio_costo)]);
+    return { costo: n(precio_costo), venta: n(de(dep).precio_venta), ventaLocal: n(de(local).precio_venta), entran: Math.round((await stockDe(p)) * 1000) / 1000, deuda: n(cuenta?.total) };
+  }
 
   /** Cierra como la pantalla recién abierta: con lo que contesta la base y las funciones del cierre. */
   async function cerrarPorPantalla(P) {
@@ -241,7 +255,7 @@ async function armar({ marca, clienteId, conLocal }) {
 
   return {
     grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, vincular, conciliacionDe, filasDe, marcar, contar, noVino, elegirPrecio,
-    detalleDe, stockDe, costoDe, cerrarPorPantalla, cerrarPorChat,
+    detalleDe, stockDe, costoDe, loQueQuedo, cerrarPorPantalla, cerrarPorChat,
   };
 }
 
