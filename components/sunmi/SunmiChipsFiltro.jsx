@@ -76,7 +76,12 @@ export default function SunmiChipsFiltro({
               {o.texto}
               {/* El conteo va adentro del chip: saber cuántos hay antes de
                   tocarlo es la mitad de para qué sirve el filtro. */}
-              {o.cantidad != null && <span className="sunmi-text-muted"> ({o.cantidad})</span>}
+              {/* En el elegido el número no pide color: hereda el de su texto,
+                  como en `SunmiFiltroEstado`. Apagado, sobre el color de marca,
+                  no se leía. */}
+              {o.cantidad != null && (
+                <span data-cantidad className={activa ? undefined : "sunmi-text-muted"}> ({o.cantidad})</span>
+              )}
             </SunmiButton>
           );
         })}

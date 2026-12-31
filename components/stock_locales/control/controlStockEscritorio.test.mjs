@@ -54,9 +54,10 @@ const HUELLAS_DEL_CELULAR = Object.freeze({
   "components/stock_locales/control/TarjetaConteo.jsx": "9d0afc2a6cad69601854151590bc26c994fa087d",
   "components/stock_locales/control/useControlStock.js": "26241ac27a83410de6ba888e9a28b16faa5604c8",
   "components/stock_locales/TarjetaStockMovil.jsx": "b4e36ecc47f29393646e5a13499f4fc7e1917579",
-  // Lo que se copió de Recibir transferencia tampoco se modifica.
+  // Lo que se copió de Recibir transferencia tampoco se modifica. La del filtro
+  // cambió a propósito el 2026-12-31: el número del elegido no se leía.
   "components/transferencias/RecepcionEscritorio.jsx": "4d7b0850d5b1b20a323feb9d66faad6f67c19ba4",
-  "components/transferencias/FiltroEstadoCompacto.jsx": "29b57984b99a0e583f6c6eb1d597b520f818e5de",
+  "components/transferencias/FiltroEstadoCompacto.jsx": "3537369a837df4de20741af5ca20db8eb68f8fc3",
 });
 
 test("los archivos de la vista del celular, y lo copiado de Recibir transferencia, no cambiaron", () => {

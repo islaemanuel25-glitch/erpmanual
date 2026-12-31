@@ -45,7 +45,13 @@ export default function FiltroEstadoCompacto({ opciones = [], valor = null, onCa
             className="justify-center gap-1 min-h-0 py-1.5 px-3 rounded-md text-sm3 whitespace-nowrap"
           >
             {o.texto}
-            {o.cantidad != null && <span className="sunmi-text-muted">{o.cantidad}</span>}
+            {/* En el elegido el número no pide color: hereda el de su texto.
+                Apagado, sobre el color de marca, no se leía. */}
+            {o.cantidad != null && (
+              <span data-cantidad className={activa ? undefined : "sunmi-text-muted"}>
+                {o.cantidad}
+              </span>
+            )}
           </SunmiButton>
         );
       })}
