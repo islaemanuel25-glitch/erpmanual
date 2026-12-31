@@ -1064,8 +1064,9 @@ export default function PanelComprobantes({
                     {/* PRODUCTOS, no renglones: envases y cargos no cuentan
                         (`productosDelPapel`, Coca-Cola #259). */}
                     <span className="block text-sm2 sunmi-text-muted truncate">
+                      {/* Vencidas solo si las hubo: `imagenBorradaEn` lo dice. */}
                       {c.fotos === 0
-                        ? "fotos vencidas"
+                        ? c.imagenBorradaEn ? "fotos vencidas" : "Sin foto"
                         : `${c.fotos} ${c.fotos === 1 ? "hoja" : "hojas"}`}
                       {c.productosDelPapel
                         ? ` · ${c.productosDelPapel} ${c.productosDelPapel === 1 ? "producto" : "productos"}`
