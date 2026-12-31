@@ -439,6 +439,10 @@ export default function DetallePedidoProveedorPage({ params }) {
         // Para fiambres: los kg, con la misma función que el MCP.
         const alAbrir = kilosAlAbrirElPedido(data.item.detalles || []);
         const kgRec = alAbrir.kgRecibidos;
+        // Los que se cargaron mientras esta relectura venía ya no son estimación.
+        for (const guardada of completar ? guardados.despuesDe("kgRecibidos", salida) : []) {
+          if (!(guardada in kilosPorDefecto.current)) delete alAbrir.porDefecto[guardada];
+        }
         kilosPorDefecto.current = alAbrir.porDefecto;
 
         // ── LO CORREGIDO VUELVE DE LA BASE ──────────────────────────────
@@ -601,31 +605,6 @@ export default function DetallePedidoProveedorPage({ params }) {
       vigente = false;
     };
   }, [pedido?.id, pedido?.estado, hayComprobantes, firmaDeLosPapeles, pidioSinFactura, recargarConciliacion]);
-
-  // ── LOS KILOS DEL PAPEL REEMPLAZAN A LA ESTIMACIÓN, TAMBIÉN A LA VISTA ──
-  //
-  // Al abrir, una línea por pieza arranca con `cantidad × peso por pieza`. Si
-  // el papel la factura en kilos, esa cantidad YA eran kilos (#1079: 35,63 kg
-  // mostraban 156,772). `kilosDelCierre` decide con la misma regla al cerrar;
-  // esto la aplica a lo que se ve, para que nadie acepte la hoja con la
-  // estimación a la vista. Lo tecleado no se toca.
-  useEffect(() => {
-    const filas = (conciliacion?.grupos || []).flatMap((g) => g?.filas || []);
-    const porDefecto = kilosPorDefecto.current || {};
-    if (!filas.length || !Object.keys(porDefecto).length) return;
-    setKgRecibidos((prev) => {
-      const delPapel = kilosDelCierre({ filas, kgRecibidos: prev, porDefecto });
-      let cambio = false;
-      const siguiente = { ...prev };
-      for (const id of Object.keys(porDefecto)) {
-        if (Number(prev[id]) !== Number(porDefecto[id]) || delPapel[id] == null) continue;
-        if (Number(delPapel[id]) === Number(prev[id])) continue;
-        siguiente[id] = delPapel[id];
-        cambio = true;
-      }
-      return cambio ? siguiente : prev;
-    });
-  }, [conciliacion]);
 
   // ── LO QUE LA HOJA GUARDA ───────────────────────────────────────────────
   //
@@ -854,6 +833,7 @@ export default function DetallePedidoProveedorPage({ params }) {
     let termino = null;
     // Lo que la base va a decir de esa línea si el toque borra lo contado.
     let sinContar = null;
+    const eranEstimados = kilosPorDefecto.current;
     const r = await tocarCoincide(fila, {
       renglones: fila.sinPapel ? undefined : enPantalla.current.filasDeFactura,
       enCurso: coincidiendo.current,
@@ -895,6 +875,8 @@ export default function DetallePedidoProveedorPage({ params }) {
         return habia;
       },
       devolver: (det, habia) => {
+        // Los que había cargado alguien vuelven a mandar.
+        if (!(det in eranEstimados)) delete kilosPorDefecto.current[det];
         for (const [mapa, { tenia, valor }] of Object.entries(habia)) {
           SETTERS[mapa]((prev) => {
             const n = { ...prev };
@@ -1116,7 +1098,16 @@ export default function DetallePedidoProveedorPage({ params }) {
     // por peso. Van al mismo estado que ya usa la columna de kilos de la lista:
     // dos lugares que escriben el mismo dato tienen que escribir en uno solo.
     if (datos.kgRecibidos != null) {
+      // Los cargó una persona: mandan aunque sean iguales a la estimación.
+      delete kilosPorDefecto.current[id];
       setKgRecibidos((prev) => ({ ...prev, [id]: datos.kgRecibidos }));
+    } else if (!(id in kilosPorDefecto.current)) {
+      // La hoja los guardó vacíos: los que había cargado alguien ya no están.
+      setKgRecibidos((prev) => {
+        const siguiente = { ...prev };
+        delete siguiente[id];
+        return siguiente;
+      });
     }
     setMotivos((prev) => ({
       ...prev,
@@ -1683,8 +1674,11 @@ export default function DetallePedidoProveedorPage({ params }) {
   // guardar Corregir no la vuelve a pedir (2026-12-30). En uno que no vino la
   // marca no dice que alguien contó.
   const conLaMarca = (filas) => filas.map((f) => ({ ...f, revisada: f.noVino !== true && filaRevisada(f, revisadas) }));
+  // Los kilos que entran, los mismos a la vista que al cerrar: los que cargó
+  // alguien, y si no los del papel antes que la estimación (#1079).
+  const kilosQueEntran = kilosDelCierre({ filas: filasDeLaRecepcion, kgRecibidos, porDefecto: kilosPorDefecto.current });
   const loQueLleva = {
-    filas: conLaMarca(filasDeLaRecepcion), recibidos, sueltas, fisicas, kgRecibidos, motivos, comoElPapel, porDefecto: pedidasPorDefecto.current,
+    filas: conLaMarca(filasDeLaRecepcion), recibidos, sueltas, fisicas, kgRecibidos: kilosQueEntran, motivos, comoElPapel, porDefecto: pedidasPorDefecto.current,
   };
   const delCierre = loContadoDelCierre(loQueLleva);
   // Lo que se dibuja, con lo contado a la vista. La marca de revisada queda la
@@ -2072,7 +2066,7 @@ export default function DetallePedidoProveedorPage({ params }) {
                   recibidos: recibidosDelCierre,
                   // Lo que el papel dice del fiambre que viene en kilos son
                   // kilos, y viajan en su mapa: ver `kilosDelCierre`.
-                  kgRecibidos: kilosDelCierre({ filas: filasDelCierre, kgRecibidos, porDefecto: kilosPorDefecto.current }),
+                  kgRecibidos: kilosQueEntran,
                   // Lo que no completa un bulto viaja como sueltas, nunca
                   // como bultos con decimales: ver `sueltasDelCierre`.
                   sueltas: sueltasDelCierre({

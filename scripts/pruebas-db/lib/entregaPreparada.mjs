@@ -19,7 +19,8 @@ const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../..
 const { leerUsuario } = await import("../../../lib/mcp/oauthServidor.js");
 const { cookiesDelUsuario } = await import("../../../lib/mcp/rutaDelErp.js");
 const { totalDeLasFacturasDelCierre } = await import("../../../lib/compras-proveedor/pagoDelCierre.js");
-const { costosQueNoSeTocan, kilosDelCierre, loContadoDelCierre, recibidosDelCierre, sueltasDelCierre } = await import("../../../lib/compras-proveedor/cierreDeRecepcion.js");
+const { costosQueNoSeTocan, kilosAlAbrirElPedido, kilosDelCierre, loContadoDelCierre, recibidosDelCierre, sueltasDelCierre } = await import("../../../lib/compras-proveedor/cierreDeRecepcion.js");
+const { seMideEnKilos } = await import("../../../lib/conversiones/stock.js");
 const { lecturaDesdeDatos } = await import("../../../lib/compras-proveedor/comprobante/lecturaDesdeDatos.js");
 const { guardarLaLectura, procesarLoGuardado } = await import("../../../lib/compras-proveedor/comprobante/guardarLaLectura.js");
 const { calcularVencimiento } = await import("../../../lib/compras-proveedor/comprobante/retencionImagen.js");
@@ -234,7 +235,7 @@ async function armar({ marca, clienteId, conLocal }) {
   async function cerrarPorPantalla(P) {
     const g = await conciliacionDe(P);
     const filas = (g.grupos || []).flatMap((x) => x.filas).map((f) => ({ ...f, revisada: f.noVino !== true && f.revisada === true }));
-    const detalles = await c.pedidoProveedorDetalle.findMany({ where: { pedidoId: P.pedidoId } });
+    const detalles = await c.pedidoProveedorDetalle.findMany({ where: { pedidoId: P.pedidoId }, include: { producto: { include: { base: true } } } });
     const de = (armarUno) => Object.fromEntries(detalles.map((d) => [d.id, armarUno(d)]).filter(([, v]) => v !== null));
     const pantalla = loContadoDelCierre({
       filas,
@@ -248,7 +249,10 @@ async function armar({ marca, clienteId, conLocal }) {
       params: { id: String(P.pedidoId) },
       cuerpo: {
         recibidos: recibidosDelCierre({ filas, contados: pantalla.contados }),
-        kgRecibidos: kilosDelCierre({ filas, kgRecibidos: de((d) => n(d.kgRecibidos)) }),
+        // Solo lo que se mide en kilos. La pantalla estima kilos también en lo
+        // que va por unidad, y ahí lo contado no entra: es un defecto conocido,
+        // anotado en docs/business-rules/contradicciones.md (2026-12-31).
+        kgRecibidos: kilosDelCierre({ filas, ...kilosAlAbrirElPedido(detalles.filter((d) => seMideEnKilos(d.producto?.base))) }),
         sueltas: sueltasDelCierre({ filas, contados: pantalla.contados, sueltas: pantalla.sueltas }),
         fisicas: pantalla.fisicas,
         motivos: de((d) => (d.motivoPrincipal ? { principal: d.motivoPrincipal, detalle: "" } : null)),

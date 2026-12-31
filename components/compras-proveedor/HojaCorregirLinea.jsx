@@ -1252,7 +1252,8 @@ export default function HojaCorregirLinea({
       unidadesFisicas: bultos === "" ? null : entraAlStock,
       // Los kilos, cuando el depósito cuenta por peso. Es lo que la franja
       // mostró y lo que el cierre va a escribir al stock.
-      kgRecibidos: entraEnKilos && kilos !== "" ? Number(kilos) : null,
+      // Si el casillero de la cantidad ya son los kilos, van solo ahí.
+      kgRecibidos: entraEnKilos && !cantidadEnKilos && kilos !== "" ? Number(kilos) : null,
       motivoPrincipal: cantidadDifiere ? motivo : null,
       motivoDetalle: cantidadDifiere && motivoExigeDetalle(motivo) ? detalleMotivo.trim() : null,
       // ── EL PACK INTERMEDIO QUE ESTA HOJA MOSTRÓ, CONFIRMADO AL GUARDAR ──

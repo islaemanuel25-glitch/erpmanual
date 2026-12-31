@@ -253,8 +253,9 @@ test("LA HOJA PIDE KILOS, PRECARGADOS CON LOS DEL PAPEL", () => {
   // Y con el formateador del sistema, no con uno escrito al lado: "2,1 kg", con
   // coma, como el resto de los números de la pantalla.
   assert.match(hoja, /import \{ formatearMoneda, formatearKgExacto \} from "@\/lib\/moneda"/);
-  // Y viajan al servidor.
-  assert.match(hoja, /kgRecibidos: entraEnKilos && kilos !== "" \? Number\(kilos\) : null/);
+  // Y viajan al servidor. Lo que solo se recibe en kilos va en su casillero de
+  // la cantidad y no dos veces (2026-12-31).
+  assert.match(hoja, /kgRecibidos: entraEnKilos && !cantidadEnKilos && kilos !== "" \? Number\(kilos\) : null/);
 });
 
 test("EL CIERRE ESCRIBE AL STOCK LOS KILOS QUE MOSTRÓ LA HOJA", () => {
