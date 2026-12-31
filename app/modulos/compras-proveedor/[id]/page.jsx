@@ -150,7 +150,12 @@ export default function DetallePedidoProveedorPage({ params }) {
   // Sale del endpoint de conciliación, que es el que ya cruza cada línea contra
   // la del pedido, decide el vínculo y analiza el precio. La pantalla no
   // recalcula nada: pide y muestra.
-  const [conciliacion, setConciliacion] = useState(null);
+  //
+  // Vale para el estado del pedido con el que se pidió (2026-12-31): al recibir,
+  // la de antes de recibir se veía un instante en el pedido recibido, con "no se
+  // contó" y $0,00. Hasta tener la nueva no hay ninguna, y se ve cargando.
+  const [conciliacionLeida, setConciliacion] = useState(null);
+  const conciliacion = conciliacionLeida?.delEstado === pedido?.estado ? conciliacionLeida : null;
   // Se pidió la conciliación y no se pudo. Es un estado propio y no la ausencia
   // de datos: sin él, "no se pudo saber" y "no hay papel" son el mismo null.
   const [falloLaConciliacion, setFalloLaConciliacion] = useState(false);
@@ -593,7 +598,7 @@ export default function DetallePedidoProveedorPage({ params }) {
         const d = await r.json();
         if (!vigente) return;
         if (d?.ok) {
-          setConciliacion(d);
+          setConciliacion({ ...d, delEstado: pedido.estado });
           setFalloLaConciliacion(false);
         } else {
           // ── UN ERROR QUE LA PANTALLA NO PUEDE DESCARTAR ───────────────

@@ -1137,6 +1137,8 @@ function entrega(lineas, { fichas: lasFichas = VINOS.fichas, detalles: losDetall
   const comprobantes = VINOS.comprobantes.filter((k) => lineas.some((l) => l.comprobanteId === k.id));
   // `espera[ruta]`: la respuesta se arma al llegar el pedido y sale cuando se cumple.
   const espera = {};
+  // Lo que cambia del pedido, si la prueba lo recibe.
+  const delPedido = {};
   const contesta = (ruta, armar) => async (cuerpo) => {
     const respuesta = copia(armar(cuerpo));
     await espera[ruta];
@@ -1169,7 +1171,7 @@ function entrega(lineas, { fichas: lasFichas = VINOS.fichas, detalles: losDetall
       ok: true,
       item: {
         id: 593, estado: "ENVIADO", nacidoDeFactura, proveedorId: 9, proveedor: { id: 9, nombre: "Vinos" }, deposito: { id: 1, nombre: "Depósito" }, detalles,
-        createdAt: "2026-12-24T18:05:00-03:00", fechaEnviado: "2026-12-24T18:05:00-03:00", fechaRecibido: null,
+        createdAt: "2026-12-24T18:05:00-03:00", fechaEnviado: "2026-12-24T18:05:00-03:00", fechaRecibido: null, ...delPedido,
       },
     })),
     "/api/compras-proveedor/conciliacion/593": contesta("conciliacion", () => conciliacion()),
@@ -1220,7 +1222,7 @@ function entrega(lineas, { fichas: lasFichas = VINOS.fichas, detalles: losDetall
       return { ok: true };
     });
   }
-  return { url: "/modulos/compras-proveedor/593?viene=recibir", rutas, espera, detalles, lineas };
+  return { url: "/modulos/compras-proveedor/593?viene=recibir", rutas, espera, detalles, lineas, delPedido };
 }
 
 const losQueDicen = (t) => [...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === t);
@@ -1298,6 +1300,30 @@ for (const px of [390, 1366]) {
     await desmarcarEl(0);
     assert.ok(!/contaste/.test(todo()));
     assert.equal(distintas(), 0);
+  });
+
+  test(`${px} px · al confirmar, el pedido recibido espera la respuesta nueva: nada de antes a la vista`, async () => {
+    const o = await montarEntrega([toro()]);
+    let soltar;
+    o.rutas["/api/compras-proveedor/recibir/593"] = ({ recibidos, fisicas }) => {
+      Object.assign(o.delPedido, { estado: "RECIBIDO", fechaRecibido: "2026-12-31T10:00:00-03:00" });
+      Object.assign(o.detalles[0], { cantidadRecibida: recibidos[TORO], unidadesFisicas: fisicas[TORO] });
+      // Lo que se pida de acá en más no contesta hasta soltarlo.
+      o.espera.conciliacion = new Promise((r) => { soltar = r; });
+      return { ok: true };
+    };
+    await loQueSeManda();
+    await asentar();
+    assert.match(todo(), /Recibido/);
+    for (const viejo of ["Entró esto", "no se contó", "Te facturó", "Ganás", "$0,00"]) {
+      assert.ok(!todo().includes(viejo), `mientras carga dice «${viejo}»: ${todo().slice(0, 600)}`);
+    }
+    assert.ok(document.querySelector(".animate-spin"), "no se ve que está cargando");
+    soltar();
+    await asentar();
+    assert.match(todo(), /Entró esto/);
+    assert.match(todo(), /Te facturó/);
+    assert.ok(!document.querySelector(".animate-spin"));
   });
 
   test(`${px} px · «Coincide» manda lo del papel, y lo que no completa un bulto va como sueltas`, async () => {
