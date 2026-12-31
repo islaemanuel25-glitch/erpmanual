@@ -9,6 +9,9 @@
 // que lo muestran, la bandeja y el detalle: contar otra cantidad, aceptar el
 // precio del papel, aceptarlo otra vez después de contar distinto, pesar los
 // kilos, agregar un producto que no se había pedido y cerrar.
+//
+// Y la compra que nació de una factura (la 1309): su total es el de la factura, y
+// si el papel no lo trae, los kilos no se multiplican por el peso de la pieza.
 
 import { correr, igual, json, n, requerir, seccion } from "./lib/entregaPreparada.mjs";
 
@@ -41,6 +44,8 @@ await correr({ marca: "ci-estimado", clienteId: 8105 }, async (E) => {
   {
     const p = await E.producto({ costo: 45000, factor: 6 });
     const P = await E.preparar([renglon(p, 5, PAGO, DE_6), renglon(p, 1, 0, DE_6)]);
+    // Un pedido hecho por alguien: el que nace de la factura va en la sección C.
+    await c.pedidoProveedor.update({ where: { id: P.pedidoId }, data: { nacidoDeFactura: false, fechaEnviado: null } });
     const { cantidad } = await E.detalleDe(P);
     const alPedir = [n(cantidad) * 45000, n(cantidad) * 45000];
     igual("al empezar, lo pedido por el costo de ese día", await estimado(P), alPedir);
@@ -67,10 +72,44 @@ await correr({ marca: "ci-estimado", clienteId: 8105 }, async (E) => {
   {
     const p = await E.producto({ costo: 8000, enKilos: true });
     const P = await E.preparar([renglon(p, 10, 8000, { enQueViene: "kilo" })]);
+    await c.pedidoProveedor.update({ where: { id: P.pedidoId }, data: { nacidoDeFactura: false, fechaEnviado: null } });
     const antes = await estimado(P);
     igual("los dos lugares dicen lo mismo", antes[0], antes[1]);
     requerir("se estimó algo", antes[0] > 0, json(antes));
     requerir("se pesan 7 kilos", (await contar(P, null, { kilos: 7 })).ok === true);
     igual("pesar no lo cambia", await estimado(P), antes);
+  }
+
+  seccion("C · Nacida de una factura, como la 1309: por kilo, por bulto y sin factura");
+  {
+    // 20,2 kg a $15.400 son $311.080: por el peso de la pieza daba de más.
+    const kilo = { costo: 15000, factor: 1, enKilos: true, ficha: { pesoReferenciaKg: 2.2 } };
+    /** Las dos pantallas y las dos formas de preguntarle al chat. */
+    const enTodos = async (P) => {
+      const uno = await E.herramienta("consultar_pedidos_proveedor", { pedido: P.pedidoId });
+      const varios = await E.herramienta("consultar_pedidos_proveedor", { tamanioPagina: 50 });
+      return { total: [...(await estimado(P)), uno.datos?.pedido?.totalEstimado, varios.datos?.pedidos?.find((x) => x.numero === P.pedidoId)?.totalEstimado], renglon: uno.datos?.renglones?.[0]?.pedido };
+    };
+    const veces = (x) => [x, x, x, x];
+
+    const P = await E.preparar([renglon(await E.producto(kilo), 20.2, 15400)]);
+    const conFactura = await enTodos(P);
+    igual("por kilo: el total es el de la factura en los cuatro", conFactura.total, veces(311080));
+    igual("y el chat dice los kilos", [conFactura.renglon?.texto, conFactura.renglon?.subtotal], ["20.2 kg", 303000]);
+
+    await c.comprobanteProveedor.updateMany({ where: { pedidoId: P.pedidoId }, data: { totalLeido: null } });
+    igual("si el papel no trae total: los kilos por el costo, una sola vez", (await enTodos(P)).total, veces(303000));
+
+    const enSuColumna = await E.preparar([renglon(await E.producto(kilo), 10, 33880)]);
+    await c.comprobanteLinea.updateMany({ where: { id: enSuColumna.lineas[0].id }, data: { pesoKg: 22 } });
+    await c.comprobanteProveedor.updateMany({ where: { pedidoId: enSuColumna.pedidoId }, data: { totalLeido: null } });
+    const piezas = await enTodos(enSuColumna);
+    igual("con los kilos en su columna la cantidad son piezas", [piezas.total, piezas.renglon?.texto], [veces(330000), "10 pieza(s), por kilo"]);
+
+    const bulto = await E.preparar([renglon(await E.producto({ costo: 45000, factor: 6 }), 5, PAGO, DE_6)]);
+    igual("por bulto: el de la factura", (await enTodos(bulto)).total, veces(298592.75));
+
+    const sinFactura = await E.pedirSinFactura(kilo, 10);
+    igual("pedido por alguien y sin factura: 10 piezas de 2,2 kg", (await enTodos(sinFactura.P)).total, veces(330000));
   }
 });

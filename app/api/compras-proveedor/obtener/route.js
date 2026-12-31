@@ -6,7 +6,7 @@ import { checkPerm } from "@/lib/authorize";
 import { ownerLocalIdDePedido, pedidoEnAlcance } from "@/lib/compras/scope";
 import { SELECT_CUENTA, nombresDeQuienAnulo, serializarCuenta } from "@/lib/finanzas/pagosProveedoresServer";
 import { esPagoParcial } from "@/lib/compras-proveedor/saldoAlRecibir";
-import { estimadoAlPedir, preciosDeAntesDeAceptar } from "@/lib/compras-proveedor/estimadoAlPedir";
+import { estimadoAlPedir, loQueDicenLosPapeles } from "@/lib/compras-proveedor/estimadoAlPedir";
 
 export async function GET(req) {
   try {
@@ -62,6 +62,7 @@ export async function GET(req) {
                     modoCompraProveedor: true,
                     pesoReferenciaKg: true,
                     pesoEsFijo: true,
+                    modoVentaDeposito: true,
                     pesoPromedioKg: true,
                   },
                 },
@@ -100,9 +101,15 @@ export async function GET(req) {
           motivo: pedido.motivoAnulacionRecepcion ?? null,
         }
       : null;
+    const papeles = await loQueDicenLosPapeles(prisma, [pedido]);
     return NextResponse.json({
       ok: true,
-      item: { ...item, totalEstimado: estimadoAlPedir(item, await preciosDeAntesDeAceptar(prisma, [pedido.id])) },
+      item: {
+        ...item,
+        // La cantidad que puso el papel en kilos se dice y se suma en kilos.
+        detalles: item.detalles.map((d) => (papeles.enKilos.has(d.id) ? { ...d, cantidadEnKilos: true } : d)),
+        totalEstimado: estimadoAlPedir(item, papeles),
+      },
       anulacionDeLaRecepcion,
       ubicacionDuena,
       cuentaPorPagar: cuenta,

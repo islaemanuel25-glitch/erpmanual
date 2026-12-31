@@ -196,6 +196,11 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   cambian. La cuenta es una, `estimadoAlPedir.js`, y la muestran la bandeja y el
   detalle. En un pedido viejo con un precio aceptado dos veces, el primero ya se
   había perdido. **[VERIFICADO]**
+- **La compra que nació de una factura no se estimó** (2026-12-31): su total, en "Por
+  entrar", en la lista, en el detalle y en el chat, es el de la factura leída. Si el
+  papel no trae total, se suman sus líneas, y la cantidad que el papel dio en kilos no
+  se multiplica por el peso de la pieza —la 1309 daba $698.920 con una factura de
+  $311.080—. El chat dice "20.2 kg". `loQueDicenLosPapeles`, `estimadoAlPedir.js`. **[VERIFICADO]**
 - **Un bulto incompleto se dice en unidades** ("6 u", "1 PACK x24 y 6 u"), nunca
   con decimales: `cantidadesEnTexto.js`. **[VERIFICADO]**
 - **El margen nunca se toca desde compras**, pero el precio de venta **sí** se

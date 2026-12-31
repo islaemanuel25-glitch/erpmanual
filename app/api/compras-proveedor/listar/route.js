@@ -1,7 +1,7 @@
 // app/api/compras-proveedor/listar/route.js
 import { NextResponse } from "next/server";
 
-import { estimadoAlPedir, preciosDeAntesDeAceptar } from "@/lib/compras-proveedor/estimadoAlPedir";
+import { estimadoAlPedir, loQueDicenLosPapeles } from "@/lib/compras-proveedor/estimadoAlPedir";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
@@ -98,6 +98,10 @@ export async function GET(req) {
                       factor_pack: true,
                       pesoReferenciaKg: true,
                       pesoPromedioKg: true,
+                      // Con éstos se sabe si lo que trajo el papel son kilos.
+                      modoVentaDeposito: true,
+                      pesoEsFijo: true,
+                      precio_costo: true,
                     },
                   },
                 },
@@ -112,33 +116,10 @@ export async function GET(req) {
       prisma.pedidoProveedor.count({ where }),
     ]);
 
-    // ── LO QUE FACTURÓ EL PAPEL, EN UNA CONSULTA APARTE ──────────────────
-    //
-    // `PedidoProveedor` NO tiene relación de Prisma hacia sus comprobantes:
-    // `ComprobanteProveedor.pedidoId` es un escalar pelado. Pedirlos con
-    // `include` compila igual y revienta contra Postgres — pasó acá mismo, y es
-    // el mismo incidente del 2026-08-12 con `productoLocal`.
-    //
-    // Se agrupa por pedido en una sola consulta sobre los que están en pantalla.
-    const totalesPorPedido = new Map();
-    if (items.length) {
-      const porPedido = await prisma.comprobanteProveedor.groupBy({
-        by: ["pedidoId"],
-        where: {
-          grupoId,
-          pedidoId: { in: items.map((p) => p.id) },
-          estado: { not: "ANULADO" },
-          leidoEn: { not: null },
-        },
-        _sum: { totalLeido: true },
-      });
-      for (const f of porPedido) {
-        const total = Number(f._sum.totalLeido) || 0;
-        if (total > 0) totalesPorPedido.set(f.pedidoId, total);
-      }
-    }
-
-    const deAntesDeAceptar = await preciosDeAntesDeAceptar(prisma, items.map((p) => p.id));
+    // Lo que facturó el papel, en una consulta aparte: `PedidoProveedor` NO tiene
+    // relación de Prisma hacia sus comprobantes, `ComprobanteProveedor.pedidoId`
+    // es un escalar pelado. Pedirlos con `include` compila y revienta en Postgres.
+    const papeles = await loQueDicenLosPapeles(prisma, items);
 
     const mapped = items.map((p) => ({
       id: p.id,
@@ -149,8 +130,9 @@ export async function GET(req) {
       depositoNombre: p.deposito.nombre,
       depositoId: p.deposito.id,
       cantItems: p._count.detalles,
-      // ESTIMADO AL PEDIR, el mismo número que el detalle.
-      totalEstimado: estimadoAlPedir(p, deAntesDeAceptar),
+      // ESTIMADO AL PEDIR, o el de la factura si nació de ella: el mismo
+      // número que el detalle.
+      totalEstimado: estimadoAlPedir(p, papeles),
       // ── LO QUE FACTURÓ EL PAPEL, CUANDO HAY PAPEL ─────────────────────
       //
       // `null` mientras no haya ninguno leído, y ahí manda el estimado. Un
@@ -159,7 +141,7 @@ export async function GET(req) {
       // `null` mientras no haya ningún papel leído, y ahí manda el estimado. Un
       // papel sin total impreso —un remito— también queda en null: no hay
       // número que mostrar y el estimado sigue siendo lo mejor que se tiene.
-      totalFacturado: totalesPorPedido.get(p.id) ?? null,
+      totalFacturado: papeles.facturado.get(p.id) ?? null,
       pagoParcial: esPagoParcial({
         compraConSaldo: p.compraConSaldo,
         cuenta: p.cuentaPorPagar ? estadoDeCuenta({ total: p.cuentaPorPagar.total, pagos: p.cuentaPorPagar.pagos, anuladaEn: p.cuentaPorPagar.anuladaEn }) : null,
