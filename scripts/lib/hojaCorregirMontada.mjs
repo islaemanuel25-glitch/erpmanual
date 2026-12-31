@@ -59,6 +59,8 @@ export async function conLaHoja(fila, props, usar) {
     entra: () => /Entra al stock\s*([\d.,]+ (?:kg|unidad(?:es)?))/.exec(document.body.textContent)?.[1] ?? null,
     valor: (etiqueta) => campo(etiqueta)?.value ?? null,
     boton,
+    /** El texto entero del botón que contiene eso, para tocarlo. */
+    elQueDice: (parte) => [...document.querySelectorAll("button")].find((b) => b.textContent.includes(parte))?.textContent.trim(),
     seMostro: () => dom.window.seMostro,
     async escribir(etiqueta, valor) {
       const c = campo(etiqueta);
@@ -70,8 +72,9 @@ export async function conLaHoja(fila, props, usar) {
     },
     /** Las piezas o los bultos, y las sueltas: el casillero que haya. */
     async contar(cuantos, sueltas = null) {
-      const c = [...document.querySelectorAll("input")].find((i) => /^(Unidades|Bultos)/.test(i.getAttribute("aria-label") ?? ""));
-      await hoja.escribir(c?.getAttribute("aria-label"), cuantos);
+      const rotulos = [...document.querySelectorAll("input")].map((i) => i.getAttribute("aria-label") ?? "");
+      // Lo que solo se recibe en kilos no tiene otro casillero.
+      await hoja.escribir(rotulos.find((r) => /^(Unidades|Bultos)/.test(r)) ?? "Kilos", cuantos);
       if (sueltas !== null) await hoja.escribir("Sueltas", sueltas);
     },
     async tocar(texto) {

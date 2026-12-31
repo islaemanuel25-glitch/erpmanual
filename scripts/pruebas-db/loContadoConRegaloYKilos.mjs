@@ -7,7 +7,8 @@
 //  A. Con el regalo en renglón aparte, y el costo aceptado que se divide con él.
 //  B. Los kilos: los que se pesaron mandan, y de lo que nadie pesó, los del papel
 //     en proporción a lo contado, sin guardarse como pesados.
-//  C. Un pedido sin factura (solo por la pantalla: el chat exige el papel).
+//  C. Por kilo sin peso de referencia: si el papel cobra el kilo, son kilos.
+//  D. Un pedido sin factura (solo por la pantalla: el chat exige el papel).
 
 import { correr, igual, requerir, seccion } from "./lib/entregaPreparada.mjs";
 import { formasDeRecibir, num } from "./lib/formasDeRecibir.mjs";
@@ -94,7 +95,32 @@ await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, asy
     igual("por pieza, contadas 8: los kilos y el peso promedio", [num((await E.detalleDe(e.P)).kgRecibidos), await promedioDe(e.p)], [36, 4.5]);
   }
 
-  seccion("C · Un pedido sin factura: se pidieron 10");
+  seccion("C · Por kilo sin peso de referencia en la ficha: papel 12 a $8.000");
+  {
+    // Sin elegir nada, una suba de hasta el 35 % entra sola, como en cualquier producto.
+    const f = { ficha: { factor: 1, enKilos: true, ficha: { pesoReferenciaKg: null } }, suma: 1, precio: 8000 };
+    for (const contadas of [10.5, 0]) {
+      const e = await entrega(f, [[12]]);
+      const hoja = await contarEnCorregir(e.P, contadas, 12);
+      igual(`contados ${contadas}: lo que dice la hoja`, hoja.entra, `${String(contadas).replace(".", ",")} kg`);
+      await comprobar(`contados ${contadas}: entran esos kilos`, e, await E.cerrarPorPantalla(e.P), { entran: contadas, recibida: contadas, motivo: FALTANTE, costo: contadas ? 8000 : COSTO });
+    }
+    const falto = await entrega(f, [[12]]);
+    requerir("se marca que no vino", (await noVino(falto.P, 0)).ok === true);
+    await comprobar("No vino: no entra nada", falto, await E.cerrarPorPantalla(falto.P), { entran: 0, motivo: null });
+
+    const acepta = await entrega(f, [[12]]);
+    const { visto } = await E.enLaHoja(acepta.P, async (h) => {
+      const texto = h.texto();
+      await h.tocar(h.elQueDice("Aceptar el precio nuevo"));
+      await h.tocar("✓ Revisado y seguir");
+      return texto;
+    });
+    igual("la hoja compara el kilo", /Tenías \$6\.000,00 \/ kg · la factura trae \$8\.000,00 \/ kg/.test(visto), true);
+    await comprobar("aceptado el precio: entran los 12 kg y el costo es el del papel", acepta, await E.cerrarPorPantalla(acepta.P), { entran: 12, recibida: 12, motivo: null, costo: 8000 });
+  }
+
+  seccion("D · Un pedido sin factura: se pidieron 10");
   for (const [forma, f] of Object.entries(FORMAS)) {
     for (const contadas of [8, 0, 12, null]) {
       const e = await E.pedirSinFactura({ costo: COSTO, margenes: { dep: 30, local: 40 }, ...f.ficha }, 10);

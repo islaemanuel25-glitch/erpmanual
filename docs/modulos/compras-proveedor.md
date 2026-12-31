@@ -147,6 +147,14 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   `lib/compras-proveedor/cierreDeRecepcion.js`; lo cuidan
   `scripts/pruebas-db/loContadoEntra.mjs` y `loContadoConRegaloYKilos.mjs`, que usan
   la hoja de Corregir de verdad. **[VERIFICADO]**
+- **Por kilo sin peso de referencia en la ficha** (2026-12-31): si la cuenta del
+  renglón da el kilo —la cantidad tiene decimales, o lo que cobra por cada uno está
+  a menos de un 35 % del costo por kilo— la cantidad del papel son kilos: se compara
+  y se propone el precio, y todo se dice en kg. Si no, falta el peso por pieza en la
+  ficha, y la hoja lo dice; antes decía que faltaba saber el producto. El aviso
+  "espera que lo peses" se va cuando alguien cargó los kilos, también en el pedido
+  recibido: se compara el importe del papel contra esos kilos a tu costo.
+  `kilosQueFacturaElRenglon`, `lib/compras-proveedor/comprobante/precioDeLinea.js`. **[VERIFICADO]**
 - **Contar otras piezas cambia los kilos que nadie pesó** (2026-12-31): papel 10
   piezas y 41 kg, contadas 8, entran 32,8 —las contadas por lo que pesa cada una en
   ESE papel, no por el peso de la ficha—. El casillero Kilos lo muestra al momento,

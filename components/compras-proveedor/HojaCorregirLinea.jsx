@@ -185,6 +185,14 @@ export const MOTIVOS = Object.freeze(
 );
 
 /**
+ * ¿LA CANTIDAD IMPRESA SON KILOS? El fiambre que se factura pesado (Das), y lo
+ * que solo se recibe en kilos cuando el papel cobra el kilo. Con una columna de
+ * kilos aparte, la cantidad son piezas.
+ */
+const laCantidadSonKilos = (fila) =>
+  fila?.cantidadEnKilos === true || (fila?.recibeEnKilos === true && Number(fila.peso) > 0 && Number(fila.peso) === Number(fila.cantidad));
+
+/**
  * El precio que sale de lo puesto: importe ÷ cantidad. Se muestra, no se
  * escribe.
  *
@@ -195,7 +203,7 @@ export const MOTIVOS = Object.freeze(
  * un precio de pack— no había llegado acá. Con pack (`packDelRenglon`): "Precio
  * del pack de 6: $5.900,00 · la unidad $983,33". Sin pack, como siempre.
  */
-export function precioDeLaUnidad(cantidad, importe, pack = null) {
+export function precioDeLaUnidad(cantidad, importe, pack = null, enKilos = false) {
   const c = Number(cantidad);
   const i = Number(importe);
   const hay = cantidad !== "" && importe !== "" && c > 0 && i >= 0;
@@ -204,7 +212,7 @@ export function precioDeLaUnidad(cantidad, importe, pack = null) {
       ? `Precio del pack de ${pack}: ${formatearMoneda(i / c)} · la unidad ${formatearMoneda(i / c / pack)}`
       : `Precio del pack de ${pack}: —`;
   }
-  return `Precio de la unidad: ${hay ? formatearMoneda(i / c) : "—"}`;
+  return `Precio ${enKilos ? "del kilo" : "de la unidad"}: ${hay ? formatearMoneda(i / c) : "—"}`;
 }
 
 /**
@@ -1425,7 +1433,7 @@ export default function HojaCorregirLinea({
       ))}
       {conImpuestos && <span className="text-sm3 sunmi-text-muted tabular-nums">{conImpuestos}</span>}
       <span className="text-sm3 sunmi-text-muted truncate">
-        {precioDeLaUnidad(papelCantidad, papelImporte, packDelRenglon(fila))}
+        {precioDeLaUnidad(papelCantidad, papelImporte, packDelRenglon(fila), laCantidadSonKilos(fila))}
       </span>
       {sinProducto && (
         <SunmiButton

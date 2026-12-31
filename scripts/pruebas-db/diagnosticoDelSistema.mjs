@@ -747,17 +747,21 @@ try {
     // bitacora_comprobante_nan
     S.nan = await c.auditoriaBitacora.create({ data: { accion: "comprobante.cargar", entidad: "Comprobante", entidadId: "NaN", grupoId: grupo.id, localId: dep.id, usuarioId: uDep.id } });
     // renglones_con_kilos_sin_papel (2026-12-15): el caso real son RENGLONES,
-    // no fichas. Un pedido abierto con tres renglones de productos por kilo:
+    // no fichas. Un pedido abierto con renglones de productos por kilo:
     //   · la barra (por pieza, con peso) pedida en 12,5 y sin papel: aparece;
-    //   · la mozzarella como la 3749 (kg comprado por bulto) en 14,13, con un
-    //     papel que no imprime kilos: aparece;
+    //   · un kg comprado por bulto de 6 en 14,13, con un papel que no imprime
+    //     kilos: aparece;
+    //   · la mozzarella como la 3749 (kg por bulto, sin peso ni factor) con el
+    //     mismo papel: no —se recibe en kilos, y 14,13 no pueden ser bultos
+    //     (2026-12-31)—;
     //   · la misma barra en 14,13 con un papel que imprime los kilos: no;
     //   · los chisitos (kg, comprados y enviados por bulto) en 3 bultos: no —la
     //     ficha no se mira, y 3 es entero—.
     const porKilo = (nombre, extra) =>
       producto(nombre, { stock: { [dep.id]: 0 }, extra: { unidad_medida: "kg", factor_pack: null, modoVentaDeposito: "PESO", modo_pedido: "UNIDAD", ...extra } });
     S.kiloBarra = await porKilo("BARRA POR PIEZA", { modoCompraProveedor: "UNIDAD", pesoReferenciaKg: 4.4 });
-    S.kiloBulto = await porKilo("MOZZARELLA POR BULTO", { modoCompraProveedor: "BULTO", pesoReferenciaKg: null });
+    S.kiloBulto = await porKilo("QUESO POR BULTO", { modoCompraProveedor: "BULTO", pesoReferenciaKg: null, factor_pack: 6 });
+    S.kiloSuelto = await porKilo("MOZZARELLA SIN PESO", { modoCompraProveedor: "BULTO", pesoReferenciaKg: null });
     S.kiloConPapel = await porKilo("CREMOSO CON PAPEL", { modoCompraProveedor: "UNIDAD", pesoReferenciaKg: 4.5 });
     S.chisitos = await porKilo("CHISITOS 400 G", { modoCompraProveedor: "BULTO", modo_envio: "SOLO_BULTO", pesoReferenciaKg: 0.4 });
     S.pedidoKilos = await c.pedidoProveedor.create({ data: { grupoId: grupo.id, depositoId: dep.id, creadoEnLocalId: dep.id, proveedorId: proveedor.id, estado: "ENVIADO", creadoPorId: uDep.id } });
@@ -765,6 +769,7 @@ try {
       c.pedidoProveedorDetalle.create({ data: { pedidoId: S.pedidoKilos.id, productoLocalId: p.pl[dep.id], cantidad, unidad: "UNIDAD" } });
     S.renglonBarra = await renglon(S.kiloBarra, 12.5);
     S.renglonBulto = await renglon(S.kiloBulto, 14.13);
+    S.renglonSuelto = await renglon(S.kiloSuelto, 14.13);
     S.renglonConPapel = await renglon(S.kiloConPapel, 14.13);
     S.renglonChisitos = await renglon(S.chisitos, 3);
     const papel = await c.comprobanteProveedor.create({ data: { grupoId: grupo.id, proveedorId: proveedor.id, pedidoId: S.pedidoKilos.id, localOperativoId: dep.id, estado: "CARGADO", totalLeido: null } });
@@ -774,6 +779,7 @@ try {
       });
     await linea(1, S.renglonBulto, null);
     await linea(2, S.renglonConPapel, 14.13);
+    await linea(3, S.renglonSuelto, null);
   }
   const esperado = {
     stock_vs_libro: (ej) => ej.some((e) => e.stockLocalId === S.stockLibro.id),
@@ -791,12 +797,12 @@ try {
     transferencias_sin_recibir: (ej) => ej.some((e) => e.transferencia === S.transferencia.id),
     bitacora_comprobante_nan: (ej) => ej.some((e) => e.bitacoraId === S.nan.id),
     // Los dos renglones con coma sin kilos en el papel, cada uno con lo suyo,
-    // y ni el que tiene papel con kilos ni los chisitos. Ningún registro es
+    // y ni los que tienen papel con kilos ni los chisitos. Ningún registro es
     // de una ficha.
     renglones_con_kilos_sin_papel: (ej) =>
       ej.some((e) => e.detalleId === S.renglonBarra.id && e.productoId === S.kiloBarra.id && e.cantidad === 12.5 && e.conPapel === false && /12\.5 × 4\.4/.test(e.loArregla)) &&
       ej.some((e) => e.detalleId === S.renglonBulto.id && e.conPapel === true && /bultos enteros/.test(e.loArregla)) &&
-      !ej.some((e) => e.detalleId === S.renglonConPapel.id || e.productoId === S.chisitos.id) &&
+      !ej.some((e) => [S.renglonConPapel.id, S.renglonSuelto.id].includes(e.detalleId) || e.productoId === S.chisitos.id) &&
       ej.every((e) => e.detalleId != null && e.tipo === undefined),
   };
   {
