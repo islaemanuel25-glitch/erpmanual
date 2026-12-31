@@ -13,6 +13,7 @@ import Separador from "@/components/pos-transferencias/nueva/Separador";
 import PrepararPedidoCelular from "@/components/pos-transferencias/PrepararPedidoCelular";
 import PrepararPedidoEscritorio from "@/components/pos-transferencias/PrepararPedidoEscritorio";
 import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
+import { useBuscarProductos } from "@/lib/pos-transferencias/useBuscarProductos";
 
 function unidadPlural(u) {
   if (!u) return "unidades";
@@ -90,10 +91,6 @@ function NuevaTransferenciaPage() {
 
   const [sugeridos, setSugeridos] = useState([]);
   const [loadingSug, setLoadingSug] = useState(false);
-
-  const [texto, setTexto] = useState("");
-  const [buscados, setBuscados] = useState([]);
-  const [loadingBuscar, setLoadingBuscar] = useState(false);
 
   const [items, setItems] = useState([]);
   const [loadingDetalles, setLoadingDetalles] = useState(false);
@@ -663,35 +660,7 @@ function NuevaTransferenciaPage() {
   // ===============================
   // 12. Buscar manual (H6: usa origenIdResuelto)
   // ===============================
-  const buscarProductos = async (opts = {}) => {
-    if (!texto.trim()) {
-      setBuscados([]);
-      return;
-    }
-
-    setLoadingBuscar(true);
-
-    const url = new URL(
-      "/api/pos-transferencias/buscarProductos",
-      window.location.origin
-    );
-    url.searchParams.set("q", texto);
-    url.searchParams.set("origenId", origenIdResuelto);
-    if (opts.fromVoice) url.searchParams.set("fromVoice", "true");
-
-    const r = await fetch(url);
-    const j = await r.json();
-
-    if (j.ok) setBuscados(j.items || []);
-
-    setLoadingBuscar(false);
-  };
-
-  useEffect(() => {
-    if (texto.trim() === "") {
-      setBuscados([]);
-    }
-  }, [texto]);
+  const busqueda = useBuscarProductos(origenIdResuelto);
 
   // ===============================
   // 13. Enviar POS / Solicitar pedido
@@ -927,11 +896,11 @@ function NuevaTransferenciaPage() {
             bloqueado={posEstado === "Enviado"}
             buscador={
               <BuscadorManual
-                texto={texto}
-                onTextoChange={setTexto}
-                onBuscar={buscarProductos}
-                loading={loadingBuscar}
-                resultados={buscados}
+                texto={busqueda.texto}
+                onTextoChange={busqueda.setTexto}
+                onBuscar={busqueda.buscar}
+                loading={busqueda.buscando}
+                resultados={busqueda.resultados}
                 onAgregar={handleAgregarManual}
                 modo={modoAgregarManual}
                 onModoChange={setModoAgregarManual}

@@ -56,7 +56,7 @@ Pedidos rapidos de mercaderia desde un local hacia un deposito. El sistema sugie
 
 ## Componentes principales
 - `Encabezado`: Info de origen/destino
-- `BuscadorManual`: Busqueda de productos del deposito
+- `BuscadorManual`: Busqueda de productos del deposito. Lo que muestra lo lleva `lib/pos-transferencias/useBuscarProductos.js`: la lista se vacía al empezar otra búsqueda y una respuesta que llega tarde no la pisa, así que no se puede agregar un resultado de lo que estaba escrito antes
 - `TablaSugeridos`: Tabla de productos sugeridos (faltantes)
 - `PreparadosTable`: Tabla de items preparados para enviar
 - `ResumenPreparados`: Resumen con totales

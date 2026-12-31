@@ -52,12 +52,18 @@ function BuscadorProductos({
   const inputRef = useRef(null);
   const [query, setQuery] = useState("");
   const [resultados, setResultados] = useState([]);
+  // De qué texto son los resultados que se ven, o null si la última búsqueda
+  // falló y quedaron los de antes. El Enter agrega el primero solo si son de lo
+  // que está escrito (2026-12-31): si no, entraba el de la búsqueda anterior.
+  const [resultadosDe, setResultadosDe] = useState(null);
   const [loading, setLoading] = useState(false);
   // De qué texto fue la última búsqueda terminada, y si salió bien. Entre que se
   // escribe y sale la búsqueda pasan 300 ms: sin esto, en ese rato se leía "No
   // se encontraron productos" de algo que todavía no se había buscado.
   const [buscado, setBuscado] = useState(null);
   const turnoRef = useRef(0);
+  // Lo escrito que se está buscando ahora: otro Enter no lo vuelve a pedir.
+  const enViajeRef = useRef(null);
   const [escuchando, setEscuchando] = useState(false);
   const [queryInterpretada, setQueryInterpretada] = useState(null);
   const debounceRef = useRef(null);
@@ -152,6 +158,11 @@ function BuscadorProductos({
       const turno = ++turnoRef.current;
       const vieja = () => !autoAdd && turno !== turnoRef.current;
       let terminada = { texto, ok: false };
+      if (!autoAdd) enViajeRef.current = texto;
+      const mostrar = (items) => {
+        setResultados(items);
+        setResultadosDe(texto);
+      };
       try {
         const params = new URLSearchParams();
         params.set("q", texto);
@@ -181,7 +192,7 @@ function BuscadorProductos({
           const decision = decidirLectura({ items, texto, autoAdd, estricto: avisarNoEncontrado });
           if (decision.tipo === LECTURA.NO_DISPONIBLE) {
             showError(NO_DISPONIBLE_MSG);
-            setResultados(items);
+            mostrar(items);
             return;
           }
           if (decision.tipo === LECTURA.AGREGAR) {
@@ -197,12 +208,14 @@ function BuscadorProductos({
             return;
           }
 
-          setResultados(items);
+          mostrar(items);
         }
       } catch (err) {
         console.error("Error buscando:", err);
       } finally {
         if (turno === turnoRef.current) {
+          enViajeRef.current = null;
+          if (terminada && !terminada.ok) setResultadosDe(null);
           setBuscado(terminada);
           setLoading(false);
         }
@@ -275,8 +288,9 @@ function BuscadorProductos({
         return;
       }
 
-      // Enter normal: agregar primer resultado o buscar
-      if (resultados.length > 0) {
+      // Enter normal: agrega el primero si la lista es de lo escrito; si no, lo
+      // busca en el acto.
+      if (resultados.length > 0 && resultadosDe === query) {
         if (resultados[0].disponibleParaVenta === false) {
           showError(NO_DISPONIBLE_MSG);
           scanBuffer.current = "";
@@ -285,7 +299,7 @@ function BuscadorProductos({
         onAgregar(resultados[0]);
         vaciar();
         inputRef.current?.focus();
-      } else if (query.trim()) {
+      } else if (query.trim() && enViajeRef.current !== query) {
         buscar(query);
       }
       scanBuffer.current = "";

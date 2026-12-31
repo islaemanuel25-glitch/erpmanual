@@ -36,6 +36,7 @@ POS:
 ## Funcionalidad principal
 - Búsqueda de productos por código de barras o nombre
 - Detección inteligente de escáner (velocidad de tipeo < 200ms + Enter)
+- El Enter del teclado agrega el primero de la lista solo si esa lista es de lo que dice el campo en ese momento y la búsqueda terminó bien. Si lo escrito cambió, el Enter lo busca en el acto: un código exacto se agrega, y un nombre muestra la lista para que el próximo Enter agregue el primero. Vale también para ofertas y combos (`enterDeLoEscrito.test.mjs`)
 - Carrito de venta con edición de cantidades y eliminación de items
 - Formas de pago: Efectivo, MercadoPago, Débito, Crédito
 - Cálculo automático de comisiones (7% para pagos con tarjeta/MP)
