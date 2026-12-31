@@ -90,6 +90,7 @@ import FilaPedidoEscritorio from "@/components/pedidos/FilaPedidoEscritorio";
 import { diaMesAR, horaAR } from "@/lib/fechas/formatearFechaHora";
 import { fechaArgentinaISO, hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import { tamanoDePaginaCatalogo, TAMANOS_DE_PAGINA_CATALOGO } from "@/lib/pedidos/tamanoDePagina";
+import { claveDelCatalogo, estadoDelCatalogo, textoDeTodas } from "@/lib/pedidos/estadoDelCatalogo";
 import { salePorBulto, juntarPorProducto, claveDeLoEnviado, cambiosPorAceptar } from "@/lib/pedidos/lineasDelPedido";
 import { CLAVE_VER_FOTOS, fotosGuardadas } from "@/lib/pedidos/verFotos";
 import { textoPedisteVa } from "@/lib/pedidos/preparacionDelPedido";
@@ -292,7 +293,6 @@ function TablaDeSoloMirar({ items, verFotos }) {
  * funcionaría: el marco trae `sunmi-divider`, que está más abajo y le gana.
  */
 function CampoCantidadDeFila({ producto, cantidad, onCantidad }) {
-  const { nombre } = producto;
   const unidad = salePorBulto(producto) ? "BULTO" : "UNIDAD";
   const [escrito, setEscrito] = useState(null);
   const campoRef = useRef(null);
@@ -381,6 +381,8 @@ export default function PedidosEscritorio({ vistaInicial = VISTA.ENTRADA }) {
   const [total, setTotal] = useState(0);
   const [totalCatalogo, setTotalCatalogo] = useState(null);
   const [loadingCat, setLoadingCat] = useState(false);
+  const [catalogoLeido, setCatalogoLeido] = useState(null);
+  const lecturaRef = useRef(0);
   const [pageSize, setPageSizeRaw] = useState(tamanoGuardado);
   const setPageSize = (size) => {
     setPageSizeRaw(size);
@@ -572,8 +574,11 @@ export default function PedidosEscritorio({ vistaInicial = VISTA.ENTRADA }) {
   }, [vista, opciones]);
 
   /** COPIA de `cargarCatalogo` de `page.jsx`. */
+  const claveCatalogo = claveDelCatalogo({ busqueda, categoriaId, pageSize });
   const cargarCatalogo = useCallback(
     async (p = 1) => {
+      const turno = ++lecturaRef.current;
+      let ok = false;
       setLoadingCat(true);
       try {
         const params = new URLSearchParams({ page: p, pageSize });
@@ -581,6 +586,8 @@ export default function PedidosEscritorio({ vistaInicial = VISTA.ENTRADA }) {
         if (categoriaId) params.set("categoriaId", categoriaId);
         const res = await fetch(`/api/pedidos/catalogo?${params}`, { cache: "no-store" });
         const json = await res.json();
+        if (turno !== lecturaRef.current) return;
+        ok = !!json.ok;
         if (json.ok) {
           setCatalogo(json.items || []);
           conocer(json.items);
@@ -592,10 +599,13 @@ export default function PedidosEscritorio({ vistaInicial = VISTA.ENTRADA }) {
       } catch (err) {
         console.error(err);
       }
+      if (turno !== lecturaRef.current) return;
+      setCatalogoLeido({ clave: claveCatalogo, ok });
       setLoadingCat(false);
     },
-    [busqueda, categoriaId, pageSize]
+    [busqueda, categoriaId, pageSize, claveCatalogo]
   );
+  const estadoCatalogo = estadoDelCatalogo({ leido: catalogoLeido, clave: claveCatalogo, leyendo: loadingCat, cuantos: catalogo.length });
 
   // El catálogo se pide en el catálogo: la entrada no lo necesita.
   const enCatalogo = vista === VISTA.CATALOGO;
@@ -1230,7 +1240,11 @@ export default function PedidosEscritorio({ vistaInicial = VISTA.ENTRADA }) {
     <span className="text-sm2 sunmi-text-muted">{`${loQuePedi.length} ${productos(loQuePedi.length)} en el pedido`}</span>
   ) : (
     <>
-      <PieDePaginas page={page} pageSize={pageSize} total={total} totalPages={totalPages} onPagina={(p) => cargarCatalogo(p)} />
+      {catalogoLeido ? (
+        <PieDePaginas page={page} pageSize={pageSize} total={total} totalPages={totalPages} onPagina={(p) => cargarCatalogo(p)} />
+      ) : (
+        <span />
+      )}
       <div className="flex items-center gap-1.5" data-mostrar="">
         <span className="text-sm2 sunmi-text-muted">Mostrar</span>
         {TAMANOS_DE_PAGINA_CATALOGO.map((n) => (
@@ -1273,7 +1287,7 @@ export default function PedidosEscritorio({ vistaInicial = VISTA.ENTRADA }) {
               aria-label="Categoría"
               className="w-56 shrink-0"
             >
-              <SunmiSelectOption value="">{`Todas · ${totalCatalogo ?? total}`}</SunmiSelectOption>
+              <SunmiSelectOption value="">{textoDeTodas(totalCatalogo)}</SunmiSelectOption>
               {(opciones.categorias || []).map((c) => (
                 <SunmiSelectOption key={c.id} value={String(c.id)}>
                   {c.nombre}
@@ -1307,8 +1321,8 @@ export default function PedidosEscritorio({ vistaInicial = VISTA.ENTRADA }) {
             filas={viendoPedido ? loQuePedi : catalogo}
             claveFila={(p) => p.productoLocalId}
             densidad="normal"
-            cargando={!viendoPedido && loadingCat}
-            vacio={viendoPedido ? "Todavía no cargaste productos." : "No se encontraron productos."}
+            cargando={!viendoPedido && estadoCatalogo.cargando}
+            vacio={viendoPedido ? "Todavía no cargaste productos." : estadoCatalogo.vacio}
             // El renglón con cantidad, en el fondo de la app.
             claseFila={(p) => (cantidadEnPantalla(p.productoLocalId) > 0 ? "sunmi-surface" : "")}
             // `table-fixed`: el ancho de cada columna lo dice su encabezado y

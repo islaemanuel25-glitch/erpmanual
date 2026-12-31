@@ -23,6 +23,7 @@ import SunmiModalLayout from "@/components/sunmi/SunmiModalLayout";
 import SunmiToggle from "@/components/sunmi/SunmiToggle";
 import { showSuccess } from "@/components/sunmi/SunmiToast";
 import { tamanoDePaginaCatalogo } from "@/lib/pedidos/tamanoDePagina";
+import { claveDelCatalogo, estadoDelCatalogo, textoDeTodas } from "@/lib/pedidos/estadoDelCatalogo";
 import { juntarPorProducto, claveDeLoEnviado, cambiosPorAceptar } from "@/lib/pedidos/lineasDelPedido";
 import PedidosEscritorio from "@/components/pedidos/PedidosEscritorio";
 import TarjetaPedido from "@/components/pedidos/TarjetaPedido";
@@ -134,6 +135,9 @@ function PedidosCatalogoPage() {
   // respuesta del catálogo, la vez que se pide sin filtros.
   const [totalCatalogo, setTotalCatalogo] = useState(null);
   const [loadingCat, setLoadingCat] = useState(false);
+  // De qué fue la última lectura terminada. Ver `lib/pedidos/estadoDelCatalogo`.
+  const [catalogoLeido, setCatalogoLeido] = useState(null);
+  const lecturaRef = useRef(0);
 
   // Carrito (cantidades locales)
   const [carrito, setCarrito] = useState({});
@@ -246,8 +250,13 @@ function PedidosCatalogoPage() {
   // ====================================================
   // CARGAR CATÁLOGO
   // ====================================================
+  // Lo que contesta tarde para algo que ya no está escrito no se mira: gana la
+  // última lectura pedida.
+  const claveCatalogo = claveDelCatalogo({ busqueda, categoriaId, pageSize });
   const cargarCatalogo = useCallback(
     async (p = 1) => {
+      const turno = ++lecturaRef.current;
+      let ok = false;
       setLoadingCat(true);
       try {
         const params = new URLSearchParams({ page: p, pageSize });
@@ -258,7 +267,9 @@ function PedidosCatalogoPage() {
           cache: "no-store",
         });
         const json = await res.json();
+        if (turno !== lecturaRef.current) return;
 
+        ok = !!json.ok;
         if (json.ok) {
           setCatalogo(json.items || []);
           setPage(json.page || 1);
@@ -269,9 +280,11 @@ function PedidosCatalogoPage() {
       } catch (err) {
         console.error(err);
       }
+      if (turno !== lecturaRef.current) return;
+      setCatalogoLeido({ clave: claveCatalogo, ok });
       setLoadingCat(false);
     },
-    [busqueda, categoriaId, pageSize]
+    [busqueda, categoriaId, pageSize, claveCatalogo]
   );
 
   // Cargar al montar y cuando cambian los filtros o el tamaño de página
@@ -753,10 +766,11 @@ function PedidosCatalogoPage() {
         ? vacio(esperando ? "El pedido enviado está vacío. Volvé al catálogo para sumar productos." : "El carrito está vacío. Volvé al catálogo para agregar productos.")
         : <SunmiListaProductoCards key="revision" mismoAlto={false}>{carritoItems.map(tarjetaDelCatalogo)}</SunmiListaProductoCards>;
   } else {
-    lista = loadingCat
+    const estado = estadoDelCatalogo({ leido: catalogoLeido, clave: claveCatalogo, leyendo: loadingCat, cuantos: catalogo.length });
+    lista = estado.cargando
       ? vacio("Cargando productos...")
       : catalogo.length === 0
-        ? vacio("No se encontraron productos.")
+        ? vacio(estado.vacio)
         : <SunmiListaProductoCards key="catalogo" mismoAlto={false}>{catalogo.map(tarjetaDelCatalogo)}</SunmiListaProductoCards>;
   }
 
@@ -928,7 +942,7 @@ function PedidosCatalogoPage() {
         categoria={
           soloMirar || viendoPedido ? null : (
             <SunmiSelectAdv id="categoria-pedido" value={categoriaId} onChange={(v) => setCategoriaId(v)}>
-              <SunmiSelectOption value="">{`Todas · ${totalCatalogo ?? total}`}</SunmiSelectOption>
+              <SunmiSelectOption value="">{textoDeTodas(totalCatalogo)}</SunmiSelectOption>
               {(opciones.categorias || []).map((c) => (
                 <SunmiSelectOption key={c.id} value={String(c.id)}>
                   {c.nombre}

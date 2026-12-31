@@ -53,6 +53,11 @@ function BuscadorProductos({
   const [query, setQuery] = useState("");
   const [resultados, setResultados] = useState([]);
   const [loading, setLoading] = useState(false);
+  // De qué texto fue la última búsqueda terminada, y si salió bien. Entre que se
+  // escribe y sale la búsqueda pasan 300 ms: sin esto, en ese rato se leía "No
+  // se encontraron productos" de algo que todavía no se había buscado.
+  const [buscado, setBuscado] = useState(null);
+  const turnoRef = useRef(0);
   const [escuchando, setEscuchando] = useState(false);
   const [queryInterpretada, setQueryInterpretada] = useState(null);
   const debounceRef = useRef(null);
@@ -134,6 +139,11 @@ function BuscadorProductos({
         return;
       }
       setLoading(true);
+      // Una búsqueda escrita que contesta tarde, con otra ya pedida, no se mira.
+      // La del lector (`autoAdd`) se atiende siempre: es un producto a cobrar.
+      const turno = ++turnoRef.current;
+      const vieja = () => !autoAdd && turno !== turnoRef.current;
+      let ok = false;
       try {
         const params = new URLSearchParams();
         params.set("q", texto);
@@ -145,6 +155,8 @@ function BuscadorProductos({
           credentials: "include",
         });
         const data = await res.json();
+        if (vieja()) return;
+        ok = !!data.ok;
         if (data.ok) {
           const items = rankearProductos(data.items || [], texto);
           // El backend devuelve queryInterpretada solo en fromVoice cuando la
@@ -182,7 +194,10 @@ function BuscadorProductos({
       } catch (err) {
         console.error("Error buscando:", err);
       } finally {
-        setLoading(false);
+        if (turno === turnoRef.current) {
+          setBuscado({ texto, ok });
+          setLoading(false);
+        }
       }
     },
     [localId, clienteId, onAgregar, searchApi, avisarNoEncontrado, conSueltos]
@@ -313,6 +328,10 @@ function BuscadorProductos({
     inputRef.current?.focus();
   };
 
+  // Lo escrito, ¿ya se buscó? Con resultados a la vista, los de antes se quedan
+  // hasta que salga la búsqueda nueva, como siempre.
+  const sinBuscar = !!localId && query.trim() !== "" && resultados.length === 0 && buscado?.texto !== query;
+
   const contenido = (
     <>
       {/* Input con boton de voz — la pieza es del kit, ver el comentario de
@@ -329,7 +348,7 @@ function BuscadorProductos({
         onKeyDown={handleKeyDown}
         autoFocus
         avisoDeEstado={
-          loading ? <div className="text-xs pos-text-muted mt-2">Buscando...</div> : null
+          loading || (sinBuscar && !escuchando) ? <div className="text-xs pos-text-muted mt-2">Buscando...</div> : null
         }
       />
 
@@ -396,9 +415,9 @@ function BuscadorProductos({
         </div>
       )}
 
-      {!loading && !escuchando && query.trim() && resultados.length === 0 && (
+      {!loading && !escuchando && query.trim() && resultados.length === 0 && buscado?.texto === query && (
         <div className="text-xs pos-text-muted mt-2">
-          No se encontraron productos.
+          {buscado.ok ? "No se encontraron productos." : "No se pudo buscar. Probá de nuevo."}
         </div>
       )}
 
