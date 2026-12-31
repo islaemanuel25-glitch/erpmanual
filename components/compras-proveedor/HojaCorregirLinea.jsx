@@ -94,6 +94,7 @@ import {
   SITUACION,
   VARIACION_POR_DEFECTO,
 } from "@/lib/compras-proveedor/decisionDeCostoSugerida";
+import { costoQueProponeElPapel, filaConLoContado } from "@/lib/compras-proveedor/costoConRegalo";
 import { esBajaGrande } from "@/lib/compras-proveedor/comprobante/aceptarPrecio";
 import { textoDeLaLineaEntera } from "@/lib/compras-proveedor/cierreDeRecepcion";
 import { ORIGEN_VINCULO, textoParaBuscarAMano } from "@/lib/compras-proveedor/comprobante/vinculo";
@@ -129,8 +130,10 @@ import {
 import {
   esBultoDeUno,
   esPackIntermedio,
+  notaDelRegalo,
   quedoEnBultos,
   renglonesDeLaTarjeta,
+  textoDelRegalo,
   textoDelBonificado,
   textoDelCostoQueQueda,
   textoDelDescuentoAplicado,
@@ -228,6 +231,24 @@ function Bloque({ titulo, accion = null, children }) {
       {children}
     </section>
   );
+}
+
+/**
+ * LOS DOS PRECIOS DEL RENGLÓN, COMO LOS MIRA LA REGLA. Los dos ya vienen en la
+ * unidad del depósito, que es como los compara la tarjeta: acá no se convierte
+ * nada, convertir sería el segundo criterio de escala de siempre.
+ */
+function loQueSeCompara(fila, variacionNormalPct) {
+  return {
+    sugerida: decisionDeCostoSugerida({
+      papel: costoQueProponeElPapel(fila),
+      tuyo: costoPropioParaDecidir(fila),
+      variacionPct: variacionNormalPct,
+      factorPack: fila?.factorPack,
+    }),
+    saltoAceptable: saltoDePrecioAceptable(fila),
+    deUnaUnidad: precioDeUnaUnidad(fila),
+  };
 }
 
 /**
@@ -594,81 +615,6 @@ export default function HojaCorregirLinea({
   // factura. Lo que habla del papel —lo que dice, el vínculo, la decisión de
   // precio— no tiene de qué hablar.
   const sinPapel = fila?.sinPapel === true;
-  // La diferencia de siempre —papel contra línea del pedido— o la del catálogo
-  // que se movió después del pedido. En la segunda, "tu precio" es el costo
-  // maestro de hoy, que es contra el que compara el cierre.
-  const cambio = hayDiferenciaDePrecio(fila);
-  const tuPrecio = costoPropioParaDecidir(fila);
-  const porcentaje = porcentajeDelPrecio(fila);
-  // Lo que ya se contestó sobre estos dos precios. Lo contestado cuando eran
-  // otros no se muestra (Emanuel, 2026-11-06): se pregunta de nuevo.
-  const yaDecidido = decisionVigente(fila);
-  // ── LO QUE NO SE PUEDE COMPARAR NO SE PREGUNTA ─────────────────────────
-  //
-  // Si falta uno de los dos precios no hay nada que decidir, y la hoja lo dice
-  // en vez de ofrecer dos opciones que el servidor va a rechazar. Es la misma
-  // función que usa la ruta, así que no pueden contestar distinto: eso es lo
-  // que producía una comparación hecha arriba y un "no hay con qué comparar" en
-  // rojo abajo.
-  const sinComparacion = motivoSinComparacion(fila);
-  // ── EL FRENO CON "DEJO MI PRECIO" YA DECIDIDO ──────────────────────────
-  //
-  // Emanuel, 2026-10-26 (Pablo #337): si ya se decidió dejar el precio propio,
-  // el freno no es algo a resolver: no se escribe costo, entra el stock y
-  // listo. Se dice como decidido, con el precio de una unidad —la misma unidad
-  // que el "Precio de la unidad" del papel, de arriba—.
-  const yaDecidioElFreno = frenoYaDecidido(fila);
-  const deUnaUnidad = precioDeUnaUnidad(fila);
-  // En qué unidad van los dos precios cuando se muestran juntos: dicho al lado.
-  const unidadDelPrecio = unidadDeComparacion(fila);
-  // ── UN SALTO DE PRECIO GRANDE SE PUEDE ACEPTAR (Emanuel, 2026-10-29) ───
-  //
-  // PICNIC 38g: $375,35 contra $246,00, y el aumento era real. Antes la hoja
-  // decía "tu costo no se toca" y no había forma de tomarlo. Ahora se ofrecen
-  // las mismas dos opciones que en el caso normal, con el aviso arriba.
-  //
-  // ── Y NADA LAS SACA (Emanuel, 2026-11-27, Hellmanns 250G) ─────────────
-  //
-  // Ni una baja grande contra el catálogo (la "sospecha de mala lectura") ni un
-  // "dejo mi precio" guardado antes sobre otros números: las dos cosas
-  // escondían las opciones sin dejar un «Cambiar», y el costo no se podía
-  // subir ni bajar desde la recepción. Subir o bajar al recibir nunca queda
-  // bloqueado; la diferencia grande se avisa con el tono y el porcentaje.
-  const saltoAceptable = saltoDePrecioAceptable(fila);
-  // Un salto de precio: se muestran los dos precios de una unidad con el
-  // porcentaje, no la frase.
-  const esSaltoDePrecio = saltoDePrecioAceptable(fila) && deUnaUnidad !== null;
-
-  // ── LA REGLA DEL PROVEEDOR, SOBRE LOS DOS PRECIOS DE ESTE RENGLÓN ─────
-  //
-  // Los dos ya vienen en la unidad del depósito, que es como los compara la
-  // tarjeta. Acá no se convierte nada: convertir sería el segundo criterio de
-  // escala de siempre.
-  const sugerida = useMemo(
-    () =>
-      decisionDeCostoSugerida({
-        papel: fila?.costoFactura,
-        tuyo: tuPrecio,
-        variacionPct: variacionNormalPct,
-        factorPack: fila?.factorPack,
-      }),
-    [fila?.costoFactura, tuPrecio, fila?.factorPack, variacionNormalPct]
-  );
-  // Solo la de ESCALA lleva frase: una diferencia de precio fuera de la
-  // variación se alerta en la tarjeta y con el porcentaje, sin advertencia
-  // escrita (Emanuel, 2026-10-29).
-  const avisoDeLaDiferencia =
-    sugerida.situacion === SITUACION.ESCALA
-      ? textoDeLaDiferencia(sugerida, {
-          proveedor: proveedorNombre || "Este proveedor",
-          moneda: formatearMoneda,
-          papel: fila?.costoFactura,
-          tuyo: tuPrecio,
-        })
-      : null;
-  // El renglón ERP de la tarjeta, con su porcentaje: la hoja lo muestra con la
-  // misma pieza y los mismos números.
-  const erpDeLaTarjeta = renglonesDeLaTarjeta(fila).erp;
   // ── LA ESCALA SALE DEL MISMO LUGAR QUE LA DE LA TARJETA ───────────────
   //
   // Acá se preguntaba por `unidadPedido` y la tarjeta pregunta por
@@ -696,6 +642,121 @@ export default function HojaCorregirLinea({
 
   const [bultos, setBultos] = useState("");
   const [sueltas, setSueltas] = useState("");
+  // ── LOS KILOS, PARA LOS PRODUCTOS QUE EL DEPÓSITO CUENTA POR PESO ──────
+  //
+  // El papel de Paty los trae impresos —el salamín picado son 3 piezas y 2,100
+  // kg— y la hoja no los pedía ni los mostraba: ofrecía "3 unidades" y el
+  // cierre terminaba calculando 3 × el peso de referencia, 1,65 kg, en vez de
+  // los 2,100 que el proveedor facturó.
+  const [kilos, setKilos] = useState("");
+
+  // ── ¿ESTE PRODUCTO ENTRA AL STOCK EN KILOS? ───────────────────────────
+  //
+  // Lo dice el DEPÓSITO, con el mismo predicado que usan la tarjeta y el costo.
+  // El salamín picado y el danbo van por peso; las papas, por pieza, aunque el
+  // papel imprima su peso.
+  const entraEnKilos = fila?.porKilo === true;
+  // ── LO QUE SOLO SE RECIBE EN KILOS (2026-12-15) ───────────────────────
+  //
+  // Por kilo, sin peso por pieza ni factor (`seRecibeEnKilos`): no hay piezas
+  // que contar, así que el casillero de la cantidad SON los kilos, con
+  // decimales, y no hay un segundo campo de kilos. Lo que entra es lo mismo
+  // que entraba —un "bulto" era 1 kg—; deja de exigirse entero (la #1074).
+  const cantidadEnKilos = fila?.recibeEnKilos === true;
+
+  // Las PIEZAS contadas, siempre. Es lo que se coteja contra el pedido, y no
+  // cambia porque el stock de este producto se lleve en kilos.
+  const unidadesContadas = useMemo(() => {
+    const b = Number(bultos) || 0;
+    const s = Number(sueltas) || 0;
+    // Bultos a unidades con la pieza única (tanda 13): el factor de la fila, o
+    // el bulto del papel cuando la ficha no tiene.
+    return enUnidadesDeLaFila(b, factorDelCasillero) + s;
+  }, [bultos, sueltas, factorDelCasillero]);
+
+  // Y lo que entra al stock: kilos si el depósito lo cuenta por peso, y las
+  // piezas si no. Son dos preguntas distintas sobre el mismo renglón.
+  const entraAlStock = useMemo(
+    () => (entraEnKilos && !cantidadEnKilos ? Number(kilos) || 0 : unidadesContadas),
+    [entraEnKilos, cantidadEnKilos, kilos, unidadesContadas]
+  );
+
+  // ── EL COSTO CON REGALO SIGUE A LO QUE SE CUENTA (2026-12-31) ──────────
+  //
+  // Divide solo el regalo que entró. `filaDelPrecio` es la fila con el costo que
+  // le toca a los casilleros de ahora, y de ella sale todo lo que esta hoja dice
+  // del precio; `loContadoAca` viaja con la decisión, para que el servidor
+  // escriba el mismo costo que se está viendo. Sin regalo, es la fila tal cual.
+  const loContadoAca = {
+    unidades: bultos === "" ? null : unidadesContadas,
+    kilos: entraEnKilos && (cantidadEnKilos ? bultos : kilos) !== "" ? entraAlStock : null,
+  };
+  const loQueDivide = fila?.costoConRegalo?.enKilos ? loContadoAca.kilos : loContadoAca.unidades;
+  const filaDelPrecio = useMemo(() => filaConLoContado(fila, loQueDivide), [fila, loQueDivide]);
+
+  // La diferencia de siempre —papel contra línea del pedido— o la del catálogo
+  // que se movió después del pedido. En la segunda, "tu precio" es el costo
+  // maestro de hoy, que es contra el que compara el cierre.
+  const cambio = hayDiferenciaDePrecio(filaDelPrecio);
+  const tuPrecio = costoPropioParaDecidir(filaDelPrecio);
+  const porcentaje = porcentajeDelPrecio(filaDelPrecio);
+  // Lo que ya se contestó sobre estos dos precios. Lo contestado cuando eran
+  // otros no se muestra (Emanuel, 2026-11-06): se pregunta de nuevo.
+  const yaDecidido = decisionVigente(filaDelPrecio);
+  // ── LO QUE NO SE PUEDE COMPARAR NO SE PREGUNTA ─────────────────────────
+  //
+  // Si falta uno de los dos precios no hay nada que decidir, y la hoja lo dice
+  // en vez de ofrecer dos opciones que el servidor va a rechazar. Es la misma
+  // función que usa la ruta, así que no pueden contestar distinto: eso es lo
+  // que producía una comparación hecha arriba y un "no hay con qué comparar" en
+  // rojo abajo.
+  const sinComparacion = motivoSinComparacion(filaDelPrecio);
+  // ── EL FRENO CON "DEJO MI PRECIO" YA DECIDIDO ──────────────────────────
+  //
+  // Emanuel, 2026-10-26 (Pablo #337): si ya se decidió dejar el precio propio,
+  // el freno no es algo a resolver: no se escribe costo, entra el stock y
+  // listo. Se dice como decidido, con el precio de una unidad —la misma unidad
+  // que el "Precio de la unidad" del papel, de arriba—.
+  const yaDecidioElFreno = frenoYaDecidido(filaDelPrecio);
+  // Las tres cosas que deciden qué opción viene marcada.
+  const compara = loQueSeCompara(filaDelPrecio, variacionNormalPct);
+  const { sugerida, saltoAceptable, deUnaUnidad } = compara;
+  // En qué unidad van los dos precios cuando se muestran juntos: dicho al lado.
+  const unidadDelPrecio = unidadDeComparacion(fila);
+  // ── UN SALTO DE PRECIO GRANDE SE PUEDE ACEPTAR (Emanuel, 2026-10-29) ───
+  //
+  // PICNIC 38g: $375,35 contra $246,00, y el aumento era real. Antes la hoja
+  // decía "tu costo no se toca" y no había forma de tomarlo. Ahora se ofrecen
+  // las mismas dos opciones que en el caso normal, con el aviso arriba.
+  //
+  // ── Y NADA LAS SACA (Emanuel, 2026-11-27, Hellmanns 250G) ─────────────
+  //
+  // Ni una baja grande contra el catálogo (la "sospecha de mala lectura") ni un
+  // "dejo mi precio" guardado antes sobre otros números: las dos cosas
+  // escondían las opciones sin dejar un «Cambiar», y el costo no se podía
+  // subir ni bajar desde la recepción. Subir o bajar al recibir nunca queda
+  // bloqueado; la diferencia grande se avisa con el tono y el porcentaje.
+  //
+  // Un salto de precio: se muestran los dos precios de una unidad con el
+  // porcentaje, no la frase.
+  const esSaltoDePrecio = saltoAceptable && deUnaUnidad !== null;
+
+  // Solo la de ESCALA lleva frase: una diferencia de precio fuera de la
+  // variación se alerta en la tarjeta y con el porcentaje, sin advertencia
+  // escrita (Emanuel, 2026-10-29).
+  const avisoDeLaDiferencia =
+    sugerida.situacion === SITUACION.ESCALA
+      ? textoDeLaDiferencia(sugerida, {
+          proveedor: proveedorNombre || "Este proveedor",
+          moneda: formatearMoneda,
+          papel: costoQueProponeElPapel(filaDelPrecio),
+          tuyo: tuPrecio,
+        })
+      : null;
+  // El renglón ERP de la tarjeta, con su porcentaje: la hoja lo muestra con la
+  // misma pieza y los mismos números.
+  const erpDeLaTarjeta = renglonesDeLaTarjeta(filaDelPrecio).erp;
+
   const [motivo, setMotivo] = useState(null);
   const [detalleMotivo, setDetalleMotivo] = useState("");
   // ── QUÉ VIENE MARCADO ─────────────────────────────────────────────────
@@ -710,7 +771,7 @@ export default function HojaCorregirLinea({
   // Arranca ya en la opción del abrir —no en `null` hasta el efecto—, así la
   // hoja nunca se dibuja una vez sin nada marcado.
   const [aceptaPrecio, setAceptaPrecio] = useState(() =>
-    opcionAlAbrir({ fila, sugerida, saltoAceptable, deUnaUnidad })
+    opcionAlAbrir({ fila, ...loQueSeCompara(fila, variacionNormalPct) })
   );
   // Con una decisión vigente la hoja no pregunta: dice qué se decidió y ofrece
   // cambiarlo. Esto es el toque de "Cambiar", no una segunda decisión.
@@ -726,13 +787,6 @@ export default function HojaCorregirLinea({
   // proveedor machea sola contra el producto equivocado, y el error no se ve
   // porque el producto que queda al lado es plausible.
   const [cambiandoProducto, setCambiandoProducto] = useState(false);
-  // ── LOS KILOS, PARA LOS PRODUCTOS QUE EL DEPÓSITO CUENTA POR PESO ──────
-  //
-  // El papel de Paty los trae impresos —el salamín picado son 3 piezas y 2,100
-  // kg— y la hoja no los pedía ni los mostraba: ofrecía "3 unidades" y el
-  // cierre terminaba calculando 3 × el peso de referencia, 1,65 kg, en vez de
-  // los 2,100 que el proveedor facturó.
-  const [kilos, setKilos] = useState("");
   // Lo que dice el papel de este producto: arranca en lo que leyó el lector y
   // la persona lo cambia mirando la foto. Dos números —cantidad e importe—; el
   // precio de la unidad sale de los dos (2026-10-26).
@@ -879,7 +933,7 @@ export default function HojaCorregirLinea({
       detalleMotivo: quien.motivoDetalle ?? "",
       papelCantidad: aTexto(delPapel?.cantidad),
       papelImporte: aTexto(delPapel?.importe),
-      aceptaPrecio: opcionAlAbrir({ fila, sugerida, saltoAceptable, deUnaUnidad }),
+      aceptaPrecio: opcionAlAbrir({ fila, ...loQueSeCompara(fila, variacionNormalPct) }),
     };
     alAbrirLaHoja.current = inicial;
     setBultos(inicial.bultos);
@@ -909,38 +963,18 @@ export default function HojaCorregirLinea({
     setCambiandoPrecio(false);
     setError("");
     setCambiandoProducto(false);
-  }, [abierta, fila, sugerida.marcado, saltoAceptable, deUnaUnidad?.papel, deUnaUnidad?.erp, bultoDelPapel, unidadesQueCierran, conservar]);
+    // Los precios salen de la fila y no de lo que se va contando: contar no
+    // puede volver a arrancar los casilleros.
+  }, [abierta, fila, variacionNormalPct, bultoDelPapel, unidadesQueCierran, conservar]);
 
-  // ── ¿ESTE PRODUCTO ENTRA AL STOCK EN KILOS? ───────────────────────────
-  //
-  // Lo dice el DEPÓSITO, con el mismo predicado que usan la tarjeta y el costo.
-  // El salamín picado y el danbo van por peso; las papas, por pieza, aunque el
-  // papel imprima su peso.
-  const entraEnKilos = fila?.porKilo === true;
-  // ── LO QUE SOLO SE RECIBE EN KILOS (2026-12-15) ───────────────────────
-  //
-  // Por kilo, sin peso por pieza ni factor (`seRecibeEnKilos`): no hay piezas
-  // que contar, así que el casillero de la cantidad SON los kilos, con
-  // decimales, y no hay un segundo campo de kilos. Lo que entra es lo mismo
-  // que entraba —un "bulto" era 1 kg—; deja de exigirse entero (la #1074).
-  const cantidadEnKilos = fila?.recibeEnKilos === true;
-
-  // Las PIEZAS contadas, siempre. Es lo que se coteja contra el pedido, y no
-  // cambia porque el stock de este producto se lleve en kilos.
-  const unidadesContadas = useMemo(() => {
-    const b = Number(bultos) || 0;
-    const s = Number(sueltas) || 0;
-    // Bultos a unidades con la pieza única (tanda 13): el factor de la fila, o
-    // el bulto del papel cuando la ficha no tiene.
-    return enUnidadesDeLaFila(b, factorDelCasillero) + s;
-  }, [bultos, sueltas, factorDelCasillero]);
-
-  // Y lo que entra al stock: kilos si el depósito lo cuenta por peso, y las
-  // piezas si no. Son dos preguntas distintas sobre el mismo renglón.
-  const entraAlStock = useMemo(
-    () => (entraEnKilos && !cantidadEnKilos ? Number(kilos) || 0 : unidadesContadas),
-    [entraEnKilos, cantidadEnKilos, kilos, unidadesContadas]
-  );
+  // Si lo contado cambia el costo dividido, la opción marcada vuelve a ser la de
+  // la regla: lo elegido era sobre otro número.
+  const costoConRegalo = filaDelPrecio?.costoConRegalo?.costo ?? null;
+  const elegirDeNuevo = useRef(null);
+  elegirDeNuevo.current = () => setAceptaPrecio(opcionAlAbrir({ fila: filaDelPrecio, ...compara }));
+  useEffect(() => {
+    if (costoConRegalo !== null) elegirDeNuevo.current();
+  }, [costoConRegalo]);
 
   // Lo que dice la franja: marcado «No vino», de este renglón no entra nada.
   const loQueSuma = fila?.noVino === true ? 0 : entraAlStock;
@@ -1160,7 +1194,7 @@ export default function HojaCorregirLinea({
     // En el salto viene marcado el más alto y se guarda lo marcado; sin
     // elección —una decisión ya tomada bajo el freno— no se manda nada.
     if (cambio || (saltoAceptable && aceptaPrecio !== null)) {
-      const r = aceptaPrecio ? await onAceptarPrecio?.(fila) : await onDejarMiPrecio?.(fila);
+      const r = aceptaPrecio ? await onAceptarPrecio?.(fila, loContadoAca) : await onDejarMiPrecio?.(fila, loContadoAca);
       if (r && r.ok === false) {
         setError(r.error || "No se pudo guardar la decisión de precio.");
         return;
@@ -1274,7 +1308,9 @@ export default function HojaCorregirLinea({
    * Sin porcentaje: cuánto subió o bajó lo dice el título. En el salto de
    * precio van los de UNA unidad, que son los que la tarjeta compara.
    */
-  const papelConPack = precioDelPapelConPack(fila);
+  const delRegalo = textoDelRegalo(filaDelPrecio);
+  // Con el costo dividido, el precio del pack del papel es otro número.
+  const papelConPack = notaDelRegalo(filaDelPrecio) ? null : precioDelPapelConPack(fila);
   const descuentoAplicado = textoDelDescuentoAplicado(fila);
   const deVariosPapeles = textoDeLosPapeles(fila);
   const costoDeVariosPapeles = textoDelCostoDeVariosPapeles(fila);
@@ -1292,6 +1328,8 @@ export default function HojaCorregirLinea({
       {/* El mismo producto en varios papeles: de dónde sale el costo, y si
           falta un papel, por qué no se propone (vinos, 2026-11-11). */}
       {deVariosPapeles && <span className="block">{deVariosPapeles}</span>}
+      {/* Y el que además vino de regalo: con cuántas se dividió. */}
+      {delRegalo && <span className="block">{delRegalo}</span>}
       {costoDeVariosPapeles && <span className="block sunmi-text-warning">{costoDeVariosPapeles}</span>}
     </span>
   );
@@ -1301,7 +1339,7 @@ export default function HojaCorregirLinea({
   const losDosPreciosDeSiempre =
     esPackIntermedio(fila) && deUnaUnidad
       ? losDosPrecios(deUnaUnidad.erp, deUnaUnidad.papel, "u")
-      : losDosPrecios(tuPrecio, fila.costoFactura, unidadDelPrecio);
+      : losDosPrecios(tuPrecio, costoQueProponeElPapel(filaDelPrecio), unidadDelPrecio);
 
   // ── LO QUE DICE EL PAPEL DE ESTE PRODUCTO ────────────────────────────────
   //
@@ -1785,7 +1823,7 @@ export default function HojaCorregirLinea({
                     {/* Salvo que, con la cantidad del papel ya leída, el precio
                         no se parezca al del producto: ahí se dice, y el
                         «Cambiar» de arriba es la salida (bebidas, 2026-11-07). */}
-                    {loQueNoCuadra(fila)?.otroProducto === true && (
+                    {loQueNoCuadra(filaDelPrecio)?.otroProducto === true && (
                       <span className="text-sm3 sunmi-text-warning break-words">{sinComparacion}</span>
                     )}
                   </>
@@ -1799,7 +1837,7 @@ export default function HojaCorregirLinea({
                       titulo="Aceptar el precio nuevo"
                       detalle={
                         fila?.unidad?.fiambrePorPieza === true
-                          ? textoDelCostoQueQueda(fila)
+                          ? textoDelCostoQueQueda(filaDelPrecio)
                           : textoSiAceptaElSalto(deUnaUnidad.papel)
                       }
                       onElegir={() => setAceptaPrecio(true)}
@@ -1831,9 +1869,10 @@ export default function HojaCorregirLinea({
                 {formatearMoneda(
                   yaDecidido.decision === DECISION_DE_PRECIO.DEJA_EL_MIO
                     ? tuPrecio
-                    : fila.costoFactura
+                    : costoQueProponeElPapel(filaDelPrecio)
                 )}{" "}
                 / {unidadDelPrecio}
+                {delRegalo && <span className="block">{delRegalo}</span>}
               </span>
             ) : cambio ? (
               <>
@@ -1868,7 +1907,7 @@ export default function HojaCorregirLinea({
                   <OpcionDePrecio
                     elegida={aceptaPrecio}
                     titulo="Aceptar el precio nuevo"
-                    detalle={textoDelCostoQueQueda(fila)}
+                    detalle={textoDelCostoQueQueda(filaDelPrecio)}
                     onElegir={() => setAceptaPrecio(true)}
                   />
                   <OpcionDePrecio

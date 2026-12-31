@@ -92,7 +92,7 @@ function Papel({ papel }) {
   if (papel.bonificado) return <Celda>bonificado</Celda>;
   if (papel.pack) return <Celda>{papel.pack.texto}</Celda>;
   return (
-    <Celda debajo={POR[papel.unidad]}>
+    <Celda debajo={[POR[papel.unidad], papel.nota].filter(Boolean).join(" · ")}>
       <span className="whitespace-nowrap">{formatearMoneda(papel.importe)}</span>
     </Celda>
   );

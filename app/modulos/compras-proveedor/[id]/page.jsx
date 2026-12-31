@@ -767,7 +767,8 @@ export default function DetallePedidoProveedorPage({ params }) {
   // Un `const` declarado después de quien lo nombra no existe cuando el arreglo
   // de dependencias se evalúa, y eso es exactamente lo que tiró la pantalla en
   // producción con `recargarConciliacion`.
-  const aceptarPrecioDeLinea = useCallback(async (fila) => {
+  // `entra`: lo que la hoja tiene contado, con lo que se dividió el costo.
+  const aceptarPrecioDeLinea = useCallback(async (fila, entra = null) => {
     try {
       const r = await fetch("/api/compras-proveedor/comprobantes/aceptar-precio", {
         method: "POST",
@@ -780,6 +781,7 @@ export default function DetallePedidoProveedorPage({ params }) {
           textoCrudo: fila?.textoCrudo ?? null,
           unidad: fila?.unidad?.elegida,
           decision: DECISION_DE_PRECIO.ACEPTA_FACTURA,
+          entra,
         }),
       });
       const d = await r.json().catch(() => null);
@@ -809,7 +811,7 @@ export default function DetallePedidoProveedorPage({ params }) {
   // costo, solo registra que sobre estos dos precios ya se contestó. Sin esto,
   // "dejo el mío" era la única decisión que la próxima factura volvía a
   // preguntar, porque no dejaba rastro en ningún lado.
-  const dejarMiPrecioDeLinea = useCallback(async (fila) => {
+  const dejarMiPrecioDeLinea = useCallback(async (fila, entra = null) => {
     try {
       const r = await fetch("/api/compras-proveedor/comprobantes/aceptar-precio", {
         method: "POST",
@@ -821,6 +823,7 @@ export default function DetallePedidoProveedorPage({ params }) {
           textoCrudo: fila?.textoCrudo ?? null,
           unidad: fila?.unidad?.elegida,
           decision: DECISION_DE_PRECIO.DEJA_EL_MIO,
+          entra,
         }),
       });
       const d = await r.json().catch(() => null);

@@ -99,10 +99,11 @@ test("los textos dicen qué queda en cada caso, con el formato de moneda de la p
 
 test("al guardar con «aceptar» elegido, va por la misma ruta que el caso normal", () => {
   const hoja = codigoDe("components/compras-proveedor/HojaCorregirLinea.jsx");
-  assert.match(hoja, /if \(cambio \|\| \(saltoAceptable && aceptaPrecio !== null\)\) \{\s*const r = aceptaPrecio \? await onAceptarPrecio\?\.\(fila\) : await onDejarMiPrecio\?\.\(fila\);/);
+  assert.match(hoja, /if \(cambio \|\| \(saltoAceptable && aceptaPrecio !== null\)\) \{\s*const r = aceptaPrecio \? await onAceptarPrecio\?\.\(fila, loContadoAca\) : await onDejarMiPrecio\?\.\(fila, loContadoAca\);/);
   // Desde Hellmanns 250G (2026-11-27) nada saca las opciones: ni una baja
   // grande ni un "dejo mi precio" de otros números.
-  assert.match(hoja, /const saltoAceptable = saltoDePrecioAceptable\(fila\);/);
+  assert.match(hoja, /saltoAceptable: saltoDePrecioAceptable\(fila\),/);
+  assert.match(hoja, /const compara = loQueSeCompara\(filaDelPrecio, variacionNormalPct\);/);
 });
 
 test("el servidor deja pasar el salto, preguntando lo mismo sobre la fila de la hoja", () => {

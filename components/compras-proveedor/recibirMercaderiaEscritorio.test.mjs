@@ -1110,6 +1110,7 @@ test("los totales, la ganancia y lo que se manda al confirmar son los mismos que
 
 const VINOS = JSON.parse(readFileSync("lib/compras-proveedor/comprobante/vinos593.fixture.json", "utf8"));
 const { conciliar } = await import("@/lib/compras-proveedor/comprobante/conciliacionDelPedido.js");
+const { costoQueProponeElPapel } = await import("@/lib/compras-proveedor/costoConRegalo.js");
 const TORO = 3785;
 const delCodigo = (codigo, comprobanteId = 87) => copia(VINOS.lineas.find((l) => l.codigoProveedor === codigo && l.comprobanteId === comprobanteId));
 /** El mismo renglón con otra cantidad y al precio del ERP: no hay nada que decidir. */
@@ -1141,8 +1142,10 @@ function entrega(lineas, { fichas: lasFichas = VINOS.fichas, detalles: losDetall
     await espera[ruta];
     return respuesta;
   };
-  const conciliacion = () => {
+  const decisionPorBase = new Map();
+  const conciliacion = ({ entran = null } = {}) => {
     const r = conciliar({
+      entran,
       pedido: { id: 593, estado: "ENVIADO", proveedorId: 9, nacidoDeFactura },
       detallesPlanos: aplanarDetalles(detalles),
       // El total es el de los renglones que quedaron, sin impuestos.
@@ -1152,7 +1155,7 @@ function entrega(lineas, { fichas: lasFichas = VINOS.fichas, detalles: losDetall
         return { ...k, totalLeido, netoLeido: null, ivaLeido: null, conceptosDelPieLeidos: [], proveedor: { id: 9, nombre: "Vinos" }, lineas: suyas };
       }),
       contexto: {
-        datos: { codigosProveedor: [], productos: [] }, catalogo: [], catalogoNormalizado: [], decisionPorBase: new Map(),
+        datos: { codigosProveedor: [], productos: [] }, catalogo: [], catalogoNormalizado: [], decisionPorBase,
         nombrePorBase: new Map(lasFichas.map((b) => [b.id, b.nombre])), datosPorBase: fichas,
       },
       porProductoLocal: new Map(detalles.map((d) => [d.productoLocalId, { id: d.productoLocalId, baseId: d.baseId }])),
@@ -1169,7 +1172,7 @@ function entrega(lineas, { fichas: lasFichas = VINOS.fichas, detalles: losDetall
         createdAt: "2026-12-24T18:05:00-03:00", fechaEnviado: "2026-12-24T18:05:00-03:00", fechaRecibido: null,
       },
     })),
-    "/api/compras-proveedor/conciliacion/593": contesta("conciliacion", conciliacion),
+    "/api/compras-proveedor/conciliacion/593": contesta("conciliacion", () => conciliacion()),
     "/api/compras-proveedor/comprobantes/listar": {
       ok: true, items: comprobantes.map((k) => papel({ id: k.id, numero: k.numero, productosDelPapel: 1 })), cuota: null,
       cobertura: { totalPedido: detalles.length, nacidoDeFactura, productosDelPapel: lineas.length, conProducto: lineas.length },
@@ -1191,6 +1194,19 @@ function entrega(lineas, { fichas: lasFichas = VINOS.fichas, detalles: losDetall
     "/api/compras-proveedor/recepcion/correccion": contesta("correccion", ({ pedidoId, pedidoDetalleId, unidadElegida, unidadesPorFacturada, ...puesto }) => {
       Object.assign(detalles.find((d) => d.id === pedidoDetalleId), puesto);
       return { ok: true };
+    }),
+    // Guarda la decisión con los dos precios que se le mostraron, sobre lo que la
+    // hoja dice que entra; aceptar además escribe el costo.
+    "/api/compras-proveedor/comprobantes/aceptar-precio": contesta("precio", ({ lineaId, decision, entra }) => {
+      const suyo = lineas.find((l) => l.id === lineaId);
+      const det = detalles.find((d) => d.id === suyo.pedidoDetalleId);
+      const fila = conciliacion({ entran: entra ? { [det.id]: entra } : null }).grupos.flatMap((g) => g.filas).find((f) => f.lineaId === lineaId);
+      const nuevo = costoQueProponeElPapel(fila);
+      decisionPorBase.set(det.baseId, { decision, precioFacturado: nuevo, precioPropio: fila.costoCatalogo, costoMaestroObservado: fila.costoMaestroCatalogo });
+      if (decision !== "ACEPTA_FACTURA") return { ok: true };
+      det.precioCosto = nuevo;
+      det.producto.base.precio_costo = nuevo;
+      return { ok: true, precioNuevo: nuevo };
     }),
     "/api/compras-proveedor/recibir/593": { ok: true },
   };
@@ -1388,7 +1404,9 @@ const { CASOS: PAGO_Y_REGALO, pagoYRegalo, unidadesDe } = await import("@/lib/co
 /** Las unidades que se mandan a recibir: es lo que la ruta entra al stock. */
 const enUnidades = ({ fisicas }) => fisicas[TORO];
 const dosRenglones = (caso, opciones) => {
-  const { ficha, lineas, detalles } = pagoYRegalo(caso, opciones);
+  // Sin precio que decidir: acá se prueba lo que entra. Con el costo distinto del
+  // dividido, el renglón pago se abre y se elige (más abajo).
+  const { ficha, lineas, detalles } = pagoYRegalo(caso, { coincide: true, ...opciones });
   return entrega(lineas, { fichas: [ficha], detalles, nacidoDeFactura: true });
 };
 /** Lo que dice "Cuánto entró", en unidades. El casillero cuenta packs de 12. */
@@ -1454,7 +1472,9 @@ for (const px of [390, 1366]) {
         await ponerUnidades(contadas);
         await tocar(boton("Faltante"));
         await seguir();
-        await tocar(losQueDicen("✓ Coincide")[0]);
+        // Lo que falta cambió el costo del pago. Contado en el pago, se eligió al
+        // guardar y quedaron los dos marcados; en el regalo, el pago se abre.
+        if (cual === 1) await abrirEl(0).then(seguir);
         assert.equal(losQueDicen("✓ Coincide").length, 0, "el otro no quedó marcado");
         assert.equal(o.detalles[0].unidadesFisicas, contadas, "en la base");
         // Desde el otro renglón se ve lo mismo que se contó.
@@ -1485,6 +1505,76 @@ for (const px of [390, 1366]) {
     assert.ok(!todo().includes("Contá todo junto"));
     await seguir();
     assert.equal(enUnidades(await loQueSeManda()), 18);
+  });
+}
+
+// ── EL COSTO SE DIVIDE CON LO QUE VINO GRATIS (2026-12-31) ───────────────
+//
+// 5 bultos de 6 pagos a $59.718,55 y 1 de regalo.
+
+const { entrega: conRegalo } = await import("@/lib/compras-proveedor/comprobante/pagoYRegalo.fixture.mjs");
+const cincoMasUno = (erp, regalo = {}) => {
+  const { ficha, papeles, detalles } = conRegalo({
+    erp, renglones: [{ cantidad: 5, precio: 59718.55, unidadElegida: "POR_BULTO" }, { cantidad: 1, precio: 0, ...regalo }],
+  });
+  return entrega(papeles.flatMap((p) => p.lineas), { fichas: [ficha], detalles, nacidoDeFactura: true });
+};
+const opcion = (titulo) => [...document.querySelectorAll("button[aria-pressed]")].find((e) => e.textContent.startsWith(titulo));
+const loQueSeEligio = () => deLaRuta("comprobantes/aceptar-precio").map(({ cuerpo }) => [cuerpo.decision, cuerpo.entra?.unidades]);
+
+for (const px of [390, 1366]) {
+  const montarRegalo = async (...args) => {
+    sessionStorage.clear();
+    const o = cincoMasUno(...args);
+    await montar({ px, ...o });
+    return o;
+  };
+
+  test(`${px} px · 5 + 1: la lista compara con el dividido, y Corregir dice de dónde sale y propone el más alto`, async () => {
+    for (const [erp, marcada, decision] of [[42900, "Aceptar el precio nuevo", "ACEPTA_FACTURA"], [55000, "Dejar el que tenía", "DEJA_EL_MIO"]]) {
+      await montarRegalo(erp);
+      assert.ok(todo().includes("$49.765,46"), "la lista no dice el dividido");
+      assert.ok(todo().includes("con 1 de regalo"), "ni con qué");
+      await abrirEl(0);
+      assert.ok(todo().includes("5 pagas + 1 de regalo → queda $49.765,46 el bulto, $8.294,24 la unidad"), todo().slice(-900));
+      assert.ok(!todo().includes("El precio es el mismo"));
+      assert.equal(opcion(marcada).getAttribute("aria-pressed"), "true", marcada);
+      await seguir();
+      assert.deepEqual(loQueSeEligio(), [[decision, 36]], "lo elegido, con lo que entra");
+      await desmontar();
+    }
+  });
+
+  test(`${px} px · 5 + 1: contar de menos cambia el costo a la vista, sin borrar lo contado, y es el que se guarda`, async () => {
+    const o = await montarRegalo(42900);
+    await abrirEl(0);
+    await escribir(campoDeBultos(), "5");
+    assert.equal(campoDeBultos().value, "5", "contar no vuelve a arrancar la hoja");
+    assert.match(todo(), /El regalo no vino[^.]*\$59\.718,55/);
+    assert.ok(!todo().includes("queda $49.765,46"));
+    await escribir(campoDeBultos(), "6");
+    assert.ok(todo().includes("queda $49.765,46"));
+    await escribir(campoDeBultos(), "4");
+    await tocar(boton("Faltante"));
+    await tocar(opcion("Aceptar el precio nuevo"));
+    await seguir();
+    assert.deepEqual(loQueSeEligio(), [["ACEPTA_FACTURA", 24]]);
+    assert.equal(o.detalles[0].precioCosto, 59718.55);
+  });
+
+  test(`${px} px · 5 + 1: aceptado el dividido, si después falta el regalo se vuelve a preguntar`, async () => {
+    await montarRegalo(42900);
+    await abrirEl(0);
+    await seguir();
+    assert.deepEqual(loQueSeEligio(), [["ACEPTA_FACTURA", 36]]);
+    await abrirEl(1);
+    assert.match(todo(), /Vino bonificado\. Entra 1 [^.]*tu costo queda en \$49\.765,46/);
+    await escribir(campoDeBultos(), "5");
+    await tocar(boton("Faltante"));
+    await seguir();
+    await abrirEl(0);
+    assert.match(todo(), /El regalo no vino/);
+    assert.ok(opcion("Aceptar el precio nuevo") && opcion("Dejar"), "no vuelve a preguntar");
   });
 }
 

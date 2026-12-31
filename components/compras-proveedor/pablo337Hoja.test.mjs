@@ -164,6 +164,6 @@ test("2 · LOS DOS PRECIOS JUNTOS VAN EN LA MISMA UNIDAD, DICHA AL LADO", () => 
   assert.match(codigo, /Tenías \{formatearMoneda\(tenias\)\} \/ \{unidad\} · la factura trae\{" "\}\s*\{papelConPack \? papelConPack\.texto : `\$\{formatearMoneda\(trae\)\} \/ \$\{unidad\}`\}/);
   // Los de siempre, salvo un pack intermedio, que va por unidad como la
   // tarjeta (Colombres, 7UP LATA X 6, 2026-11-07).
-  assert.match(codigo, /: losDosPrecios\(tuPrecio, fila\.costoFactura, unidadDelPrecio\);/);
+  assert.match(codigo, /: losDosPrecios\(tuPrecio, costoQueProponeElPapel\(filaDelPrecio\), unidadDelPrecio\);/);
   assert.match(codigo, /esPackIntermedio\(fila\) && deUnaUnidad\s*\? losDosPrecios\(deUnaUnidad\.erp, deUnaUnidad\.papel, "u"\)/);
 });

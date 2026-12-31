@@ -88,6 +88,23 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
 - **El costo maestro se guarda en la escala del producto**: por bulto si
   `factor_pack > 1`, por kg para fiambre y kg — `costoMaestro.js:41-49`
   (`costoLineaAMaestro`).
+- **El costo se divide con lo que vino gratis** (2026-12-31): lo que se pagó por
+  el producto en la entrega —pagos y regalos, con impuestos y cargos— dividido
+  por TODAS sus unidades, o sus kilos. 5 bultos a $59.718,55 más 1 de regalo:
+  $49.765,46 el bulto. La cuenta es una, `dividirElCosto`
+  (`lib/compras-proveedor/costoConRegalo.js`); quien necesita el número lo pide a
+  `costoQueProponeElPapel`. `costoFactura` sigue siendo el precio del papel: con
+  él se decide en qué viene y se controla que la cuenta dé el importe.
+  - Divide solo el regalo que entró: lo que falta se descuenta primero del
+    regalo. Por eso el cierre arma la conciliación con lo que está por recibir
+    (`loQueEntraEnElCierre`), y si el costo aceptado ya no es el que da, vuelve a
+    preguntar y no entra nada.
+  - Los renglones siguen separados: el pago lleva el costo, el de regalo no
+    pregunta nada. Un regalo de otro producto, o sin pago en la entrega, no toca
+    ningún costo. Con los pagos en escalas distintas, o sin leer un papel, no se
+    propone.
+  - Lo cuidan `costoConRegalo.test.mjs` y `scripts/pruebas-db/costoConRegalo.mjs`,
+    por la pantalla y por el chat. **[VERIFICADO]**
 - **El margen nunca se toca desde compras**, pero el precio de venta **sí** se
   recalcula en todas las ubicaciones, usando el margen de **cada una** —
   `costoMaestro.js:11-14` y `:136`.

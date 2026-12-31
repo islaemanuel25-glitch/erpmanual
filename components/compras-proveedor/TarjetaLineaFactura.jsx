@@ -338,6 +338,10 @@ export default function TarjetaLineaFactura({
                       )}
                     </span>
                   )}
+                  {/* El costo dividido con lo que vino gratis: "con 1 de regalo". */}
+                  {renglones.papel.nota && (
+                    <span className="text-xs sunmi-text-muted basis-full">{renglones.papel.nota}</span>
+                  )}
                 </p>
               )}
 

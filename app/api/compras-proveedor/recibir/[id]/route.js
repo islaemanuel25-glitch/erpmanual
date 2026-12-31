@@ -34,7 +34,8 @@ import { unidadFisicaDelIngreso } from "@/lib/compras-proveedor/stockIngresado";
 import { unidadesFisicasDe } from "@/lib/transferencias/recepcion";
 import { laCantidadCuadraDeLaFila } from "@/lib/compras-proveedor/laCantidadCuadraConElPrecio";
 import { cargarConciliacion } from "@/lib/compras-proveedor/comprobante/conciliacionDelPedido";
-import { costoMaestroDeLaLectura, filasDelPapelPorDetalle } from "@/lib/compras-proveedor/lecturaDelCierre";
+import { costoQueProponeElPapel } from "@/lib/compras-proveedor/costoConRegalo";
+import { costoMaestroDeLaLectura, filasDelPapelPorDetalle, loQueEntraEnElCierre } from "@/lib/compras-proveedor/lecturaDelCierre";
 import { pedidoEnAlcance, ownerLocalIdDePedido } from "@/lib/compras/scope";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { ErrorParaLaPersona, esParaLaPersona } from "@/lib/compras-proveedor/errorParaLaPersona";
@@ -869,7 +870,11 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
     // decidió `analizarPrecioDeLinea` en cada fila. El aviso de escala y el
     // costo maestro salen de acá; el cierre no vuelve a calcular la escala de
     // un renglón por su cuenta (Emanuel, 2026-11-07). Ver `lecturaDelCierre.js`.
-    const filasDelPapel = filasDelPapelPorDetalle(await cargarConciliacion(prisma, { grupoId, localId, pedidoId }));
+    //
+    // Con lo que se está recibiendo AHORA: el regalo que divide el costo es el
+    // que entra, no el que estaba contado de antes (`costoConRegalo.js`).
+    const entran = loQueEntraEnElCierre({ detalles: pedido.detalles, recibidos, sueltas: sueltasMap, fisicas: fisicasMap, kgRecibidos: kgRecibidosMap });
+    const filasDelPapel = filasDelPapelPorDetalle(await cargarConciliacion(prisma, { grupoId, localId, pedidoId, entran }));
     // Las líneas del pedido que algún renglón trae, aunque sean dos.
     const detallesConPapel = new Set(lineasDelPapel.map((l) => l.pedidoDetalleId).filter((d) => d != null));
 
@@ -1347,6 +1352,23 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
             })
           : null;
         const aceptadoDelPapel = deLaLectura !== null;
+        // ── SE ACEPTÓ UN COSTO CON OTRO REGALO: SE VUELVE A PREGUNTAR ───────
+        //
+        // El costo con regalo depende de cuánto entró. Si después de aceptarlo
+        // cambió lo contado, el que se eligió ya no es el que da la cuenta: ni se
+        // escribe uno que nadie vio, ni se deja pasar callado.
+        const conRegalo = filasConPapel.find((f) => f.costoConRegalo != null && f.noVino !== true) ?? null;
+        const costoDeAhora = conRegalo ? costoQueProponeElPapel(conRegalo) : null;
+        if (
+          costoDeAhora !== null && costoElegido === null && !costosExcluidos.has(det.id) &&
+          aceptadosEnElPapel.get(det.id)?.has(aCentavos(costoDeAhora)) === false
+        ) {
+          throw new ErrorParaLaPersona(
+            `${base?.nombre || "Un producto"}: con lo que entra, el costo que sale del papel es ` +
+              `${formatearMoneda(costoDeAhora)} y no es el que elegiste. Abrí Corregir, elegí qué ` +
+              `precio queda y volvé a cerrar. No entró nada.`
+          );
+        }
         const escala = tienePapel || costoElegido !== null
           ? { unidad: "BULTO", requiereDecision: false }
           : escalaDelCosto({
@@ -1435,7 +1457,7 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
         // no entra nada.
         if (escribeCosto && aceptadoDelPapel) {
           const visto = Number(deLaLectura.fila?.costoMaestroHoy);
-          const precioVisto = Number(deLaLectura.fila?.costoFactura);
+          const precioVisto = Number(costoQueProponeElPapel(deLaLectura.fila));
           const razonVista = visto > 0 && precioVisto > 0 ? precioVisto / visto : null;
           const anteriorDelCatalogo = Number(base?.precio_costo ?? 0);
           const razonEscrita = anteriorDelCatalogo > 0 ? costoMaestro / anteriorDelCatalogo : null;
@@ -1717,7 +1739,11 @@ async function cerrarConLasElecciones(req, contexto, crudo, prisma) {
     const pedido = pedidoId
       ? await prisma.pedidoProveedor.findUnique({
           where: { id: pedidoId },
-          select: { id: true, grupoId: true, estado: true, proveedorId: true, depositoId: true, creadoEnLocalId: true },
+          select: {
+            id: true, grupoId: true, estado: true, proveedorId: true, depositoId: true, creadoEnLocalId: true,
+            // Para saber cuánto entra de cada línea: el costo con regalo sale de ahí.
+            detalles: { select: { id: true, unidad: true, producto: { select: { base: true } } } },
+          },
         })
       : null;
     // Lo que no es un pedido Enviado de esta ubicación lo contesta el cierre
@@ -1736,6 +1762,7 @@ async function cerrarConLasElecciones(req, contexto, crudo, prisma) {
         pedidoId,
         proveedorId: pedido.proveedorId,
         decisiones,
+        entran: loQueEntraEnElCierre({ ...crudo, detalles: pedido.detalles }),
         usuarioId: session?.id ?? null,
         nombre: (i) => `La elección ${i + 1}`,
       });
