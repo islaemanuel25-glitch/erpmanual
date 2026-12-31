@@ -24,6 +24,14 @@ Pedidos rapidos de mercaderia desde un local hacia un deposito. El sistema sugie
   sin existir, y el local puede volver a pedir igual que antes. Ver DEC-0013,
   "Los pedidos pendientes de un local". *(verificado en código y contra
   PostgreSQL: `scripts/pruebas-db/azulChatPedidosPendientes.mjs`)*
+- Lo que el local le pide al depósito (`/modulos/pedidos`): lo que se pide en
+  kilos (`sePideEnKilos`) acepta coma o punto y hasta dos decimales; lo que va
+  por unidad, por pieza o por bulto, enteros. Vale en el teléfono, en la
+  computadora, al sumar a un pedido enviado y por el chat, y el servidor lo
+  revisa siempre (`validarCambio`). Los combos y las cargas de importe variable
+  no aparecen en el catálogo ni se pueden pedir. *(verificado:
+  `app/modulos/pedidos/kilosConComa.test.mjs` y
+  `scripts/pruebas-db/pedidoAGranel.mjs`)*
 
 ## Dependencias
 

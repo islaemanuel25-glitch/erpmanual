@@ -84,14 +84,14 @@ import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelec
 import SunmiModalLayout from "@/components/sunmi/SunmiModalLayout";
 import { MiniaturaProductoTarjeta } from "@/components/sunmi/SunmiProductoCard";
 import { showSuccess } from "@/components/sunmi/SunmiToast";
-import { etiquetaDeCantidad, textoDeUnidad } from "@/components/pedidos/TarjetaPedido";
+import { decimalesDelCampo, etiquetaDeCantidad, textoDeUnidad } from "@/components/pedidos/TarjetaPedido";
 import FilaPedidoEscritorio from "@/components/pedidos/FilaPedidoEscritorio";
 
 import { diaMesAR, horaAR } from "@/lib/fechas/formatearFechaHora";
 import { fechaArgentinaISO, hoyArgentinaISO } from "@/lib/fechas/rangoArgentina";
 import { tamanoDePaginaCatalogo, TAMANOS_DE_PAGINA_CATALOGO } from "@/lib/pedidos/tamanoDePagina";
 import { claveDelCatalogo, estadoDelCatalogo, textoDeTodas } from "@/lib/pedidos/estadoDelCatalogo";
-import { salePorBulto, juntarPorProducto, claveDeLoEnviado, cambiosPorAceptar } from "@/lib/pedidos/lineasDelPedido";
+import { salePorBulto, juntarPorProducto, claveDeLoEnviado, cambiosPorAceptar, cantidadComoTexto, cantidadEscrita } from "@/lib/pedidos/lineasDelPedido";
 import { CLAVE_VER_FOTOS, fotosGuardadas } from "@/lib/pedidos/verFotos";
 import { textoPedisteVa } from "@/lib/pedidos/preparacionDelPedido";
 import { crearGuardiaDeLecturas } from "@/lib/pedidos/guardiaDeLecturas";
@@ -261,7 +261,7 @@ function TablaDeSoloMirar({ items, verFotos }) {
       thClassName: ANCHO.cantidad,
       render: (p) => (
         <span data-cantidad-pedido="" className="font-bold tabular-nums sunmi-text-strong">
-          {p.cantidad}
+          {cantidadComoTexto(p.cantidad)}
         </span>
       ),
     },
@@ -302,22 +302,23 @@ function CampoCantidadDeFila({ producto, cantidad, onCantidad }) {
       setEscrito(s);
       return;
     }
-    onCantidad?.(Number(s) || 0, unidad);
+    onCantidad?.(cantidadEscrita(s), unidad);
   };
 
   const confirmar = () => {
     if (escrito === null) return;
-    const n = Number(escrito) || 0;
+    const n = cantidadEscrita(escrito);
     setEscrito(null);
     if (n !== cantidad) onCantidad?.(n, unidad);
   };
 
   return (
     <SunmiCampoCantidad
-      valor={escrito ?? String(cantidad ?? 0)}
+      valor={escrito ?? cantidadComoTexto(cantidad)}
       onCambiar={cambiar}
       etiqueta={etiquetaDeCantidad(producto)}
       minimo={0}
+      {...decimalesDelCampo(producto)}
       tamano="compacto"
       conMarco={false}
       claseInput={`w-14 text-center${cantidad > 0 ? " sunmi-border-accent" : ""}`}
@@ -1154,7 +1155,7 @@ export default function PedidosEscritorio({ vistaInicial = VISTA.ENTRADA }) {
     const c = sumando ? cambios[id] : null;
     if (!c) return null;
     const antes = carrito[id];
-    return antes == null ? "nuevo, sin confirmar" : `${antes} → ${c.cantidad}, sin confirmar`;
+    return antes == null ? "nuevo, sin confirmar" : `${cantidadComoTexto(antes)} → ${cantidadComoTexto(c.cantidad)}, sin confirmar`;
   };
 
   const columnas = conEncabezado([

@@ -37,7 +37,7 @@ import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiCampoCantidad from "@/components/sunmi/SunmiCampoCantidad";
 import { MiniaturaProductoTarjeta } from "@/components/sunmi/SunmiProductoCard";
-import { salePorBulto } from "@/lib/pedidos/lineasDelPedido";
+import { cantidadComoTexto, cantidadEscrita, DECIMALES_DE_LO_PEDIDO, salePorBulto } from "@/lib/pedidos/lineasDelPedido";
 import { sePideEnKilos, textoPedisteVa } from "@/lib/pedidos/preparacionDelPedido";
 
 /**
@@ -53,6 +53,14 @@ export function textoDeUnidad(producto) {
 export function etiquetaDeCantidad(producto) {
   return `Cantidad de ${producto.nombre}${textoDeUnidad(producto) === "KG" ? ", en KG" : ""}`;
 }
+
+/**
+ * Lo que el campo de la cantidad acepta: en kilos, con coma o punto y hasta dos
+ * decimales; por unidad, por pieza o por bulto, enteros. El − y el + van de a
+ * uno siempre. La computadora usa lo mismo.
+ */
+export const decimalesDelCampo = (producto) =>
+  sePideEnKilos(producto) ? { decimales: DECIMALES_DE_LO_PEDIDO, conservaLoEscrito: true } : {};
 
 /** El nombre del producto, igual en las dos variantes. */
 function Nombre({ nombre }) {
@@ -96,7 +104,7 @@ export default function TarjetaPedido({ producto, cantidad, enPedido = false, so
             <div className="flex items-center justify-between gap-2">
               <Unidad producto={producto} />
               <span data-cantidad-pedido="" className="shrink-0 text-xl2 font-bold tabular-nums sunmi-text-strong">
-                {cantidad ?? 0}
+                {cantidadComoTexto(cantidad)}
               </span>
             </div>
           </div>
@@ -110,14 +118,14 @@ export default function TarjetaPedido({ producto, cantidad, enPedido = false, so
       setEscrito(s);
       return;
     }
-    onCantidad?.(Number(s) || 0, unidad);
+    onCantidad?.(cantidadEscrita(s), unidad);
   };
 
   // Al salir: vacío vale 0 —el producto sale del pedido, como con la ✕—, y si
   // no cambió no se manda nada.
   const confirmar = () => {
     if (escrito === null) return;
-    const n = Number(escrito) || 0;
+    const n = cantidadEscrita(escrito);
     setEscrito(null);
     if (n !== cantidad) onCantidad?.(n, unidad);
   };
@@ -159,10 +167,11 @@ export default function TarjetaPedido({ producto, cantidad, enPedido = false, so
         <Unidad producto={producto} />
         <div className="shrink-0">
           <SunmiCampoCantidad
-            valor={escrito ?? String(cantidad ?? 0)}
+            valor={escrito ?? cantidadComoTexto(cantidad)}
             onCambiar={cambiar}
             etiqueta={etiquetaDeCantidad(producto)}
             minimo={0}
+            {...decimalesDelCampo(producto)}
             tamano="grande"
             claseMarco="w-16"
             apagaMenosEnMinimo

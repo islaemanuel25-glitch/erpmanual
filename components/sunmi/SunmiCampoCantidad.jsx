@@ -133,6 +133,16 @@ import SunmiInput from "@/components/sunmi/SunmiInput";
 const ANTES_DE_LA_PRIMERA_TECLA = new WeakMap();
 
 /**
+ * Lo que se tecleó, cuando no es lo que el campo quedó mostrando. Un campo de
+ * enteros muestra "3" después de "3,": la coma se va, y la cifra siguiente se le
+ * pegaba al 3 —"3,5" pedía 35—. Con esto la cifra se lee atrás de la coma que
+ * se escribió: en un campo de enteros no cuenta, y en uno con decimales es el
+ * decimal. Vale mientras el campo siga mostrando lo mismo; al enfocar, al salir
+ * o al borrar, se olvida. En un `WeakMap`, por lo mismo que el de arriba.
+ */
+const LO_TECLEADO = new WeakMap();
+
+/**
  * Selecciona todo el texto del campo. Dos veces, y es a propósito: en el acto,
  * y otra vez en la tarea siguiente. En Chrome de Android el toque llega como
  * touchend → mousedown (que enfoca) → mouseup → click, todo seguido, y el
@@ -259,6 +269,18 @@ export default function SunmiCampoCantidad({
     if (minimoComoGuia && previo && bruto.length > previo.length && bruto.startsWith(previo)) {
       bruto = bruto.slice(previo.length);
     }
+    // Un `type="number"` con la coma recién escrita contesta vacío y dice que lo
+    // escrito no es un número: en un campo de enteros, lo que había sigue.
+    if (bruto === "" && !esDecimal && e.target?.validity?.badInput) bruto = `${valor ?? ""},`;
+    const tecleado = e.target ? LO_TECLEADO.get(e.target) : undefined;
+    if (e.target) LO_TECLEADO.delete(e.target);
+    if (tecleado && tecleado.muestra === String(valor ?? "") && bruto.length > tecleado.muestra.length && bruto.startsWith(tecleado.muestra)) {
+      bruto = tecleado.texto + bruto.slice(tecleado.muestra.length);
+    }
+    const queda = (muestra) => {
+      if (e.target && muestra !== bruto && (esDecimal || /[.,]/.test(bruto))) LO_TECLEADO.set(e.target, { muestra, texto: bruto });
+      onCambiar(muestra);
+    };
     if (bruto === "") {
       onCambiar("");
       return;
@@ -272,11 +294,7 @@ export default function SunmiCampoCantidad({
     // La coma a punto: el POS ya lo tenía resuelto para vender por kilo, y es la
     // diferencia entre que un cajero pueda tipear 1,5 y que no.
     const n = esDecimal ? parseFloat(String(bruto).replace(",", ".")) : parseInt(bruto, 10);
-    if (Number.isNaN(n)) {
-      onCambiar("");
-      return;
-    }
-    onCambiar(String(Math.max(minimo, n)));
+    queda(Number.isNaN(n) ? "" : String(Math.max(minimo, n)));
   };
 
   const normalizar = () => {
@@ -290,7 +308,10 @@ export default function SunmiCampoCantidad({
     else if (!esDecimal) onCambiar(comoTexto(Math.round(n)));
   };
   const alSalir = (e) => {
-    if (e?.target) ANTES_DE_LA_PRIMERA_TECLA.delete(e.target);
+    if (e?.target) {
+      ANTES_DE_LA_PRIMERA_TECLA.delete(e.target);
+      LO_TECLEADO.delete(e.target);
+    }
     normalizar();
     onBlur?.(e);
   };
@@ -351,7 +372,7 @@ export default function SunmiCampoCantidad({
       // Con `minimoComoGuia`, en el mínimo el VALOR es vacío y el mínimo es
       // solo el placeholder. Sin la opción, como siempre: ni placeholder.
       value={enElMinimoComoGuia ? "" : valor}
-      placeholder={minimoComoGuia ? comoTexto(minimo) : undefined}
+      placeholder={minimoComoGuia ? String(minimo) : undefined}
       onChange={alEscribir}
       onBlur={alSalir}
       onFocus={minimoComoGuia ? alEnfocar : onFocus}

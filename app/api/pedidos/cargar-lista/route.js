@@ -37,10 +37,9 @@ import { sinCancelados } from "@/lib/pedidos/estados";
 import { bloquearParDelPedido } from "@/lib/pedidos/bloqueoDelPedido";
 import { validarCambio, fijarCantidadEnPedido } from "@/lib/pedidos/cantidadEnPedido";
 import { losQueTodaviaSeArman, pedidoQueSeArma } from "@/lib/pedidos/pedidoQueSeArma";
-import { itemDelPedido } from "@/lib/pedidos/itemDelPedido";
-import { cantidadEnPantalla } from "@/lib/pedidos/lineasDelPedido";
-import { defaultModoEnvio } from "@/lib/conversiones/stock";
-import { VENTANA_DE_REINTENTO_MIN, cantidadQueLaPantallaCarga, unidadDeLaPantalla } from "@/lib/pedidos/listaDelChat";
+import { comoSePide, itemDelPedido } from "@/lib/pedidos/itemDelPedido";
+import { cantidadEnPantalla, redondearLoPedido } from "@/lib/pedidos/lineasDelPedido";
+import { VENTANA_DE_REINTENTO_MIN, unidadDeLaPantalla } from "@/lib/pedidos/listaDelChat";
 
 // Una ruta de Next solo exporta sus métodos: el mensaje no se exporta.
 const MENSAJE_EMPEZADO = "El depósito ya está preparando el pedido de este local. No se cargó nada: ya no se le pueden sumar productos.";
@@ -90,17 +89,13 @@ export async function POST(req) {
     for (const r of entrada) {
       const huella = typeof r?.huella === "string" ? r.huella : "";
       if (!huella) return NextResponse.json({ ok: false, error: "Falta la huella del renglón" }, { status: 400 });
-      if (!cantidadQueLaPantallaCarga(r?.cantidad)) {
-        return NextResponse.json({ ok: false, error: "La cantidad tiene que ser un número entero mayor que cero" }, { status: 400 });
+      if (!(Number(r?.cantidad) > 0)) {
+        return NextResponse.json({ ok: false, error: "La cantidad tiene que ser mayor que cero" }, { status: 400 });
       }
       const pl = productoPorId.get(Number(r?.productoLocalId || 0));
-      // La unidad la decide el producto, como en la tarjeta de la pantalla.
-      const unidad = pl
-        ? unidadDeLaPantalla({
-            modoEnvio: pl.base?.modo_envio || defaultModoEnvio(pl.base?.unidad_medida),
-            factorPack: Number(pl.base?.factor_pack || 1),
-          })
-        : "UNIDAD";
+      // La unidad la decide el producto, como en la tarjeta de la pantalla; si
+      // la cantidad va entera o con decimales, `validarCambio`.
+      const unidad = pl ? unidadDeLaPantalla(comoSePide(pl.base)) : "UNIDAD";
       const v = await validarCambio(prisma, depositoId, { productoLocalId: r?.productoLocalId, cantidad: Number(r.cantidad), unidad });
       if (!v.ok) return NextResponse.json({ ok: false, error: v.error }, { status: v.status });
       renglones.push({ huella, ...v.cambio });
@@ -159,7 +154,7 @@ export async function POST(req) {
             });
           }
         } else {
-          await fijarCantidadEnPedido(tx, pos.id, { productoLocalId: r.productoLocalId, cantidad: antes + r.cantidad, unidad: r.unidad });
+          await fijarCantidadEnPedido(tx, pos.id, { productoLocalId: r.productoLocalId, cantidad: redondearLoPedido(antes + r.cantidad), unidad: r.unidad });
         }
 
         const fila = {
@@ -170,7 +165,7 @@ export async function POST(req) {
           antes,
           porAceptarAntes,
           // Lo que queda pidiendo el pedido con esto (en el enviado, cuando se acepte).
-          queda: antes + porAceptarAntes + r.cantidad,
+          queda: redondearLoPedido(antes + porAceptarAntes + r.cantidad),
           yaEstaba: antes > 0 || porAceptarAntes > 0,
           porAceptar,
         };

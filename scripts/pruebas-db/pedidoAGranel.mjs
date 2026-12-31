@@ -11,6 +11,9 @@
 //   B. El depósito lee lo pedido en kilos solo donde el local dice "KG".
 //   C. El PDF y el chat, igual que el depósito.
 //   D. Lo que se guarda es lo de siempre: enteros, en "UNIDAD".
+//   E. 3,5 kilos llegan como 3,500 KG al depósito —pedidos, sumados a un pedido
+//      enviado y por el chat—; en lo demás el servidor no acepta decimales.
+//   F. Una carga de importe variable no aparece en el catálogo ni se puede pedir.
 //
 // NO se corre contra producción: `clientePrisma.mjs` en ESCRITURA exige host
 // local y NODE_ENV distinto de production, y aborta si no.
@@ -31,6 +34,8 @@ const R = {
   carrito: await import("../../app/api/pedidos/carrito/route.js"),
   fijar: await import("../../app/api/pedidos/set-cantidad/route.js"),
   historial: await import("../../app/api/pedidos/historial/[id]/route.js"),
+  sumar: await import("../../app/api/pedidos/sumar-al-enviado/route.js"),
+  cargar: await import("../../app/api/pedidos/cargar-lista/route.js"),
   solicitar: await import("../../app/api/pos-transferencias/solicitar/route.js"),
   detalle: await import("../../app/api/pos-transferencias/detalle/route.js"),
 };
@@ -119,6 +124,37 @@ try {
 
   console.log("\n── D · Lo que se guarda");
   igual("enteros en UNIDAD, como siempre", lineas.map((l) => [Number(l.sugerido), l.unidadSugerida]), FICHAS.map(() => [1, "UNIDAD"]));
+
+  console.log("\n── E · Kilos con coma");
+  await c.posTransferencia.update({ where: { id: posId }, data: { estado: "Cancelada" } });
+  const [QUESO, , , YERBA] = FICHAS.map(([n]) => n);
+  const intento = async (r, url, cuerpo) => {
+    const x = await leer(await r.POST(pedido(`http://ci${url}`, f.quien, cuerpo)));
+    return x.ok === true ? "ok" : x.error;
+  };
+  const ENTEROS = "Este producto se pide en cantidades enteras, mayores que cero.";
+  const KILOS = "Los kilos van con hasta 2 decimales y mayores que cero.";
+  const fijar = (nombre, cantidad) => intento(R.fijar, "/api/pedidos/set-cantidad", { productoLocalId: ids[nombre], cantidad, unidad: "UNIDAD" });
+  igual("fijar 3,5 y 3,555 kilos", [await fijar(QUESO, 3.5), await fijar(QUESO, 3.555)], ["ok", KILOS]);
+  for (const [nombre] of FICHAS.slice(1)) igual(`3,5 de ${nombre.split(" ")[0]} no`, await fijar(nombre, 3.5), ENTEROS);
+  const conKilos = await get(R.carrito, "/api/pedidos/carrito", f.quien);
+  const leeElDeposito = async (id) => (await get(R.detalle, `/api/pos-transferencias/detalle?posId=${id}`, enDep)).item.detalles.map(rotuloDeLoPedido);
+  await post(R.solicitar, "/api/pos-transferencias/solicitar", f.quien, { posId: conKilos.posId });
+  igual("el depósito lee 3,500 KG", await leeElDeposito(conKilos.posId), ["3,500 KG"]);
+  const sumar = (nombre, cantidad) => intento(R.sumar, "/api/pedidos/sumar-al-enviado", { posId: conKilos.posId, cambios: [{ productoLocalId: ids[nombre], cantidad, unidad: "UNIDAD" }] });
+  igual("sumar al enviado: 4,75 kilos sí, 3,5 yerbas no", [await sumar(QUESO, 4.75), await sumar(YERBA, 3.5)], ["ok", ENTEROS]);
+  igual("y el depósito lee 4,750 KG", await leeElDeposito(conKilos.posId), ["4,750 KG"]);
+  const cargar = (nombre) => intento(R.cargar, "/api/pedidos/cargar-lista", { renglones: [{ productoLocalId: ids[nombre], cantidad: 3.5, huella: `${marca}-${nombre}` }] });
+  igual("cargar la lista: la yerba no", await cargar(YERBA), ENTEROS);
+  const porChat = await chat("armar_pedido_deposito", { renglones: [{ texto: QUESO, cantidad: 3.5 }, { texto: YERBA, cantidad: 3.5 }] });
+  igual("por el chat, el queso se carga y la yerba se pregunta", porChat.renglones.map((r) => [r.estado, r.comoSeTomo ?? r.motivo]), [["cargado", "3,500 KG"], ["pendiente", `${ENTEROS} Preguntale al usuario cuánto.`]]);
+
+  console.log("\n── F · Las cargas de importe variable");
+  const { baseId: baseYerba } = await c.productoLocal.findUnique({ where: { id: ids[YERBA] }, select: { baseId: true } });
+  await c.productoBase.update({ where: { id: baseYerba }, data: { modalidad: "IMPORTE_VARIABLE" } });
+  const sinCargas = await get(R.catalogo, `/api/pedidos/catalogo?q=${marca}`, f.quien);
+  igual("no aparece en el catálogo", [sinCargas.total, sinCargas.items.some((i) => i.nombre === YERBA)], [FICHAS.length - 1, false]);
+  igual("ni se puede pedir, y sacarla sí", [await sumar(YERBA, 1), await sumar(YERBA, 0)], ["Las cargas y los servicios de importe variable no se piden al depósito.", "ok"]);
 } catch (e) {
   fallas.push(`[excepción] ${e.stack || e.message}`);
   console.error(e);

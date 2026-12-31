@@ -81,7 +81,9 @@ export async function GET(req) {
         AND: [
           { grupoId },
           { activo: true },
-          { es_combo: false },
+          // Ni combos ni cargas de importe variable: ninguno se transfiere
+          // (`validarCambio` los rechaza, `sugeridos` tampoco los ofrece).
+          { es_combo: false, modalidad: "NORMAL" },
           categoriaId ? { categoria_id: categoriaId } : {},
           proveedorId ? { proveedor_id: proveedorId } : {},
           areaId ? { area_fisica_id: areaId } : {},

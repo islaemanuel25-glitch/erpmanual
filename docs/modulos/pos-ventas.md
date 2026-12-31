@@ -624,6 +624,7 @@ El nombre admite hasta dos líneas con wrap y se corta con puntos suspensivos. L
 | sin datos suficientes | `—` (neutro) | solo el número |
 
 - Los productos por peso **nunca** se muestran como unidades: la fuente es `unidad_medida` del producto.
+- En el carrito, una coma no puede convertir 3,5 en 35: por unidad, las cifras después de la coma no cuentan (queda 3); por kilo, son los decimales (`components/sunmi/campoCantidadConComa.test.mjs`).
 - Formato es-AR: coma decimal, punto solo para miles. Enteros sin decimales (nunca `3,000`); en kg, con parte fraccionaria se muestran los tres decimales (`1,920`).
 - El factor no se inventa: si `factor_pack` falta o no es mayor a 1, la etiqueta queda en `Pack` sin `xN`.
 - No hay campo que distinga **Bulto** de Pack (el enum `UnidadMedida` es `unidad | pack | cajon | kg`), así que `Pack xN` es el fallback neutral y `Caja xN` solo aplica a cajones.
