@@ -84,7 +84,7 @@ import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelec
 import SunmiModalLayout from "@/components/sunmi/SunmiModalLayout";
 import { MiniaturaProductoTarjeta } from "@/components/sunmi/SunmiProductoCard";
 import { showSuccess } from "@/components/sunmi/SunmiToast";
-import { textoDeUnidad } from "@/components/pedidos/TarjetaPedido";
+import { etiquetaDeCantidad, textoDeUnidad } from "@/components/pedidos/TarjetaPedido";
 import FilaPedidoEscritorio from "@/components/pedidos/FilaPedidoEscritorio";
 
 import { diaMesAR, horaAR } from "@/lib/fechas/formatearFechaHora";
@@ -316,7 +316,7 @@ function CampoCantidadDeFila({ producto, cantidad, onCantidad }) {
     <SunmiCampoCantidad
       valor={escrito ?? String(cantidad ?? 0)}
       onCambiar={cambiar}
-      etiqueta={`Cantidad de ${nombre}`}
+      etiqueta={etiquetaDeCantidad(producto)}
       minimo={0}
       tamano="compacto"
       conMarco={false}

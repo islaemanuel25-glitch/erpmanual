@@ -38,11 +38,20 @@ import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiCampoCantidad from "@/components/sunmi/SunmiCampoCantidad";
 import { MiniaturaProductoTarjeta } from "@/components/sunmi/SunmiProductoCard";
 import { salePorBulto } from "@/lib/pedidos/lineasDelPedido";
-import { textoPedisteVa } from "@/lib/pedidos/preparacionDelPedido";
+import { sePideEnKilos, textoPedisteVa } from "@/lib/pedidos/preparacionDelPedido";
 
-/** "Por BULTO de 6 u" o "UNIDAD": lo que la tarjeta dice de cómo se pide. */
+/**
+ * "Por BULTO de 6 u", "UNIDAD" o "KG": lo que la tarjeta dice de cómo se pide.
+ * "KG" es lo que se pesa y no tiene pieza: el depósito lo lee en kilos.
+ */
 export function textoDeUnidad(producto) {
-  return salePorBulto(producto) ? `Por BULTO de ${producto.factorPack} u` : "UNIDAD";
+  if (salePorBulto(producto)) return `Por BULTO de ${producto.factorPack} u`;
+  return sePideEnKilos(producto) ? "KG" : "UNIDAD";
+}
+
+/** El nombre del campo de la cantidad: en kilos lo dice. */
+export function etiquetaDeCantidad(producto) {
+  return `Cantidad de ${producto.nombre}${textoDeUnidad(producto) === "KG" ? ", en KG" : ""}`;
 }
 
 /** El nombre del producto, igual en las dos variantes. */
@@ -152,7 +161,7 @@ export default function TarjetaPedido({ producto, cantidad, enPedido = false, so
           <SunmiCampoCantidad
             valor={escrito ?? String(cantidad ?? 0)}
             onCambiar={cambiar}
-            etiqueta={`Cantidad de ${nombre}`}
+            etiqueta={etiquetaDeCantidad(producto)}
             minimo={0}
             tamano="grande"
             claseMarco="w-16"

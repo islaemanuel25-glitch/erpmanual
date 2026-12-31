@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { productoVisibleWhere } from "@/lib/visibilidad";
 import { defaultModoEnvio } from "@/lib/conversiones/stock";
+import { camposDelPeso } from "@/lib/pedidos/itemDelPedido";
 import { tamanoDePaginaCatalogo } from "@/lib/pedidos/tamanoDePagina";
 
 export async function GET(req) {
@@ -139,6 +140,7 @@ export async function GET(req) {
         imagenUrl: base?.imagen_url || null,
         precioCosto: Number(pl.precio_costo || base?.precio_costo || 0),
         unidadMedida: base?.unidad_medida || "unidad",
+        ...camposDelPeso(base),
         factorPack: Number(base?.factor_pack || 1),
         modoPedido: base?.modo_pedido || "BULTO",
         modoEnvio: base?.modo_envio || defaultModoEnvio(base?.unidad_medida),
