@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePermisos } from "@/hooks/usePermisos";
-import { horaAR } from "@/lib/fechas/formatearFechaHora";
+import { horaConDiaAR } from "@/lib/fechas/horaConDia";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import { ShoppingCart, Package, Clock, ChevronRight } from "lucide-react";
 import ModalDetalleVenta from "./ModalDetalleVenta";
@@ -13,33 +13,10 @@ const ICONO_TIPO = {
   stock: Package,
 };
 
-function formatHora(fecha) {
-  const d = new Date(fecha);
-  // Zona de Argentina y 24 horas: ver `lib/fechas/formatearFechaHora.js`.
-  return horaAR(d);
-}
-
-function formatFechaCorta(fecha) {
-  const d = new Date(fecha);
-  const hoy = new Date();
-  const esHoy =
-    d.getDate() === hoy.getDate() &&
-    d.getMonth() === hoy.getMonth() &&
-    d.getFullYear() === hoy.getFullYear();
-
-  if (esHoy) return formatHora(fecha);
-
-  return (
-    d.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" }) +
-    " " +
-    formatHora(fecha)
-  );
-}
-
 export default function ActividadReciente({ actividad = [], cargando = false, sinPermiso = false }) {
   const [ventaIdAbierta, setVentaIdAbierta] = useState(null);
   const { canBypassRbac, hasPermission } = usePermisos();
-  const cardClass = "p-4 border border-current/[0.06] shadow-sm";
+  const cardClass = "p-4 shadow-sm";
 
   if (cargando) {
     return (
@@ -102,7 +79,7 @@ export default function ActividadReciente({ actividad = [], cargando = false, si
       <ul className="flex flex-col overflow-y-auto overflow-x-hidden max-h-[280px]">
         {actividad.map((item, i) => {
           const Icono = ICONO_TIPO[item.tipo] || Clock;
-          const borderClass = i > 0 ? "border-t border-current/[0.04]" : "";
+          const borderClass = i > 0 ? "border-t sunmi-divider" : "";
 
           const contenido = (
             <>
@@ -111,7 +88,7 @@ export default function ActividadReciente({ actividad = [], cargando = false, si
                 <p className="truncate leading-snug">{item.descripcion}</p>
                 <p className="text-[11px] sunmi-text-muted mt-0.5 leading-none">
                   {item.usuario && <span>{item.usuario} · </span>}
-                  {formatFechaCorta(item.fecha)}
+                  {horaConDiaAR(item.fecha)}
                 </p>
               </div>
             </>

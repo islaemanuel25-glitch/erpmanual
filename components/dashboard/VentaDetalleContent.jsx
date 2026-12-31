@@ -67,7 +67,7 @@ export default function VentaDetalleContent({ venta }) {
             </thead>
             <tbody>
               {(venta.detalles || []).map((d) => (
-                <tr key={d.id} className="border-b border-current/5">
+                <tr key={d.id} className="border-b sunmi-divider">
                   <td className="py-2 px-2 truncate max-w-[180px]">{d.nombre}</td>
                   <td className="py-2 px-2 text-right tabular-nums">{d.cantidad}</td>
                   <td className="py-2 px-2 text-right tabular-nums">

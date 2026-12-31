@@ -31,7 +31,7 @@ export default function DashboardMobile({
     : "$0,00";
   const ticketsHoy = resumen ? resumen.cantidadVentas : 0;
 
-  const cardSoft = `${theme.card} rounded-2xl border border-current/[0.06] shadow-sm`;
+  const cardSoft = `${theme.card} rounded-2xl shadow-sm`;
 
   return (
     <div className="flex flex-col gap-5 md:hidden pb-4">

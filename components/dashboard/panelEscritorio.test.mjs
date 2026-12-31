@@ -118,3 +118,19 @@ test("«Ver todas» y «Ver historial» solo a quien puede abrir Reportes de ven
     await act(async () => raiz.unmount());
   }
 });
+
+test("LA VENTA DE OTRO DÍA DICE EL DÍA, en «Últimas ventas» y en «Actividad reciente»; la de hoy, la hora sola", async () => {
+  const veces = (main, x) => main.textContent.split(x).length - 1;
+  // Las dos tarjetas, en las dos composiciones que arma la página.
+  assert.equal(veces(await panel(["*"]), "30/12 15:15"), 4);
+  await act(async () => raiz.unmount());
+  const [antesVenta, antesActividad] = [VENTA.fecha, ACTIVIDAD.fecha];
+  VENTA.fecha = ACTIVIDAD.fecha = new Date().toISOString();
+  try {
+    const main = await panel(["*"]);
+    assert.ok(veces(main, "Consumidor final") > 0, "no se dibujó la venta");
+    assert.doesNotMatch(main.textContent, /\d\d\/\d\d \d\d:\d\d/);
+  } finally {
+    [VENTA.fecha, ACTIVIDAD.fecha] = [antesVenta, antesActividad];
+  }
+});

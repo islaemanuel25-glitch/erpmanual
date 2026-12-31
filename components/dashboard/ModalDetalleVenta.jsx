@@ -96,7 +96,7 @@ export default function ModalDetalleVenta({ open, ventaId, onClose }) {
         className="relative w-full max-w-lg"
         onClick={(e) => e.stopPropagation()}
       >
-        <SunmiCard className="p-4 border border-current/10 shadow-lg">
+        <SunmiCard className="p-4 shadow-lg">
           {/* Loading */}
           {loading && (
             <div className="flex justify-center py-10">
@@ -123,7 +123,7 @@ export default function ModalDetalleVenta({ open, ventaId, onClose }) {
                 <button
                   type="button"
                   onClick={onClose}
-                  className="p-1.5 rounded-lg opacity-60 hover:opacity-100 hover:bg-current/10 transition"
+                  className="p-1.5 rounded-lg opacity-60 hover:opacity-100 hover:bg-[var(--pos-surface-hover)] transition"
                   aria-label="Cerrar"
                 >
                   <X size={18} />

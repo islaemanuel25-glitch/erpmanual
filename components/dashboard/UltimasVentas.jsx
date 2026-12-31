@@ -3,17 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePermisos } from "@/hooks/usePermisos";
-import { horaAR } from "@/lib/fechas/formatearFechaHora";
+import { horaConDiaAR } from "@/lib/fechas/horaConDia";
 import { ChevronRight } from "lucide-react";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import { Clock, Receipt } from "lucide-react";
 import ModalDetalleVenta from "./ModalDetalleVenta";
-
-function formatHora(fecha) {
-  const d = new Date(fecha);
-  // Zona de Argentina y 24 horas: ver `lib/fechas/formatearFechaHora.js`.
-  return horaAR(d);
-}
 
 const FORMA_PAGO = {
   efectivo: { label: "Efectivo", className: "sunmi-state-success sunmi-text-success" },
@@ -29,7 +23,7 @@ function getPagoMeta(formaPago) {
   };
 }
 
-const CARD_BASE = "flex flex-col border border-current/[0.06] shadow-sm";
+const CARD_BASE = "flex flex-col shadow-sm";
 
 export default function UltimasVentas({ ventas = [], cargando = false, fixedHeight = false }) {
   const [ventaIdAbierta, setVentaIdAbierta] = useState(null);
@@ -68,7 +62,7 @@ export default function UltimasVentas({ ventas = [], cargando = false, fixedHeig
             </Link>
           </div>
           <div className="flex-1 flex flex-col items-center justify-center py-8 px-4 text-center min-h-0">
-            <div className="w-12 h-12 rounded-full bg-current/[0.05] flex items-center justify-center mb-3">
+            <div className="w-12 h-12 rounded-full sunmi-surface-soft flex items-center justify-center mb-3">
               <Receipt size={22} className="sunmi-text-muted" />
             </div>
             <p className="text-sm font-medium">Aún no hay ventas</p>
@@ -106,7 +100,7 @@ export default function UltimasVentas({ ventas = [], cargando = false, fixedHeig
                 onClick={() => setVentaIdAbierta(v.id)}
                 className={`
                   w-full group flex items-center gap-3 py-2.5 px-3 rounded-lg cursor-pointer text-left
-                  ${i > 0 ? "border-t border-current/[0.04]" : ""}
+                  ${i > 0 ? "border-t sunmi-divider" : ""}
                   transition-colors duration-100
                   hover:bg-[var(--pos-surface-hover)]
                 `}
@@ -123,7 +117,7 @@ export default function UltimasVentas({ ventas = [], cargando = false, fixedHeig
                     {v.cliente}
                   </p>
                   <p className="text-[11px] sunmi-text-muted mt-1 flex items-center gap-1.5">
-                    <span>{formatHora(v.fecha)}</span>
+                    <span>{horaConDiaAR(v.fecha)}</span>
                     <span className="opacity-40">·</span>
                     <span
                       className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${pago.className}`}

@@ -3,6 +3,8 @@ import prisma from "@/lib/prisma";
 import { whereVentaComercial } from "@/lib/ventas/filtroVentaComercial";
 import { requirePerm } from "@/lib/authorize";
 import { getContextoActivo } from "@/lib/contexto";
+import { numeroEscrito } from "@/lib/compras-proveedor/cantidadesEnTexto";
+import { textoDeAccionDeStock } from "@/lib/stock/textoDeAccionDeStock";
 
 // ESTE PANEL ES CONTROL, NO CAJA. Devuelve los movimientos de stock CON SU AUTOR
 // —quién ajustó qué y cuándo— junto a las ventas del local. Es material de
@@ -56,14 +58,24 @@ export async function GET(req) {
       },
     });
 
-    // Últimos movimientos de stock
+    // Últimos movimientos de stock. Lo que no cambió la cantidad —un conteo de
+    // 50 que encontró 50— no es un movimiento, y se saca acá y no después de
+    // leer para que la lista igual se llene. Los límites no llevan cantidad.
     const stockReciente = await prisma.auditoriaStock.findMany({
-      where: { localId },
+      where: {
+        localId,
+        OR: [
+          { cantidadAnterior: null },
+          { cantidadNueva: null },
+          { NOT: { cantidadNueva: { equals: prisma.auditoriaStock.fields.cantidadAnterior } } },
+        ],
+      },
       orderBy: { createdAt: "desc" },
       take: limite,
       select: {
         id: true,
         accion: true,
+        productoLocalId: true,
         cantidadAnterior: true,
         cantidadNueva: true,
         motivo: true,
@@ -71,6 +83,14 @@ export async function GET(req) {
         usuario: { select: { nombre: true } },
       },
     });
+
+    // El nombre, aparte: la auditoría guarda el id sin relación, porque sigue
+    // aunque el producto ya no esté.
+    const productos = await prisma.productoLocal.findMany({
+      where: { id: { in: stockReciente.map((s) => s.productoLocalId) } },
+      select: { id: true, base: { select: { nombre: true } } },
+    });
+    const nombreDe = new Map(productos.map((p) => [p.id, p.base?.nombre]));
 
     // Combinar y ordenar por fecha
     const actividad = [];
@@ -88,10 +108,12 @@ export async function GET(req) {
     for (const s of stockReciente) {
       const cantAnterior = s.cantidadAnterior != null ? Number(s.cantidadAnterior) : null;
       const cantNueva = s.cantidadNueva != null ? Number(s.cantidadNueva) : null;
-      let desc = `Stock: ${s.accion}`;
+      // El producto y las cantidades primero: es lo que se lee si se corta.
+      let desc = nombreDe.get(s.productoLocalId) || "Producto";
       if (cantAnterior != null && cantNueva != null) {
-        desc += ` (${cantAnterior} → ${cantNueva})`;
+        desc += ` (${numeroEscrito(cantAnterior)} → ${numeroEscrito(cantNueva)})`;
       }
+      desc += `: ${textoDeAccionDeStock(s.accion)}`;
       if (s.motivo) desc += ` — ${s.motivo}`;
 
       actividad.push({

@@ -58,7 +58,7 @@ export default function DashboardDesktop({
     color: def.color,
   }));
 
-  const cardSoft = `${theme.card} rounded-xl border border-current/[0.06] shadow-sm`;
+  const cardSoft = `${theme.card} rounded-xl shadow-sm`;
 
   return (
     <div className="hidden md:flex flex-col gap-5">
@@ -75,7 +75,7 @@ export default function DashboardDesktop({
         {isHrefVisible(menu, "/modulos/pedidos") && (
           <Link
             href="/modulos/pedidos"
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium ${theme.card} border border-current/[0.08] hover:bg-current/[0.03] transition`}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium ${theme.card} hover:bg-[var(--pos-surface-hover)] transition`}
           >
             <ClipboardList size={15} />
             Pedido
@@ -84,7 +84,7 @@ export default function DashboardDesktop({
         {isHrefVisible(menu, "/modulos/clientes") && (
           <Link
             href="/modulos/clientes"
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium ${theme.card} border border-current/[0.08] hover:bg-current/[0.03] transition`}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium ${theme.card} hover:bg-[var(--pos-surface-hover)] transition`}
           >
             <UserPlus size={15} />
             Cliente

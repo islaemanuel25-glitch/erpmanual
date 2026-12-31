@@ -18,7 +18,7 @@ import {
 // Tres pierden hoy en silencio, y al negociar empiezan a aplicarse:
 //   · `sunmi-surface-soft`        en components/turnos/ResumenCierre.jsx
 //   · `border border-red-500/30`  en app/modulos/configuracion/mantenimiento
-//   · `border border-current/10` + `shadow-lg` en ModalDetalleVenta
+//   · `shadow-lg` en ModalDetalleVenta (y un borde que se sacó el 2026-12-31)
 //
 // Las otras tres son los `!backdrop-blur-0`, que hoy ganan por el `!` y con la
 // negociación no lo necesitan. El `!` se saca en su propio paso, y recién después
