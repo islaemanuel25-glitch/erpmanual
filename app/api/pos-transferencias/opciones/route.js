@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
+import { getContextoActivo } from "@/lib/contexto";
 import { getGrupoIdDeLocal } from "@/lib/grupos";
 import { relacionesDelDeposito } from "@/lib/transferencias/relacionesDelDeposito";
 import {
@@ -163,6 +164,8 @@ export async function GET(req) {
       ).map((c) => c.localVinculadoId)
     );
 
+    const localActivo = getContextoActivo(req, session).localId ?? null;
+
     const payload = grupos.map((g) => ({
       id: g.id,
       nombre: g.nombre,
@@ -193,6 +196,9 @@ export async function GET(req) {
       ok: true,
       modo: "admin",
       grupos: payload,
+      // Dónde está parado, para que la transferencia sin pedido no salga de
+      // otro depósito. `null` sin contexto, o mirando todas las ubicaciones.
+      activo: localActivo ? { localId: localActivo, grupoId: await getGrupoIdDeLocal(localActivo) } : null,
       error: null,
     });
 

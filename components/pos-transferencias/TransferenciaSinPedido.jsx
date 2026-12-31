@@ -27,6 +27,28 @@ import { useRouter } from "next/navigation";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiSelectAdv from "@/components/sunmi/SunmiSelectAdv";
 
+/** El grupo que viene elegido: el de la ubicación activa; sin ella, el primero. */
+function grupoDeArranque(grupos, activo) {
+  return grupos.find((g) => g.id === activo?.grupoId) ?? grupos[0] ?? null;
+}
+
+/**
+ * El depósito y el destino que vienen elegidos en un grupo: la ubicación activa
+ * va en el lado que le toca, y el otro es el primero, como siempre. Parado en un
+ * local que no puede recibir, el destino queda para elegir: no se propone otro.
+ */
+function eleccionDelGrupo(g, activo) {
+  const deps = g.depositos || [];
+  const locs = g.locales || [];
+  const id = (x) => (x ? String(x.id) : "");
+  const deposito = deps.find((d) => d.id === activo?.localId);
+  const enUnLocalDelGrupo = !deposito && activo?.localId != null && g.id === activo.grupoId;
+  return {
+    origenId: id(deposito ?? deps[0]),
+    destinoId: id(enUnLocalDelGrupo ? locs.find((l) => l.id === activo.localId) : locs[0]),
+  };
+}
+
 export function useTransferenciaSinPedido() {
   const router = useRouter();
 
@@ -38,6 +60,8 @@ export function useTransferenciaSinPedido() {
   // ADMIN
   const [grupos, setGrupos] = useState([]);
   const [grupoIdSel, setGrupoIdSel] = useState("");
+  // Dónde está parado: `{ localId, grupoId }`, o null.
+  const [activo, setActivo] = useState(null);
 
   const [depositosGrupo, setDepositosGrupo] = useState([]);
   const [localesGrupo, setLocalesGrupo] = useState([]);
@@ -66,21 +90,23 @@ export function useTransferenciaSinPedido() {
     if (jsonOpt.modo === "admin") {
       const gruposData = jsonOpt.grupos || [];
       setGrupos(gruposData);
+      setActivo(jsonOpt.activo ?? null);
 
-      if (gruposData.length > 0) {
-        const g0 = gruposData[0];
-        setGrupoIdSel(String(g0.id));
-
-        const deps = g0.depositos || [];
-        const locs = g0.locales || [];
-
-        setDepositosGrupo(deps);
-        setLocalesGrupo(locs);
-
-        setOrigenIdAdmin(deps[0]?.id ? String(deps[0].id) : "");
-        setDestinoIdAdmin(locs[0]?.id ? String(locs[0].id) : "");
+      const g = grupoDeArranque(gruposData, jsonOpt.activo);
+      if (g) {
+        setGrupoIdSel(String(g.id));
+        elegirEnElGrupo(g, jsonOpt.activo);
       }
     }
+  };
+
+  /** Las listas del grupo, con el depósito y el destino que vienen elegidos. */
+  const elegirEnElGrupo = (g, desde) => {
+    setDepositosGrupo(g.depositos || []);
+    setLocalesGrupo(g.locales || []);
+    const { origenId, destinoId } = eleccionDelGrupo(g, desde);
+    setOrigenIdAdmin(origenId);
+    setDestinoIdAdmin(destinoId);
   };
 
   // ========================================================
@@ -100,14 +126,7 @@ export function useTransferenciaSinPedido() {
       return;
     }
 
-    const deps = g.depositos || [];
-    const locs = g.locales || [];
-
-    setDepositosGrupo(deps);
-    setLocalesGrupo(locs);
-
-    setOrigenIdAdmin(deps[0]?.id ? String(deps[0].id) : "");
-    setDestinoIdAdmin(locs[0]?.id ? String(locs[0].id) : "");
+    elegirEnElGrupo(g, activo);
   };
 
   // ========================================================
