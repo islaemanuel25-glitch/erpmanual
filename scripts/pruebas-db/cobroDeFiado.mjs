@@ -24,6 +24,9 @@ const { esperarEnTabla } = await import("./carreraForzada.mjs");
 const rutaPago = await import("../../app/api/clientes/[id]/cuenta-corriente/pagos/route.js");
 const rutaCuenta = await import("../../app/api/clientes/[id]/cuenta-corriente/route.js");
 const rutaResumen = await import("../../app/api/pos-ventas/turnos/resumen/route.js");
+const rutaIniciarRetiro = await import("../../app/api/pos-ventas/retiros/iniciar/route.js");
+const rutaRetiro = await import("../../app/api/pos-ventas/retiros/[token]/route.js");
+const rutaCancelarRetiro = await import("../../app/api/pos-ventas/retiros/[token]/cancelar/route.js");
 const rutaIniciar = await import("../../app/api/pos-ventas/cierres/iniciar/route.js");
 const rutaCorte = await import("../../app/api/pos-ventas/cierres/[token]/route.js");
 const rutaConfirmar = await import("../../app/api/pos-ventas/cierres/[token]/confirmar/route.js");
@@ -90,18 +93,32 @@ test("1 · en efectivo entra al turno, suma una vez y el cierre da diferencia 0"
   assert.deepEqual([cobro.medio, cobro.direccion, Number(cobro.monto)], ["EFECTIVO", "CREDITO", 1500]);
   assert.deepEqual(await f.enLaCuenta(), [["PAGO", "EFECTIVO", true]]);
 
-  // El esperado sube $1.500, y no es un ingreso manual ni una venta.
+  // El esperado sube $1.500, y no es un ingreso manual ni una venta: es un
+  // cobro de fiado, con su nombre y su importe.
   const s = await resumenDe(f, turnoId);
   assert.deepEqual(
-    [s.efectivoEsperado, s.movimientosManuales?.ingresos, s.movimientosManuales?.cantidad, s.cantidadVentas, s.totalEfectivo],
+    [s.efectivoEsperado, s.movimientos?.ingresos, s.movimientos?.cantidad, s.cantidadVentas, s.totalEfectivo],
     [2500, 0, 0, 0, 0],
     JSON.stringify(s),
   );
+  const conSuNombre = (m) => [m.cobroDeFiado, m.neto, m.detalle.map((d) => [d.motivo, d.monto, d.esCobroDeFiado])];
+  const elCobro = [1500, 1500, [["Cobro de cuenta corriente: Marta", 1500, true]]];
+  assert.deepEqual(conSuNombre(s.movimientos), elCobro);
+
+  // El retiro lo dice igual. Se toma el corte, se mira y se cancela.
+  const iniR = await leer(await rutaIniciarRetiro.POST(pedido("http://ci/api/pos-ventas/retiros/iniciar", f.quien, { turnoId, desgloseCambio: { 1000: 1 } })));
+  assert.equal(iniR.ok, true, JSON.stringify(iniR));
+  const deRetiro = { params: Promise.resolve({ token: iniR.retiro.token }) };
+  const retiro = await leer(await rutaRetiro.GET(pedido(`http://ci/api/pos-ventas/retiros/${iniR.retiro.token}`, f.quien, null, "GET"), deRetiro));
+  assert.deepEqual([retiro.movimientos.ingresos, ...conSuNombre(retiro.movimientos)], [0, ...elCobro]);
+  const cancelado = await leer(await rutaCancelarRetiro.POST(pedido(`http://ci/api/pos-ventas/retiros/${iniR.retiro.token}/cancelar`, f.quien, { motivo: "solo para mirarlo" }), deRetiro));
+  assert.equal(cancelado.ok, true, JSON.stringify(cancelado));
 
   // En Turnos y Cierres es un cobro de fiado, y suma al esperado una vez.
   const detalle = await leerDetalleDeCaja(prisma, turnoId);
   const { movimientos } = await leerMovimientosDeLaCaja(prisma, detalle);
   const enLaCaja = movimientos.filter((m) => m.importe === 1500);
+  assert.deepEqual([detalle.detalle.efectivo.cobrosDeFiado, detalle.detalle.efectivo.ingresos], [1500, 0], "el detalle lo llama Ingresos");
   assert.deepEqual(enLaCaja.map((m) => [m.tipo, m.signo, m.concepto]), [["cobro_fiado", 1, "Cobro de cuenta corriente: Marta"]]);
 
   // Se corta dejando $1.000 y se cuentan los $1.500 que hay.
@@ -110,6 +127,7 @@ test("1 · en efectivo entra al turno, suma una vez y el cierre da diferencia 0"
   const token = { params: Promise.resolve({ token: ini.cierre.token }) };
   const corte = await leer(await rutaCorte.GET(pedido(`http://ci/api/pos-ventas/cierres/${ini.cierre.token}`, f.quien, null, "GET"), token));
   assert.deepEqual([corte.movimientos.ingresos, corte.movimientos.cantidad], [0, 0], "el cobro figura como ingreso manual en el corte");
+  assert.deepEqual(conSuNombre(corte.movimientos), elCobro);
   const fin = await leer(await rutaConfirmar.POST(pedido(`http://ci/api/pos-ventas/cierres/${ini.cierre.token}/confirmar`, f.quien, { desgloseRetiroContado: { 1000: 1, 500: 1 } }), token));
   assert.equal(fin.ok, true, JSON.stringify(fin));
   const turno = await prisma.turno.findUnique({ where: { id: turnoId }, select: { montoEsperadoEfectivo: true, diferenciaEfectivo: true, cierre: true } });

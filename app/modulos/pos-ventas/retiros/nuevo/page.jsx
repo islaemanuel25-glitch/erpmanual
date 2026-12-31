@@ -138,7 +138,7 @@ export default function PrepararRetiroPage() {
     return {
       turno: t,
       esperado: res?.ok ? Number(res.efectivoEsperado) : null,
-      movimientos: res?.ok ? res.movimientosManuales ?? null : null,
+      movimientos: res?.ok ? res.movimientos ?? null : null,
     };
   }, []);
 

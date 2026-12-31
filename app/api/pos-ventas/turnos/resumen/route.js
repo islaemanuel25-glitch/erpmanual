@@ -4,7 +4,8 @@ import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { tendersParaAgregar } from "@/lib/pos-ventas/pagos";
 import { whereVentaComercial } from "@/lib/ventas/filtroVentaComercial";
-import { calcularEfectivoEsperado, desglosarMovimientos, desdeCentavos } from "@/lib/caja/efectivoEsperado";
+import { calcularEfectivoEsperado } from "@/lib/caja/efectivoEsperado";
+import { movimientosDelTurno } from "@/lib/caja/movimientosDelTurno";
 import { resumirExactitud } from "@/lib/pos-ventas/comisionPendiente";
 import { estadoDelTurno } from "@/lib/caja/cierreRelevo";
 import { identidadParaMirar, puedeVerCaja } from "@/lib/caja/identidadCajaServer";
@@ -130,19 +131,13 @@ export async function GET(req) {
     // Mezclarlos haría que un retiro de $103.400 apareciera como si alguien
     // hubiera sacado plata a mano. Se separan por el mismo vínculo que usa el
     // detalle del turno: un CajaMovimiento referenciado por un ArqueoCaja nació
-    // de un retiro, no de Caja +/−.
-    //
-    // NO hay fórmula nueva: se reusa `desglosarMovimientos` sobre la lista ya
-    // filtrada.
+    // de un retiro, no de Caja +/−. La lista la arma `movimientosDelTurno`.
     const vinculados = await prisma.arqueoCaja.findMany({
       where: { turnoId, cajaMovimientoRetiroId: { not: null } },
       select: { cajaMovimientoRetiroId: true },
     });
     const idsVinculados = new Set(vinculados.map((a) => a.cajaMovimientoRetiroId));
-    // Un fiado cobrado en efectivo suma al esperado y no es un ingreso manual.
     const idsDeCobro = await idsDeCobrosDeFiado(prisma, cajaMovimientos.map((m) => m.id));
-    const manuales = cajaMovimientos.filter((m) => !idsVinculados.has(m.id) && !idsDeCobro.has(m.id));
-    const desgloseManual = desglosarMovimientos(manuales);
 
     // ── EL RELEVO: los dos extremos del traspaso de cambio ─────────────────
     //
@@ -262,23 +257,9 @@ export async function GET(req) {
       // faltar plata a nadie. Está medido y tiene su candado.
       estadoFinanciero: resumirExactitud(ventas),
       totalIngresosCaja: calculo.ingresos,
-      // Solo lo de Caja +/-: los retiros de recaudacion van aparte.
-      movimientosManuales: {
-        ingresos: desdeCentavos(desgloseManual.ingresosCentavos),
-        retiros: desdeCentavos(desgloseManual.retirosCentavos),
-        neto: desdeCentavos(desgloseManual.ingresosCentavos - desgloseManual.retirosCentavos),
-        cantidad: manuales.length,
-        // Detalle en orden cronológico, para que la pantalla no tenga que
-        // ordenar ni adivinar. El motivo va tal cual se guardó: si está vacío
-        // —solo posible en filas viejas— lo resuelve la vista.
-        detalle: manuales.map((m) => ({
-          id: m.id,
-          tipo: m.tipo,
-          monto: Number(m.monto),
-          motivo: m.motivo || null,
-          fecha: m.createdAt,
-        })),
-      },
+      // Lo de Caja +/− y, con su nombre, los fiados cobrados en efectivo. Los
+      // retiros de recaudación van aparte.
+      movimientos: movimientosDelTurno(cajaMovimientos, { idsDeRetiro: idsVinculados, idsDeCobro }),
       totalRetirosCaja: calculo.retiros,
       // El esperado ya calculado por el backend: el modal de cierre lo muestra
       // en vez de recalcularlo por su cuenta.

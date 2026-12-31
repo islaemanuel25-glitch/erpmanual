@@ -3109,10 +3109,10 @@ const CASOS = [
   {
     n: "LP-2.1-manual",
     defecto: "el fiado cobrado figura como Ingreso manual en el resumen del turno",
-    archivo: "app/api/pos-ventas/turnos/resumen/route.js",
+    archivo: "lib/caja/movimientosDelTurno.js",
     suite: "scripts/pruebas-db/cobroDeFiado.mjs",
     minimo: 4,
-    inyecciones: [{ de: " && !idsDeCobro.has(m.id)", a: "" }],
+    inyecciones: [{ de: "visibles.filter((m) => !idsDeCobro.has(m.id))", a: "visibles" }],
     esperadas: ["en efectivo entra al turno, suma una vez y el cierre da diferencia 0"],
   },
   {

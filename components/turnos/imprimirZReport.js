@@ -48,12 +48,19 @@ export function imprimirZReport(turno, resumen, movimientos) {
       ? Number(turno.montoEsperadoEfectivo)
       : Number(turno.montoInicial) + (resumen.totalEfectivo || 0) + totalIngresos - totalRetiros;
 
+  // El fiado cobrado en efectivo es un INGRESO del turno y va con su nombre, como
+  // en el Z de la pantalla; "Ingresos" es el resto.
+  const cobrosDeFiado = resumen.cobrosDeFiado || 0;
+  const otrosIngresos = totalIngresos - cobrosDeFiado;
+  const fiadoHtml = cobrosDeFiado > 0 ? `<div class="row"><span>Cobro de fiado:</span><span>${mas(cobrosDeFiado)}</span></div>` : "";
+
   let movHtml = "";
   if (previos.length > 0) {
     movHtml = `
 <div class="line"></div>
 <div class="center bold">MOVIMIENTOS CAJA</div>
-<div class="row"><span>Ingresos:</span><span>${mas(totalIngresos)}</span></div>
+${fiadoHtml}
+<div class="row"><span>Ingresos:</span><span>${mas(otrosIngresos)}</span></div>
 <div class="row"><span>Retiros:</span><span>${menos(totalRetiros)}</span></div>`;
   }
 
@@ -114,7 +121,8 @@ ${movHtml}
 <div class="center bold">ARQUEO EFECTIVO</div>
 <div class="row"><span>Cambio inicial:</span><span>${plata(turno.montoInicial)}</span></div>
 <div class="row"><span>Ventas en efectivo:</span><span>${mas(resumen.totalEfectivo)}</span></div>
-${totalIngresos > 0 ? `<div class="row"><span>Ingresos:</span><span>${mas(totalIngresos)}</span></div>` : ""}
+${fiadoHtml}
+${otrosIngresos > 0 ? `<div class="row"><span>Ingresos:</span><span>${mas(otrosIngresos)}</span></div>` : ""}
 ${totalRetiros > 0 ? `<div class="row"><span>Pagos y retiros:</span><span>${menos(totalRetiros)}</span></div>` : ""}
 <div class="row bold"><span>Efectivo esperado:</span><span>${plata(esperado)}</span></div>
 <div class="row"><span>Efectivo contado:</span><span>${plataOTexto(turno.montoRealEfectivo, TEXTO_SIN_CONTAR)}</span></div>

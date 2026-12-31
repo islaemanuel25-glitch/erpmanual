@@ -7,7 +7,7 @@
 // caja del turno hasta la frontera del corte, para que el cajero pueda explicar
 // de dónde sale el número.
 import { NextResponse } from "next/server";
-import { desglosarMovimientos, desdeCentavos } from "@/lib/caja/efectivoEsperado";
+import { movimientosDelTurno } from "@/lib/caja/movimientosDelTurno";
 import { cargarCierrePorToken, serializarCierre } from "@/lib/caja/cierreRelevoServer";
 import { estadoDelTurno, cierreConfirmable } from "@/lib/caja/cierreRelevo";
 import { idsDeCobrosDeFiado } from "@/lib/finanzas/movimientosDeCajaServer";
@@ -41,7 +41,7 @@ export async function GET(req, context) {
             select: { id: true, tipo: true, monto: true, motivo: true, createdAt: true },
           });
 
-    // ── Solo los MANUALES ──────────────────────────────────────────────────
+    // ── Los MANUALES y los fiados cobrados ─────────────────────────────────
     //
     // Los retiros de recaudación tienen su propia pantalla y su propio
     // historial. Mezclarlos acá haría leer un retiro de $103.400 como si alguien
@@ -58,11 +58,7 @@ export async function GET(req, context) {
         })
       : [];
     const idsAutomaticos = new Set(automaticos.map((a) => a.cajaMovimientoRetiroId));
-    // Un fiado cobrado en efectivo ya está en el esperado y no es manual.
     const idsDeCobro = await idsDeCobrosDeFiado(prisma, enFrontera.map((m) => m.id));
-    const movimientos = enFrontera.filter((m) => !idsAutomaticos.has(m.id) && !idsDeCobro.has(m.id));
-
-    const agregados = desglosarMovimientos(movimientos);
 
     // ── La AUTORÍA, resuelta desde lo que quedó grabado en el corte ─────────
     //
@@ -99,24 +95,7 @@ export async function GET(req, context) {
         ? { id: operadorCierre.id, nombre: operadorCierre.nombre }
         : null,
       local: localFila ? { id: localFila.id, nombre: localFila.nombre } : null,
-      // `desglosarMovimientos` devuelve CENTAVOS enteros —así es como toda la
-      // aritmética monetaria del circuito evita el error de coma flotante— y la
-      // conversión a pesos se hace acá, igual que en turnos/resumen.
-      movimientos: {
-        ingresos: desdeCentavos(agregados.ingresosCentavos),
-        retiros: desdeCentavos(agregados.retirosCentavos),
-        neto: desdeCentavos(agregados.ingresosCentavos - agregados.retirosCentavos),
-        cantidad: movimientos.length,
-        // `fecha` y no `createdAt`: es el nombre que ya lee PanelMovimientos,
-        // compartido con la pantalla de retiro.
-        detalle: movimientos.map((m) => ({
-          id: m.id,
-          tipo: m.tipo,
-          monto: Number(m.monto),
-          motivo: m.motivo ?? null,
-          fecha: m.createdAt,
-        })),
-      },
+      movimientos: movimientosDelTurno(enFrontera, { idsDeRetiro: idsAutomaticos, idsDeCobro }),
       // El sobre ya está publicado desde el corte. Su ESTADO es lo que decide si
       // este cierre todavía se puede cancelar: apenas el relevo lo reserva o lo
       // recibe, deshacer el corte dejaría la misma plata en dos turnos.

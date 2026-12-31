@@ -134,6 +134,7 @@ const horaCorta = (iso) => {
 /** Una línea del detalle: hora, tipo, motivo e importe. */
 function MovimientoFila({ mov }) {
   const esIngreso = mov?.tipo === "INGRESO";
+  const tipo = mov?.esCobroDeFiado ? "Cobro de fiado" : esIngreso ? "Ingreso" : "Retiro";
   const monto = Number(mov?.monto) || 0;
   return (
     <div className="flex items-start justify-between gap-2 py-1">
@@ -145,7 +146,7 @@ function MovimientoFila({ mov }) {
           {mov?.motivo || "Sin motivo"}
         </div>
         <div className="text-[10px] sunmi-text-muted leading-tight">
-          {horaCorta(mov?.fecha)} · {esIngreso ? "Ingreso" : "Retiro"}
+          {horaCorta(mov?.fecha)} · {tipo}
         </div>
       </div>
       <span
@@ -162,9 +163,12 @@ function MovimientoFila({ mov }) {
 export function PanelMovimientos({ movimientos = null, className = "" }) {
   const ingresos = Number(movimientos?.ingresos) || 0;
   const retiros = Number(movimientos?.retiros) || 0;
+  // Lo que un cliente pagó de su cuenta en efectivo: está en el esperado y no
+  // es un ingreso manual, así que tiene su renglón (`movimientosDelTurno`).
+  const cobroDeFiado = Number(movimientos?.cobroDeFiado) || 0;
   const neto = Number(movimientos?.neto) || 0;
   const detalle = Array.isArray(movimientos?.detalle) ? movimientos.detalle : [];
-  const hay = detalle.length > 0 || Math.round((ingresos + retiros) * 100) !== 0;
+  const hay = detalle.length > 0 || Math.round((ingresos + retiros + cobroDeFiado) * 100) !== 0;
 
   const [expandido, setExpandido] = useState(false);
   const visibles = expandido ? detalle : detalle.slice(0, MOVIMIENTOS_VISIBLES);
@@ -175,6 +179,9 @@ export function PanelMovimientos({ movimientos = null, className = "" }) {
       {hay ? (
         <>
           <div className="sunmi-surface-soft sunmi-border rounded-lg p-3 space-y-1">
+            {cobroDeFiado !== 0 && (
+              <Fila label="Cobro de fiado" valor={cobroDeFiado} clase="sunmi-text-strong" />
+            )}
             <Fila label="Ingresos manuales" valor={ingresos} clase="sunmi-text-strong" />
             <Fila
               label="Retiros manuales"

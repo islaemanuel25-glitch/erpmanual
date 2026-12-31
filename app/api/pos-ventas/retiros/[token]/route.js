@@ -14,7 +14,7 @@
 // para mostrar un aviso. Ningún importe cambia por eso.
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { desglosarMovimientos, desdeCentavos } from "@/lib/caja/efectivoEsperado";
+import { movimientosDelTurno } from "@/lib/caja/movimientosDelTurno";
 import { idsDeCobrosDeFiado } from "@/lib/finanzas/movimientosDeCajaServer";
 import { estadoDelTurno } from "@/lib/caja/cierreRelevo";
 import { retiroConfirmable, actividadPosterior } from "@/lib/caja/retiroRelevo";
@@ -51,7 +51,7 @@ export async function GET(req, context) {
             select: { id: true, tipo: true, monto: true, motivo: true, createdAt: true },
           });
 
-    // ── Solo los MANUALES ──────────────────────────────────────────────────
+    // ── Los MANUALES y los fiados cobrados ─────────────────────────────────
     //
     // Los retiros de recaudación anteriores tienen su propio historial.
     // Mezclarlos acá haría leer un retiro de $103.400 como si alguien hubiera
@@ -70,10 +70,7 @@ export async function GET(req, context) {
         })
       : [];
     const idsAutomaticos = new Set(automaticos.map((a) => a.cajaMovimientoRetiroId));
-    // Un fiado cobrado en efectivo ya está en el esperado y no es manual.
     const idsDeCobro = await idsDeCobrosDeFiado(prisma, enFrontera.map((m) => m.id));
-    const movimientos = enFrontera.filter((m) => !idsAutomaticos.has(m.id) && !idsDeCobro.has(m.id));
-    const agregados = desglosarMovimientos(movimientos);
 
     // ── La AUTORÍA, resuelta desde lo que quedó grabado en el corte ─────────
     const [operadorRetiro, cajero, localFila, ahora] = await Promise.all([
@@ -114,23 +111,7 @@ export async function GET(req, context) {
       local: localFila ? { id: localFila.id, nombre: localFila.nombre } : null,
       // Informativo. No cambia ningún importe de la pantalla.
       actividadPosterior: posterior,
-      // `desglosarMovimientos` devuelve CENTAVOS enteros —así es como toda la
-      // aritmética monetaria del circuito evita el error de coma flotante— y la
-      // conversión a pesos se hace acá, igual que en turnos/resumen.
-      movimientos: {
-        ingresos: desdeCentavos(agregados.ingresosCentavos),
-        retiros: desdeCentavos(agregados.retirosCentavos),
-        neto: desdeCentavos(agregados.ingresosCentavos - agregados.retirosCentavos),
-        cantidad: movimientos.length,
-        // `fecha` y no `createdAt`: es el nombre que ya lee PanelMovimientos.
-        detalle: movimientos.map((m) => ({
-          id: m.id,
-          tipo: m.tipo,
-          monto: Number(m.monto),
-          motivo: m.motivo ?? null,
-          fecha: m.createdAt,
-        })),
-      },
+      movimientos: movimientosDelTurno(enFrontera, { idsDeRetiro: idsAutomaticos, idsDeCobro }),
     });
   } catch (error) {
     console.error("Error leyendo retiro en preparación:", error);

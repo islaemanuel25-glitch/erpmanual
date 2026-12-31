@@ -83,6 +83,7 @@ export function EfectivoDeLaCaja({ c }) {
       <div data-entro-al-cajon className="space-y-1.5">
         <Renglon rotulo="Cambio inicial" valor={plata(k.entro.cambioInicial)} />
         <Renglon rotulo="Ventas en efectivo" valor={plata(k.entro.ventasEfectivo)} />
+        {k.entro.cobrosDeFiado ? <Renglon rotulo="Cobro de fiado" valor={plata(k.entro.cobrosDeFiado)} /> : null}
         {k.entro.ingresos ? <Renglon rotulo="Ingresos" valor={plata(k.entro.ingresos)} /> : null}
       </div>
       <Separador />
@@ -354,6 +355,7 @@ export function ComprobanteZ({ datos, onReimprimir }) {
         <div className="space-y-1">
           <Renglon rotulo="Cambio inicial" valor={plata(e.cambioInicial)} />
           <Renglon rotulo="Ventas en efectivo" valor={mas(e.ventasEfectivo)} />
+          {e.cobrosDeFiado ? <Renglon rotulo="Cobro de fiado" valor={mas(e.cobrosDeFiado)} /> : null}
           {e.ingresos ? <Renglon rotulo="Ingresos" valor={mas(e.ingresos)} /> : null}
           <Renglon rotulo="Pagos desde la caja" valor={menos(e.pagosDesdeCaja)} />
           <Renglon rotulo={`Arqueos (${cantidadArqueos})`} valor={menos(e.retiradoArqueos)} />
