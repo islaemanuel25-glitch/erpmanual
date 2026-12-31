@@ -218,7 +218,8 @@ try {
       queda[como] = { ...enLaPantalla, papel: papel.estado, deuda: n(cuenta.total) === P.total, productos };
     }
     igual(`«No vino», por ${quien}: la factura cierra, los otros dos entran y cambian el costo, y la deuda es la del papel`, queda["«No vino»"], {
-      cierra: true, interno: 4 * COSTO, factura: 6 * EN_EL_PAPEL, ganancia: 4 * COSTO - 4 * EN_EL_PAPEL,
+      // Se paga el papel entero: la ganancia es la resta de los dos (2026-12-31).
+      cierra: true, interno: 4 * COSTO, factura: 6 * EN_EL_PAPEL, ganancia: 4 * COSTO - 6 * EN_EL_PAPEL,
       papel: "CARGADO", deuda: true, productos: [[24, EN_EL_PAPEL], [0, COSTO], [24, EN_EL_PAPEL]],
     });
     igual(`«No vino», por ${quien}: queda igual que contar 0 y Faltante`, queda["«No vino»"], queda["contar 0 y Faltante"]);
