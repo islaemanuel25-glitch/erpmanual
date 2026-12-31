@@ -30,8 +30,8 @@ import { claveDeFila } from "@/lib/compras-proveedor/comprobante/filasDeConcilia
 import { ROTULO_IMPORTE_SIN_IMPUESTOS, textoConImpuestos } from "@/lib/compras-proveedor/importeConImpuestos";
 import {
   TEXTO_SIN_PRODUCTO_CORTO,
-  cantidadLimpia,
   etiquetaDeCoincide,
+  loPedidoEnNumeros,
   loQueDiceLaLinea,
 } from "@/lib/compras-proveedor/loQueDiceLaLinea";
 import { FILA, SIN_RESULTADOS, ofreceDividir } from "@/lib/compras-proveedor/recepcion/listaDeLaRecepcion";
@@ -81,7 +81,7 @@ function Cantidad({ f, dice, sinPedidoPrevio }) {
   // Lo pedido, solo si no hay nada más preciso que decir de la cantidad.
   const pediste =
     !sinPedidoPrevio && !dice.noPedida && !dice.sinProducto && f.cantidadPedida != null
-      ? `pediste ${cantidadLimpia(f.cantidadPedida)}`
+      ? `pediste ${loPedidoEnNumeros(f)}`
       : null;
   const debajo = [dice.elPapelDice, dice.diferencia].filter(Boolean).join(" · ") || pediste;
   return <Celda debajo={debajo}>{dice.renglones.cantidad ?? "—"}</Celda>;

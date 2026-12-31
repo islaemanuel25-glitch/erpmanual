@@ -49,7 +49,6 @@ import SunmiAccionRapida, { TEXTO_COINCIDE } from "@/components/sunmi/SunmiAccio
 import { formatearMoneda } from "@/lib/moneda";
 import { DECISION_DE_PRECIO, textoDeDecision } from "@/lib/compras-proveedor/decisionDePrecio";
 import {
-  cantidadLimpia as fmtCant,
   etiquetaDeCoincide,
   loQueDiceLaLinea,
 } from "@/lib/compras-proveedor/loQueDiceLaLinea";
@@ -144,7 +143,7 @@ export default function TarjetaLineaFactura({
   // La cantidad va SIEMPRE en la escala del pedido. Lo crudo se muestra al lado
   // cuando se convirtió, para que se pueda cotejar con el papel sin dudar.
   const dice = loQueDiceLaLinea(fila, { sinPedidoPrevio });
-  const { renglones, cantidad, convertida, dejaSuPrecio } = dice;
+  const { renglones, cantidad, dejaSuPrecio } = dice;
   const resuelta = revisada;
   // ── LLEGÓ SIN FACTURA: LA MISMA TARJETA, OTRO RÓTULO ─────────────────────
   //
@@ -181,7 +180,7 @@ export default function TarjetaLineaFactura({
               "No vino"
             ) : (
               <>
-                {fmtCant(cantidad)}
+                {cantidad}
                 {renglones.total === null ? "" : ` · ${formatearMoneda(renglones.total)}`}
               </>
             )}
@@ -285,10 +284,8 @@ export default function TarjetaLineaFactura({
                 {/* De dónde salió ese número, cuando no es el del papel. Sin
                     esto, quien coteja ve 8 donde el papel dice 80 y no sabe si
                     la pantalla se equivocó. */}
-                {convertida && (
-                  <span className="text-xs tabular-nums sunmi-text-muted shrink-0">
-                    el papel dice {fmtCant(fila?.cantidad)} u
-                  </span>
+                {dice.elPapelDice && (
+                  <span className="text-xs tabular-nums sunmi-text-muted shrink-0">{dice.elPapelDice}</span>
                 )}
                 {/* "falta" y "sobra" comparan contra el pedido, así que no se
                     dicen cuando no hubo ninguno: serían afirmaciones falsas

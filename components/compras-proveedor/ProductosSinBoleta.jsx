@@ -29,6 +29,7 @@
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiCampoCantidad from "@/components/sunmi/SunmiCampoCantidad";
+import { numeroEscrito } from "@/lib/compras-proveedor/cantidadesEnTexto";
 import { formatearMoneda } from "@/lib/moneda";
 import {
   LLEGADA,
@@ -51,13 +52,7 @@ export const textoDelTotalSinPapel = ({ productos, llegadas, contados }) =>
 
 /** "Pediste 100 · costo del ERP $1.012,50". */
 export const textoDeLoPedidoSinBoleta = (d) =>
-  `Pediste ${limpio(d.cantidadPedida)} · costo del ERP ${formatearMoneda(d.precioCostoDelPedido ?? d.costoCatalogo)}`;
-
-const limpio = (n) => {
-  const v = Number(n);
-  if (!Number.isFinite(v)) return "—";
-  return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(3)));
-};
+  `Pediste ${numeroEscrito(d.cantidadPedida)} · costo del ERP ${formatearMoneda(d.precioCostoDelPedido ?? d.costoCatalogo)}`;
 
 /**
  * @param productos  los `sinComprobante` de la conciliación
@@ -100,7 +95,7 @@ export default function ProductosSinBoleta({
               {d.producto || "Sin nombre"}
             </span>
             <span className="text-sm2 sunmi-text-muted tabular-nums truncate">
-              Pediste {limpio(d.cantidadPedida)} · costo del ERP {formatearMoneda(d.precioCostoDelPedido ?? d.costoCatalogo)}
+              Pediste {numeroEscrito(d.cantidadPedida)} · costo del ERP {formatearMoneda(d.precioCostoDelPedido ?? d.costoCatalogo)}
             </span>
             <SunmiCampoCantidad
               // Lo escrito tal cual, aunque esté vacío mientras se escribe; lo

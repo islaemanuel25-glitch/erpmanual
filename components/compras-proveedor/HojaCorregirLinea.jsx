@@ -86,6 +86,7 @@ import {
 import { TEXTO_DIVIDIR_RENGLON } from "@/components/compras-proveedor/TarjetaLineaFactura";
 import PanelAlCostado from "@/components/compras-proveedor/PanelAlCostado";
 import { ROTULO_IMPORTE_SIN_IMPUESTOS, textoConImpuestos } from "@/lib/compras-proveedor/importeConImpuestos";
+import { numeroEscrito as limpio } from "@/lib/compras-proveedor/cantidadesEnTexto";
 import { formatearMoneda, formatearKgExacto } from "@/lib/moneda";
 import {
   decisionDeCostoSugerida,
@@ -181,12 +182,6 @@ export const MOTIVOS = Object.freeze(
     texto: TEXTO_BOTON_MOTIVO[valor],
   }))
 );
-
-const limpio = (n) => {
-  const v = Number(n);
-  if (!Number.isFinite(v)) return "—";
-  return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(3)));
-};
 
 /**
  * El precio que sale de lo puesto: importe ÷ cantidad. Se muestra, no se

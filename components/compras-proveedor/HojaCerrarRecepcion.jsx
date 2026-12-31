@@ -32,6 +32,7 @@ import { useMemo, useState } from "react";
 import SunmiAviso from "@/components/sunmi/SunmiAviso";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiModalLayout, { NIVEL_MODAL_GLOBAL } from "@/components/sunmi/SunmiModalLayout";
+import { numeroEscrito } from "@/lib/compras-proveedor/cantidadesEnTexto";
 import { formatearMoneda } from "@/lib/moneda";
 import {
   llegaronSinPapel,
@@ -71,12 +72,6 @@ const PAGO_INICIAL = Object.freeze({
   turnoId: "",
   vencimiento: "",
 });
-
-const limpio = (n) => {
-  const v = Number(n);
-  if (!Number.isFinite(v)) return "—";
-  return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(3)));
-};
 
 /** Un bloque: línea fina arriba, título, contenido. El mismo de la otra hoja. */
 function Bloque({ titulo, children }) {
@@ -290,7 +285,7 @@ export default function HojaCerrarRecepcion({
           </span>
           <span className="text-sm3 sunmi-text-muted break-words">
             Entran sin papel {resumen.llegaron} de {resumen.sinComprobante}:{" "}
-            {limpio(resumen.unidadesQueEntran)} {resumen.unidadesQueEntran === 1 ? "bulto" : "bultos"},
+            {numeroEscrito(resumen.unidadesQueEntran)} {resumen.unidadesQueEntran === 1 ? "bulto" : "bultos"},
             por {formatearMoneda(sinPapelCentavos / 100)} a costo del ERP. Los que no llegaron no entran
             al stock.
           </span>
