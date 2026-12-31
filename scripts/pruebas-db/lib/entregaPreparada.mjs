@@ -19,7 +19,8 @@ const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../..
 const { leerUsuario } = await import("../../../lib/mcp/oauthServidor.js");
 const { cookiesDelUsuario } = await import("../../../lib/mcp/rutaDelErp.js");
 const { totalDeLasFacturasDelCierre } = await import("../../../lib/compras-proveedor/pagoDelCierre.js");
-const { costosQueNoSeTocan, kilosCargados, kilosDelCierre, loContadoDelCierre, recibidosDelCierre, sueltasDelCierre } = await import("../../../lib/compras-proveedor/cierreDeRecepcion.js");
+const { conLaHoja } = await import("../../lib/hojaCorregirMontada.mjs");
+const { costosQueNoSeTocan, kilosCargados, kilosDelCierre, laLineaEntera, loContadoDelCierre, recibidosDelCierre, sueltasDelCierre } = await import("../../../lib/compras-proveedor/cierreDeRecepcion.js");
 const { filaSinPapel } = await import("../../../lib/compras-proveedor/comprobante/filasDeConciliacion.js");
 const { lecturaDesdeDatos } = await import("../../../lib/compras-proveedor/comprobante/lecturaDesdeDatos.js");
 const { guardarLaLectura, procesarLoGuardado } = await import("../../../lib/compras-proveedor/comprobante/guardarLaLectura.js");
@@ -252,30 +253,69 @@ async function armar({ marca, clienteId, conLocal }) {
     return { costo: n(precio_costo), venta: n(de(dep).precio_venta), ventaLocal: n(de(local).precio_venta), entran: Math.round((await stockDe(p)) * 1000) / 1000, deuda: n(cuenta?.total) };
   }
 
-  /** Cierra como la pantalla recién abierta: con lo que contesta la base y las funciones del cierre. */
-  async function cerrarPorPantalla(P) {
+  /**
+   * Lo que tiene la pantalla recién abierta: las filas y lo contado, con lo que
+   * contesta la base. Sin factura las filas son las del pedido.
+   */
+  async function abrirLaPantalla(P) {
     const g = await conciliacionDe(P);
     const detalles = await c.pedidoProveedorDetalle.findMany({ where: { pedidoId: P.pedidoId }, include: { producto: { include: { base: true } } } });
     // Sin factura las filas son las del pedido, con lo contado: «Llegó sin factura».
-    const delPedido = P.lineas.length ? [] : g.sinComprobante.map((d) => filaSinPapel(d, { contada: detalles.find((x) => x.id === d.pedidoDetalleId).cantidadRecibida }));
+    const delPedido = P.lineas.length ? [] : g.sinComprobante.map((d) => {
+      const det = detalles.find((x) => x.id === d.pedidoDetalleId);
+      return filaSinPapel(d, { contada: n(det.cantidadRecibida) ?? n(det.cantidad), kilos: n(det.kgRecibidos) });
+    });
     const filas = [...(g.grupos || []).flatMap((x) => x.filas), ...delPedido].map((f) => ({ ...f, revisada: f.noVino !== true && f.revisada === true }));
     const de = (armarUno) => Object.fromEntries(detalles.map((d) => [d.id, armarUno(d)]).filter(([, v]) => v !== null));
-    const pantalla = loContadoDelCierre({
+    const loContado = {
       filas,
       recibidos: de((d) => n(d.cantidadRecibida) ?? n(d.cantidad)),
       sueltas: de((d) => n(d.unidadesSueltas)),
       fisicas: de((d) => n(d.unidadesFisicas)),
       porDefecto: de((d) => (d.cantidadRecibida === null ? n(d.cantidad) : null)),
+    };
+    const pantalla = loContadoDelCierre(loContado);
+    const kgRecibidos = kilosDelCierre({ filas, kgRecibidos: kilosCargados(detalles), contados: pantalla.contados, sueltas: pantalla.sueltas });
+    const motivos = de((d) => (d.motivoPrincipal ? { principal: d.motivoPrincipal, detalle: "" } : null));
+    return { g, filas, pantalla, kgRecibidos, motivos, lleva: { ...loContado, kgRecibidos: kilosCargados(detalles), motivos } };
+  }
+  /**
+   * Corregir, usada de verdad: abre la hoja del renglón `i`, `usar` escribe y
+   * toca, y lo que la hoja manda va a las rutas como lo manda la página.
+   *
+   * @returns `{ guardado, visto }`: lo que mandó, o null si no se guardó, y lo
+   *          que devolvió `usar`
+   */
+  async function enLaHoja(P, usar, i = 0) {
+    const { filas, lleva } = await abrirLaPantalla(P);
+    let datos = null;
+    const visto = await conLaHoja(filas[i], {
+      lineaEntera: (f) => laLineaEntera(f, lleva),
+      onAceptarPrecio: (f, entra) => elegirPrecio(P, f, "ACEPTA_FACTURA", entra),
+      onDejarMiPrecio: (f, entra) => elegirPrecio(P, f, "DEJA_EL_MIO", entra),
+      onGuardar: (d) => { datos = d; },
+    }, usar);
+    if (!datos) return { guardado: null, visto };
+    const { cantidadRecibida, unidadesSueltas, unidadesFisicas, kgRecibidos, motivoPrincipal, motivoDetalle, pedidoDetalleId } = datos;
+    const r = await comoPantalla(R.correccion, "POST", "/api/compras-proveedor/recepcion/correccion", {
+      cuerpo: { pedidoId: P.pedidoId, pedidoDetalleId, lineaId: datos.lineaId ?? null, textoCrudo: datos.textoCrudo, cantidadRecibida, unidadesSueltas, unidadesFisicas, kgRecibidos, motivoPrincipal, motivoDetalle },
     });
+    requerir("se guarda Corregir", r.ok === true, json(r).slice(0, 400));
+    if (P.lineas.length) requerir("se marca", (await marcar(P, i, true)).ok === true);
+    return { guardado: datos, visto };
+  }
+  /** Cierra como la pantalla recién abierta: con lo que contesta la base y las funciones del cierre. */
+  async function cerrarPorPantalla(P) {
+    const { g, filas, pantalla, kgRecibidos, motivos } = await abrirLaPantalla(P);
     const facturas = totalDeLasFacturasDelCierre((g.grupos || []).map((x) => x?.comprobante?.totalAPagar ?? null));
     return comoPantalla(R.recibir, "POST", `/api/compras-proveedor/recibir/${P.pedidoId}`, {
       params: { id: String(P.pedidoId) },
       cuerpo: {
         recibidos: recibidosDelCierre({ filas, contados: pantalla.contados }),
-        kgRecibidos: kilosDelCierre({ filas, kgRecibidos: kilosCargados(detalles), contados: pantalla.contados }),
+        kgRecibidos,
         sueltas: sueltasDelCierre({ filas, contados: pantalla.contados, sueltas: pantalla.sueltas }),
         fisicas: pantalla.fisicas,
-        motivos: de((d) => (d.motivoPrincipal ? { principal: d.motivoPrincipal, detalle: "" } : null)),
+        motivos,
         costosExcluidos: costosQueNoSeTocan(filas),
         pagoAlProveedor: { estado: "PENDIENTE", totalAPagar: facturas.completo ? undefined : String(P.total), totalConfirmado: facturas.completo ? undefined : true },
       },
@@ -292,7 +332,7 @@ async function armar({ marca, clienteId, conLocal }) {
 
   return {
     grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, pedirSinFactura, vincular, conciliacionDe, filasDe, marcar, contar, noVino, corregirPapel, elegirPrecio, elPago, elegir, moverLaFicha,
-    detalleDe, stockDe, costoDe, loQueQuedo, cerrarPorPantalla, cerrarPorChat,
+    detalleDe, stockDe, costoDe, loQueQuedo, abrirLaPantalla, enLaHoja, cerrarPorPantalla, cerrarPorChat,
   };
 }
 

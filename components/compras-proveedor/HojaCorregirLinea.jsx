@@ -97,7 +97,7 @@ import {
 } from "@/lib/compras-proveedor/decisionDeCostoSugerida";
 import { costoQueProponeElPapel, filaConLoContado } from "@/lib/compras-proveedor/costoConRegalo";
 import { esBajaGrande } from "@/lib/compras-proveedor/comprobante/aceptarPrecio";
-import { textoDeLaLineaEntera } from "@/lib/compras-proveedor/cierreDeRecepcion";
+import { kilosDeLasPiezas, kilosQueTraeElPapel, textoDeLaLineaEntera } from "@/lib/compras-proveedor/cierreDeRecepcion";
 import { soloQuedaDejarElMio } from "@/lib/compras-proveedor/lecturaDelCierre";
 import { ORIGEN_VINCULO, textoParaBuscarAMano } from "@/lib/compras-proveedor/comprobante/vinculo";
 import {
@@ -646,7 +646,10 @@ export default function HojaCorregirLinea({
   // kg— y la hoja no los pedía ni los mostraba: ofrecía "3 unidades" y el
   // cierre terminaba calculando 3 × el peso de referencia, 1,65 kg, en vez de
   // los 2,100 que el proveedor facturó.
-  const [kilos, setKilos] = useState("");
+  //
+  // `null` es que nadie los escribió: el casillero muestra los que salen del
+  // papel (`kilosSinPesar`) y no se guardan como cargados por una persona.
+  const [kilosEscritos, setKilosEscritos] = useState(null);
 
   // ── ¿ESTE PRODUCTO ENTRA AL STOCK EN KILOS? ───────────────────────────
   //
@@ -672,6 +675,69 @@ export default function HojaCorregirLinea({
     return enUnidadesDeLaFila(b, factorDelCasillero) + s;
   }, [bultos, sueltas, factorDelCasillero]);
 
+  // ── EL CAMPO ABRE EN LA ESCALA DEL PEDIDO ──────────────────────────────
+  //
+  // Abría en `fila.cantidad`, que es lo CRUDO del papel: con la planilla de
+  // Mauro eso son 80 unidades, así que el campo de Bultos decía 80 y la barra
+  // de abajo calculaba 800 al stock. Un factor de diez en lo que entra.
+  //
+  // Se usa el MISMO número convertido que muestra la tarjeta —no se recalcula
+  // acá—, que sale de la lectura que `deducirUnidad` ya eligió.
+  const cantidadDeLaFactura = cantidadEnEscalaDelPedido(fila);
+  // Lo que la factura ofrece, en unidades físicas: con lo que se mira si la
+  // cantidad cuadra con el precio del papel (ver `escalaOfrecida`).
+  const ofrecidasDeLaFactura = enUnidadesDeLaFila(
+    Number(cantidadDeLaFactura) || 0,
+    vaPorPack ? Number(fila?.factorPack) || 1 : 1
+  );
+  // ── SI OTRA LECTURA ES LA ÚNICA QUE CIERRA, ÉSA VIENE CARGADA ──────────
+  //
+  // Globo Rojo, BICARBONATO (2026-11-15): la factura decía 2, el papel 200 a
+  // $265,33 por $53.065,60, y el campo venía con 2 debajo del aviso que ya
+  // decía "Tendrían que ser 200". La regla está en
+  // `laCantidadQueCierraConElPapel`; si ninguna o varias cierran, es null y la
+  // hoja sigue como hasta hoy. Con el bulto del papel en el casillero, solo si
+  // completa bultos enteros: el casillero no escribe medio bulto.
+  const unidadesQueCierran = useMemo(() => {
+    const cierra = laCantidadQueCierraConElPapel({ fila, ofrecidas: ofrecidasDeLaFactura });
+    if (cierra === null || (bultoDelPapel && cierra % bultoDelPapel !== 0)) return null;
+    return cierra;
+  }, [fila, ofrecidasDeLaFactura, bultoDelPapel]);
+  // Lo que el papel cobra por UNA unidad: su importe por las unidades que la
+  // hoja le lee —las mismas que viene cargando "Cuánto entró"—. Es el precio de
+  // la línea que se agrega al pedido cuando el producto no estaba (2026-11-15).
+  const unidadesDelPapel = unidadesQueCierran ?? ofrecidasDeLaFactura;
+  const importeDelRenglon = Number(fila?.importeDelPapel ?? fila?.subtotal);
+  const precioPorUnidadDelPapel =
+    unidadesDelPapel > 0 && Number.isFinite(importeDelRenglon) ? importeDelRenglon / unidadesDelPapel : null;
+
+  // Con la línea en varios renglones: la suma, con la lectura de éste que cierra.
+  const unidadesDeLaLinea =
+    entera?.unidades == null ? null : entera.unidades + (unidadesQueCierran === null ? 0 : unidadesQueCierran - ofrecidasDeLaFactura);
+
+  // ── LOS KILOS QUE NADIE ESCRIBIÓ (2026-12-31) ─────────────────────────
+  //
+  // Los del papel, y con otras piezas contadas, en proporción: 8 de 10 con 41 kg
+  // son 32,8. Es la misma cuenta del cierre (`kilosDeLasPiezas`). Hasta hoy el
+  // casillero quedaba en 41 y entraban los 41.
+  const piezas = bultos === "" ? null : unidadesContadas;
+  const kilosDelPapel = entraEnKilos ? (entera ? entera.kilos : kilosQueTraeElPapel([fila])) : null;
+  const kilosSinPesar =
+    entraEnKilos && !cantidadEnKilos
+      ? kilosDeLasPiezas({
+          // Donde el papel no dice piezas, sus kilos quedan hasta que se pesen.
+          piezas: fila.cantidadEnKilos === true && piezas > 0 ? null : piezas,
+          piezasDelPapel: fila.cantidadEnKilos === true ? null : unidadesDeLaLinea ?? (fila.unidad?.requiereDecision === true ? null : unidadesDelPapel),
+          kilosDelPapel,
+        })
+      : null;
+  const kilos = kilosEscritos ?? (kilosSinPesar === null ? "" : String(kilosSinPesar));
+  const kilosSonEstimados = kilosEscritos === null && kilosSinPesar > 0 && kilosSinPesar !== kilosDelPapel;
+  // Donde el papel factura los kilos y no dice piezas no hay con qué hacer esa
+  // cuenta: si llegaron otras que las esperadas, se piden los kilos.
+  const hayQuePesar =
+    entraEnKilos && fila.cantidadEnKilos === true && (kilosEscritos ?? "") === "" && piezas > 0 && piezas !== Math.round(unidadesFisicasEsperadas(fila));
+
   // Y lo que entra al stock: kilos si el depósito lo cuenta por peso, y las
   // piezas si no. Son dos preguntas distintas sobre el mismo renglón. Lo que no
   // se pesó se estima con lo contado, igual que el cierre; sin piezas, nada.
@@ -679,8 +745,8 @@ export default function HojaCorregirLinea({
     if (!entraEnKilos || cantidadEnKilos) return unidadesContadas;
     if (bultos !== "" && unidadesContadas === 0) return 0;
     if (kilos !== "") return Number(kilos) || 0;
-    return Math.round(unidadesContadas * (Number(fila?.pesoParaEstimar) || 0) * 1000) / 1000;
-  }, [entraEnKilos, cantidadEnKilos, bultos, kilos, unidadesContadas, fila?.pesoParaEstimar]);
+    return kilosSinPesar ?? Math.round(unidadesContadas * (Number(fila?.pesoParaEstimar) || 0) * 1000) / 1000;
+  }, [entraEnKilos, cantidadEnKilos, bultos, kilos, kilosSinPesar, unidadesContadas, fila?.pesoParaEstimar]);
 
   // ── EL COSTO CON REGALO SIGUE A LO QUE SE CUENTA (2026-12-31) ──────────
   //
@@ -802,7 +868,7 @@ export default function HojaCorregirLinea({
   const alAbrirLaHoja = useRef(null);
   useEffect(() => {
     if (!sinGuardar) return;
-    const ahora = { bultos, sueltas, kilos, motivo, detalleMotivo, papelCantidad, papelImporte, aceptaPrecio };
+    const ahora = { bultos, sueltas, kilosEscritos, motivo, detalleMotivo, papelCantidad, papelImporte, aceptaPrecio };
     const antes = alAbrirLaHoja.current;
     sinGuardar.current = Boolean(antes) && Object.keys(antes).some((k) => ahora[k] !== antes[k]);
   });
@@ -811,15 +877,6 @@ export default function HojaCorregirLinea({
   // lo que dice la factura, que es la propuesta razonable —el papel ya afirma
   // cuánto mandó—. Nunca de lo PEDIDO: eso daría por contado algo que nadie
   // contó, que es el defecto que ya arreglamos en el stepper del pedido.
-  // ── EL CAMPO ABRE EN LA ESCALA DEL PEDIDO ──────────────────────────────
-  //
-  // Abría en `fila.cantidad`, que es lo CRUDO del papel: con la planilla de
-  // Mauro eso son 80 unidades, así que el campo de Bultos decía 80 y la barra
-  // de abajo calculaba 800 al stock. Un factor de diez en lo que entra.
-  //
-  // Se usa el MISMO número convertido que muestra la tarjeta —no se recalcula
-  // acá—, que sale de la lectura que `deducirUnidad` ya eligió.
-  const cantidadDeLaFactura = cantidadEnEscalaDelPedido(fila);
   // Cómo se dice lo que trae el papel. En el fiambre de peso variable que se
   // factura por kilo —Das #255, "10,94 × 9.375,87"— son KILOS, con su
   // estimación de piezas al lado para cotejar contra lo pedido; nunca "10.94".
@@ -852,36 +909,6 @@ export default function HojaCorregirLinea({
   // que no existen.
   const soloLaFrase = explicacionDeLaUnidad?.noCompletanPacks === true;
 
-  // Lo que la factura ofrece, en unidades físicas: con lo que se mira si la
-  // cantidad cuadra con el precio del papel (ver `escalaOfrecida`).
-  const ofrecidasDeLaFactura = enUnidadesDeLaFila(
-    Number(cantidadDeLaFactura) || 0,
-    vaPorPack ? Number(fila?.factorPack) || 1 : 1
-  );
-  // ── SI OTRA LECTURA ES LA ÚNICA QUE CIERRA, ÉSA VIENE CARGADA ──────────
-  //
-  // Globo Rojo, BICARBONATO (2026-11-15): la factura decía 2, el papel 200 a
-  // $265,33 por $53.065,60, y el campo venía con 2 debajo del aviso que ya
-  // decía "Tendrían que ser 200". La regla está en
-  // `laCantidadQueCierraConElPapel`; si ninguna o varias cierran, es null y la
-  // hoja sigue como hasta hoy. Con el bulto del papel en el casillero, solo si
-  // completa bultos enteros: el casillero no escribe medio bulto.
-  const unidadesQueCierran = useMemo(() => {
-    const cierra = laCantidadQueCierraConElPapel({ fila, ofrecidas: ofrecidasDeLaFactura });
-    if (cierra === null || (bultoDelPapel && cierra % bultoDelPapel !== 0)) return null;
-    return cierra;
-  }, [fila, ofrecidasDeLaFactura, bultoDelPapel]);
-  // Lo que el papel cobra por UNA unidad: su importe por las unidades que la
-  // hoja le lee —las mismas que viene cargando "Cuánto entró"—. Es el precio de
-  // la línea que se agrega al pedido cuando el producto no estaba (2026-11-15).
-  const unidadesDelPapel = unidadesQueCierran ?? ofrecidasDeLaFactura;
-  const importeDelRenglon = Number(fila?.importeDelPapel ?? fila?.subtotal);
-  const precioPorUnidadDelPapel =
-    unidadesDelPapel > 0 && Number.isFinite(importeDelRenglon) ? importeDelRenglon / unidadesDelPapel : null;
-
-  // Con la línea en varios renglones: la suma, con la lectura de éste que cierra.
-  const unidadesDeLaLinea =
-    entera?.unidades == null ? null : entera.unidades + (unidadesQueCierran === null ? 0 : unidadesQueCierran - ofrecidasDeLaFactura);
   // Lo que hay AHORA de la línea, para el momento de abrir: que cambie el otro
   // renglón con ésta abierta no vuelve a arrancar los campos.
   const deLaLinea = useRef(null);
@@ -914,7 +941,7 @@ export default function HojaCorregirLinea({
     const linea = deLaLinea.current;
     const contada = linea?.contado ?? null;
     const quien = linea
-      ? { ...fila, kgRecibidos: null, motivoPrincipal: null, motivoDetalle: null, peso: linea.kilos, ...contada, revisada: contada !== null }
+      ? { ...fila, kgRecibidos: null, motivoPrincipal: null, motivoDetalle: null, ...contada, revisada: contada !== null }
       : fila;
     const alAbrir =
       fila.cantidadEnKilos === true || (linea && !contada && linea.unidades === null)
@@ -930,9 +957,8 @@ export default function HojaCorregirLinea({
             ? String(bultoDelPapel ? alAbrir.completos / bultoDelPapel : alAbrir.completos)
             : "",
       sueltas: alAbrir && alAbrir.sueltas > 0 ? String(alAbrir.sueltas) : "",
-      // Lo pesado antes si lo hubo; si no, LO QUE DICE EL PAPEL. Nunca el peso de
-      // referencia del producto: ése es una estimación y el papel es un dato.
-      kilos: aTexto(quien.kgRecibidos ?? quien.peso),
+      // Lo pesado antes, si lo hubo. Si no, el casillero muestra los del papel.
+      kilosEscritos: quien.kgRecibidos == null ? null : String(quien.kgRecibidos),
       motivo: quien.motivoPrincipal ?? null,
       detalleMotivo: quien.motivoDetalle ?? "",
       papelCantidad: aTexto(delPapel?.cantidad),
@@ -942,7 +968,7 @@ export default function HojaCorregirLinea({
     alAbrirLaHoja.current = inicial;
     setBultos(inicial.bultos);
     setSueltas(inicial.sueltas);
-    setKilos(inicial.kilos);
+    setKilosEscritos(inicial.kilosEscritos);
     setMotivo(inicial.motivo);
     setDetalleMotivo(inicial.detalleMotivo);
     setPapelCantidad(inicial.papelCantidad);
@@ -1167,6 +1193,10 @@ export default function HojaCorregirLinea({
       setError("Contá qué pasó.");
       return;
     }
+    if (hayQuePesar) {
+      setError("Pesá lo que llegó y poné los kilos: el papel no dice cuántas piezas son.");
+      return;
+    }
     // Lo que dice el papel va primero, y si falla no se sigue: el renglón
     // corregido es la base de todo lo demás.
     if (!(await guardarElPapel())) return;
@@ -1262,7 +1292,8 @@ export default function HojaCorregirLinea({
       // Los kilos, cuando el depósito cuenta por peso. Es lo que la franja
       // mostró y lo que el cierre va a escribir al stock.
       // Si el casillero de la cantidad ya son los kilos, van solo ahí.
-      kgRecibidos: entraEnKilos && !cantidadEnKilos && kilos !== "" ? Number(kilos) : null,
+      // Los que nadie escribió no van: el cierre hace la misma cuenta.
+      kgRecibidos: entraEnKilos && !cantidadEnKilos && (kilosEscritos ?? "") !== "" ? Number(kilosEscritos) : null,
       motivoPrincipal: cantidadDifiere ? motivo : null,
       motivoDetalle: cantidadDifiere && motivoExigeDetalle(motivo) ? detalleMotivo.trim() : null,
       // ── EL PACK INTERMEDIO QUE ESTA HOJA MOSTRÓ, CONFIRMADO AL GUARDAR ──
@@ -1695,10 +1726,11 @@ export default function HojaCorregirLinea({
               <div className="w-full">
                 <div className="text-sm2 sunmi-text-muted truncate">
                   Kilos{fila?.peso != null ? ` · el papel dice ${formatearKgExacto(fila.peso)}` : ""}
+                  {kilosSonEstimados ? " · estimado" : ""}
                 </div>
                 <SunmiCampoCantidad
                   valor={kilos}
-                  onCambiar={setKilos}
+                  onCambiar={setKilosEscritos}
                   etiqueta="Kilos"
                   minimo={0}
                   paso={0.1}

@@ -236,10 +236,12 @@ test("LA HOJA PIDE KILOS, PRECARGADOS CON LOS DEL PAPEL", () => {
   assert.match(hoja, /\{entraEnKilos && !cantidadEnKilos && \(/);
   // Precargado con lo pesado antes, y si no con lo que dice el papel. NUNCA
   // con el peso de referencia del producto, que es una estimación.
-  // `quien` es la fila, o la línea entera si viene en varios renglones, con los
-  // kilos que suman en el papel (2026-12-30).
-  assert.match(hoja, /const quien = linea\s*\? \{ \.\.\.fila,[^}]*peso: linea\.kilos, \.\.\.contada,[^}]*\}\s*: fila;/);
-  assert.match(hoja, /kilos: aTexto\(quien\.kgRecibidos \?\? quien\.peso\)/);
+  // Los del papel son los de la fila, o la suma de la línea entera si viene en
+  // varios renglones. No se confunden con los que alguien escribió: con otras
+  // piezas contadas cambian (`kilosSinPesar.test.mjs`, 2026-12-31).
+  assert.match(hoja, /kilosEscritos: quien\.kgRecibidos == null \? null : String\(quien\.kgRecibidos\)/);
+  assert.match(hoja, /const kilosDelPapel = entraEnKilos \? \(entera \? entera\.kilos : kilosQueTraeElPapel\(\[fila\]\)\) : null;/);
+  assert.match(hoja, /const kilos = kilosEscritos \?\? /);
   assert.ok(!/pesoRefKg|pesoReferenciaKg/.test(hoja), "la hoja se llenó con una estimación");
   // Lo que entra al stock son esos kilos, y la franja lo dice en kg.
   // (lo que solo se recibe en kilos entra con el casillero, que son kilos).
@@ -260,7 +262,7 @@ test("LA HOJA PIDE KILOS, PRECARGADOS CON LOS DEL PAPEL", () => {
   assert.match(hoja, /import \{ formatearMoneda, formatearKgExacto \} from "@\/lib\/moneda"/);
   // Y viajan al servidor. Lo que solo se recibe en kilos va en su casillero de
   // la cantidad y no dos veces (2026-12-31).
-  assert.match(hoja, /kgRecibidos: entraEnKilos && !cantidadEnKilos && kilos !== "" \? Number\(kilos\) : null/);
+  assert.match(hoja, /kgRecibidos: entraEnKilos && !cantidadEnKilos && \(kilosEscritos \?\? ""\) !== "" \? Number\(kilosEscritos\) : null/);
 });
 
 test("EL CIERRE ESCRIBE AL STOCK LOS KILOS QUE MOSTRÓ LA HOJA", () => {

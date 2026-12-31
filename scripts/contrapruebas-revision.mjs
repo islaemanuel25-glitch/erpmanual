@@ -1697,7 +1697,7 @@ const CASOS = [
     n: "PR-1.3-suma",
     defecto: "Corregir vuelve a abrir con lo de un renglón solo",
     archivo: "app/modulos/compras-proveedor/[id]/page.jsx",
-    de: "    lineaEntera: (fila) => laLineaEntera(fila, loQueLleva),\n",
+    de: "    lineaEntera: (fila) => laLineaEntera(fila, { ...loContado, kgRecibidos }),\n",
     a: "",
     candado: "390 px · Corregir abre con la suma desde cualquiera de los dos, lo dice, y contar la suma no pide motivo",
     suite: "components/compras-proveedor/recibirMercaderiaEscritorio.test.mjs",

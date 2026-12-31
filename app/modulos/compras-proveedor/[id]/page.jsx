@@ -1663,8 +1663,8 @@ export default function DetallePedidoProveedorPage({ params }) {
   };
   const delCierre = loContadoDelCierre(loContado);
   // Los kilos que entran, los mismos a la vista que al cerrar: los que cargó
-  // alguien, y si no los del papel.
-  const kilosQueEntran = kilosDelCierre({ filas: filasDeLaRecepcion, kgRecibidos, contados: delCierre.contados });
+  // alguien, y si no los que salen del papel.
+  const kilosQueEntran = kilosDelCierre({ filas: filasDeLaRecepcion, kgRecibidos, contados: delCierre.contados, sueltas: delCierre.sueltas });
   const loQueLleva = { ...loContado, kgRecibidos: kilosQueEntran };
   // Lo que se dibuja, con lo contado a la vista. La marca de revisada queda la
   // de la fila: un «No vino» se ve revisado aunque nadie lo haya contado.
@@ -1989,7 +1989,8 @@ export default function DetallePedidoProveedorPage({ params }) {
     onQuitarProducto: quitarProductoDeLinea,
     onDesmarcar: desmarcarLinea,
     // El pago y el regalo del mismo producto se cuentan juntos.
-    lineaEntera: (fila) => laLineaEntera(fila, loQueLleva),
+    // Con los kilos que cargó alguien, no con los que salen del papel.
+    lineaEntera: (fila) => laLineaEntera(fila, { ...loContado, kgRecibidos }),
     onEditarProducto: sinPapel && puedeEditarProductoP ? irAEditarProducto : null,
     puedeCrearProducto: puedeCrearProductoP,
     // Cuánto se le mueve el precio a ESTE proveedor sin que sea raro. Decide
