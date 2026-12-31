@@ -836,6 +836,30 @@ test("[A] COBRADO POR POS: total, efectivo y digital por medio, del servidor; FI
   assert.ok(html.indexOf("data-efectivo-entregado") < html.indexOf("data-tarjeta-turno"));
 });
 
+// El fiado cobrado por Mercado Pago ya se sumaba a lo cobrado por el POS sin
+// decirlo, y el de efectivo no aparecía en ningún lado (2026-12-31).
+test("[A2] FIADO COBRADO: aparte, por medio, diciendo dónde ya está sumado; en el celular y en la compu", () => {
+  const cobrosDeFiado = [{ medio: "MERCADOPAGO", monto: 1500, cantidad: 1 }, { medio: "EFECTIVO", monto: 2000, cantidad: 2 }];
+  const d = datos(base({ cobrosDeFiado }));
+  const { celular, escritorio } = dibujos(pantalla(d));
+  for (const [donde, html] of Object.entries({ celular, escritorio })) {
+    assert.match(
+      texto(html),
+      /FIADO COBRADO Efectivo Ya está en el efectivo que entrega la caja \$2\.000,00 Mercado Pago Ya está en Cobrado por POS \$1\.500,00/,
+      donde,
+    );
+  }
+  assert.match(texto(escritorio), /Digital \$11\.500,00 · Incluye fiado cobrado \$1\.500,00/);
+  // Los totales: el digital ya sumaba, el efectivo no suma en ningún lado.
+  const sin = datos(base()).tesoreria.resumen;
+  assert.equal(d.tesoreria.resumen.cobradoPorPosDeclarado, sin.cobradoPorPosDeclarado + 1500);
+  assert.equal(d.tesoreria.resumen.efectivoDeclaradoEntregado, sin.efectivoDeclaradoEntregado);
+  // Solo fiado en el período: hay algo que mostrar, no "No hubo movimientos".
+  const solo = texto(pantalla(datos({ localId: LOCAL, cobrosDeFiado: [cobrosDeFiado[0]] })));
+  assert.match(solo, /COBRADO POR POS \$1\.500,00/);
+  assert.doesNotMatch(solo, /No hubo movimientos/);
+});
+
 test("[B] EFECTIVO ENTREGADO: entregado, verificado y falta verificar del servidor, con su barra", () => {
   const d = datos(ESC.parcial());
   const html = pantalla(d);

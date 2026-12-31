@@ -212,6 +212,8 @@ function ResumenTesoreria({ datos, lectura, ctx, onIr, onVerificar }) {
 
       <CobradoPorPos resumen={r} />
 
+      <FiadoCobrado resumen={r} />
+
       {Number(r.efectivoDeclaradoEntregado || 0) > 0 && <EfectivoEntregado lectura={lectura} resumen={r} />}
 
       {grupos.length > 0 && (
@@ -296,12 +298,13 @@ export function totalesDeTesoreria(lectura) {
   const v = r.verificacion || {};
   const pct = proporcionVerificada(v);
   const diferencia = textoFaltaSobra(diferenciaDelPeriodo(lectura));
+  const fiado = Number(r.fiadoCobrado?.digital || 0);
   return [
     {
       clave: "cobrado",
       rotulo: "Cobrado por POS",
       valor: formatearMoneda(r.cobradoPorPosDeclarado),
-      nota: `En efectivo ${formatearMoneda(r.efectivoCobradoDeclarado)} · Digital ${formatearMoneda(r.digitalCobradoDeclarado)}`,
+      nota: `En efectivo ${formatearMoneda(r.efectivoCobradoDeclarado)} · Digital ${formatearMoneda(r.digitalCobradoDeclarado)}${fiado ? ` · Incluye fiado cobrado ${formatearMoneda(fiado)}` : ""}`,
     },
     {
       clave: "entregado",
@@ -349,6 +352,8 @@ function PeriodoEnEscritorio({ datos, lectura, ctx, onIr, onVerificar }) {
           </div>
         </section>
       )}
+
+      <FiadoCobrado resumen={lectura.resumen || {}} />
 
       <SalioPorFuera lectura={lectura} resumen={lectura.resumen || {}} />
 
@@ -446,6 +451,28 @@ function CobradoPorPos({ resumen: r }) {
         </p>
       )}
     </section>
+  );
+}
+
+/**
+ * EL FIADO QUE SE COBRÓ, por medio. No agrega plata: cada renglón dice en qué
+ * número de la pantalla ya está. No tiene total por eso mismo, para que nadie
+ * se lo sume a los de arriba.
+ */
+function FiadoCobrado({ resumen: r }) {
+  const medios = r.fiadoCobrado?.porMedio || [];
+  if (!medios.length) return null;
+  return (
+    <Bloque titulo="FIADO COBRADO">
+      {medios.map((m) => (
+        <Renglon
+          key={m.medio}
+          rotulo={m.rotulo}
+          nota={m.esEfectivo ? "Ya está en el efectivo que entrega la caja" : "Ya está en Cobrado por POS"}
+          valor={formatearMoneda(m.monto)}
+        />
+      ))}
+    </Bloque>
   );
 }
 

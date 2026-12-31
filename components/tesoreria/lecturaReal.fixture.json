@@ -80,6 +80,10 @@
     "monto": 0,
     "cantidad": 0
    },
+   "fiadoCobrado": {
+    "digital": 0,
+    "porMedio": []
+   },
    "baseConocida": 8238500,
    "baseIncompleta": true,
    "verificacion": {

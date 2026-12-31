@@ -139,6 +139,8 @@ test("1 · en efectivo entra al turno, suma una vez y el cierre da diferencia 0"
   assert.equal(t.resumen.cobradoPorPosDeclarado, 0, "el efectivo se sumó aparte");
   assert.equal(t.resumen.cobrosCuentaCorrienteSinUbicar.cantidad, 0);
   assert.equal(t.resumen.movimientosManuales.cantidad, 0);
+  // Y se ve aparte, sin sumarse: el efectivo.
+  assert.deepEqual(t.resumen.fiadoCobrado, { digital: 0, porMedio: [{ medio: "EFECTIVO", rotulo: "Efectivo", esEfectivo: true, monto: 1500, cantidad: 1 }] });
 });
 
 test("2 · la misma clave: un cobro y un ingreso, en fila y a la vez", async () => {
@@ -213,6 +215,8 @@ test("4 · con otro medio no toca la caja y Tesorería lo suma a ese medio, sin 
   const mp = resumen.cobradoPorMedio.find((m) => m.medio === "MERCADOPAGO");
   assert.deepEqual([mp?.montoDeclarado, mp?.comisionEstimada, mp?.netoEstimado], [1500, 0, 1500]);
   assert.equal(resumen.cobrosCuentaCorrienteSinUbicar.cantidad, 0);
+  assert.deepEqual(resumen.fiadoCobrado, { digital: 1500, porMedio: [{ medio: "MERCADOPAGO", rotulo: mp.rotulo, esEfectivo: false, monto: 1500, cantidad: 1 }] });
+  assert.equal(resumen.cobradoPorPosDeclarado, 1500, "el fiado se sumó dos veces");
   assert.equal(cajas.length, 0, "el cobro digital no es de ninguna caja");
 });
 
