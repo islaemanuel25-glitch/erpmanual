@@ -48,7 +48,7 @@ import {
 } from "@/lib/transferencias/recepcionUI";
 // `unidadesFisicasDe` se importaba acá y se llamaba con las columnas CRUDAS. Ver
 // el bloque de la diferencia: eso era el defecto, no un detalle de estilo.
-import { descriptorDeEnvio, nombreDePresentacion } from "@/lib/transferencias/presentacionEnvio";
+import { descriptorDeEnvio, nombreDePresentacion, unidadDeDiferencia } from "@/lib/transferencias/presentacionEnvio";
 import { importeVigenteDeLinea } from "@/lib/transferencias/detalleRecibido";
 
 function num(v) {
@@ -94,6 +94,15 @@ function desgloseFisico(d, recibido) {
 //
 // La lista vive en `lib/transferencias/recepcionUI.js` y no acá porque la card
 // del teléfono y la fila del escritorio tienen que ofrecer lo mismo.
+
+/** En qué están los tres números de la fila: "unidades", "KG", "PIEZA". */
+function Escala({ d }) {
+  return (
+    <div data-escala className="text-xs2 font-normal sunmi-text-muted leading-tight">
+      {unidadDeDiferencia(descriptorDeEnvio(d))}
+    </div>
+  );
+}
 
 export default function TablaDetalleTransferencia({
   item,
@@ -258,7 +267,7 @@ export default function TablaDetalleTransferencia({
       agregadoEnRecepcion: d.agregadoEnRecepcion,
     });
     return {
-      d, idx, edit, enviada, recibido, recFis, diff, estadoLinea, tono, fisico, sePuedeQuitar, motivos,
+      d, idx, edit, enviada, envFis, recibido, recFis, diff, estadoLinea, tono, fisico, sePuedeQuitar, motivos,
     };
   });
 
@@ -348,7 +357,7 @@ export default function TablaDetalleTransferencia({
         {/* ══════════ Móvil: una card por línea ══════════ */}
         {allItems.length > 0 && (
           <div className="md:hidden space-y-2">
-            {filasVisibles.map(({ d, idx, edit, enviada, recibido, recFis, diff, estadoLinea, fisico, sePuedeQuitar, motivos }) => (
+            {filasVisibles.map(({ d, idx, edit, enviada, envFis, recibido, recFis, diff, estadoLinea, fisico, sePuedeQuitar, motivos }) => (
               <div key={d.id} className="sunmi-surface-soft sunmi-border rounded-lg p-3 space-y-1.5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 font-semibold sunmi-text-strong text-[14px] leading-tight break-words">
@@ -370,7 +379,7 @@ export default function TablaDetalleTransferencia({
                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] sunmi-text-muted">
                   <span>
                     Enviada{" "}
-                    <span className="tabular-nums sunmi-text-link">{fmtCantidad(enviada)}</span>
+                    <span className="tabular-nums sunmi-text-link">{cantidadOGuion(envFis)}</span>
                   </span>
                   {verRecibida && !inputsHabilitados && (
                     <span>
@@ -397,6 +406,7 @@ export default function TablaDetalleTransferencia({
                       </span>
                     </span>
                   )}
+                  <span data-escala>en {unidadDeDiferencia(descriptorDeEnvio(d))}</span>
                   {verDevuelto && (
                     <span>
                       Devuelto{" "}
@@ -500,7 +510,7 @@ export default function TablaDetalleTransferencia({
         {allItems.length > 0 && (
           <div className="hidden md:block overflow-x-auto">
             <SunmiTable headers={headers}>
-              {filasVisibles.map(({ d, idx, edit, enviada, recibido, recFis, diff, estadoLinea, tono, fisico, sePuedeQuitar, motivos }) => (
+              {filasVisibles.map(({ d, idx, edit, enviada, envFis, recibido, recFis, diff, estadoLinea, tono, fisico, sePuedeQuitar, motivos }) => (
                 <tr
                   key={d.id}
                   className={`align-middle sunmi-row-hover transition-colors ${tono}`}
@@ -535,7 +545,12 @@ export default function TablaDetalleTransferencia({
                   </td>
 
                   <td className="px-2.5 py-3 text-right font-mono tabular-nums whitespace-nowrap">
-                    {fmtCantidad(enviada)}
+                    {/* `cantidadEnviada` está en BULTOS cuando la línea salió por
+                        bulto: al lado de lo recibido en unidades se leía
+                        "Enviada 2 · Recibida 12 · Diferencia 0". Van las físicas,
+                        las mismas de la resta, y la escala dicha debajo. */}
+                    {cantidadOGuion(envFis)}
+                    <Escala d={d} />
                   </td>
 
                   {verRecibida && (
@@ -549,7 +564,10 @@ export default function TablaDetalleTransferencia({
                       ) : (
                         // En unidades FÍSICAS, la misma escala que "Enviada" y que
                         // la diferencia. Ver el comentario de la card.
-                        <span className="font-mono tabular-nums">{cantidadOGuion(recFis)}</span>
+                        <>
+                          <span className="font-mono tabular-nums">{cantidadOGuion(recFis)}</span>
+                          <Escala d={d} />
+                        </>
                       )}
                       {/* Mismo dato que en la card del teléfono: el número escrito
                           no es el que mueve stock cuando la línea va en BULTO.
@@ -569,6 +587,7 @@ export default function TablaDetalleTransferencia({
                       className={`px-2.5 py-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${claseDiff(estadoLinea)}`}
                     >
                       {fmtDiferencia(diff)}
+                      <Escala d={d} />
                     </td>
                   )}
 

@@ -208,6 +208,62 @@ test("CERRADA · las dos columnas hablan la MISMA escala, y el desglose no se re
   );
 });
 
+// ── LA OTRA MITAD: LA LÍNEA QUE SÍ SE GUARDÓ EN BULTOS (2026-12-31) ───────
+//
+// Las dos de arriba vienen de la venta interna, que guarda `cantidad` en
+// unidades. Una transferencia preparada en el depósito guarda 2 con
+// `unidadEnviada: "BULTO"`, y ahí "Enviada" era la columna cruda: se leía
+// "Enviada 2 · Recibida 12 · Diferencia 0" sobre 2 packs de 6 completos.
+const dosPacksDeSeis = (extra = {}) =>
+  cocaDelRemito({
+    id: 7001,
+    nombre: "AGUA X6",
+    cantidadEnviada: 2,
+    cantidadRecibida: 2,
+    unidadEnviada: "BULTO",
+    factorPack: 6,
+    unidadMedida: "pack",
+    presentacionEnvio: "PACK",
+    cantidadPresentada: 2,
+    factorPresentacion: 6,
+    ...extra,
+  });
+
+/** Las celdas de la tabla de la computadora, de la columna `rotulo`. */
+const celda = (html, rotulo) => {
+  const tabla = html.slice(html.indexOf("<table"), html.indexOf("</table>"));
+  const ths = (tabla.match(/<th[\s\S]*?<\/th>/g) || []).map((x) => texto(x).trim());
+  const fila = tabla.slice(tabla.indexOf("<tbody"));
+  const tds = (fila.match(/<td[\s\S]*?<\/td>/g) || []).map((x) => texto(x).trim());
+  assert.ok(ths.includes(rotulo), `no está la columna ${rotulo}: ${ths}`);
+  return tds[ths.indexOf(rotulo)];
+};
+
+test("CERRADA · guardada en BULTOS: las tres columnas en unidades, y lo dicen", () => {
+  const html = pintarCerrada([dosPacksDeSeis()]);
+  assert.equal(celda(html, "Enviada"), "12 unidades");
+  assert.equal(celda(html, "Recibida"), "12 unidades");
+  assert.equal(celda(html, "Diferencia"), "0 unidades");
+  assert.match(texto(html), /Enviada\s+12\s+Recibida\s+12\s+Diferencia\s+0\s+en unidades/);
+
+  const falta = pintarCerrada([dosPacksDeSeis({ cantidadRecibida: 1, recibidoUnidadesSueltas: 5, motivoPrincipal: "Faltante" })]);
+  assert.equal(celda(falta, "Enviada"), "12 unidades");
+  assert.equal(celda(falta, "Recibida"), "11 unidades");
+  assert.equal(celda(falta, "Diferencia"), "-1 unidades");
+});
+
+test("CERRADA · por peso, las tres en KG: «unidades» sería falso", () => {
+  const html = pintarCerrada([
+    dosPacksDeSeis({
+      nombre: "QUESO", cantidadEnviada: 2.5, cantidadRecibida: 2.35, unidadEnviada: "UNIDAD", factorPack: 1,
+      unidadMedida: "kg", presentacionEnvio: "KG", cantidadPresentada: 2.5, factorPresentacion: null,
+    }),
+  ]);
+  assert.equal(celda(html, "Enviada"), "2,5 KG");
+  assert.equal(celda(html, "Recibida"), "2,35 KG");
+  assert.equal(celda(html, "Diferencia"), "-0,15 KG");
+});
+
 test("EDITANDO · ahí SÍ va el desglose, y nombra la presentación del REMITO", () => {
   // El desglose no se fue del componente: se fue del modo lectura. Mientras se
   // edita es lo único que explica la escala, porque el campo dice 4 —lo que se
