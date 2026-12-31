@@ -197,6 +197,19 @@ async function armar({ marca, clienteId, conLocal }) {
       cuerpo: { pedidoId: P.pedidoId, lineaId: fila.lineaId, textoCrudo: fila.textoCrudo, unidad: fila.unidad?.elegida, decision, entra },
     });
 
+  /** El renglón que se paga, y el i-ésimo si son varios. */
+  const elPago = async (P, i = 0) => (await filasDe(P)).filter((f) => f.bonificado !== true)[i];
+  /** Elegir su precio en Corregir. */
+  const elegir = async (P, decision, { i = 0, entra = null } = {}) => {
+    const r = await elegirPrecio(P, await elPago(P, i), decision, entra);
+    requerir("se guarda lo elegido", r.ok === true, json(r).slice(0, 400));
+  };
+  /** El costo del producto cambia por fuera de la recepción. */
+  const moverLaFicha = async (p, costo) => {
+    await c.productoBase.update({ where: { id: p.baseId }, data: { precio_costo: costo } });
+    await c.productoLocal.updateMany({ where: { baseId: p.baseId }, data: { precio_costo: costo } });
+  };
+
   /** «Es este producto», en la hoja del renglón sin producto. */
   const vincular = (P, linea, p) =>
     comoPantalla(R.vincular, "POST", "/api/compras-proveedor/comprobantes/vincular", {
@@ -254,7 +267,7 @@ async function armar({ marca, clienteId, conLocal }) {
   }
 
   return {
-    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, vincular, conciliacionDe, filasDe, marcar, contar, noVino, elegirPrecio,
+    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, vincular, conciliacionDe, filasDe, marcar, contar, noVino, elegirPrecio, elPago, elegir, moverLaFicha,
     detalleDe, stockDe, costoDe, loQueQuedo, cerrarPorPantalla, cerrarPorChat,
   };
 }

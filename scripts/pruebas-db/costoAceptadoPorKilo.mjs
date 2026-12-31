@@ -14,7 +14,7 @@
 //  C. Lo aceptado que no va a entrar frena el cierre, dice qué producto es y no
 //     entra nada; y los casos en que no tiene que frenar.
 
-import { correr, igual, json, n, ok, requerir, seccion } from "./lib/entregaPreparada.mjs";
+import { correr, igual, json, ok, requerir, seccion } from "./lib/entregaPreparada.mjs";
 
 import { precioDeUnaUnidad } from "@/lib/compras-proveedor/estadoDeLineaFacturada";
 import { DECISION_DE_PRECIO } from "@/lib/compras-proveedor/decisionDePrecio";
@@ -25,22 +25,12 @@ const DE_6 = { enQueViene: "bulto", unidadesPorBulto: 6 };
 const pesos = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
 
 await correr({ marca: "ci-aceptado-kilo", clienteId: 8132, conLocal: true }, async (E) => {
-  const { c, renglon, filasDe, elegirPrecio, contar, marcar, noVino, loQueQuedo, MOTIVO_DIFERENCIA } = E;
+  const { c, renglon, filasDe, elPago, elegir, moverLaFicha, contar, marcar, noVino, loQueQuedo, MOTIVO_DIFERENCIA } = E;
   const producto = (costo, ficha = { factor: 1 }) => E.producto({ costo, margenes: MARGENES, ...ficha });
   const KILO = { enKilos: true, factor: 1 };
   const porKilo = (p, kilos, precio) => renglon(p, kilos, precio, { enQueViene: "kilo" });
   /** Lo que queda: la venta se recalcula solo si el costo cambió. */
   const esperado = (costo, entran, deuda) => ({ costo, venta: pesos(costo * 1.3), ventaLocal: pesos(costo * 1.4), entran, deuda: pesos(deuda) });
-
-  const elPago = async (P, i = 0) => (await filasDe(P)).filter((f) => f.bonificado !== true)[i];
-  const elegir = async (P, decision, { i = 0, entra = null } = {}) => {
-    const r = await elegirPrecio(P, await elPago(P, i), decision, entra);
-    requerir("se guarda lo elegido", r.ok === true, json(r).slice(0, 400));
-  };
-  const moverLaFicha = async (p, costo) => {
-    await c.productoBase.update({ where: { id: p.baseId }, data: { precio_costo: costo } });
-    await c.productoLocal.updateMany({ where: { baseId: p.baseId }, data: { precio_costo: costo } });
-  };
 
   /**
    * Un caso, por la pantalla y por el chat.

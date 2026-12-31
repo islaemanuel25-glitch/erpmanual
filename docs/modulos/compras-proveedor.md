@@ -105,6 +105,27 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
     propone.
   - Lo cuidan `costoConRegalo.test.mjs` y `scripts/pruebas-db/costoConRegalo.mjs`,
     por la pantalla y por el chat. **[VERIFICADO]**
+- **Facturado por kilo, el costo aceptado entra como costo del kilo** (2026-12-31).
+  Con la cantidad del papel en kilos no hay bulto que decidir: `unidad` viene en
+  null, y eso NO es "sin decidir". Lo que frena es solo una unidad que pide elegir
+  (`requiereDecision`) — `precioDeLaLectura`, `lib/compras-proveedor/lecturaDelCierre.js`.
+  Entre el 7/11 y el 31/12 el costo aceptado se perdía callado. **[VERIFICADO]**
+- **Un costo aceptado que no va a entrar frena el cierre** (2026-12-31): si se
+  aceptó en esta recepción y el cierre no lo escribiría, `recibir` dice qué
+  producto es y no entra nada (`aceptadoQueNoEntraria`). Si después se movió la
+  ficha, pide elegir de nuevo. No frena si se dejó el que tenía, si está en "No
+  vino", bonificado o sin precio, si el papel no cierra, si hay un costo escrito a
+  mano por el chat, si quien cierra no puede tocar ese costo, si viene en dos
+  escalas, ni si el producto ya tiene ese costo. Lo cuidan
+  `lecturaDelCierre.test.mjs` y `scripts/pruebas-db/costoAceptadoPorKilo.mjs`.
+  **[VERIFICADO]**
+- **Confirmar por el chat respeta lo elegido en la pantalla** (2026-12-31): un
+  renglón contestado (`decisionVigente`) queda como se eligió, y solo lo cambia el
+  costo dicho para ese renglón, que se avisa. `costoMasivo` vale para los que nadie
+  contestó; sin decir nada va el más alto. Una elección que dejó de valer —cambió el
+  papel, lo contado, el regalo o la ficha— cuenta como sin contestar.
+  `costoDelRenglon`, `lib/mcp/herramientasCompras.js`; lo cuida
+  `scripts/pruebas-db/precioYaContestado.mjs`. **[VERIFICADO]**
 - **La ganancia es tu precio por todo lo que entra, menos lo que se pagó**
   (2026-12-31): 3 pagas a $21.000 y 1 de regalo, a $20.000, dan 80.000 − 63.000.
   La cuenta es por producto (`gananciaDelDeposito`), la misma en la lista y en el

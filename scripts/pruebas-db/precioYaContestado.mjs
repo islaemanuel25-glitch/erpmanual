@@ -11,6 +11,7 @@
 //     kilo y por pieza; con regalo y sin regalo. Antes de decidir se mira que
 //     el aviso salga como siempre; después, que no salga en la pantalla ni en
 //     el chat, y que al confirmar entren el costo, el stock y la deuda de siempre.
+//     Confirmar por el chat, en chatRespetaLoElegido.mjs.
 //  B. Cambia el costo de la ficha después de decidir: se vuelve a preguntar,
 //     también si se movió poco, y lo que se elige de nuevo es lo que queda.
 //  C. Cambia lo contado, el papel o el regalo: se vuelve a preguntar.
@@ -26,17 +27,7 @@ const { ACEPTA_FACTURA, DEJA_EL_MIO } = DECISION_DE_PRECIO;
 const DE_6 = { enQueViene: "bulto", unidadesPorBulto: 6 };
 
 await correr({ marca: "ci-ya-contestado", clienteId: 8131 }, async (E) => {
-  const { c, dep, renglon, filasDe, elegirPrecio } = E;
-
-  const elPago = async (P) => (await filasDe(P)).find((f) => f.bonificado !== true);
-  const elegir = async (P, decision, entra = null) => {
-    const r = await elegirPrecio(P, await elPago(P), decision, entra);
-    requerir("se guarda lo elegido", r.ok === true, json(r).slice(0, 400));
-  };
-  const moverLaFicha = async (p, costo) => {
-    await c.productoBase.update({ where: { id: p.baseId }, data: { precio_costo: costo } });
-    await c.productoLocal.update({ where: { id: p.plId }, data: { precio_costo: costo } });
-  };
+  const { c, dep, renglon, filasDe, elPago, elegir, moverLaFicha } = E;
 
   /** Lo que se dice del precio, en la pantalla y en las dos herramientas del chat. */
   async function loQueSeDice(P) {
@@ -105,27 +96,6 @@ await correr({ marca: "ci-ya-contestado", clienteId: 8131 }, async (E) => {
     }
   }
 
-  seccion("A · Por el chat, lo elegido en la pantalla se respeta o se avisa");
-  {
-    const p = await E.producto({ costo: 9600, factor: 1 });
-    const P = await E.preparar([renglon(p, 5, 12000)]);
-    await elegir(P, ACEPTA_FACTURA);
-    const d = await contestado("aceptado", P, "papel");
-    igual("aceptado, el chat no avisa ningún cambio", d.aviso, null);
-    const r = await E.cerrarPorChat(P);
-    requerir("se confirma por el chat", r.ok === true, r.texto?.slice(0, 400));
-    igual("y entra lo aceptado", await E.costoDe(p), 12000);
-  }
-  {
-    const p = await E.producto({ costo: 9600, factor: 1 });
-    const P = await E.preparar([renglon(p, 5, 12000)]);
-    await elegir(P, DEJA_EL_MIO);
-    const d = await contestado("dejado", P, "erp");
-    ok("dejado, el chat avisa que por defecto va el más alto", /ya se eligió dejar el costo del ERP/.test(d.aviso ?? ""), json(d.aviso));
-    const r = await E.cerrarPorChat(P, { renglones: [{ renglon: 1, costo: "erp" }] });
-    requerir("se confirma por el chat dejando el del ERP", r.ok === true, r.texto?.slice(0, 400));
-    igual("y el costo no se toca", await E.costoDe(p), 9600);
-  }
   {
     // Cambió de idea: primero aceptó y después dejó el suyo.
     const p = await E.producto({ costo: 9600, factor: 1 });

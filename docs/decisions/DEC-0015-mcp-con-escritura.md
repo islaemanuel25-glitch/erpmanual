@@ -100,7 +100,9 @@ sacaron de las pantallas, no se inventaron.
   (`lib/compras-proveedor/comprobante/aceptarPrecioServer.js`, que la ruta
   también usa) en la misma transacción que el cierre: o entra todo o no entra
   nada (`docs/architecture/topes-de-transaccion.md`).
-  El costo por defecto es el más alto de los dos (`decisionDeCostoSugerida`).
+  Lo que ya se eligió en la pantalla queda, y solo lo cambia el costo dicho para
+  ese renglón (2026-12-31). En los que nadie contestó, el costo por defecto es el
+  más alto de los dos (`decisionDeCostoSugerida`).
   Un monto escrito a mano viaja en `costosElegidos` de `recibir` —campo nuevo,
   la pantalla no lo manda— y no entra si se mueve más del 35 %
   (`lib/compras-proveedor/recepcion/costoElegido.js`). Pide también
