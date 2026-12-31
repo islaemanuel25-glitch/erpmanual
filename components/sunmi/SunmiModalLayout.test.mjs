@@ -558,12 +558,10 @@ test("LA TARJETA LLEVA SU MARCA, que es lo que la hace comparable", () => {
   assert.match(card, /<div\s*\n?\s*\{\.\.\.props\}/, "los props no se reenvían al div");
 });
 
-test("el padding y la sombra de la tarjeta son props, con el default del kit", () => {
-  // La alternativa era hacer negociable el className de SunmiCard, y se descartó
-  // contando: 246 usos, 151 con className, 109 declaran padding. Todas dibujan
-  // 21px hoy porque el p-6 de la pieza les gana; negociar movería media
-  // aplicación por una pantalla.
-  assert.match(SRC, /paddingTarjeta = ""/);
+test("la sombra de la tarjeta es una prop; el aire del borde es del kit y no se puede sacar", () => {
+  // Hubo una prop para el padding y la usaba una sola ventana, la del cambio
+  // que queda en la caja, para ponerlo en cero: el título y el total quedaban
+  // contra el borde. Se sacó el 2026-12-31.
   assert.match(SRC, /sombraTarjeta = ""/);
 
   // LAS PIEZAS DEL `className` DE LA TARJETA, EN ORDEN Y SIN NINGUNA DE MÁS.
@@ -585,7 +583,7 @@ test("el padding y la sombra de la tarjeta son props, con el default del kit", (
     .filter(Boolean);
   assert.deepEqual(
     piezas,
-    ["f.tarjeta", "columnaEnLaTarjeta", "altoEnLaTarjeta", "paddingTarjeta", "sombraTarjeta"],
+    ["f.tarjeta", "columnaEnLaTarjeta", "altoEnLaTarjeta", "sombraTarjeta"],
     piezas.join(" | ")
   );
 });

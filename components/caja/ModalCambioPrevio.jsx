@@ -94,17 +94,17 @@ export default function ModalCambioPrevio({
       forma="hoja-o-centrado"
       alto="max-h-[92vh] sm:max-h-[88vh]"
       maxWidth="sm:max-w-lg"
-      // La tarjeta no tiene padding propio: cada bloque pone su `px-4`. Y la
-      // sombra es más marcada que la del kit. Los `!` no son adorno: SunmiCard
-      // concatena en vez de negociar.
-      paddingTarjeta="!p-0"
+      // Sombra más marcada que la del kit. El `!` no es adorno: SunmiCard
+      // concatena en vez de negociar. El aire del borde es el de la tarjeta del
+      // kit, como en las demás ventanas: acá se lo sacaba, y el título y el total
+      // quedaban contra el borde (2026-12-31).
       sombraTarjeta="!shadow-2xl"
-      espacioCuerpo="px-4 space-y-3"
+      espacioCuerpo="mt-2 gap-3"
       // El pie es una GRILLA, no el flex del kit: en el teléfono los dos botones
       // van apilados y a todo el ancho, y de `sm` para arriba en una fila con el
       // de confirmar ocupando lo que sobra. El `!grid` le gana al `flex` de la
       // pieza; sin el `!` decidiría el orden de la hoja de estilos.
-      espacioPie="!grid grid-cols-1 sm:grid-cols-[auto_1fr] px-4 py-3 border-t sunmi-border"
+      espacioPie="!grid grid-cols-1 sm:grid-cols-[auto_1fr] mt-3 pt-3 border-t sunmi-border"
       className="sm:mx-4"
       footer={
         <>

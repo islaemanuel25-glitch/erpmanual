@@ -597,9 +597,8 @@ anotar.
 | `listas-precios/ModalPreviewPrecio` | `espacioCuerpo` | `"p-4 space-y-4"` | ídem |
 | `caja/ModalCambioPrevio` | `forma` | `"hoja-o-centrado"` | **es la pantalla de ORIGEN de esa forma**: hoja pegada abajo en el teléfono, centrada de `sm` para arriba |
 | `caja/ModalCambioPrevio` | `alto` | `"max-h-[92vh] sm:max-h-[88vh]"` | el par entero, tal como lo escribía. La forma lo aplica a la TARJETA |
-| `caja/ModalCambioPrevio` | `paddingTarjeta` | `"!p-0"` | su tarjeta no tiene padding: cada bloque pone su `px-4` |
 | `caja/ModalCambioPrevio` | `sombraTarjeta` | `"!shadow-2xl"` | más marcada que el `shadow-md` del kit |
-| `caja/ModalCambioPrevio` | `espacioCuerpo` / `espacioPie` | `"px-4 space-y-3"` / `"!grid …"` | el pie es una GRILLA, no el flex del kit: apilado en el teléfono, en fila de `sm` para arriba |
+| `caja/ModalCambioPrevio` | `espacioCuerpo` / `espacioPie` | `"mt-2 gap-3"` / `"!grid …"` | el pie es una GRILLA, no el flex del kit: apilado en el teléfono, en fila de `sm` para arriba |
 | `caja/ModalCambioPrevio` | `className` | `"sm:mx-4"` | el margen lateral del panel de `sm` para arriba |
 
 ### La primera vez que una forma del kit se dibuja desde el kit

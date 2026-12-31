@@ -363,7 +363,9 @@ export default function SunmiModalLayout({
    */
   altoVa,
   /**
-   * El PADDING y la SOMBRA de la tarjeta, por props explícitas.
+   * La SOMBRA de la tarjeta, por una prop explícita. El padding tuvo la suya
+   * hasta el 2026-12-31: la usaba una sola ventana, para sacarse el aire del
+   * borde, y ese era el defecto. El aire de la tarjeta es igual en todas.
    *
    * ── POR QUÉ ASÍ Y NO HACIENDO NEGOCIABLE A `SunmiCard` ────────────────────
    *
@@ -380,16 +382,14 @@ export default function SunmiModalLayout({
    * del 2026-08-13 las reemplazó por una sola, y el porqué de cada corrección
    * está en `docs/roadmap/kit-sunmi-fases.md`.
    *
-   * Así que no. Dos props, con el default del kit, y las usa quien las necesita.
-   * Hoy es una sola.
+   * Así que no. Una prop, con el default del kit, y la usa quien la necesita.
    *
-   * **Tienen que venir con `!`**, por lo mismo que el redondeo: `SunmiCard`
+   * **Tiene que venir con `!`**, por lo mismo que el redondeo: `SunmiCard`
    * concatena en vez de negociar. Hay un candado que lo exige, para que no entre
    * una sin `!` que parezca aplicarse y no se aplique — que es el defecto que
    * este kit ya se comió una vez, con el `p-0 overflow-hidden` de tres modales
    * que nunca hizo nada.
    */
-  paddingTarjeta = "",
   sombraTarjeta = "",
   /**
    * Una referencia al div del CUERPO.
@@ -593,7 +593,6 @@ export default function SunmiModalLayout({
             f.tarjeta,
             columnaEnLaTarjeta,
             altoEnLaTarjeta,
-            paddingTarjeta,
             sombraTarjeta,
           ]
             .filter(Boolean)
