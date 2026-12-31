@@ -1,5 +1,20 @@
 # Changelog
 
+## [2026-12-31] - Actualización: productos, transferencias, pos-ventas, pos-transferencias, stock
+
+### Modificado
+- **productos**: fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
+- **transferencias**: fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
+- **transferencias**: fix(transferencias): Enviada, Recibida y Diferencia en la misma escala, y dicha
+- **transferencias**: fix(kit): el número del filtro elegido usa el color de su texto
+- **pos-ventas**: fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
+- **pos-ventas**: fix(panel): los accesos no pisan su título, 5,5 con coma, y sin enlaces que no se abren
+- **pos-ventas**: fix(pos-ventas): «Sin turno asignado» se lee en la barra, y no más «0 ventas $0» al entrar
+- **pos-ventas**: fix: el fiado cobrado en efectivo se ve con su nombre en el retiro, el cierre y el detalle de la caja
+- **pos-transferencias**: fix(pos-transferencias): Usuario y Modo se leen, y la flecha dice a qué depósito
+- **stock**: fix(kit): el número del filtro elegido usa el color de su texto
+
+
 ## [2026-12-30] - Actualización: transferencias, grupos, productos, proveedores, stock
 
 ### Modificado

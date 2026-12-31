@@ -1,6 +1,6 @@
 # Modulo: Transferencias
 
-**Última actualización:** 2026-12-29 23:09
+**Última actualización:** 2026-12-31 01:58
 
 ## Ubicacion
 - UI: `app/modulos/transferencias/page.jsx`, `app/modulos/transferencias/[id]/page.jsx`
@@ -223,6 +223,9 @@ vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
 todavía no implementada.
 
 ## Cambios recientes
+- 2026-12-31: fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
+- 2026-12-31: fix(transferencias): Enviada, Recibida y Diferencia en la misma escala, y dicha
+- 2026-12-31: fix(kit): el número del filtro elegido usa el color de su texto
 - 2026-12-29: test: la migración de la regla del depósito queda declarada en los dos conteos
 - 2026-12-29: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
 - 2026-12-24: fix: cancelar y enviar una transferencia grande no vence el tope de 5 segundos

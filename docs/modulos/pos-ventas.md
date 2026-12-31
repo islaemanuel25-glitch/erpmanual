@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-30 22:07
+**Última actualización:** 2026-12-31 01:58
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,10 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-31: fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
+- 2026-12-31: fix(panel): los accesos no pisan su título, 5,5 con coma, y sin enlaces que no se abren
+- 2026-12-31: fix(pos-ventas): «Sin turno asignado» se lee en la barra, y no más «0 ventas $0» al entrar
+- 2026-12-31: fix: el fiado cobrado en efectivo se ve con su nombre en el retiro, el cierre y el detalle de la caja
 - 2026-12-30: fix: el POS muestra el total del día con la misma regla que el Panel
 - 2026-12-30: feat: cobrar un fiado pide con qué pagó, y el efectivo entra a la caja
 - 2026-12-28: fix(pos): la ✕ del carrito saca un solo producto y avisa cuál
