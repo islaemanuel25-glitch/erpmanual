@@ -410,7 +410,7 @@ const CASOS = [
     archivo: "lib/compras-proveedor/comprobante/aceptarPrecioServer.js",
     suite: "scripts/pruebas-db/frenoDeCosto.mjs",
     minimo: 20,
-    inyecciones: [{ de: "precioEnLaLinea) || catalogoMovido) {", a: "precioEnLaLinea)) {" }],
+    inyecciones: [{ de: "precioEnLaLinea) || catalogoMovido || !yaEsElDeLaFicha) {", a: "precioEnLaLinea)) {" }],
     esperadas: ["M-C: la hoja ya no vuelve a preguntar"],
   },
   {
@@ -439,10 +439,8 @@ const CASOS = [
         a: "        mismoPrecio(d.precioFacturado, costo)",
       },
     ],
-    // El 409 y "el catálogo sigue en 1.500" ya no distinguen: con la aceptación
-    // vieja el cierre no frena (2026-11-27, ver FC-2). Lo que se ve es que
-    // escribe el costo maestro, que es el defecto.
-    esperadas: ["N2 aceptación vieja: el costo maestro NO se toca (1500)", "N7 ACEPTA histórica: el costo maestro NO se toca (800)"],
+    // Con la aceptación vieja el cierre frena y pide elegir de nuevo (2026-12-31).
+    esperadas: ["N2 aceptación vieja: nada persiste (costo, ENVIADO, stock, sin cuenta, sin pago)", "N7 ACEPTA histórica: nada persiste (costo, ENVIADO, stock, sin cuenta, sin pago)"],
   },
   {
     n: "FC-11",

@@ -732,14 +732,18 @@ async function correr(f) {
   igual("N2: y muestra el catálogo de hoy", costoPropioParaDecidir(filaN2), 1500);
   const excluidosN2 = await excluidosDeLaPantalla(f, n2);
   igual("N2: no se excluye", excluidosN2, []);
-  // Cerrar con la aceptación vieja: se prueba en un gemelo, así N2 sigue
-  // abierto para volver a decidir en N3.
+  // Cerrar con la aceptación vieja frena y pide elegir de nuevo (2026-12-31):
+  // hasta ese día entraba sin escribir el costo aceptado, y nadie se enteraba. En
+  // un gemelo, así N2 sigue abierto para volver a decidir en N3.
   const n2x = await pedidoCon(f, { nombre: "N2x", base: UNIDAD, catalogo: 1000, linea: { cantidad: 2, unidad: "UNIDAD", precioCosto: 1000 } });
   await moverCatalogo(n2x, 800);
   const renglonN2x = await papelCon(f, n2x, { cantidad: 2, netoUnitario: NETO_DE_MIL });
   await aceptarPrecio(f, n2x, renglonN2x);
   await moverCatalogo(n2x, 1500);
-  await cierraSinTocarElCosto(f, n2x, "N2 aceptación vieja", { costosExcluidos: await excluidosDeLaPantalla(f, n2x) });
+  const frenoN2x = await frenaSinDejarNada(f, n2x, "N2 aceptación vieja", { costosExcluidos: await excluidosDeLaPantalla(f, n2x) });
+  ok("N2: dice que se movió el costo y que hay que volver a elegir", /cambió después.*volvé a elegir/.test(frenoN2x.error || ""), frenoN2x.error);
+  await aceptarPrecio(f, n2x, renglonN2x, DECISION_DE_PRECIO.DEJA_EL_MIO);
+  await cierraYEscribe(f, n2x, "N2 elegido de nuevo", 1500, { costosExcluidos: await excluidosDeLaPantalla(f, n2x) });
   const antesN2x = await foto(f, n2x);
   const rN2x = await cerrar(f, n2x);
   ok("N2: el reintento contesta repetido", rN2x.status === 200 && rN2x.repetido === true, `${rN2x.status} ${rN2x.error || ""}`);
@@ -826,11 +830,16 @@ async function correr(f) {
   const excluidosN6 = await excluidosDeLaPantalla(f, n6a);
   igual("N6: se excluye A y solo A", excluidosN6, [n6a.detId]);
   const antesN6 = [await foto(f, n6a), await foto(f, n6bEnA)];
-  const r6 = await cerrar(f, n6a, { recibidos: { [n6a.detId]: 2, [n6b.detId]: 3 }, costosExcluidos: excluidosN6 });
-  // La aceptación vieja de B ya no frena (2026-11-27): entra sin escribir.
-  ok("N6: cierra", r6.status === 200 && r6.ok, `${r6.status} ${r6.error || ""}`);
+  const recibidosN6 = { [n6a.detId]: 2, [n6b.detId]: 3 };
+  // La aceptación vieja de B frena la entrega entera (2026-12-31).
+  const frenoN6 = await cerrar(f, n6a, { recibidos: recibidosN6, costosExcluidos: excluidosN6 });
+  ok("N6: frena y nombra a B, no a A", frenoN6.status === 409 && /N6b/.test(frenoN6.error || "") && !/N6a/.test(frenoN6.error || ""), `${frenoN6.status} ${frenoN6.error || ""}`);
+  igual("N6: y no entró nada", [await foto(f, n6a), await foto(f, n6bEnA)], antesN6);
+  await aceptarPrecio(f, n6bEnA, renglonN6b, DECISION_DE_PRECIO.DEJA_EL_MIO);
+  const r6 = await cerrar(f, n6a, { recibidos: recibidosN6, costosExcluidos: await excluidosDeLaPantalla(f, n6a) });
+  ok("N6: elegido de nuevo, cierra", r6.status === 200 && r6.ok, `${r6.status} ${r6.error || ""}`);
   const despuesN6 = [await foto(f, n6a), await foto(f, n6bEnA)];
-  igual("N6: catálogos intactos: A en 1.300 (dejada), B en 1.500 (aceptación vieja)", despuesN6.map((x) => x.costo), [1300, 1500]);
+  igual("N6: catálogos intactos: A en 1.300 y B en 1.500, los dos dejados", despuesN6.map((x) => x.costo), [1300, 1500]);
   igual("N6: RECIBIDO", despuesN6[0].estado, "RECIBIDO");
   igualStock("N6: A sumó 2", despuesN6[0].stock - antesN6[0].stock, 2);
   igualStock("N6: B sumó 3", despuesN6[1].stock - antesN6[1].stock, 3);
@@ -849,14 +858,14 @@ async function correr(f) {
   ok("N7: una ACEPTA histórica no vale", decisionVigente(filaN7) === null);
   ok("N7: la hoja pregunta", hayQueDecidirElPrecio(filaN7) === true);
   igual("N7: la conciliación no la rellenó", (await decisionDe(n7))?.observado, null);
-  // Cerrar con la histórica, en un gemelo: entra sin escribir y tampoco la
-  // rellena. N7 sigue abierto para volver a aceptar.
+  // Cerrar con la histórica, en un gemelo: frena, porque lo aceptado no
+  // entraría (2026-12-31), y tampoco la rellena. N7 sigue abierto para volver a aceptar.
   const n7h = await pedidoCon(f, { nombre: "N7h", base: UNIDAD, catalogo: 1000, linea: { cantidad: 2, unidad: "UNIDAD", precioCosto: 1000 } });
   await moverCatalogo(n7h, 800);
   const renglonN7h = await papelCon(f, n7h, { cantidad: 2, netoUnitario: NETO_DE_MIL });
   await aceptarPrecio(f, n7h, renglonN7h);
   await prisma.decisionDePrecioProveedor.updateMany({ where: { productoBaseId: n7h.baseId }, data: { costoMaestroObservado: null } });
-  await cierraSinTocarElCosto(f, n7h, "N7 ACEPTA histórica");
+  await frenaSinDejarNada(f, n7h, "N7 ACEPTA histórica");
   igual("N7: el cierre tampoco la rellenó", (await decisionDe(n7h))?.observado, null);
   const reAceptaN7 = await aceptarPrecio(f, n7, renglonN7);
   ok("N7: se vuelve a aceptar", reAceptaN7.status === 200 && reAceptaN7.ok, `${reAceptaN7.status} ${reAceptaN7.error || ""}`);
