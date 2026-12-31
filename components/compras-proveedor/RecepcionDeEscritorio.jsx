@@ -318,6 +318,30 @@ export default function RecepcionDeEscritorio({
     </SunmiAviso>
   );
 
+  const despuesDeLaLista = (
+    <>
+      {hayLista &&
+        (sinPapel
+          ? extra && (
+              <SunmiButton color="slate" type="button" onClick={extra.onAbrir} className="self-start">
+                {TEXTO_AGREGAR_EXTRA}
+              </SunmiButton>
+            )
+          : <ProductosSinBoletaEscritorio {...sinBoleta} />)}
+      {onAnular && (
+        <SunmiButton
+          color="ghost"
+          type="button"
+          disabled={ocupado}
+          onClick={onAnular}
+          className="self-start border sunmi-border-danger sunmi-text-danger text-sm2"
+        >
+          Anular pedido
+        </SunmiButton>
+      )}
+    </>
+  );
+
   return (
     <div ref={raiz} className="sunmi-bg w-full flex flex-col gap-bloque" data-recepcion-escritorio="">
       <div ref={tarjeta} className="sunmi-fija-arriba">
@@ -392,7 +416,6 @@ export default function RecepcionDeEscritorio({
       {cargando}
 
       {hayLista && (
-        <>
           <div className="flex flex-col gap-3">
             <div>
               <FiltroEstadoCompacto
@@ -404,7 +427,7 @@ export default function RecepcionDeEscritorio({
             </div>
             {falloDeLaDivision && <p className="text-sm2 sunmi-text-danger break-words">{falloDeLaDivision}</p>}
             <div className={conPanel ? "grid grid-cols-3 gap-4" : ""}>
-              <div className={conPanel ? "min-w-0 col-span-2" : ""}>
+              <div className={conPanel ? "min-w-0 col-span-2 flex flex-col gap-bloque" : ""}>
                 <TablaDeLaRecepcion
                   items={filasDeLaTabla({ visibles, filas, noSonProductos, sinPedidoPrevio, facturaDe })}
                   sinPapel={sinPapel}
@@ -420,9 +443,12 @@ export default function RecepcionDeEscritorio({
                   onModificarDivision={onModificarDivision}
                   onDeshacerDivision={onDeshacerDivision}
                 />
+                {conPanel && despuesDeLaLista}
               </div>
-              {/* La celda mide lo que mide la tabla: el panel se queda fijo
-                  adentro de ella mientras la lista se desplaza. */}
+              {/* La celda mide lo que mide la de al lado: el panel se queda
+                  fijo adentro de ella mientras la lista se desplaza. Lo que va
+                  después de la lista está en esa columna: debajo de las dos, al
+                  llegar al final empujaba el panel abajo de la tarjeta fija. */}
               <div className="min-w-0">
                 {conPanel && !abierta && (
                   <PanelAlCostado>
@@ -460,15 +486,8 @@ export default function RecepcionDeEscritorio({
               </div>
             </div>
           </div>
-          {sinPapel
-            ? extra && (
-                <SunmiButton color="slate" type="button" onClick={extra.onAbrir} className="self-start">
-                  {TEXTO_AGREGAR_EXTRA}
-                </SunmiButton>
-              )
-            : <ProductosSinBoletaEscritorio {...sinBoleta} />}
-        </>
       )}
+      {!(hayLista && conPanel) && despuesDeLaLista}
 
       {extra && (
         <SunmiModalLayout
@@ -482,18 +501,6 @@ export default function RecepcionDeEscritorio({
         >
           {extra.contenido}
         </SunmiModalLayout>
-      )}
-
-      {onAnular && (
-        <SunmiButton
-          color="ghost"
-          type="button"
-          disabled={ocupado}
-          onClick={onAnular}
-          className="self-start border sunmi-border-danger sunmi-text-danger text-sm2"
-        >
-          Anular pedido
-        </SunmiButton>
       )}
     </div>
   );

@@ -38,12 +38,12 @@ import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 export const TEXTO_GIRAR = "Girar";
 export const TEXTO_AYUDA = "Con dos dedos se agranda.";
 export const TEXTO_AYUDA_ESCRITORIO = "Hacé clic para agrandar";
+export const TEXTO_AYUDA_AGRANDADA = "Hacé clic para ver la hoja entera";
 
 /** La foto en la computadora: la hoja entera, y con un clic, agrandada. */
-function FotoEntera({ src, giro, decostado }) {
+function FotoEntera({ src, giro, decostado, grande, setGrande }) {
   // Lo que mide la foto ya enderezada por el navegador; hasta que carga, una hoja.
   const [medidas, setMedidas] = useState({ ancho: 210, alto: 297 });
-  const [grande, setGrande] = useState(false);
   const caja = useRef(null);
   const punto = useRef(null);
   const proporcion = decostado ? medidas.alto / medidas.ancho : medidas.ancho / medidas.alto;
@@ -90,6 +90,8 @@ function FotoEntera({ src, giro, decostado }) {
 export default function VisorDeFoto({ comprobanteId, orden = 1, abierto = false, onCerrar }) {
   const [giro, setGiro] = useState(0);
   const [cargandoGiro, setCargandoGiro] = useState(true);
+  // Agrandada, en la computadora: la ayuda del pie dice qué hace el clic.
+  const [grande, setGrande] = useState(false);
   const desdeMd = useDesdeMd();
 
   // ── EL GIRO SE PREGUNTA ANTES DE BAJAR LA FOTO ────────────────────────
@@ -99,6 +101,7 @@ export default function VisorDeFoto({ comprobanteId, orden = 1, abierto = false,
     if (!abierto || !comprobanteId) return;
     let vigente = true;
     setCargandoGiro(true);
+    setGrande(false);
     (async () => {
       try {
         const r = await fetch(
@@ -124,6 +127,8 @@ export default function VisorDeFoto({ comprobanteId, orden = 1, abierto = false,
   const girar = async () => {
     const nuevo = (giro + 90) % 360;
     setGiro(nuevo);
+    // Al girar se vuelve a la hoja entera.
+    setGrande(false);
     // Se guarda sin esperar y sin avisar si falla: el giro ya se aplicó en
     // pantalla, que es lo que la persona pidió. Que no se haya podido recordar
     // para la próxima vez no es algo que valga interrumpir una revisión.
@@ -159,13 +164,13 @@ export default function VisorDeFoto({ comprobanteId, orden = 1, abierto = false,
           <SunmiButton color="slate" type="button" onClick={girar} className="min-h-toque text-sm3">
             {TEXTO_GIRAR}
           </SunmiButton>
-          <span className="text-sm2 sunmi-text-muted">{desdeMd ? TEXTO_AYUDA_ESCRITORIO : TEXTO_AYUDA}</span>
+          <span className="text-sm2 sunmi-text-muted">{!desdeMd ? TEXTO_AYUDA : grande ? TEXTO_AYUDA_AGRANDADA : TEXTO_AYUDA_ESCRITORIO}</span>
         </div>
       }
     >
       {desdeMd && !cargandoGiro ? (
-        // La clave: al girar se vuelve a la hoja entera.
-        <FotoEntera key={giro} src={src} giro={giro} decostado={decostado} />
+        // La clave: girada, la foto se vuelve a medir.
+        <FotoEntera key={giro} src={src} giro={giro} decostado={decostado} grande={grande} setGrande={setGrande} />
       ) : (
         // ── EL ANCHO COMPLETO, Y DOS DEDOS PARA AGRANDAR ──────────────────
         // `touch-action: pinch-zoom` deja el gesto de dos dedos al navegador, que

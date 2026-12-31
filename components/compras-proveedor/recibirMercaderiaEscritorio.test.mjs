@@ -459,7 +459,7 @@ test("la columna de Recibir es fija solo mientras la tabla no entra, y opaca", a
     const regla = cuerpoDe(css, caja);
     assert.match(regla, /position: sticky;/);
     assert.match(regla, /right: 0;/);
-    assert.match(regla, /background/);
+    assert.match(regla, /background-color: var\(--app-bg\);\s*background-image: var\(--fondo-columna-fija\);/, "opaca, y con el fondo de su fila");
     assert.match(regla, /box-shadow: var\(--sombra-columna-fija\);/, "tapa el importe a la mitad sin que se note");
     sinCajas = sinCajas.replace(regla, "");
   }
@@ -927,7 +927,9 @@ for (const px of ANCHOS) {
       assert.ok(anular, "no está Anular pedido");
       assert.doesNotMatch(anular.className, /w-full/);
       assert.match(anular.className, /sunmi-border-danger/);
-      assert.ok(!anular.nextElementSibling && anular.parentElement.dataset.recepcionEscritorio === "", "va abajo y solo");
+      // Con el panel, al final de la columna de la lista: debajo de las dos lo empujaba (2.9).
+      const donde = conLista && px >= 1280 ? document.querySelector("table").closest(".col-span-2") : document.querySelector("[data-recepcion-escritorio]");
+      assert.ok(!anular.nextElementSibling && anular.parentElement === donde, "va abajo y solo");
       sessionStorage.clear();
     });
   }
@@ -1844,6 +1846,70 @@ test("sin factura · el producto extra se agrega en una ventana con el buscador"
   sessionStorage.clear();
 });
 
+// ── LO QUE SE VIO USÁNDOLO A 820 Y A 1366 (2.9, 2026-12-31) ────────────────
+
+test("la tabla de productos entra entera desde 768 px, y el total nunca queda tapado", async () => {
+  const css = await leerCss("styles/sunmi.css");
+  const { minWidth } = (await import("../../tailwind.config.js")).default.theme.extend;
+  // 768 − 56 del menú − 1 de su borde − 28 de márgenes − 8 de la barra − 2 del borde.
+  const LUGAR_A_768 = 673;
+  assert.ok(parseFloat(minWidth.tablaProductos) <= LUGAR_A_768, "a 768 hay que correrla de costado");
+  await montar({ px: 820, ...pedidoCon([[filaReal(1)]]) });
+  const clases = [...document.querySelectorAll("th")].map((t) => [...t.classList].find((c) => c.startsWith("sunmi-columna-") && c !== "sunmi-columna-fija"));
+  assert.deepEqual(clases, [undefined, "sunmi-columna-cantidad", "sunmi-columna-papel", "sunmi-columna-precio", "sunmi-columna-total", "sunmi-columna-acciones"]);
+  // Sin consulta de contenedor: la medida de la ventana angosta.
+  const angosta = css.slice(css.indexOf(".sunmi-columna-cantidad {"), css.indexOf("@container caja-de-productos (min-width: 740px)"));
+  const ancho = (c) => Number(new RegExp(`\\.${c}(?:,\\s*\\.[\\w-]+)*\\s*\\{ width: (\\d+)px`).exec(angosta)[1]);
+  const fijas = clases.slice(1).map(ancho);
+  assert.ok(parseFloat(minWidth.tablaProductos) - fijas.reduce((a, b) => a + b) >= 120, "no queda lugar para el nombre");
+  // "$99.999.999,99" en 13 px seminegrita mide 103, y la celda tiene 7 de cada lado.
+  assert.ok(ancho("sunmi-columna-total") >= 117);
+  assert.match(document.querySelector("tr[data-sunmi-row] .sunmi-columna-fija > span").className, /flex-wrap/, "angosta, los dos botones no entran al lado");
+});
+
+test("el fondo del renglón sigue en la columna fija: el tono y el del marcado", async () => {
+  const css = await leerCss("styles/sunmi.css");
+  assert.match(css, /--tono-de-la-fila: color-mix\(in srgb, var\(--fila-color, transparent\) var\(--fila-mezcla, 8%\), transparent\);/);
+  assert.match(css, /--fondo-columna-fija:\s*linear-gradient\(var\(--fila-encima, transparent\)[^;]*var\(--tono-de-la-fila\)[^;]*var\(--card-bg\)/);
+  assert.match(css, /tr\[data-seleccionada\] > \.sunmi-columna-fija\s*\{\s*--fila-encima: var\(--table-row-hover\);/);
+  await montar({ px: 1366, ...pedidoCon([[filaReal(1), filaReal(2)]]) });
+  await corregir(1);
+  assert.deepEqual(renglones().map((r) => r.hasAttribute("data-seleccionada")), [true, false]);
+});
+
+test("el número y su unidad van juntos, y cada importe del papel con su rótulo", async () => {
+  await montar({ px: 1366, ...pedidoCon([[filaReal(1)]]) });
+  const juntos = (celda) => [...celda.querySelectorAll(".whitespace-nowrap")].map((e) => e.textContent);
+  assert.ok(juntos(fila(1).cells[1]).includes("84 u"), enUnaLinea(fila(1).cells[1]));
+  await desmontar();
+  // La unidad que quedó es un pack más chico que el bulto: el papel dice los dos precios.
+  const f = filaReal(1);
+  const enPack = { ...f, unidad: { unidad: "POR_PRESENTACION", unidadesPorFacturada: 6, requiereDecision: false } };
+  await montar({ px: 1366, ...pedidoCon([[enPack]]) });
+  const [pack, rotulo, unidad] = juntos(fila(1).cells[2]);
+  assert.match(pack, /^\$[\d.]+,\d\d$/);
+  assert.equal(rotulo, "el pack de 6");
+  assert.match(unidad, /^\$[\d.]+,\d\d \/ u$/);
+});
+
+test("lo que va después de la lista no empuja el panel abajo de la tarjeta fija", async () => {
+  const suelto = { pedidoDetalleId: 5009, producto: "Suelto 9", cantidadPedida: 100, cantidadRecibida: null, llegoSinPapel: null, unidad: "UNIDAD", costoCatalogo: 1012.5, factorPack: 1 };
+  for (const px of [1366, 1024]) {
+    await montar({ px, ...pedidoCon([[filaReal(1)]], { sinComprobante: [suelto] }) });
+    const raiz = document.querySelector("[data-recepcion-escritorio]");
+    const columna = document.querySelector("table").closest(".col-span-2");
+    const sinBoleta = document.querySelector("[data-sin-boleta]");
+    if (px === 1024) {
+      assert.equal(columna, null);
+      assert.equal(sinBoleta.parentElement, raiz);
+    } else {
+      assert.ok(columna.contains(sinBoleta) && columna.contains(boton("Anular pedido")), "quedó debajo de las dos columnas");
+      assert.ok(raiz.lastElementChild.contains(panel()), "hay algo después de la celda del panel");
+    }
+    await desmontar();
+  }
+});
+
 test("«No están en ninguna boleta»: una fila por producto y el total al pie", async () => {
   const suelto = { pedidoDetalleId: 5009, producto: "Suelto 9", cantidadPedida: 100, cantidadRecibida: null, llegoSinPapel: null, unidad: "UNIDAD", costoCatalogo: 1012.5, factorPack: 1 };
   await montar({ px: 1366, ...pedidoCon([[filaReal(1)]], { sinComprobante: [suelto] }) });
@@ -1928,6 +1994,7 @@ test("en la computadora la foto se abre con la hoja entera; un clic la agranda y
   assert.ok(!caja().hasAttribute("data-agrandada"));
   await tocar(hojaDeFoto());
   assert.ok(caja().hasAttribute("data-agrandada"));
+  assert.ok(document.body.textContent.includes("Hacé clic para ver la hoja entera") && !document.body.textContent.includes("para agrandar"));
   await tocar(hojaDeFoto());
   assert.ok(!caja().hasAttribute("data-agrandada"));
   await tocar(boton("Girar"));

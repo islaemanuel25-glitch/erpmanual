@@ -708,11 +708,13 @@
    Cuando la tabla no entra se desplaza de costado, y lo que quedaba afuera era
    justo el botón. Se pregunta por el ancho de la CAJA y no el de la ventana:
    con el menú al costado o arriba la misma ventana deja lugares distintos. Los
-   890 px son `min-w-tablaRecibir` y los 740, `min-w-tablaProductos` (los
+   890 px son `min-w-tablaRecibir` y los 650, `min-w-tablaProductos` (los
    productos de un pedido); una consulta de contenedor no lee variables, y un
    candado compara los números. Donde entra entera no se aplica nada.
 
-   El fondo es opaco porque las otras columnas pasan por abajo.
+   El fondo es opaco porque las otras columnas pasan por abajo. Por eso repite
+   el de su fila —el tono y, arriba, el del renglón marcado o con el mouse
+   encima—: si no, el color se corta donde empieza la columna.
 
    ── Y SE VE QUE HAY ALGO TAPADO ─────────────────────────────────────────
 
@@ -732,20 +734,20 @@
     right: 0;
     z-index: 1;
     background-color: var(--app-bg);
-    background-image: linear-gradient(var(--card-bg), var(--card-bg));
+    background-image: var(--fondo-columna-fija);
     box-shadow: var(--sombra-columna-fija);
   }
   th.sunmi-columna-fija {
     background-image: linear-gradient(var(--table-header-bg), var(--table-header-bg));
   }
 }
-@container caja-de-productos (max-width: 739.98px) {
+@container caja-de-productos (max-width: 649.98px) {
   .sunmi-columna-fija {
     position: sticky;
     right: 0;
     z-index: 1;
     background-color: var(--app-bg);
-    background-image: linear-gradient(var(--card-bg), var(--card-bg));
+    background-image: var(--fondo-columna-fija);
     box-shadow: var(--sombra-columna-fija);
   }
   th.sunmi-columna-fija {
@@ -756,6 +758,39 @@
 .sunmi-caja-de-productos {
   --sombra-columna-fija: -1px 0 0 var(--app-border), -8px 0 8px -4px color-mix(in srgb, var(--app-fg) 25%, transparent);
 }
+.sunmi-columna-fija {
+  --tono-de-la-fila: color-mix(in srgb, var(--fila-color, transparent) var(--fila-mezcla, 8%), transparent);
+  --fondo-columna-fija:
+    linear-gradient(var(--fila-encima, transparent), var(--fila-encima, transparent)),
+    linear-gradient(var(--tono-de-la-fila), var(--tono-de-la-fila)),
+    linear-gradient(var(--card-bg), var(--card-bg));
+}
+tbody tr:hover > .sunmi-columna-fija,
+tr[data-seleccionada] > .sunmi-columna-fija {
+  --fila-encima: var(--table-row-hover);
+}
+
+/* ── LAS COLUMNAS DE LOS PRODUCTOS DE UN PEDIDO (2026-12-31) ───────────────
+
+   En px y no en porcentaje: lo que hay que ver entero es un importe, que mide
+   lo mismo en cualquier ventana. Lo que sobra es para el nombre del producto.
+   El total entra hasta $99.999.999,99. Con la ventana angosta los dos botones
+   van uno arriba del otro, y el lugar que sobraba a su izquierda es del total:
+   a 768 px con el menú al costado la caja mide 673 y la tabla entra entera. */
+.sunmi-columna-cantidad { width: 88px; }
+.sunmi-columna-precio,
+.sunmi-columna-papel { width: 98px; }
+.sunmi-columna-total { width: 118px; }
+.sunmi-columna-acciones { width: 118px; }
+@container caja-de-productos (min-width: 740px) {
+  .sunmi-columna-acciones { width: 148px; }
+}
+@container caja-de-productos (min-width: 800px) {
+  .sunmi-columna-precio { width: 110px; }
+  /* "$59.718,55 el pack de 6" en un renglón. */
+  .sunmi-columna-papel { width: 155px; }
+}
+
 /* Sin desplazamiento de costado la línea de tiempo no corre y esto no pinta nada. */
 @supports (animation-timeline: scroll(x nearest)) {
   .sunmi-columna-fija {

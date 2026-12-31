@@ -44,6 +44,19 @@ export const TEXTO_NO_VINO = "No vino";
 const TONO = { peligro: "alerta", aviso: "aviso" };
 const POR = { u: "por unidad", pack: "por bulto", kg: "por kilo", pieza: "por pieza" };
 
+/** El texto, sin dejar que un renglón termine entre el número y su unidad. */
+function SinPartir({ texto }) {
+  return texto.split(/(\d[\d.,]* (?:u|kg|PACK)(?![\wáéíóúñ]))/i).map((parte, i) =>
+    i % 2 ? (
+      <span key={i} className="whitespace-nowrap">
+        {parte}
+      </span>
+    ) : (
+      parte
+    )
+  );
+}
+
 /** Un número con su aclaración debajo. */
 function Celda({ children, debajo = null }) {
   return (
@@ -84,13 +97,25 @@ function Cantidad({ f, dice, sinPedidoPrevio }) {
       ? `pediste ${loPedidoEnNumeros(f)}`
       : null;
   const debajo = [dice.elPapelDice, dice.diferencia].filter(Boolean).join(" · ") || pediste;
-  return <Celda debajo={debajo}>{dice.renglones.cantidad ?? "—"}</Celda>;
+  return (
+    <Celda debajo={debajo && <SinPartir texto={debajo} />}>
+      <SinPartir texto={String(dice.renglones.cantidad ?? "—")} />
+    </Celda>
+  );
 }
 
 function Papel({ papel }) {
   if (!papel) return "—";
   if (papel.bonificado) return <Celda>bonificado</Celda>;
-  if (papel.pack) return <Celda>{papel.pack.texto}</Celda>;
+  if (papel.pack) {
+    // Cada importe con su rótulo, y nunca partido: el del pack y el de la unidad.
+    return (
+      <Celda debajo={<span className="whitespace-nowrap">{`${formatearMoneda(papel.pack.unidad)} / u`}</span>}>
+        <span className="whitespace-nowrap">{formatearMoneda(papel.pack.pack)}</span>{" "}
+        <span className="whitespace-nowrap text-sm2 sunmi-text-muted">{`el pack de ${papel.pack.n}`}</span>
+      </Celda>
+    );
+  }
   return (
     <Celda debajo={[POR[papel.unidad], papel.nota].filter(Boolean).join(" · ")}>
       <span className="whitespace-nowrap">{formatearMoneda(papel.importe)}</span>
@@ -130,7 +155,7 @@ function Acciones({ f, dice, revisada, corregida, guardando, onCoincide, onCorre
   );
   return (
     // El alto es el del botón, haya botón o insignia: revisar no mueve la fila.
-    <span className="inline-flex min-h-boton items-center justify-end gap-2">
+    <span className="inline-flex flex-wrap min-h-boton items-center justify-end gap-x-2">
       {revisada ? (
         <span
           className={`whitespace-nowrap rounded-md px-2 py-0.5 text-sm2 font-semibold ${
@@ -234,7 +259,7 @@ export default function TablaDeLaRecepcion({
     clave: "total",
     titulo: "Total",
     align: "der",
-    thClassName: "w-14p",
+    thClassName: "sunmi-columna-total",
     tdClassName: `${NUMERO} whitespace-nowrap font-semibold sunmi-text-strong`,
     render: deLaLinea((f, d) => (d.renglones.total === null ? "—" : formatearMoneda(d.renglones.total))),
   };
@@ -242,7 +267,7 @@ export default function TablaDeLaRecepcion({
     clave: "acciones",
     titulo: "",
     align: "der",
-    thClassName: "w-22p sunmi-columna-fija",
+    thClassName: "sunmi-columna-acciones sunmi-columna-fija",
     tdClassName: "align-middle sunmi-columna-fija",
     render: deLaLinea((f, d) => (
       <Acciones
@@ -258,11 +283,11 @@ export default function TablaDeLaRecepcion({
       />
     )),
   };
-  const deNumero = (clave, titulo, render) => ({
+  const deNumero = (clave, titulo, ancho, render) => ({
     clave,
     titulo,
     align: "der",
-    thClassName: "w-13p",
+    thClassName: ancho,
     tdClassName: NUMERO,
     render: deLaLinea(render),
   });
@@ -271,16 +296,16 @@ export default function TablaDeLaRecepcion({
   const columnas = sinPapel
     ? [
         producto,
-        deNumero("llego", "Llegó", cantidad),
-        deNumero("costo", "Costo", (f, d) => <Papel papel={d.renglones.costo} />),
+        deNumero("llego", "Llegó", "sunmi-columna-cantidad", cantidad),
+        deNumero("costo", "Costo", "sunmi-columna-precio", (f, d) => <Papel papel={d.renglones.costo} />),
         total,
         acciones,
       ]
     : [
         producto,
-        deNumero("factura", "Factura", cantidad),
-        deNumero("papel", "Papel", (f, d) => <Papel papel={d.renglones.papel} />),
-        deNumero("erp", "ERP", (f, d) => <Erp erp={d.renglones.erp} />),
+        deNumero("factura", "Factura", "sunmi-columna-cantidad", cantidad),
+        deNumero("papel", "Papel", "sunmi-columna-papel", (f, d) => <Papel papel={d.renglones.papel} />),
+        deNumero("erp", "ERP", "sunmi-columna-precio", (f, d) => <Erp erp={d.renglones.erp} />),
         total,
         acciones,
       ];

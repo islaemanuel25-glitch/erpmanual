@@ -233,6 +233,11 @@ test("LA HOJA SIN PAPEL NO OFRECE ACEPTAR UN AUMENTO, Y SÍ EL LÁPIZ", () => {
     React.createElement(HojaCorregirLinea, { fila, abierta: true, onEditarProducto: () => {} })
   );
   assert.match(conPermiso, /Editar producto/);
+  const conEtiquetas = renderToStaticMarkup(
+    React.createElement(HojaCorregirLinea, { fila, abierta: true, onEditarProducto: () => {} })
+  );
+  const [, clase] = /<button[^>]*class="([^"]*)"[^>]*><svg(?:(?!<svg)[\s\S])*?<\/svg>Editar producto/.exec(conEtiquetas);
+  assert.match(clase, /\bmd:gap-1\.5\b/, "en la computadora el ícono quedaba pegado al texto");
   assert.match(conPermiso, /Costo del pedido/);
   assert.match(conPermiso, /Pediste 2/);
   assert.doesNotMatch(conPermiso, /Aceptar el precio nuevo|Dejar el que tenía/);

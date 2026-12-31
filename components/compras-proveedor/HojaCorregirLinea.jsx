@@ -1502,7 +1502,7 @@ export default function HojaCorregirLinea({
                 disabled={guardando}
                 aria-label={`Editar ${fila.producto || "el producto"}`}
                 onClick={() => onEditarProducto(fila)}
-                className="shrink-0 min-h-toque rounded-control px-4 text-sm3"
+                className="shrink-0 min-h-toque rounded-control px-4 text-sm3 md:gap-1.5"
               >
                 <Pencil size={14} aria-hidden="true" />
                 Editar producto

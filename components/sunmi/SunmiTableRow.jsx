@@ -74,6 +74,8 @@ export default function SunmiTableRow({
       // selector tiene que encontrar la misma cosa antes y después. Es el mismo
       // recurso que `data-sunmi-panel` y `data-sunmi-modal="tarjeta"`.
       data-sunmi-row=""
+      // La columna fija tapa el fondo de la fila y lo repite: ver `sunmi-columna-fija`.
+      data-seleccionada={selected ? "" : undefined}
       onClick={onClick}
       className={claseDeFila({ pedido: className, tono, intensidad, selected, onClick: !!onClick })}
     >
