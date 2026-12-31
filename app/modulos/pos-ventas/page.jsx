@@ -2200,7 +2200,7 @@ export default function PosVentasPage() {
       <div className="w-full flex flex-col flex-1 min-h-0 gap-2 lg:gap-3">
         {/* Header compacto con stats inline. En una pantalla chica los botones no
             entran al lado del nombre y pasan abajo: en un solo renglón corrían
-            la página de costado y dejaban afuera «Cerrar Turno» y «Salir». */}
+            la página de costado y dejaban afuera los dos últimos. */}
         <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-sm sunmi-pos-text-accent font-medium truncate">

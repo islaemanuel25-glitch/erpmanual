@@ -425,9 +425,13 @@ try {
     ok("ningún registro es una ficha", regs.every((x) => x.detalleId != null), json(regs));
     const barra = regs.find((x) => x.pedidoId === ped.id);
     ok("lista el renglón de 12,5 sin papel y dice cuánto ingresaría", barra && barra.conPapel === false && /12\.5 × 4\.4/.test(barra.loArregla), json(regs));
-    const pal = regs.find((x) => x.pedidoId === paladiniPedido);
-    ok("lista el de la Paladini otra vez por bulto: 14,13 con un papel sin kilos", pal && pal.conPapel === true && /bultos enteros/.test(pal.loArregla), json(regs));
-    ok("no lista la recepción ya confirmada ni los chisitos", regs.every((x) => x.productoId === barraId || x.productoId === paladini.baseId), json(regs));
+    // Hasta el 2026-12-31 la listaba. Sin peso ni factor se recibe en kilos, y
+    // un papel con 14,13 no cuenta piezas: el chequeo pregunta con la misma
+    // función que la recepción, que la lee en kilos (arriba, la #1074).
+    ok("no lista el de la Paladini otra vez por bulto: la recepción toma los 14,13 como kilos", regs.every((x) => x.pedidoId !== paladiniPedido), json(regs));
+    const leida = renglonesDe(await herramienta("confirmar_recepcion", uDep, { localId: dep.id, recepcion: paladiniPedido })).find((x) => x.productoId === paladini.baseId);
+    igual("y es verdad: sigue leyendo 14,13 kg", [leida?.cantidad?.escala, leida?.cantidad?.aIngresar], ["kilos", 14.13]);
+    ok("no lista la recepción ya confirmada ni los chisitos", regs.every((x) => x.productoId === barraId), json(regs));
     igual("el chequeo no corrige nada", (await ficha(paladini.baseId)).modoCompraProveedor, "BULTO");
   }
 } catch (e) {
