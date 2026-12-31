@@ -98,6 +98,7 @@ import {
 import { costoQueProponeElPapel, filaConLoContado } from "@/lib/compras-proveedor/costoConRegalo";
 import { esBajaGrande } from "@/lib/compras-proveedor/comprobante/aceptarPrecio";
 import { textoDeLaLineaEntera } from "@/lib/compras-proveedor/cierreDeRecepcion";
+import { soloQuedaDejarElMio } from "@/lib/compras-proveedor/lecturaDelCierre";
 import { ORIGEN_VINCULO, textoParaBuscarAMano } from "@/lib/compras-proveedor/comprobante/vinculo";
 import {
   faltaLaLineaDelPedido,
@@ -267,6 +268,8 @@ function loQueSeCompara(fila, variacionNormalPct) {
 export function opcionAlAbrir({ fila, sugerida, saltoAceptable, deUnaUnidad }) {
   const decidida = decisionVigente(fila);
   if (decidida) return decidida.decision === DECISION_DE_PRECIO.ACEPTA_FACTURA;
+  // La única opción que se ofrece deshace lo aceptado: se toca, no viene marcada.
+  if (soloQuedaDejarElMio(fila)) return null;
   // Una suba de más del 35 % no viene marcada: Emanuel tiene que tocar una
   // (2026-11-05, el sachet de Super Mario sin UxB, 40 veces el ERP).
   if (saltoAceptable && deUnaUnidad) return subeMasQueLoPlausible(deUnaUnidad) ? null : deUnaUnidad.papel > deUnaUnidad.erp;
@@ -713,6 +716,9 @@ export default function HojaCorregirLinea({
   // listo. Se dice como decidido, con el precio de una unidad —la misma unidad
   // que el "Precio de la unidad" del papel, de arriba—.
   const yaDecidioElFreno = frenoYaDecidido(filaDelPrecio);
+  // Se aceptó un costo que no va a entrar y no hay precio que preguntar: sin
+  // esta salida la recepción no se podría cerrar (2026-12-31).
+  const soloDejar = soloQuedaDejarElMio(filaDelPrecio);
   // Las tres cosas que deciden qué opción viene marcada.
   const compara = loQueSeCompara(filaDelPrecio, variacionNormalPct);
   const { sugerida, saltoAceptable, deUnaUnidad } = compara;
@@ -1188,7 +1194,7 @@ export default function HojaCorregirLinea({
     // idempotentes sobre los mismos números.
     // En el salto viene marcado el más alto y se guarda lo marcado; sin
     // elección —una decisión ya tomada bajo el freno— no se manda nada.
-    if (cambio || (saltoAceptable && aceptaPrecio !== null)) {
+    if (cambio || (saltoAceptable && aceptaPrecio !== null) || (soloDejar && aceptaPrecio === false)) {
       const r = aceptaPrecio ? await onAceptarPrecio?.(fila, loContadoAca) : await onDejarMiPrecio?.(fila, loContadoAca);
       if (r && r.ok === false) {
         setError(r.error || "No se pudo guardar la decisión de precio.");
@@ -1285,7 +1291,7 @@ export default function HojaCorregirLinea({
     ? pctDeLaTarjeta ?? ((deUnaUnidad.papel - deUnaUnidad.erp) / deUnaUnidad.erp) * 100
     : null;
   const pctDelCambio = pctDeLaTarjeta ?? porcentaje;
-  const tituloDelPrecio = yaDecidioElFreno && !saltoAceptable
+  const tituloDelPrecio = yaDecidioElFreno && !saltoAceptable && !soloDejar
     ? "Ya decidiste este precio"
     : pctDelSalto !== null && Number.isFinite(pctDelSalto)
     ? `El precio ${pctDelSalto < 0 ? "bajó" : "subió"} ${Math.abs(pctDelSalto).toFixed(1).replace(".", ",")} %`
@@ -1328,6 +1334,15 @@ export default function HojaCorregirLinea({
       {delRegalo && <span className="block">{delRegalo}</span>}
       {costoDeVariosPapeles && <span className="block sunmi-text-warning">{costoDeVariosPapeles}</span>}
     </span>
+  );
+  // La única salida cuando lo aceptado no va a entrar (`soloQuedaDejarElMio`).
+  const laDeDejar = (
+    <OpcionDePrecio
+      elegida={aceptaPrecio === false}
+      titulo="Dejar el que tenía"
+      detalle="Entra la mercadería sin tocar el costo."
+      onElegir={() => setAceptaPrecio(false)}
+    />
   );
   // Un pack intermedio —"7UP LATA X 6" contra el bulto de 24— se compara por
   // unidad, como la tarjeta: "/ pack" al lado de 23.600 no decía de cuál pack
@@ -1806,7 +1821,7 @@ export default function HojaCorregirLinea({
               // Sin uno de los dos precios no hay decisión posible: se dice cuál
               // falta y qué pasa igual. Nada que elegir.
               <>
-                {yaDecidioElFreno && !saltoAceptable && deUnaUnidad && (
+                {yaDecidioElFreno && !saltoAceptable && !soloDejar && deUnaUnidad && (
                   <span className="text-sm3 sunmi-text-muted break-words">
                     {textoDeDecision(DECISION_DE_PRECIO.DEJA_EL_MIO)} · {formatearMoneda(deUnaUnidad.erp)} la unidad
                   </span>
@@ -1850,6 +1865,8 @@ export default function HojaCorregirLinea({
                       onElegir={() => setAceptaPrecio(false)}
                     />
                   </div>
+                ) : soloDejar ? (
+                  laDeDejar
                 ) : (
                   <span className="text-sm3 sunmi-text-muted break-words">
                     La mercadería entra igual y tu costo no se toca.
@@ -1917,7 +1934,11 @@ export default function HojaCorregirLinea({
             ) : (
               // Los dos números son el mismo: se muestran igual, y no hay nada
               // que decidir. El bloque está para que la hoja no cambie de forma.
-              losDosPreciosDeSiempre
+              // Salvo lo aceptado que no va a entrar: `soloQuedaDejarElMio`.
+              <>
+                {losDosPreciosDeSiempre}
+                {soloDejar && laDeDejar}
+              </>
             )}
           </Bloque>
           )}

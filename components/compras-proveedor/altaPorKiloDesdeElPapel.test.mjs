@@ -152,14 +152,15 @@ test("GUSANITOS: la venta por pieza del depósito en un producto por unidad est�
   // Las dos rutas lo rechazan ANTES de escribir. Desde el 2026-12-15 la regla
   // vive en `validarConfiguracionOperativa`, la validación del formulario
   // juntada en un lugar: se afirma que la función la tiene y que las rutas la
-  // corren sobre `baseData` antes de escribir.
+  // corren antes de escribir: al crear sobre `baseData`, y al editar sobre
+  // `queda`, la ficha guardada con lo que vino encima (2026-12-31).
   assert.deepEqual(
     validarConfiguracionOperativa(gusanitos).errores.map((e) => e.regla),
     [REGLA.PIEZA_FIJA_FUERA_DE_KILO]
   );
-  for (const ruta of ["app/api/productos/crear/route.js", "app/api/productos/editar/[id]/route.js"]) {
+  for (const [ruta, ficha] of [["app/api/productos/crear/route.js", "baseData"], ["app/api/productos/editar/[id]/route.js", "queda"]]) {
     const c = codigoDe(ruta);
-    const i = c.indexOf("validarConfiguracionOperativa(baseData)");
+    const i = c.indexOf(`validarConfiguracionOperativa(${ficha})`);
     assert.ok(i > 0, `${ruta} no controla la pieza fuera de kilo`);
     assert.match(c.slice(i, i + 250), /status: 400/, `${ruta} no rechaza`);
     const escribe = ruta.includes("crear") ? c.indexOf("productoBase.create") : c.indexOf("editarBase(baseId");

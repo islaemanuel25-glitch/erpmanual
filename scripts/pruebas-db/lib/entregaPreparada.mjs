@@ -188,6 +188,12 @@ async function armar({ marca, clienteId, conLocal }) {
           : { cantidadRecibida: Math.floor(unidades / factor), unidadesSueltas: unidades % factor, unidadesFisicas: unidades }),
       },
     });
+  /** Lo que dice el papel, corregido en la hoja: `{ i: { cantidad, importe } }` por renglón, o `{ noVino }`. */
+  const corregirPapel = (P, cambios) =>
+    comoPantalla(R.corregir, "POST", `/api/compras-proveedor/comprobantes/corregir/${P.lineas[0].comprobanteId}`, {
+      params: { id: String(P.lineas[0].comprobanteId) },
+      cuerpo: { renglones: Object.fromEntries(Object.entries(cambios).map(([i, r]) => [P.lineas[i].orden, r])) },
+    });
   const noVino = (P, i) =>
     comoPantalla(R.corregir, "POST", `/api/compras-proveedor/comprobantes/corregir/${P.lineas[i].comprobanteId}`, {
       params: { id: String(P.lineas[i].comprobanteId) }, cuerpo: { renglones: { [P.lineas[i].orden]: { noVino: true } } },
@@ -271,7 +277,7 @@ async function armar({ marca, clienteId, conLocal }) {
   }
 
   return {
-    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, vincular, conciliacionDe, filasDe, marcar, contar, noVino, elegirPrecio, elPago, elegir, moverLaFicha,
+    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, vincular, conciliacionDe, filasDe, marcar, contar, noVino, corregirPapel, elegirPrecio, elPago, elegir, moverLaFicha,
     detalleDe, stockDe, costoDe, loQueQuedo, cerrarPorPantalla, cerrarPorChat,
   };
 }

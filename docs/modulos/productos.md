@@ -45,6 +45,12 @@ Catalogo centralizado de productos por grupo. Cada ProductoBase se replica como 
 - `GET /api/productos/obtener?id=&localId=`
 - `POST /api/productos/crear`
 - `PUT /api/productos/editar/[id]?localId=`
+  - Lo que no viene en el pedido no se toca (2026-12-31): solo se vacía lo que se
+    manda vacío, y las validaciones miran la ficha como queda. Antes, guardar la
+    ficha o cambiar el costo por el chat borraba `pesoPromedioKg`, que el
+    formulario no manda. `splitUiToDb`, `lib/mappers/producto.js`; lo cuida
+    `scripts/pruebas-db/fichaSinPerderCampos.mjs`, que recorre las columnas del
+    esquema. **[VERIFICADO]**
 - `DELETE /api/productos/eliminar/[id]`
 
 ## Componentes principales

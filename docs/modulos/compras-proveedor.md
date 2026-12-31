@@ -119,6 +119,24 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   escalas, ni si el producto ya tiene ese costo. Lo cuidan
   `lecturaDelCierre.test.mjs` y `scripts/pruebas-db/costoAceptadoPorKilo.mjs`.
   **[VERIFICADO]**
+  - Y siempre hay salida: si después de aceptar el renglón ya no tiene un precio
+    que preguntar —hay que elegir en qué viene, falta leer un papel, los números
+    pueden ser los de otra fila—, Corregir ofrece "Dejar el que tenía", sin
+    marcarlo (`soloQuedaDejarElMio`, `lecturaDelCierre.js`). Un papel que no
+    cierra o de una lectura anterior no frena. Lo cuida
+    `scripts/pruebas-db/salidaDelFreno.mjs`. **[VERIFICADO]**
+- **En lo que el depósito cuenta por kilo entran los kilos de la factura**
+  (2026-12-31), vengan en la cantidad o en su columna, con los renglones del mismo
+  producto sumados. Mandan los que cargó una persona, después los del papel, y el
+  peso de referencia por pieza solo si a algún renglón le faltan: no se mezcla un
+  pedazo del papel con la estimación. Sin tocar nada, con "Coincide", guardando
+  Corregir igual o por el chat entra lo mismo, y con esos kilos se recalcula el
+  peso promedio. Lo que "No vino" no suma ningún kilo. Por el chat, contar otras
+  piezas que las del papel pide los kilos.
+  `kilosDelCierre` y `kilosQueTraeElPapel`, `lib/compras-proveedor/cierreDeRecepcion.js`;
+  lo cuida `scripts/pruebas-db/kilosDelPapel.mjs`. **[VERIFICADO]**
+  - En lo que va por unidad lo contado puede no entrar: es un defecto anterior,
+    sin arreglar (C-16 en `docs/business-rules/contradicciones.md`). **[VERIFICADO]**
 - **Confirmar por el chat respeta lo elegido en la pantalla** (2026-12-31): un
   renglón contestado (`decisionVigente`) queda como se eligió, y solo lo cambia el
   costo dicho para ese renglón, que se avisa. `costoMasivo` vale para los que nadie

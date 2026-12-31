@@ -160,3 +160,11 @@ test("UNA BAJA SIGUE CON «DEJAR EL QUE TENÍA» MARCADO: el maní de Prod Nat, 
   assert.equal(marcada(html, "Aceptar el precio nuevo"), false);
   assert.equal(loQueNoDejaCerrar(resumenDelCierre({ filas: [f] })), null);
 });
+
+test("LO ACEPTADO QUE NO VA A ENTRAR Y SIN PRECIO QUE PREGUNTAR: guardar deja el que tenía", () => {
+  // La opción que se ofrece y el cierre están en `pruebas-db/salidaDelFreno.mjs`;
+  // acá, que tocarla y guardar mande la decisión.
+  const hoja = codigoDe("components/compras-proveedor/HojaCorregirLinea.jsx");
+  assert.match(hoja, /const soloDejar = soloQuedaDejarElMio\(filaDelPrecio\);/);
+  // La condición de guardar la cuida `picnicSaltoDePrecio.test.mjs`.
+});
