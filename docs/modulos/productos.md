@@ -1,6 +1,6 @@
 # Modulo: Productos
 
-**Última actualización:** 2026-12-31 01:58
+**Última actualización:** 2026-12-31 11:34
 
 ## Ubicacion
 - UI: `app/modulos/productos/page.jsx`
@@ -102,6 +102,7 @@ model ProductoLocal {
 ```
 
 ## Cambios recientes
+- 2026-12-31: fix: las líneas de separación no salen como cajas
 - 2026-12-31: fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
 - 2026-12-29: feat: el costo del depósito llega siempre a todos los locales, y cada local usa su % o el del depósito
 - 2026-12-27: fix: aplicar, deshacer y cancelar una lista toman la lista y sus productos antes de decidir

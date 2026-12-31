@@ -1,30 +1,45 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-31 01:58
+**Fecha:** 2026-12-31 11:34
 
 ## Módulos modificados recientemente
 
-### productos
-- fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
+### auditoria
+- fix: textos y colores (la caja de otro día, la barra de arriba, los productos del papel y la hora de la bitácora)
 - Archivos: 1 modificados (1 total)
+
+### pos-ventas
+- fix: «No se encontraron productos» solo cuando la búsqueda terminó, fix: las líneas de separación no salen como cajas, fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
+- Archivos: 1 nuevos, 9 modificados (10 total)
+
+### dashboard
+- fix: el Panel, con los bordes del tema, los movimientos en palabras y el día de cada venta
+- Archivos: 1 modificados (1 total)
+
+### productos
+- fix: las líneas de separación no salen como cajas, fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
+- Archivos: 2 modificados (2 total)
+
+### proveedores
+- fix: las líneas de separación no salen como cajas
+- Archivos: 1 modificados (1 total)
+
+### pos-transferencias
+- fix: la transferencia sin pedido viene con el depósito donde estás, fix(pos-transferencias): Usuario y Modo se leen, y la flecha dice a qué depósito
+- Archivos: 1 nuevos, 5 modificados (6 total)
 
 ### transferencias
 - fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m., fix(transferencias): Enviada, Recibida y Diferencia en la misma escala, y dicha, fix(kit): el número del filtro elegido usa el color de su texto
 - Archivos: 5 modificados (5 total)
-
-### pos-ventas
-- fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m., fix(panel): los accesos no pisan su título, 5,5 con coma, y sin enlaces que no se abren, fix(pos-ventas): «Sin turno asignado» se lee en la barra, y no más «0 ventas $0» al entrar
-- Archivos: 8 modificados (8 total)
-
-### pos-transferencias
-- fix(pos-transferencias): Usuario y Modo se leen, y la flecha dice a qué depósito
-- Archivos: 3 modificados (3 total)
 
 ### stock
 - fix(kit): el número del filtro elegido usa el color de su texto
 - Archivos: 1 modificados (1 total)
 
 
+## Archivos nuevos desde última sincronización
+- components/pos-ventas/noSeEncontraronTermino.test.mjs
+- app/modulos/pos-transferencias/transferenciaDesdeDondeEstas.test.mjs
 
 ## Acción recomendada
 ✅ Subir archivos nuevos al Proyecto Claude en claude.ai

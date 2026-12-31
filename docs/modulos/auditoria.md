@@ -1,6 +1,6 @@
 # Modulo: Bitácora de auditoría
 
-**Última actualización:** 2026-12-30 22:07
+**Última actualización:** 2026-12-31 11:34
 
 ## Ubicacion
 - UI: `app/modulos/auditoria/page.jsx`
@@ -38,6 +38,7 @@ paralelo a las islas existentes (AuditoriaStock, PrecioUpdate), que no reemplaza
 - `lib/authorize.js` (`requirePerm`)
 
 ## Cambios recientes
+- 2026-12-31: fix: textos y colores (la caja de otro día, la barra de arriba, los productos del papel y la hora de la bitácora)
 - 2026-12-30: feat: cobrar un fiado pide con qué pagó, y el efectivo entra a la caja
 - 2026-12-27: fix(compras): confirmar o marcar enviado no revive un pedido anulado
 - 2026-12-26: fix: el Panel, Ganancia de compras, el ranking y la Bitácora cortan el día en Argentina

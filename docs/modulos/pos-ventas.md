@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-31 01:58
+**Última actualización:** 2026-12-31 11:34
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,8 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-31: fix: «No se encontraron productos» solo cuando la búsqueda terminó
+- 2026-12-31: fix: las líneas de separación no salen como cajas
 - 2026-12-31: fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
 - 2026-12-31: fix(panel): los accesos no pisan su título, 5,5 con coma, y sin enlaces que no se abren
 - 2026-12-31: fix(pos-ventas): «Sin turno asignado» se lee en la barra, y no más «0 ventas $0» al entrar
