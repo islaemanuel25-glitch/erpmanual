@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { usePermisos } from "@/hooks/usePermisos";
 import { horaAR } from "@/lib/fechas/formatearFechaHora";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import { ShoppingCart, Package, Clock, ChevronRight } from "lucide-react";
@@ -37,6 +38,7 @@ function formatFechaCorta(fecha) {
 
 export default function ActividadReciente({ actividad = [], cargando = false, sinPermiso = false }) {
   const [ventaIdAbierta, setVentaIdAbierta] = useState(null);
+  const { canBypassRbac, hasPermission } = usePermisos();
   const cardClass = "p-4 border border-current/[0.06] shadow-sm";
 
   if (cargando) {
@@ -88,12 +90,14 @@ export default function ActividadReciente({ actividad = [], cargando = false, si
         <h3 className="text-sm font-semibold">
           Actividad reciente
         </h3>
-        <Link
-          href="/modulos/reportes-ventas"
-          className="text-xs font-medium sunmi-text-muted hover:opacity-85 transition"
-        >
-          Ver historial
-        </Link>
+        {(canBypassRbac || hasPermission("reportes.ver")) && (
+          <Link
+            href="/modulos/reportes-ventas"
+            className="text-xs font-medium sunmi-text-muted hover:opacity-85 transition"
+          >
+            Ver historial
+          </Link>
+        )}
       </div>
       <ul className="flex flex-col overflow-y-auto overflow-x-hidden max-h-[280px]">
         {actividad.map((item, i) => {

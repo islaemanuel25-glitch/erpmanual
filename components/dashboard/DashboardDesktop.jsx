@@ -9,6 +9,7 @@ import ActividadReciente from "./ActividadReciente";
 import { useSunmiTheme } from "@/components/sunmi/SunmiThemeProvider";
 import { useMenu } from "@/hooks/useMenu";
 import { isHrefVisible } from "@/lib/menu/lookup";
+import { formatCantidadPresentacion } from "@/lib/pos-ventas/presentacionLinea";
 import {
   DollarSign,
   Receipt,
@@ -51,7 +52,7 @@ export default function DashboardDesktop({
   const kpis = kpisDefs.map((def) => ({
     titulo: def.titulo,
     valor: resumen
-      ? (def.formato ? formatMoneda(resumen[def.campo]) : resumen[def.campo])
+      ? (def.formato ? formatMoneda(resumen[def.campo]) : formatCantidadPresentacion(resumen[def.campo]))
       : "—",
     icono: def.icono,
     color: def.color,
@@ -139,8 +140,12 @@ export default function DashboardDesktop({
       </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 lg:h-[300px]">
-        <div className={`lg:col-span-2 flex flex-col min-h-0 ${cardSoft} p-3.5`}>
+      {/* EL ALTO DE LA FILA LO DAN LOS ACCESOS. Con un alto fijo, la grilla de
+          accesos —todos los grupos del menú, sin tope— no entraba y se subía
+          arriba de "Accesos rápidos" y "Personalizar". Las ventas ocupan el
+          alto que quede y scrollean adentro: por eso van en `absolute`. */}
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 lg:min-h-80">
+        <div className={`lg:col-span-2 flex flex-col ${cardSoft} p-3.5`}>
           <div className="flex items-center justify-between gap-2 mb-2.5 shrink-0">
             <h3 className="text-sm font-semibold">Accesos rápidos</h3>
             {isHrefVisible(menu, "/modulos/configuracion") && (
@@ -152,12 +157,14 @@ export default function DashboardDesktop({
               </Link>
             )}
           </div>
-          <div className="flex-1 flex items-center min-h-0">
+          <div className="flex-1 flex items-center">
             <AccesosRapidos variant="desktop" />
           </div>
         </div>
-        <div className="lg:col-span-3 min-h-[280px] lg:h-full lg:min-h-0">
-          <UltimasVentas ventas={ventas} cargando={cargandoVentas} fixedHeight />
+        <div className="lg:col-span-3 min-h-[280px] lg:min-h-0 lg:relative">
+          <div className="lg:absolute lg:inset-0">
+            <UltimasVentas ventas={ventas} cargando={cargandoVentas} fixedHeight />
+          </div>
         </div>
       </div>
 

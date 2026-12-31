@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, memo } from "react";
+import { formatCantidadPresentacion } from "@/lib/pos-ventas/presentacionLinea";
 
 function formatPrecio(n) {
   return Number(n).toLocaleString("es-AR", {
@@ -56,7 +57,7 @@ function StatsDelDia({ localId }) {
         $<span className="pos-text-accent font-semibold">{formatPrecio(stats.total)}</span>
       </span>
       <span className="pos-text-muted hidden sm:inline">
-        <span className="pos-text-success font-semibold">{stats.items}</span> items
+        <span className="pos-text-success font-semibold">{formatCantidadPresentacion(stats.items)}</span> items
       </span>
     </div>
   );

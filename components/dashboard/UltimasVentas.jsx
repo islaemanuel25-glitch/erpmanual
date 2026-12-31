@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { usePermisos } from "@/hooks/usePermisos";
 import { horaAR } from "@/lib/fechas/formatearFechaHora";
 import { ChevronRight } from "lucide-react";
 import SunmiCard from "@/components/sunmi/SunmiCard";
@@ -32,6 +33,7 @@ const CARD_BASE = "flex flex-col border border-current/[0.06] shadow-sm";
 
 export default function UltimasVentas({ ventas = [], cargando = false, fixedHeight = false }) {
   const [ventaIdAbierta, setVentaIdAbierta] = useState(null);
+  const { canBypassRbac, hasPermission } = usePermisos();
   const wrapClass = fixedHeight ? "h-full min-h-0" : "";
   const cardClass = fixedHeight
     ? `${CARD_BASE} h-full p-5 flex flex-col min-h-0`
@@ -84,12 +86,15 @@ export default function UltimasVentas({ ventas = [], cargando = false, fixedHeig
       <SunmiCard className={fixedHeight ? `${CARD_BASE} h-full p-5 overflow-hidden flex flex-col min-h-0` : `${CARD_BASE} p-5 overflow-hidden`}>
         <div className="flex items-center justify-between mb-3 shrink-0">
           <h3 className="text-sm font-semibold opacity-80">Últimas ventas</h3>
-          <Link
-            href="/modulos/reportes-ventas"
-            className="text-xs font-medium sunmi-text-muted hover:opacity-85 transition"
-          >
-            Ver todas
-          </Link>
+          {/* El permiso que pide la pantalla a la que lleva, no el del menú. */}
+          {(canBypassRbac || hasPermission("reportes.ver")) && (
+            <Link
+              href="/modulos/reportes-ventas"
+              className="text-xs font-medium sunmi-text-muted hover:opacity-85 transition"
+            >
+              Ver todas
+            </Link>
+          )}
         </div>
         <div className={`flex-1 overflow-y-auto overflow-x-hidden min-h-0 ${!fixedHeight ? "max-h-[320px]" : ""}`}>
           {ventas.map((v, i) => {
