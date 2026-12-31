@@ -147,6 +147,11 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   `lib/compras-proveedor/cierreDeRecepcion.js`; lo cuidan
   `scripts/pruebas-db/loContadoEntra.mjs` y `loContadoConRegaloYKilos.mjs`, que usan
   la hoja de Corregir de verdad. **[VERIFICADO]**
+- **Sin factura, lo que va por kilo se dice y se valoriza en kilos** (2026-12-31):
+  los pesados, o lo contado por lo que pesa cada pieza —8 salames de 4 kg a $6.000
+  son 32 kg y $192.000—. La hoja, la fila, el encabezado, el cierre y el pedido
+  recibido salen de `cuantoSeValoriza`, `lib/compras-proveedor/gananciaDelDeposito.js`.
+  Los kilos y el peso llegan en `sinComprobante`, `filasDeConciliacion.js`. **[VERIFICADO]**
 - **Lo que "No vino" cuenta en "Distintas"** (2026-12-31), no en "Coinciden": el
   papel lo cobra y no entró. `pasaFiltro`, `lib/compras-proveedor/estadoDeLineaFacturada.js`. **[VERIFICADO]**
 - **Por kilo sin peso de referencia en la ficha** (2026-12-31): si la cuenta del

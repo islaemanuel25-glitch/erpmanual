@@ -9,9 +9,14 @@
 //     en proporción a lo contado, sin guardarse como pesados.
 //  C. Por kilo sin peso de referencia: si el papel cobra el kilo, son kilos.
 //  D. Un pedido sin factura (solo por la pantalla: el chat exige el papel).
+//  E. Y lo que dice de él cada lugar: la hoja, la fila, el total y Pedido recibido.
 
 import { correr, igual, requerir, seccion } from "./lib/entregaPreparada.mjs";
 import { formasDeRecibir, num } from "./lib/formasDeRecibir.mjs";
+
+const { loQueDiceLaLinea } = await import("../../lib/compras-proveedor/loQueDiceLaLinea.js");
+const { loQueEntro, textoDeCantidad, textoDelPrecioPorUnidad } = await import("../../lib/compras-proveedor/loQueEntro.js");
+const { sumaDeLosTotales } = await import("../../lib/compras-proveedor/recepcion/listaDeLaRecepcion.js");
 
 await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, async (E) => {
   const { c, noVino, MOTIVO_DIFERENCIA } = E;
@@ -127,6 +132,33 @@ await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, asy
       if (contadas !== null) await contarEnCorregir(e.P, contadas, 10);
       const queda = contadas ?? 10;
       await comprobar(`${forma}: ${contadas === null ? "sin tocar nada" : `contadas ${contadas}`}`, e, await E.cerrarPorPantalla(e.P), { entran: queda * (f.sinPapel ?? f.suma), recibida: queda, motivo: motivoEnLaHoja(queda, 10) });
+    }
+  }
+
+  seccion("E · Sin factura: la hoja, la fila, el total y Pedido recibido dicen lo que entra");
+  {
+    const kilo = FORMAS["por kilo"];
+    // `[forma, contadas, kilos escritos, cantidad en la fila, en la hoja, total, en Pedido recibido]`
+    const CASOS = [
+      [kilo, 8, undefined, "32 kg", "32 kg", 192000, "32 kg el kilo"],
+      [kilo, 8, 31, "31 kg", "31 kg", 186000, "31 kg el kilo"],
+      [kilo, null, undefined, "40 kg", "40 kg", 240000, "40 kg el kilo"],
+      [kilo, 0, undefined, "0 kg", "0 kg", 0, "0 kg el kilo"],
+      // Lo que no va por kilo sigue en lo que se cuenta.
+      [FORMAS["por unidad"], 8, undefined, "8", "8 unidades", 48000, "8 piezas cada una"],
+      [FORMAS["por bulto"], 8, undefined, "8", "96 unidades", 48000, "8 bultos de 12 cada uno"],
+      [FORMAS["por pieza"], 8, undefined, "8", "8 unidades", 216000, "8 piezas cada una"],
+      [{ ficha: { factor: 1, enKilos: true, ficha: { pesoReferenciaKg: null } } }, 8, undefined, "8 kg", "8 kg", 48000, "8 kg el kilo"],
+    ];
+    for (const [f, contadas, kilos, enLaFila, enLaHoja, total, recibido] of CASOS) {
+      const e = await E.pedirSinFactura({ costo: COSTO, margenes: { dep: 30, local: 40 }, ...f.ficha }, 10);
+      const forma = `${Object.keys(FORMAS).find((k) => FORMAS[k] === f) ?? "por kilo sin peso"}, ${contadas ?? "sin tocar"}${kilos ? ` pesando ${kilos}` : ""}`;
+      const hoja = contadas === null ? await E.enLaHoja(e.P, async (h) => h.entra()) : { visto: (await contarEnCorregir(e.P, contadas, 10, { kilos })).entra };
+      const { filas } = await E.abrirLaPantalla(e.P);
+      igual(`${forma}: la fila, la hoja y el total`, [loQueDiceLaLinea(filas[0]).cantidad, hoja.visto, sumaDeLosTotales(filas)], [enLaFila, enLaHoja, total]);
+      requerir("se cierra", (await E.cerrarPorPantalla(e.P)).ok === true);
+      const [r] = loQueEntro({ sinComprobante: (await E.conciliacionDe(e.P)).sinComprobante }).sinPapel;
+      igual(`${forma}: Pedido recibido`, [`${textoDeCantidad(r)} ${textoDelPrecioPorUnidad(r)}`, r.costo, r.total], [recibido, f === FORMAS["por pieza"] ? 27000 : COSTO, total]);
     }
   }
 });
