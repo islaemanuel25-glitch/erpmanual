@@ -95,6 +95,31 @@ test("si la búsqueda falló, no dice que no hay: dice que no se pudo buscar", a
   assert.deepEqual(seLee(), [false, false, true]);
 });
 
+// Un resultado con la forma de `buscar-producto`.
+const COCA = { productoBaseId: 7, nombre: "Coca Cola 1,5 L", codigoBarra: "7790895000997", precioVenta: 2500, stock: 10, factorPack: 1, unidadMedida: "unidad", esFiambreFijo: false, disponibleParaVenta: true };
+const tecla = (key) => act(async () => { document.querySelector("input").dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, bubbles: true })); });
+
+for (const [como, vaciar] of [
+  ["se toca el producto", () => act(async () => { [...document.querySelectorAll("div")].filter((d) => d.textContent === COCA.nombre).at(-1).click(); })],
+  ["se agrega con Enter", () => tecla("Enter")],
+  ["se borra con Escape", () => tecla("Escape")],
+  ["se borra lo escrito", () => escribir("")],
+]) {
+  test(`LA MISMA BÚSQUEDA OTRA VEZ, después de que ${como}: se ve buscando`, async () => {
+    await escribir("coca");
+    await pasar(400);
+    await contestar(0, { ok: true, items: [COCA] });
+    assert.ok(document.body.textContent.includes(COCA.nombre), "está en la lista");
+    await vaciar();
+    assert.ok(!document.body.textContent.includes(COCA.nombre), "la lista se vació");
+    await escribir("coca");
+    assert.deepEqual(seLee(), [false, true, false]);
+    await pasar(400);
+    await contestar(1, { ok: true, items: [COCA] });
+    assert.ok(document.body.textContent.includes(COCA.nombre), "y la trae de nuevo");
+  });
+}
+
 test("sin nada escrito no dice nada", async () => {
   await escribir("zzz");
   await escribir("");

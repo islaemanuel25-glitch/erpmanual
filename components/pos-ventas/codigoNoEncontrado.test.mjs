@@ -77,8 +77,11 @@ test("CNE2. al abrir el aviso el buscador se vacía, suena y vibra", () => {
     BUSCADOR.indexOf("const abrirAvisoNoEncontrado"),
     BUSCADOR.indexOf("const alEntenderAviso")
   );
-  assert.match(abrir, /setQuery\(""\)/, "el código queda escrito en el buscador");
-  assert.match(abrir, /setResultados\(\[\]\)/);
+  // El campo y la lista los vacía `vaciar`, la misma pieza que al agregar.
+  const vaciar = BUSCADOR.slice(BUSCADOR.indexOf("const vaciar"), BUSCADOR.indexOf("const abrirAvisoNoEncontrado"));
+  assert.match(abrir, /\bvaciar\(\)/, "el código queda escrito en el buscador");
+  assert.match(vaciar, /setQuery\(""\)/);
+  assert.match(vaciar, /setResultados\(\[\]\)/);
   assert.match(abrir, /avisoAbiertoRef\.current = true/);
   assert.match(abrir, /avisarErrorDeLectura\(\)/, "el aviso no suena");
   // Y que la decisión NO_ENCONTRADO llega a abrirlo.

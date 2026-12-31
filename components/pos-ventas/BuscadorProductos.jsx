@@ -70,12 +70,19 @@ function BuscadorProductos({
   const escaneoBloqueadoRef = useRef(escaneoBloqueado);
   escaneoBloqueadoRef.current = escaneoBloqueado;
 
-  const abrirAvisoNoEncontrado = (codigo) => {
-    avisoAbiertoRef.current = true;
-    scanBuffer.current = "";
+  // El campo y la lista vuelven a cero, y también lo buscado: si no, escribir de
+  // nuevo lo mismo diría "No se encontraron productos" antes de buscarlo.
+  const vaciar = () => {
     setQuery("");
     setResultados([]);
     setQueryInterpretada(null);
+    setBuscado(null);
+  };
+
+  const abrirAvisoNoEncontrado = (codigo) => {
+    avisoAbiertoRef.current = true;
+    scanBuffer.current = "";
+    vaciar();
     setCodigosNoEncontrados((previos) => sumarCodigoNoEncontrado(previos, codigo));
     avisarErrorDeLectura();
   };
@@ -136,6 +143,7 @@ function BuscadorProductos({
     async (texto, autoAdd = false, fromVoice = false) => {
       if (!texto.trim() || !localId) {
         setResultados([]);
+        setBuscado(null);
         return;
       }
       setLoading(true);
@@ -143,7 +151,7 @@ function BuscadorProductos({
       // La del lector (`autoAdd`) se atiende siempre: es un producto a cobrar.
       const turno = ++turnoRef.current;
       const vieja = () => !autoAdd && turno !== turnoRef.current;
-      let ok = false;
+      let terminada = { texto, ok: false };
       try {
         const params = new URLSearchParams();
         params.set("q", texto);
@@ -156,7 +164,7 @@ function BuscadorProductos({
         });
         const data = await res.json();
         if (vieja()) return;
-        ok = !!data.ok;
+        terminada = { texto, ok: !!data.ok };
         if (data.ok) {
           const items = rankearProductos(data.items || [], texto);
           // El backend devuelve queryInterpretada solo en fromVoice cuando la
@@ -178,14 +186,14 @@ function BuscadorProductos({
           }
           if (decision.tipo === LECTURA.AGREGAR) {
             onAgregar(decision.producto);
-            setQuery("");
-            setResultados([]);
-            setQueryInterpretada(null);
+            terminada = null;
+            vaciar();
             inputRef.current?.focus();
             return;
           }
           if (decision.tipo === LECTURA.NO_ENCONTRADO && avisarNoEncontrado) {
             abrirAvisoNoEncontrado(decision.codigo);
+            terminada = null;
             return;
           }
 
@@ -195,7 +203,7 @@ function BuscadorProductos({
         console.error("Error buscando:", err);
       } finally {
         if (turno === turnoRef.current) {
-          setBuscado({ texto, ok });
+          setBuscado(terminada);
           setLoading(false);
         }
       }
@@ -230,9 +238,7 @@ function BuscadorProductos({
     lastKeyTime.current = now;
 
     if (e.key === "Escape") {
-      setQuery("");
-      setResultados([]);
-      setQueryInterpretada(null);
+      vaciar();
       inputRef.current?.focus();
       return;
     }
@@ -277,9 +283,7 @@ function BuscadorProductos({
           return;
         }
         onAgregar(resultados[0]);
-        setQuery("");
-        setResultados([]);
-        setQueryInterpretada(null);
+        vaciar();
         inputRef.current?.focus();
       } else if (query.trim()) {
         buscar(query);
@@ -307,6 +311,7 @@ function BuscadorProductos({
     // Si vacío, limpiar resultados al instante
     if (!val.trim()) {
       setResultados([]);
+      setBuscado(null);
       return;
     }
 
@@ -322,9 +327,7 @@ function BuscadorProductos({
       return;
     }
     onAgregar(producto);
-    setQuery("");
-    setResultados([]);
-    setQueryInterpretada(null);
+    vaciar();
     inputRef.current?.focus();
   };
 
