@@ -104,7 +104,7 @@ export default function ModalCambioPrevio({
       // van apilados y a todo el ancho, y de `sm` para arriba en una fila con el
       // de confirmar ocupando lo que sobra. El `!grid` le gana al `flex` de la
       // pieza; sin el `!` decidiría el orden de la hoja de estilos.
-      espacioPie="!grid grid-cols-1 sm:grid-cols-[auto_1fr] mt-3 pt-3 border-t sunmi-border"
+      espacioPie="!grid grid-cols-1 sm:grid-cols-[auto_1fr] mt-3 pt-3 border-t sunmi-divider"
       className="sm:mx-4"
       footer={
         <>
@@ -144,14 +144,13 @@ export default function ModalCambioPrevio({
           <div className="sunmi-surface-soft sunmi-border rounded-lg p-3 space-y-1">
             <Fila label="Efectivo esperado" valor={esperado ?? "—"} />
             <Fila label="Cambio que queda" valor={totalCambio} />
-            <div className="pt-1 border-t sunmi-border">
-              <Fila
-                label="Retiro estimado"
-                valor={retiroEstimado ?? "—"}
-                clase={superaEsperado ? "sunmi-text-warning" : "sunmi-text-accent"}
-                fuerte
-              />
-            </div>
+            {/* La línea de arriba la pone `Fila` con `fuerte`. */}
+            <Fila
+              label="Retiro estimado"
+              valor={retiroEstimado ?? "—"}
+              clase={superaEsperado ? "sunmi-text-warning" : "sunmi-text-accent"}
+              fuerte
+            />
             {/* La resta, escrita. No es decoración: es lo que le permite al
                 cajero verificar de dónde sale el número sin confiar a ciegas. */}
             <p className="text-[10px] sunmi-text-muted leading-snug pt-1">

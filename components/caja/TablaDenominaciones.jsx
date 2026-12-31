@@ -166,7 +166,7 @@ export default function TablaDenominaciones({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 pt-2 mt-1 border-t sunmi-border">
+      <div className="flex items-center justify-between gap-2 pt-2 mt-1 border-t sunmi-divider">
         <span className="text-sm font-semibold sunmi-text-muted">Total</span>
         <span className="text-lg font-bold font-mono tabular-nums sunmi-text-accent">{money(total)}</span>
       </div>

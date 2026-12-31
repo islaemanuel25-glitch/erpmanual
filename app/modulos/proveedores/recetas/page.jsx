@@ -184,7 +184,7 @@ export default function RecetasPage() {
               </div>
 
               {abierto === p.proveedorId && (
-                <div className="mt-3 border-t sunmi-border pt-3">
+                <div className="mt-3 border-t sunmi-divider pt-3">
                   <p className="text-xs font-bold sunmi-text-strong">{PREGUNTA_FACTURA_POR.titulo}</p>
                   <p className="text-sm2 sunmi-text-muted leading-snug mt-0.5">{PREGUNTA_FACTURA_POR.ayuda}</p>
                   <div className="mt-2 flex flex-col gap-1">

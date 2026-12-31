@@ -447,7 +447,7 @@ function Dato({
 }) {
   const indices = columnasParaElegir(soloEstas, titulos, respaldo);
   return (
-    <div className="p-3 border-b sunmi-border last:border-b-0">
+    <div className="p-3 border-b sunmi-divider last:border-b-0">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <div className="text-sm3 font-semibold sunmi-text-strong">{titulo}</div>

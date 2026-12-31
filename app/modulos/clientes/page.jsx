@@ -565,7 +565,7 @@ export default function ClientesPage() {
                       return (
                         <tr
                           key={f.row}
-                          className={`border-b sunmi-border last:border-0 ${bgColors[f.action] || ""}`}
+                          className={`border-b sunmi-divider last:border-0 ${bgColors[f.action] || ""}`}
                         >
                           <td className="px-2 py-1.5 sunmi-text-muted">{f.row}</td>
                           <td className="px-2 py-1.5 sunmi-text-strong max-w-[150px] truncate">
@@ -685,7 +685,7 @@ export default function ClientesPage() {
 
                   {importResult.detalle?.some((l) => l.error) && (
                     <div className="rounded sunmi-state-danger-soft overflow-hidden">
-                      <div className="text-[11px] sunmi-text-danger px-3 py-1.5 border-b sunmi-border font-medium">
+                      <div className="text-[11px] sunmi-text-danger px-3 py-1.5 border-b sunmi-divider font-medium">
                         Filas con error
                       </div>
                       <div className="max-h-40 overflow-y-auto">
@@ -694,7 +694,7 @@ export default function ClientesPage() {
                           .map((l, i) => (
                             <div
                               key={i}
-                              className="flex gap-3 px-3 py-1 text-xs border-b sunmi-border last:border-0"
+                              className="flex gap-3 px-3 py-1 text-xs border-b sunmi-divider last:border-0"
                             >
                               <span className="sunmi-text-muted shrink-0">
                                 Fila {l.row}

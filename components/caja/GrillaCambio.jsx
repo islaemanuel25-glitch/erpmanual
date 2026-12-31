@@ -155,7 +155,7 @@ export default function GrillaCambio({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 pt-2 mt-1 border-t sunmi-border">
+      <div className="flex items-center justify-between gap-2 pt-2 mt-1 border-t sunmi-divider">
         <span className="text-sm font-semibold sunmi-text-muted">Cambio que queda</span>
         <span className="text-lg font-bold font-mono tabular-nums sunmi-text-strong">
           {money(totalMostrado)}

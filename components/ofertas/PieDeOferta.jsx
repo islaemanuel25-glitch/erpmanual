@@ -25,7 +25,7 @@
 
 export default function PieDeOferta({ resumen, advertencia = null, children }) {
   return (
-    <div className="sticky bottom-0 border-t sunmi-border sunmi-bg-pie px-4 pt-3 pb-4 space-y-3">
+    <div className="sticky bottom-0 border-t sunmi-divider sunmi-bg-pie px-4 pt-3 pb-4 space-y-3">
       <div className="text-sm3 sunmi-text-muted-strong">{resumen}</div>
 
       <div className="flex gap-2">{children}</div>

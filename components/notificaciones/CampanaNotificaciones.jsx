@@ -205,7 +205,7 @@ export default function CampanaNotificaciones({ iconClassName = "" }) {
             className="fixed inset-0 bg-black/50 z-[9998]"
             onClick={() => setOpen(false)}
           />
-          <div className="fixed inset-x-0 bottom-0 z-[9999] flex flex-col max-h-[80vh] rounded-t-2xl border-t sunmi-border sunmi-surface shadow-2xl">
+          <div className="fixed inset-x-0 bottom-0 z-[9999] flex flex-col max-h-[80vh] rounded-t-2xl border-t sunmi-divider sunmi-surface shadow-2xl">
             <div className="flex items-center justify-between px-4 py-3 border-b sunmi-divider">
               <span className="text-sm font-semibold sunmi-text-strong">Notificaciones</span>
               <button

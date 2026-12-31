@@ -303,9 +303,8 @@ export function PanelCambioSeparado({ desglose = {}, total = 0, nota = null, cla
             {monedas > 0 && <Fila label="Monedas / otros" valor={monedas} />}
           </>
         )}
-        <div className="pt-1 border-t sunmi-border">
-          <Fila label="Total del cambio" valor={total} fuerte />
-        </div>
+        {/* La línea de arriba la pone `Fila` con `fuerte`. */}
+        <Fila label="Total del cambio" valor={total} fuerte />
       </div>
       {nota && <Aviso tono="info">{nota}</Aviso>}
     </Bloque>

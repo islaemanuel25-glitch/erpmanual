@@ -185,7 +185,7 @@ function Informe({ informe }) {
       : "No se puede aplicar";
 
   return (
-    <div className="space-y-2 border-t sunmi-border pt-2">
+    <div className="space-y-2 border-t sunmi-divider pt-2">
       <SunmiAviso icon={FlaskConical} tono={errores.length ? "danger" : aplicada ? "success" : "neutral"} titulo={titulo}>
         {errores.length ? errores.join(" ") : esEnsayo ? "Revisá el plan completo antes de autorizar su huella." : "Quedó registrada."}
       </SunmiAviso>

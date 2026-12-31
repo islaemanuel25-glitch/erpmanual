@@ -120,7 +120,7 @@ export default function ModalProcesoPendiente({
           {error && <div className="text-[12px] sunmi-text-danger text-center">{error}</div>}
         </div>
 
-        <div className="shrink-0 px-4 py-3 border-t sunmi-border space-y-2">
+        <div className="shrink-0 px-4 py-3 border-t sunmi-divider space-y-2">
           {confirmando ? (
             <>
               <SunmiButton

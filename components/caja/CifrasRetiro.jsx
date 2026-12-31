@@ -32,7 +32,7 @@ export function Cifra({ label, valor, clase = "sunmi-text-strong", nota, destaca
 
 export function Fila({ label, valor, clase = "sunmi-text-strong", fuerte = false }) {
   return (
-    <div className={`flex items-start justify-between gap-3 ${fuerte ? "pt-2 mt-1 border-t sunmi-border" : ""}`}>
+    <div className={`flex items-start justify-between gap-3 ${fuerte ? "pt-2 mt-1 border-t sunmi-divider" : ""}`}>
       <span className={`text-[12px] ${fuerte ? "font-semibold sunmi-text-strong" : "sunmi-text-muted"}`}>
         {label}
       </span>

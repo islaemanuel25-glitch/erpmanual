@@ -1131,7 +1131,7 @@ export default function PanelComprobantes({
               atar, así que "N de N llegaron" no podía decir otra cosa y
               escondía los que todavía no tienen producto (Coca-Cola #259). */}
           {loCubierto && (
-            <div className="md:hidden mt-2 pt-2 border-t sunmi-border flex items-center justify-between gap-2">
+            <div className="md:hidden mt-2 pt-2 border-t sunmi-divider flex items-center justify-between gap-2">
               <span className="text-xs sunmi-text-strong">{loCubierto.rotulo}</span>
               <span className={`text-xs font-bold shrink-0 ${loCubierto.tono}`}>{loCubierto.texto}</span>
             </div>
