@@ -1,16 +1,16 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-31 11:34
+**Fecha:** 2026-12-31 14:05
 
 ## Módulos modificados recientemente
+
+### pos-ventas
+- fix: el POS no dice "No se encontraron productos" al repetir la misma búsqueda, fix: «No se encontraron productos» solo cuando la búsqueda terminó, fix: las líneas de separación no salen como cajas
+- Archivos: 1 nuevos, 10 modificados (11 total)
 
 ### auditoria
 - fix: textos y colores (la caja de otro día, la barra de arriba, los productos del papel y la hora de la bitácora)
 - Archivos: 1 modificados (1 total)
-
-### pos-ventas
-- fix: «No se encontraron productos» solo cuando la búsqueda terminó, fix: las líneas de separación no salen como cajas, fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
-- Archivos: 1 nuevos, 9 modificados (10 total)
 
 ### dashboard
 - fix: el Panel, con los bordes del tema, los movimientos en palabras y el día de cada venta

@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-31 11:34
+**Última actualización:** 2026-12-31 14:05
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -55,6 +55,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-31: fix: el POS no dice "No se encontraron productos" al repetir la misma búsqueda
 - 2026-12-31: fix: «No se encontraron productos» solo cuando la búsqueda terminó
 - 2026-12-31: fix: las líneas de separación no salen como cajas
 - 2026-12-31: fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
