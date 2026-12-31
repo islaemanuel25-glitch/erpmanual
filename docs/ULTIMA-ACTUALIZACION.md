@@ -1,8 +1,12 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-31 14:05
+**Fecha:** 2026-12-31 16:13
 
 ## Módulos modificados recientemente
+
+### productos
+- fix: editar la ficha no borra lo que el formulario no manda, fix: las líneas de separación no salen como cajas, fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
+- Archivos: 3 modificados (3 total)
 
 ### pos-ventas
 - fix: el POS no dice "No se encontraron productos" al repetir la misma búsqueda, fix: «No se encontraron productos» solo cuando la búsqueda terminó, fix: las líneas de separación no salen como cajas
@@ -15,10 +19,6 @@
 ### dashboard
 - fix: el Panel, con los bordes del tema, los movimientos en palabras y el día de cada venta
 - Archivos: 1 modificados (1 total)
-
-### productos
-- fix: las líneas de separación no salen como cajas, fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
-- Archivos: 2 modificados (2 total)
 
 ### proveedores
 - fix: las líneas de separación no salen como cajas
