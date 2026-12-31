@@ -71,14 +71,41 @@ test("el alto se MIDE, y no se mide cuando la lista todavía no tiene ancho", ()
   // La segunda, y es la que rompería TODOS los desplegables del ERP: `pos`
   // arranca en ancho cero, así que en la primera pasada la lista está
   // renderizada con `width: 0` y su texto se envuelve letra por letra. Medir ahí
-  // dice que no entra abajo nunca.
+  // dice que no entra abajo nunca. Desde el 2026-12-31 se le pone el ancho antes
+  // de medir, y la segunda pasada que lo corregía tarde se fue: abajo se ejerce.
   assert.match(fuente, /offsetWidth\s*>\s*0/, "se mide el alto sin comprobar que haya ancho");
-  assert.match(
-    fuente,
-    /requestAnimationFrame\(updatePos\)/,
-    "falta la segunda pasada, con la lista ya dibujada a su ancho real"
-  );
-  assert.match(fuente, /cancelAnimationFrame/, "el frame pedido no se cancela al cerrar");
+});
+
+test("abierta hacia arriba queda pegada al campo, y con lugar abajo no se da vuelta", async () => {
+  // Un navegador de mentira donde el alto depende del ancho, como en uno real:
+  // con 200 px la lista mide 120, y más angosta su texto se envuelve.
+  const { JSDOM } = await import("jsdom");
+  const dom = new JSDOM("<!doctype html><main></main>", { pretendToBeVisual: true });
+  for (const k of ["window", "document", "HTMLElement", "Node", "getComputedStyle"]) globalThis[k] = k === "window" ? dom.window : dom.window[k];
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const React = (await import("react")).default;
+  const { createRoot } = await import("react-dom/client");
+  const { default: SunmiSelectAdv, SunmiSelectOption } = await import("./SunmiSelectAdv.jsx");
+  let campo;
+  const ancho = (el) => parseFloat(el.style.width) || 0;
+  const esLista = (el) => el.classList.contains("sunmi-select-dropdown");
+  Object.defineProperty(dom.window.HTMLElement.prototype, "offsetWidth", { get() { return esLista(this) ? ancho(this) : 200; } });
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
+    return esLista(this) ? { height: ancho(this) >= 200 ? 120 : 210 } : campo;
+  };
+  dom.window.innerHeight = 700;
+  const abrir = async (top) => {
+    campo = { top, bottom: top + 40, left: 10, width: 200, height: 40 };
+    const raiz = createRoot(document.querySelector("main"));
+    const e = React.createElement;
+    await React.act(async () => raiz.render(e(SunmiSelectAdv, { value: "", onChange() {} }, ["a", "b", "c"].map((v) => e(SunmiSelectOption, { key: v, value: v }, v)))));
+    await React.act(async () => document.querySelector("main button, main [class*=trigger]").click());
+    const donde = parseFloat(document.querySelector(".sunmi-select-dropdown").style.top);
+    await React.act(async () => raiz.unmount());
+    return donde;
+  };
+  assert.equal(await abrir(650), 650 - 6 - 120, "quedó separada del campo");
+  assert.equal(await abrir(300), 346, "con lugar abajo se abre abajo");
 });
 
 // ── Y EL FONDO DEL MENÚ ES OPACO ─────────────────────────────────────────

@@ -2198,8 +2198,10 @@ export default function PosVentasPage() {
   return (
     <div className="sunmi-bg w-full min-h-full lg:h-full flex flex-col p-2 lg:p-3 pb-24 lg:pb-3 lg:overflow-hidden">
       <div className="w-full flex flex-col flex-1 min-h-0 gap-2 lg:gap-3">
-        {/* Header compacto con stats inline */}
-        <div className="flex items-center justify-between gap-2 shrink-0">
+        {/* Header compacto con stats inline. En una pantalla chica los botones no
+            entran al lado del nombre y pasan abajo: en un solo renglón corrían
+            la página de costado y dejaban afuera «Cerrar Turno» y «Salir». */}
+        <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-sm sunmi-pos-text-accent font-medium truncate">
               {localNombre || "Sin local"}
@@ -2211,7 +2213,7 @@ export default function PosVentasPage() {
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 min-w-0 lg:shrink-0" data-botones-del-pos>
             {me && (
               <span className="text-xs sunmi-pos-muted hidden lg:inline">{me.nombre}</span>
             )}
@@ -2342,10 +2344,8 @@ export default function PosVentasPage() {
                 {arqueo.visible && arqueo.estado.vencido && (
                   <span className="inline-block w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
                 )}
-                {/* Etiqueta corta en pantallas chicas: medido en navegador, con
-                    el texto completo la barra de botones del POS se pasa del
-                    ancho a 360px y "Salir" queda fuera de la pantalla. El título
-                    entero está en el `title` y dentro del modal. */}
+                {/* Etiqueta corta en pantallas chicas. El título entero está en
+                    el `title` y dentro del modal. */}
                 <span className="sm:hidden">Retirar</span>
                 <span className="hidden sm:inline">Retirar recaudación</span>
               </button>

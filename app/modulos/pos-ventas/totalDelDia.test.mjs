@@ -139,3 +139,20 @@ test("hasta que la ruta contesta no se muestra ninguna cifra: ni «0 ventas $0»
   assert.match(document.body.textContent, /4 ventas\$15\.600/);
   demoraDeStats = null;
 });
+
+// ── LOS BOTONES DE ARRIBA ENTRAN EN EL CELULAR (2026-12-31) ───────────────
+//
+// En un solo renglón que no se achica corrían toda la página de costado, y
+// «Cerrar Turno» y «Salir» quedaban afuera.
+test("en una pantalla chica los botones de arriba pasan abajo; en la computadora, un renglón", async () => {
+  [permisos, conPin] = [["*"], false];
+  await montar();
+  const botones = document.querySelector("[data-botones-del-pos]");
+  for (const t of ["Cerrar Turno", "Salir"]) assert.match(botones.textContent, new RegExp(t));
+  for (const fila of [botones, botones.parentElement]) {
+    const c = fila.className.split(/\s+/);
+    assert.ok(c.includes("flex-wrap") && c.includes("lg:flex-nowrap"), fila.className);
+  }
+  const suyas = botones.className.split(/\s+/);
+  assert.ok(suyas.includes("lg:shrink-0") && !suyas.includes("shrink-0"), "no se achica: vuelve a ser más ancha que la pantalla");
+});

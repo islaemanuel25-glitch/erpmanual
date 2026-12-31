@@ -119,6 +119,17 @@ test("«Ver todas» y «Ver historial» solo a quien puede abrir Reportes de ven
   }
 });
 
+test("un cobro por Mercado Pago lo dice con su nombre, no «mercadopago»", async () => {
+  VENTA.formaPago = "mercadopago";
+  try {
+    const main = await panel(["*"]);
+    assert.match(main.textContent, /Mercado Pago/);
+    assert.doesNotMatch(main.textContent, /mercadopago/);
+  } finally {
+    VENTA.formaPago = "efectivo";
+  }
+});
+
 test("LA VENTA DE OTRO DÍA DICE EL DÍA, en «Últimas ventas» y en «Actividad reciente»; la de hoy, la hora sola", async () => {
   const veces = (main, x) => main.textContent.split(x).length - 1;
   // Las dos tarjetas, en las dos composiciones que arma la página.

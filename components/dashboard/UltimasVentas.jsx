@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePermisos } from "@/hooks/usePermisos";
 import { horaConDiaAR } from "@/lib/fechas/horaConDia";
 import { ChevronRight } from "lucide-react";
+import { etiquetaMedio } from "@/lib/pos-ventas/pagos";
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import { Clock, Receipt } from "lucide-react";
 import ModalDetalleVenta from "./ModalDetalleVenta";
@@ -18,7 +19,7 @@ const FORMA_PAGO = {
 
 function getPagoMeta(formaPago) {
   return FORMA_PAGO[formaPago] || {
-    label: formaPago || "—",
+    label: etiquetaMedio(formaPago),
     className: "sunmi-badge-muted",
   };
 }

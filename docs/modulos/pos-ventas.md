@@ -28,6 +28,9 @@ POS:
 - Al confirmarse un corte, el POS **suelta el turno y cierra la sesión de
   operario** para que el relevo entre con su PIN. Ver `soltarTurnoCortado` y
   lib/caja/senalCierre.js.
+- En el celular los botones de arriba van en su propio renglón y bajan a otro si no
+  entran: en uno solo corrían la página de costado y "Cerrar Turno" y "Salir" quedaban
+  afuera (2026-12-31). Desde 1024 px, en un renglón como siempre.
 - La cookie de operario es del **navegador**, no de la pestaña. Ninguna pantalla
   del cierre puede depender de ella.
 - Todo conteo de efectivo va **por denominaciones** y el total lo calcula el

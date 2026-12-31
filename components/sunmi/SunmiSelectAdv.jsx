@@ -101,8 +101,7 @@ export default function SunmiSelectAdv({
    * ── Y SE MIDE LA LISTA, NO SE ESTIMA ────────────────────────────────────
    *
    * El alto sale de `getBoundingClientRect` del propio desplegable, que para
-   * cuando esto corre ya está montado —el portal se monta en el mismo commit y
-   * esto es un efecto de layout—. Estimarlo con `max-h-52` daría 208 px para
+   * cuando esto corre ya está montado. Estimarlo con `max-h-52` daría 208 px para
    * una lista de tres opciones que mide 120, y se daría vuelta de más.
    *
    * Si todavía no se pudo medir, abre abajo: es el comportamiento de siempre.
@@ -111,17 +110,14 @@ export default function SunmiSelectAdv({
     const el = btnRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    // ── EL ALTO SOLO VALE SI LA LISTA YA TIENE ANCHO ────────────────────
+    // ── EL ALTO SE MIDE CON EL ANCHO YA PUESTO (2026-12-31) ─────────────
     //
-    // `pos` arranca en `{top:0,left:0,width:0}`, así que en la PRIMERA pasada el
-    // desplegable está renderizado con ancho cero: su texto se envuelve letra
-    // por letra y mide cientos de píxeles de alto. Medir ahí diría que no entra
-    // abajo nunca, y todos los desplegables del ERP se darían vuelta.
-    //
-    // Con ancho cero se ignora el alto y se abre abajo, como siempre. La segunda
-    // pasada —el `requestAnimationFrame` del efecto— ya lo encuentra con su
-    // ancho real y ahí sí decide.
+    // `pos` arranca con ancho cero, y el ancho que se guarda acá recién llega a
+    // la lista en el próximo dibujo. Hasta entonces el texto está envuelto de
+    // más y el alto da de más: abriendo hacia arriba quedaba unos 90 px separada
+    // del campo. Se le pone el mismo ancho que va a tener y ahí se mide.
     const caja = dropdownRef.current;
+    if (caja) caja.style.width = `${r.width}px`;
     const alto = caja && caja.offsetWidth > 0 ? caja.getBoundingClientRect().height : 0;
 
     const espacioAbajo = window.innerHeight - r.bottom - 6;
@@ -143,11 +139,6 @@ export default function SunmiSelectAdv({
       return;
     }
     updatePos();
-    // La segunda pasada, con la lista ya dibujada a su ancho real. Ver el
-    // comentario de `updatePos`: sin esto el alto medido es el de un desplegable
-    // de ancho cero.
-    const raf = requestAnimationFrame(updatePos);
-
     const onScroll = () => updatePos();
     const onResize = () => updatePos();
 
@@ -160,7 +151,6 @@ export default function SunmiSelectAdv({
     }
 
     return () => {
-      cancelAnimationFrame(raf);
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onResize);
     };
