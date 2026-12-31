@@ -204,13 +204,14 @@ function PosTransferenciasHomePage() {
             color="amber"
           >
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between text-[11px] mt-1">
-              <div className="text-slate-900/80">
+              {/* Sin color propio: heredan el de la cinta, que lo pone el tema. */}
+              <div>
                 Usuario:{" "}
                 <span className="font-semibold">
                   {me?.nombre || "-"}
                 </span>
               </div>
-              <div className="text-slate-900/70 mt-1 sm:mt-0">
+              <div className="mt-1 sm:mt-0">
                 Modo:{" "}
                 <span className="font-semibold">
                   {modo === "deposito"
@@ -357,7 +358,7 @@ function PosTransferenciasHomePage() {
                         <span className="text-[13px] font-medium">
                           {modo === "local"
                             ? `→ ${s.origenNombre}`
-                            : `${s.destinoNombre} →`}
+                            : `${s.destinoNombre} → ${s.origenNombre}`}
                         </span>
                       </div>
 

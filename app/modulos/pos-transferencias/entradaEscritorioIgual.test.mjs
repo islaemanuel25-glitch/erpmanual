@@ -16,6 +16,10 @@
 // La ÚNICA diferencia de texto admitida, y es de nombre y no de píxeles: los
 // tamaños escritos a mano de los selectores pasaron a sus tokens, que el
 // config define como exactamente esos píxeles (se comprueba acá mismo).
+//
+// El 2026-12-31 la foto cambió A PROPÓSITO en dos cosas, y solo en esas:
+// "Usuario" y "Modo" ya no traen un color oscuro propio —heredan el de la
+// cinta—, y la flecha de cada pedido dice a qué depósito le pide.
 
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
