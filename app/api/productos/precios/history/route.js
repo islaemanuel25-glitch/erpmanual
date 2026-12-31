@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { getUsuarioSession } from "@/lib/auth";
 import { checkPerm } from "@/lib/authorize";
 import { resolveVistaOperativa } from "@/lib/grupos";
+import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 
 export async function GET(req) {
   try {
@@ -43,7 +44,7 @@ export async function GET(req) {
 
     const items = updates.map((u) => ({
       id: u.id,
-      fecha: new Date(u.createdAt).toLocaleString("es-AR"),
+      fecha: fechaHoraAR(u.createdAt),
       proveedorId: u.proveedorId,
       proveedorNombre: u.proveedorId ? proveedoresMap.get(u.proveedorId) || null : null,
       metodo: u.metodo,

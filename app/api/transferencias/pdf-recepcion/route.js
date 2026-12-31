@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { requirePerm } from "@/lib/authorize";
+import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import { MOTIVO_DIFERENCIA } from "@/lib/stock/motivosDeDiferencia";
 import { valorizarDetalle, origenEsDepositoDe, columnasDeValorizacion } from "@/lib/transferencias/costoTransferencia";
 
@@ -101,9 +102,7 @@ export async function GET(req) {
 
     draw("Fecha recepción:", margin, y, 10, bold);
     draw(
-      transferencia.fechaRecepcion
-        ? new Date(transferencia.fechaRecepcion).toLocaleString("es-AR")
-        : "-",
+      fechaHoraAR(transferencia.fechaRecepcion, { vacio: "-" }),
       margin + 110,
       y,
       10

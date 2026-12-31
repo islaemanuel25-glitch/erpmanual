@@ -24,6 +24,7 @@ import SunmiPill from "@/components/sunmi/SunmiPill";
 import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiModalLayout from "@/components/sunmi/SunmiModalLayout";
 
+import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import { PERMISO_CORREGIR_HISTORICO, ESTADO_MANIFIESTO } from "@/lib/caja/correcciones/permisos";
 
 const valor = (v) => (v === null || v === undefined ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
@@ -151,7 +152,7 @@ function TarjetaManifiesto({ m, informe, ocupado, onEnsayar, onAplicar }) {
       {m.dependeDe?.length > 0 && <p className="text-sm2 sunmi-text-muted">Depende de: {m.dependeDe.join(", ")}</p>}
       {m.aplicada && (
         <p className="text-sm2 sunmi-text-muted">
-          Aplicada el {new Date(m.aplicada.ejecutadoEn).toLocaleString("es-AR")} · huella{" "}
+          Aplicada el {fechaHoraAR(m.aplicada.ejecutadoEn)} · huella{" "}
           <span className="font-mono break-all">{m.aplicada.manifiestoHash}</span>
         </p>
       )}

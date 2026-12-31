@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { requirePerm } from "@/lib/authorize";
+import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import { valorizarDetalle, origenEsDepositoDe, columnasDeValorizacion } from "@/lib/transferencias/costoTransferencia";
 
 // ESTE PDF LLEVA COSTOS. Con solo pedir sesión, un CAJERO se bajaba el remito
@@ -97,9 +98,7 @@ export async function GET(req) {
 
     draw("Fecha envío:", margin, y, 10, bold);
     draw(
-      transferencia.fechaEnvio
-        ? new Date(transferencia.fechaEnvio).toLocaleString()
-        : "-",
+      fechaHoraAR(transferencia.fechaEnvio, { vacio: "-" }),
       margin + 90,
       y,
       10

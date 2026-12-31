@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import SunmiCard from "@/components/sunmi/SunmiCard";
-import { horaAR } from "@/lib/fechas/formatearFechaHora";
+import { fechaHoraAR, horaAR } from "@/lib/fechas/formatearFechaHora";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiSelectAdv, { SunmiSelectOption } from "@/components/sunmi/SunmiSelectAdv";
@@ -242,7 +242,7 @@ export default function HistorialDia({
             <div className="flex justify-between items-center mb-3">
               <h3 className="text-lg font-bold">Ticket #{detalle.numero}</h3>
               <span className="text-xs sunmi-text-muted">
-                {new Date(detalle.fecha).toLocaleString("es-AR")}
+                {fechaHoraAR(detalle.fecha)}
               </span>
             </div>
 
