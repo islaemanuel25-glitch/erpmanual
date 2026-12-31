@@ -1682,14 +1682,16 @@ export default function DetallePedidoProveedorPage({ params }) {
   // que se ve en la lista: la de la fila es la de la última conciliación, y
   // guardar Corregir no la vuelve a pedir (2026-12-30). En uno que no vino la
   // marca no dice que alguien contó.
-  const filasDelCierre = filasDeLaRecepcion.map((f) => ({ ...f, revisada: f.noVino !== true && filaRevisada(f, revisadas) }));
+  const conLaMarca = (filas) => filas.map((f) => ({ ...f, revisada: f.noVino !== true && filaRevisada(f, revisadas) }));
   const loQueLleva = {
-    filas: filasDelCierre, recibidos, sueltas, fisicas, kgRecibidos, motivos, comoElPapel, porDefecto: pedidasPorDefecto.current,
+    filas: conLaMarca(filasDeLaRecepcion), recibidos, sueltas, fisicas, kgRecibidos, motivos, comoElPapel, porDefecto: pedidasPorDefecto.current,
   };
   const delCierre = loContadoDelCierre(loQueLleva);
   // Lo que se dibuja, con lo contado a la vista. La marca de revisada queda la
   // de la fila: un «No vino» se ve revisado aunque nadie lo haya contado.
   const filasALaVista = filasConLoContado(filasDeLaRecepcion, { ...loQueLleva, kilosPorDefecto: kilosPorDefecto.current });
+  // El cierre pregunta por los mismos costos que se ven en la lista.
+  const filasDelCierre = conLaMarca(filasALaVista);
   // ── LOS QUE NO ESTÁN EN NINGUNA BOLETA ───────────────────────────────────
   //
   // Los mismos para el grupo de la pantalla y para la hoja de cierre. Sin

@@ -1304,7 +1304,7 @@ for (const px of [390, 1366]) {
     // 4 bultos y 5 sueltas; y de más.
     await abrirEl(0);
     await contar(4, 5);
-    assert.ok(todo().includes("contaste 4 y 5 u · falta 7 u"));
+    assert.ok(todo().includes("contaste 4 PACK x12 y 5 u · falta 7 u"));
     await abrirEl(0);
     await contar(6, 0);
     assert.ok(todo().includes("contaste 6 · sobra 1"));
@@ -1534,7 +1534,7 @@ for (const px of [390, 1366]) {
     }
   });
 
-  test(`${px} px · 18 + 6: contado 4 en uno y «Coincide» en el otro, queda 4; contado 0, entra 0`, async () => {
+  test(`${px} px · 18 + 6: contado 4 en uno y marcado el otro, queda 4; contado 0, entra 0`, async () => {
     for (const contadas of [4, 0]) {
       for (const cual of [0, 1]) {
         const o = await montarDos(de18y6);
@@ -1561,6 +1561,26 @@ for (const px of [390, 1366]) {
           await desmontar();
         }
       }
+    }
+  });
+
+  test(`${px} px · 18 + 6: contado en el de regalo, «Coincide» en el pago no pisa lo contado`, async () => {
+    for (const contadas of [4, 0]) {
+      // El ERP tiene el precio del pago: con el regalo sin llegar no hay precio
+      // que decidir, y el pago ofrece «Coincide».
+      const o = await montarDos(de18y6, { coincide: false });
+      await abrirEl(1);
+      await ponerUnidades(contadas);
+      await tocar(boton("Faltante"));
+      await seguir();
+      assert.equal(losQueDicen("✓ Coincide").length, 1, "el pago sigue comparando con el costo dividido");
+      const falta = contadas ? "contaste 4 u de 2 PACK x12 · falta 1 PACK x12 y 8 u" : "contaste 0 de 2 · falta 2";
+      assert.ok(todo().includes(falta), todo().slice(0, 1500));
+      await tocar(losQueDicen("✓ Coincide")[0]);
+      assert.equal(losQueDicen("✓ Coincide").length, 0, "no quedó marcado");
+      assert.equal(o.detalles[0].unidadesFisicas, contadas, "en la base");
+      assert.equal(enUnidades(await loQueSeManda()), contadas);
+      await desmontar();
     }
   });
 

@@ -117,7 +117,7 @@ test("la ventana de cierre dice qué pasa con cada cosa que queda a medias, y so
   assert.doesNotMatch(cierre([igual]), /queda como está|no entra al stock, aunque/);
   const conPrecio = { ...igual, revisada: true, costoCatalogo: 2200, costoMaestroHoy: 2200 };
   assert.match(cierre([conPrecio]), /En ese producto tu costo queda como está\./);
-  assert.match(cierre([conPrecio, { ...conPrecio, lineaId: 8, pedidoDetalleId: 6 }]), /En esos productos tu costo queda como está\./);
+  assert.match(cierre([conPrecio, { ...conPrecio, lineaId: 8, pedidoDetalleId: 6, productoLocalId: 78 }]), /En esos productos tu costo queda como está\./);
   const sinProducto = { ...igual, pedidoDetalleId: null, productoLocalId: null, costoCatalogo: null };
   assert.match(cierre([sinProducto]), /Lo que no tiene producto no entra al stock, aunque se paga\./);
 });
