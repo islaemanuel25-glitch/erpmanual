@@ -29,6 +29,9 @@ const { turnoOperativoDeSesion } = await import("./fixtureTurnoOperativo.mjs");
 const { retenerTurno, esperarEnFila } = await import("./carreraForzada.mjs");
 const { firmarTokenOperador, OperadorCookie } = await import("../../lib/operador.js");
 const { itemCrearPayload } = await import("../../lib/pos-ventas/payloadVenta.js");
+const { TZ_AR } = await import("../../lib/fechas/formatearFechaHora.js");
+const { fechaArgentinaISO, hoyArgentinaISO } = await import("../../lib/fechas/rangoArgentina.js");
+const { fechaOperativaISO } = await import("../../lib/caja/turnoOperativo.js");
 const { DENOMINACIONES } = await import("../../lib/caja/conteoBilletes.js");
 const { crearCuentaPorPagarDesdeCompra, registrarPagoProveedor } = await import("../../lib/finanzas/pagosProveedoresServer.js");
 const { ejecutarCorreccion, RESULTADO, CODIGO_CORRECCION } = await import("../../lib/caja/correcciones/motor.js");
@@ -97,8 +100,41 @@ const verificar = async (sesion, cuerpo) =>
   leer(await rutaVerificar.POST(conCookie("http://ci/api/finanzas/tesoreria/verificaciones", sesion ? `erpazul_sesion=${sesion}` : null, cuerpo)));
 const anular = async (sesion, id, cuerpo) =>
   leer(await rutaAnular.POST(conCookie(`http://ci/api/finanzas/tesoreria/verificaciones/${id}/anular`, sesion ? `erpazul_sesion=${sesion}` : null, cuerpo), conId(id)));
-const lectura = async (sesion) =>
-  leer(await rutaTesoreria.GET(conCookie("http://ci/api/finanzas/tesoreria", `erpazul_sesion=${sesion}`, null, "GET")));
+const lecturaCon = async (sesion, query) =>
+  leer(await rutaTesoreria.GET(conCookie(`http://ci/api/finanzas/tesoreria?${query}`, `erpazul_sesion=${sesion}`, null, "GET")));
+
+// ── EL DÍA QUE SE LEE ES EL DE LAS CAJAS, NO "HOY" ─────────────────────────
+//
+// Si la prueba cruza las 00:00 de Argentina, "hoy" ya es otro día y las cajas
+// quedaron en el anterior: la lectura venía vacía y todo daba rojo.
+const UN_DIA_MS = 24 * 60 * 60 * 1000;
+/** El día `dia` como lo pide la pantalla: "Día", tantos días para atrás. */
+const lecturaDelDia = async (sesion, dia, corrido = 0) => {
+  const hoy = hoyArgentinaISO();
+  const atras = Math.round((Date.parse(hoy) - Date.parse(dia)) / UN_DIA_MS);
+  const l = await lecturaCon(sesion, `unidad=DIA&desplazamiento=${corrido - atras}`);
+  // Si las 00:00 cayeron entre contar los días y leer, se leyó el siguiente.
+  return hoyArgentinaISO() === hoy ? l : lecturaDelDia(sesion, dia, corrido);
+};
+/** El día de una caja: su fecha operativa. */
+const diaDeLaCaja = async (caja) =>
+  fechaOperativaISO((await prisma.turno.findUnique({ where: { id: caja.turnoId }, select: { fechaOperativa: true } })).fechaOperativa);
+/** El día de las cajas del montaje; lo fija `correr` con la primera. */
+let diaDelMontaje = null;
+const lectura = (sesion) => lecturaDelDia(sesion, diaDelMontaje);
+
+/**
+ * Las cajas que se verifican juntas tienen que ser del mismo día —si no, el
+ * servidor las rechaza—, así que no se empieza a abrirlas sobre la medianoche.
+ */
+async function esperarSiFaltaPocoParaMedianoche() {
+  const { hour, minute, second } = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: TZ_AR, hourCycle: "h23", hour: "numeric", minute: "numeric", second: "numeric" })
+      .formatToParts(new Date()).map((p) => [p.type, Number(p.value)])
+  );
+  const faltan = 24 * 3600 - (hour * 3600 + minute * 60 + second);
+  if (faltan <= 20) await new Promise((r) => setTimeout(r, (faltan + 1) * 1000));
+}
 const ensayar = async (sesion, codigo) =>
   leer(await rutaEnsayo.POST(conCookie("http://ci/api/caja/correcciones/ensayo", `erpazul_sesion=${sesion}`, { codigo })));
 const aplicarPorRuta = async (sesion, codigo) =>
@@ -277,7 +313,9 @@ async function correr() {
   const { A, B, D } = f;
 
   // Caja 1 entrega $100.000 y caja 2 $10.000: el caso de la PR.
+  await esperarSiFaltaPocoParaMedianoche();
   const k1 = await cajaConCierre(A, 100000);
+  diaDelMontaje = await diaDeLaCaja(k1.caja);
   const k2 = await cajaConCierre(A, 10000);
   // Una caja con RECAUDACION y CIERRE.
   const c3 = await nuevaCaja(A);
@@ -438,7 +476,7 @@ async function correr() {
     const acto = l.tesoreria.verificaciones.find((v) => v.id === V.id);
     igual("[34] la diferencia es del acto: −2.000, una vez", [acto?.importeDeclarado, acto?.importeVerificado, acto?.diferencia], [110000, 108000, -2000]);
     igual("[34] ninguna entrega ni caja lleva una diferencia de Tesorería repartida",
-      [Object.keys(e1).some((k) => /diferencia|verificado$/i.test(k) && k !== "montoDeclaradoVerificado"),
+      [!e1 || Object.keys(e1).some((k) => /diferencia|verificado$/i.test(k) && k !== "montoDeclaradoVerificado"),
        l.tesoreria.cajas.some((c) => "diferenciaTesoreria" in c || "importeVerificado" in c)],
       [false, false]);
     const rv = l.tesoreria.resumen.verificacion;
@@ -458,6 +496,10 @@ async function correr() {
       cuentaId: cuenta.id, monto: 3000, medio: "TRANSFERENCIA",
       localOrigenId: A.local.id, localOperativoId: A.local.id, usuarioId: A.usuario.id, idempotencyKey: clave("p"),
     }));
+    // Un pago exterior va al día en que se hizo: si ya pasó la medianoche, se lo
+    // lleva al día que se está leyendo, el de las cajas.
+    const { createdAt } = await prisma.cajaMovimiento.findUnique({ where: { id: k1.id }, select: { createdAt: true } });
+    await prisma.pagoProveedor.updateMany({ where: { cuentaId: cuenta.id, medio: "TRANSFERENCIA" }, data: { fecha: createdAt } });
     const despues = (await lectura(A.todo)).tesoreria.resumen;
     igual("[38] el pago desde caja no se resta: la base solo baja por el exterior", despues.baseConocida - antesPago.baseConocida, -3000);
     igual("[39] el egreso exterior suma una vez", despues.egresosExterioresConocidos - antesPago.egresosExterioresConocidos, 3000);
@@ -653,9 +695,6 @@ async function correr() {
   // ══════════════════════════════════════════════════════════════════════════
   // EL CONTRATO QUE LEE LA PANTALLA MÓVIL (PR #138)
   // ══════════════════════════════════════════════════════════════════════════
-  const lecturaCon = async (sesion, query) =>
-    leer(await rutaTesoreria.GET(conCookie(`http://ci/api/finanzas/tesoreria?${query}`, `erpazul_sesion=${sesion}`, null, "GET")));
-
   seccion("18. Quién verificó, y cuántas cajas juntó el acto [#138: 15, 16, 26]");
   {
     const l = await lectura(A.todo);
@@ -708,24 +747,26 @@ async function correr() {
   // candados puros de la lectura.
   seccion("21. Una caja con turno no se parte por la hora de sus entregas [TO-3]");
   {
+    await esperarSiFaltaPocoParaMedianoche();
     const kAyer = await cajaConCierre(A, 3000);
     const kHoy = await cajaConCierre(A, 2000);
     // Ninguna ruta crea una entrega con fecha pasada: se corre el reloj de una,
     // ANTES de verificar. 24 h atrás es siempre el día argentino anterior.
-    await prisma.cajaMovimiento.update({ where: { id: kAyer.id }, data: { createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000) } });
-    const hoy = await lectura(A.todo);
+    await prisma.cajaMovimiento.update({ where: { id: kAyer.id }, data: { createdAt: new Date(Date.now() - UN_DIA_MS) } });
+    const D21 = await diaDeLaCaja(kHoy.caja);
+    const hoy = await lecturaDelDia(A.todo, D21);
     const rX = await verificar(A.todo, { cajaMovimientoIds: [kAyer.id, kHoy.id], importeVerificado: 4900, idempotencyKey: clave("x") });
     requerir("son del mismo turno y la misma fecha operativa: 201", rX.status === 201, `${rX.status} ${rX.codigo ?? ""} ${rX.error ?? ""}`);
     const X = rX.verificacion;
     ok("la verificación congela el turno de las cajas", X.turnoOperativo?.id != null && X.fechaOperativa === hoy.periodo.rango.desde);
-    const dia = await lecturaCon(A.todo, "unidad=DIA");
+    const dia = await lecturaDelDia(A.todo, D21);
     const enDia = dia.tesoreria.verificaciones.find((v) => v.id === X.id);
     igual("en el Día: el acto va ENTERO y COMPLETO, con las dos entregas",
       [enDia?.importeDeclarado, enDia?.importeVerificado, enDia?.diferencia, enDia?.completaEnElPeriodo, [...(enDia?.entregasEnElPeriodo || [])].sort((a, b) => a - b)],
       [5000, 4900, -100, true, [kAyer.id, kHoy.id].sort((a, b) => a - b)]);
     ok("y no cruza", !dia.tesoreria.resumen.verificacion.actosQueCruzanIds.includes(X.id));
     igual("la entrega con la hora corrida sigue en el Día de su caja", entregaEn(dia, kAyer.id)?.estadoVerificacion, "VERIFICADA");
-    const ayer = await lecturaCon(A.todo, "unidad=DIA&desplazamiento=-1");
+    const ayer = await lecturaDelDia(A.todo, D21, -1);
     ok("el día anterior no la tiene", !entregaEn(ayer, kAyer.id) && !(ayer.tesoreria?.verificaciones || []).some((v) => v.id === X.id));
     ok("lo de hoy ya incluía las dos entregas antes de verificar", entregaEn(hoy, kAyer.id) && entregaEn(hoy, kHoy.id));
     const rA = await anular(A.todo, X.id, { motivo: "prueba del contrato" });
@@ -747,11 +788,15 @@ async function correr() {
       await cerrar(c, 1000, monto);
       return entregaDe(c, "CIERRE");
     };
+    await esperarSiFaltaPocoParaMedianoche();
     const idAyer = await cajaVieja(3000);
     const idHoy = await cajaVieja(2000);
-    await prisma.cajaMovimiento.update({ where: { id: idAyer }, data: { createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000) } });
-    const hoy = await lectura(A.todo);
-    const ayer0 = await lecturaCon(A.todo, "unidad=DIA&desplazamiento=-1");
+    const { createdAt } = await prisma.cajaMovimiento.findUnique({ where: { id: idHoy }, select: { createdAt: true } });
+    await prisma.cajaMovimiento.update({ where: { id: idAyer }, data: { createdAt: new Date(createdAt.getTime() - UN_DIA_MS) } });
+    // Sin turno operativo, el día de la entrega es el de su hora.
+    const D21 = fechaArgentinaISO(createdAt);
+    const hoy = await lecturaDelDia(A.todo, D21);
+    const ayer0 = await lecturaDelDia(A.todo, D21, -1);
     const eHoy = entregaEn(hoy, idHoy);
     const eAyer = entregaEn(ayer0, idAyer);
     requerir("las dos entregas viejas están en la lectura, cada una en su día", Boolean(eHoy && eAyer));
@@ -763,7 +808,7 @@ async function correr() {
       await tx.verificacionEfectivoEntrega.createMany({ data: datos.entregas.map((e) => ({ ...e, verificacionEfectivoId: v.id })) });
       return v;
     });
-    const dia = await lecturaCon(A.todo, "unidad=DIA");
+    const dia = await lecturaDelDia(A.todo, D21);
     const enDia = dia.tesoreria.verificaciones.find((v) => v.id === X.id);
     igual("en el Día: el acto va ENTERO —5.000 / 4.900 / −100—, marcado incompleto",
       [enDia?.importeDeclarado, enDia?.importeVerificado, enDia?.diferencia, enDia?.completaEnElPeriodo, enDia?.entregasEnElPeriodo], [5000, 4900, -100, false, [idHoy]]);
@@ -771,10 +816,9 @@ async function correr() {
     igual("lo verificado del Día no suma ni un pedazo de él", dia.tesoreria.resumen.verificacion.efectivoVerificado, hoy.tesoreria.resumen.verificacion.efectivoVerificado);
     igual("la entrega de hoy sí figura cubierta", entregaEn(dia, idHoy)?.estadoVerificacion, "VERIFICADA");
     igual("se lee como anterior al turno operativo", enDia?.turnoOperativo, null);
-    const ayer = await lecturaCon(A.todo, "unidad=DIA&desplazamiento=-1");
+    const ayer = await lecturaDelDia(A.todo, D21, -1);
     ok("en el día anterior también cruza", ayer.tesoreria.resumen.verificacion.actosQueCruzanIds.includes(X.id));
-    const { hoyArgentinaISO } = await import("../../lib/fechas/rangoArgentina.js");
-    const otro = await lecturaCon(A.todo, `unidad=OTRO&desde=${ayer.periodo.rango.desde}&hasta=${hoyArgentinaISO()}`);
+    const otro = await lecturaCon(A.todo, `unidad=OTRO&desde=${ayer.periodo.rango.desde}&hasta=${D21}`);
     const enOtro = otro.tesoreria?.verificaciones.find((v) => v.id === X.id);
     igual("con «Otro» de ayer a hoy queda completo y deja de cruzar",
       [otro.status, enOtro?.completaEnElPeriodo, otro.tesoreria?.resumen.verificacion.actosQueCruzanIds.includes(X.id)], [200, true, false]);
