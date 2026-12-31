@@ -97,3 +97,74 @@ test("en el teléfono el botón Inicio es solo la casa", () => {
   assert.equal(spans.length, 1, "esperaba un solo texto Inicio en el encabezado");
   assert.match(spans[0], /className="hidden sm:inline"/, "el texto Inicio se ve en angosto");
 });
+
+// ── EL COLOR DE LO QUE VA EN LA BARRA (2026-12-31) ─────────────────────────
+//
+// El nombre de quien opera salía en el verde de «ok» sobre la barra amarilla y
+// casi no se leía; el ícono del local, igual. Los colores de estado están
+// elegidos contra el fondo de la app, y la barra tiene el suyo en cada tema.
+
+/** Lo que se dibuja en la barra: hasta que se abre el menú de la cuenta. */
+function laBarra() {
+  const desde = SRC.indexOf("esAdmin && contexto &&");
+  const hasta = SRC.indexOf("{open &&", desde);
+  assert.ok(desde > 0 && hasta > desde, "no encontré la barra en el encabezado");
+  return SRC.slice(desde, hasta);
+}
+
+test("la barra no usa los colores de estado: ni quien opera, ni el local, ni el depósito", () => {
+  assert.doesNotMatch(laBarra(), /--(success|warning|info|danger)-/);
+});
+
+test("los tres estados de quien opera y los dos íconos llevan el color de texto de la barra", () => {
+  const barra = laBarra();
+  const estados = {
+    "cuenta propia": barra.slice(barra.indexOf("esCuentaPropia && !operador"), barra.indexOf(") : operador ?")),
+    "operador elegido": barra.slice(barra.indexOf(") : operador ?"), barra.indexOf("border-2")),
+    "sin operador": barra.slice(barra.indexOf("border-2"), barra.indexOf("Sin operador")),
+  };
+  for (const [estado, trozo] of Object.entries(estados)) {
+    assert.ok(trozo.length > 50, `no encontré «${estado}»`);
+    assert.match(trozo, /\$\{theme\.header\.text\}/, estado);
+  }
+  assert.match(barra, /<Warehouse size=\{13\} className=\{`\$\{theme\.header\.text\} shrink-0`\}/);
+  assert.match(barra, /<Store size=\{13\} className=\{`\$\{theme\.header\.text\} shrink-0`\}/);
+});
+
+test("Y ESE COLOR SE LEE SOBRE LA BARRA EN TODOS LOS TEMAS", async () => {
+  const { SUNMI_THEMES } = await import("../lib/sunmiThemes.js");
+  const { createRequire } = await import("node:module");
+  const paleta = createRequire(import.meta.url)("tailwindcss/colors");
+  const css = fs.readFileSync(path.join(RAIZ, "app/globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+  /** El fondo de la barra de un tema, resolviendo `var(--chrome-bg)`. */
+  const fondoDe = (tema) => {
+    const bloque = css.split("}").find((b) => b.includes(`html[data-theme="${tema}"]`) && b.includes("--header-bg")) ?? css.split("}").find((b) => b.includes("html:not([data-theme])") && b.includes("--header-bg"));
+    const valor = (v) => bloque.match(new RegExp(`${v}:\\s*([^;]+);`))[1].trim();
+    const fondo = valor("--header-bg");
+    return fondo.startsWith("var(") ? valor(fondo.slice(4, -1)) : fondo;
+  };
+  const colorDe = (clase) => {
+    const [, fijo] = clase.match(/^text-\[(#\w{6})\]$/) ?? [];
+    if (fijo) return fijo;
+    const [, nombre, tono] = clase.match(/^text-([a-z]+)(?:-(\d+))?$/);
+    return tono ? paleta[nombre][tono] : paleta[nombre];
+  };
+  const luz = (hex) => {
+    const h = hex.length === 4 ? [...hex.slice(1)].map((x) => x + x).join("") : hex.slice(1);
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contraste = (a, b) => {
+    const [x, y] = [luz(a), luz(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+
+  const temas = Object.keys(SUNMI_THEMES);
+  assert.equal(temas.length, 14);
+  const flojos = temas
+    .map((t) => [t, contraste(colorDe(SUNMI_THEMES[t].header.text), fondoDe(t))])
+    .filter(([, c]) => !(c >= 4.5))
+    .map(([t, c]) => `${t}: ${c.toFixed(2)}`);
+  assert.deepEqual(flojos, []);
+});

@@ -1857,8 +1857,9 @@ export default function DetallePedidoProveedorPage({ params }) {
   const proveedorId = pedido.proveedor?.id ?? pedido.proveedorId ?? null;
   const contextoDelPedido = {
     // Nacido de la factura, los del PAPEL —el número del panel de abajo—: sus
-    // líneas son solo las que ya tienen producto.
-    cantItems: (sinPedidoPrevio && productosDelPapel) || pedido.detalles?.length || 0,
+    // líneas son solo las que ya tienen producto. Mientras el panel no
+    // contestó, `null`: no se muestra la cifra. Sin proveedor no hay panel.
+    cantItems: sinPedidoPrevio && proveedorId && productosDelPapel === null ? null : (sinPedidoPrevio && productosDelPapel) || pedido.detalles?.length || 0,
     // Lo que se estimó el día del pedido, no lo contado: `estimadoAlPedir`.
     totalEstimado: pedido.totalEstimado ?? 0,
   };

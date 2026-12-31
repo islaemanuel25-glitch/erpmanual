@@ -129,7 +129,7 @@ function avisosDeLaFila(c, avisoDeImpuestos) {
   const estado = comoSeDice(c.estado);
   return [
     c.estado === "SIN_TOTAL"
-      ? textoDelPapelSinTotal({ leidos: c.productosDelPapel, vistos: c.lineasEnElPapel, hojaImpresa: c.hojaImpresa })
+      ? textoDelPapelSinTotal({ leidos: c.renglonesDelPapel, vistos: c.lineasEnElPapel, hojaImpresa: c.hojaImpresa })
       : estado.tono === "aviso"
         ? `${estado.titulo}. ${estado.detalle}`
         : null,
@@ -629,7 +629,7 @@ export default function PanelComprobantes({
               // tampoco la pide —la fusión deja `hojaImpresa` vacío—.
               textoDelPapelSinTotal({ leidos: d.lineas, vistos: d.lineasEnElPapel, hojaImpresa: juntadas ? null : d.hojaImpresa })
             : d.cierra
-            ? `Leído y verificado: ${d.lineas} ${d.lineas === 1 ? "producto" : "productos"}.`
+            ? `Leído y verificado: ${d.lineas} ${d.lineas === 1 ? "renglón" : "renglones"}.`
             : "Leído, pero la cuenta no cierra. Está señalado abajo, con la foto al lado.",
           detalles: [
             ...(juntadas
@@ -805,7 +805,7 @@ export default function PanelComprobantes({
                 // se dice cuántos trae el papel.
                 (cobertura?.nacidoDeFactura
                   ? cobertura.productosDelPapel
-                    ? ` · ${cobertura.productosDelPapel} productos del papel`
+                    ? ` · ${cuantosProductos(cobertura.productosDelPapel)} del papel`
                     : ""
                   : cobertura?.totalPedido
                   ? ` · ${cobertura.totalPedido} productos del pedido`
@@ -1101,7 +1101,7 @@ export default function PanelComprobantes({
               .map((c) => (
                 <div key={`hojas-${c.id}`} className="flex flex-col gap-1">
                   <p className="text-sm2 sunmi-text-warning break-words">
-                    {textoDelPapelSinTotal({ leidos: c.productosDelPapel, vistos: c.lineasEnElPapel, hojaImpresa: c.hojaImpresa })}
+                    {textoDelPapelSinTotal({ leidos: c.renglonesDelPapel, vistos: c.lineasEnElPapel, hojaImpresa: c.hojaImpresa })}
                   </p>
                   {puedeRecibir && (
                     <SunmiButton

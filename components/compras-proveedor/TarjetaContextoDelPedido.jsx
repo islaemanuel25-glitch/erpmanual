@@ -24,8 +24,13 @@
 
 import { formatearMoneda } from "@/lib/moneda";
 
-/** De qué es el pedido, en un renglón: el del celular y el de la computadora. */
+/**
+ * De qué es el pedido, en un renglón: el del celular y el de la computadora.
+ * Con `cantItems: null` todavía no se sabe cuántos trae el papel, y no se dice:
+ * mostraba los del pedido y un instante después cambiaba de número.
+ */
 export function textoDelContexto({ nacidoDeFactura = false, cantItems = 0, totalEstimado = 0 }) {
+  if (nacidoDeFactura && cantItems === null) return "Nació de una factura";
   // "productos" y no "ítems": es la palabra de quien recibe.
   const productos = `${cantItems} ${cantItems === 1 ? "producto" : "productos"}`;
   if (!nacidoDeFactura) return `${productos} · ${formatearMoneda(totalEstimado)} estimado al pedir`;

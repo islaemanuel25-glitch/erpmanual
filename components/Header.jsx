@@ -178,9 +178,9 @@ export default function Header({ onOpenMobileMenu }) {
             `}
           >
             {contexto.esDeposito ? (
-              <Warehouse size={13} className="text-[color:var(--warning-fg)] shrink-0" />
+              <Warehouse size={13} className={`${theme.header.text} shrink-0`} />
             ) : (
-              <Store size={13} className="text-[color:var(--info-fg)] shrink-0" />
+              <Store size={13} className={`${theme.header.text} shrink-0`} />
             )}
             <span className={`${theme.header.text} truncate`}>
               {contexto.esDeposito ? "Depósito: " : "Local: "}{contexto.nombre}
@@ -193,35 +193,40 @@ export default function Header({ onOpenMobileMenu }) {
             className={`
               hidden sm:flex items-center gap-1.5
               text-[11px] px-2.5 py-1 rounded-lg
-              border border-[color:var(--warning-border)] transition cursor-pointer
-              hover:border-[color:var(--warning-border-hover)]
+              border border-current transition cursor-pointer
+              ${theme.header.text}
+              hover:opacity-80
             `}
           >
-            <Store size={13} className="text-[color:var(--warning-fg)]" />
-            <span className="text-[color:var(--warning-fg)]">(sin seleccionar)</span>
+            <Store size={13} />
+            <span>(sin seleccionar)</span>
           </button>
         )}
 
         {/* OPERADOR — siempre visible */}
         <div className="relative shrink-0" ref={operadorRef}>
+          {/* Los tres estados llevan el color de texto DE LA BARRA, que cada
+              tema elige contra su fondo. El verde y el ámbar de estado están
+              pensados para el fondo de la app: sobre la barra no se leían. */}
           {/* Una cuenta exenta que hizo PIN para usar una caja se muestra como
               cualquier operador: con su nombre y la opción de cambiar. */}
           {esCuentaPropia && !operador ? (
-            /* Cuenta propia: pill verde fijo con nombre del usuario, sin selector */
+            /* Cuenta propia: el nombre del usuario, fijo, sin selector */
             <div
               className={`
                 flex items-center gap-1.5
                 text-xs px-2.5 py-1 rounded-lg
                 border
                 ${theme.header.border}
+                ${theme.header.text}
               `}
               title={`Operando como ${nombre}`}
             >
-              <UserCheck size={14} className="text-[color:var(--success-fg)]" />
-              <span className="text-[color:var(--success-fg)] font-medium">{nombre}</span>
+              <UserCheck size={14} />
+              <span className="font-medium">{nombre}</span>
             </div>
           ) : operador ? (
-            /* Cuenta compartida + operador elegido: pill verde, click para cambiar */
+            /* Cuenta compartida + operador elegido: click para cambiar */
             <button
               onClick={() => setShowOperadorSelector(!showOperadorSelector)}
               className={`
@@ -229,28 +234,29 @@ export default function Header({ onOpenMobileMenu }) {
                 text-xs px-2.5 py-1 rounded-lg
                 border transition cursor-pointer
                 ${theme.header.border}
+                ${theme.header.text}
                 hover:opacity-80
               `}
               title={`Operador: ${operador.nombre} — click para cambiar`}
             >
-              <UserCheck size={14} className="text-[color:var(--success-fg)]" />
-              <span className="text-[color:var(--success-fg)] font-medium">{operador.nombre}</span>
+              <UserCheck size={14} />
+              <span className="font-medium">{operador.nombre}</span>
             </button>
           ) : (
-            /* Cuenta compartida + SIN operador: prominente, ámbar fuerte */
+            /* Cuenta compartida + SIN operador: prominente, borde grueso y late */
             <button
               onClick={() => setShowOperadorSelector(!showOperadorSelector)}
-              className="
+              className={`
                 flex items-center gap-1.5
                 text-xs font-semibold px-3 py-1.5 rounded-lg
-                border-2 border-[color:var(--warning-border)] transition cursor-pointer
-                hover:border-[color:var(--warning-border-hover)]
+                border-2 border-current transition cursor-pointer
+                ${theme.header.text}
                 animate-pulse hover:animate-none
-              "
+              `}
               title="Identificate para operar"
             >
-              <UserCheck size={15} className="text-[color:var(--warning-fg)]" />
-              <span className="text-[color:var(--warning-fg)]">Sin operador</span>
+              <UserCheck size={15} />
+              <span>Sin operador</span>
             </button>
           )}
 

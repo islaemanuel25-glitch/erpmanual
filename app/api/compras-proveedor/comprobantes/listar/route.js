@@ -14,7 +14,7 @@ import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
 import { comprobantesDeLaUbicacion, pedidoDeLaUbicacion } from "@/lib/compras/scope";
 import { resumenDeLista } from "@/lib/compras-proveedor/comprobante/pantalla";
-import { productosDelPapel } from "@/lib/compras-proveedor/comprobante/cobertura";
+import { contarProductosDelPapel, productosDelPapel } from "@/lib/compras-proveedor/comprobante/cobertura";
 import { armarCadena } from "@/lib/compras-proveedor/comprobante/lector/cadena";
 import { cuotaDelDia, horaLocalDeReposicion } from "@/lib/compras-proveedor/comprobante/lector/cuota";
 // El índice registra los lectores al importarse. Sin esto la cadena diría que no
@@ -158,6 +158,7 @@ export async function GET(req) {
       lineasVinculadas: vinculadasDe.get(c.id) ?? 0,
       productosDelPapel: delPapel.get(c.id)?.productos ?? 0,
       conProducto: delPapel.get(c.id)?.conProducto ?? 0,
+      renglonesDelPapel: delPapel.get(c.id)?.renglones ?? 0,
     }));
 
     // ── CUÁNTO LLEGÓ DEL PEDIDO YA NO SE CUENTA ACÁ ──────────────────────
@@ -178,12 +179,16 @@ export async function GET(req) {
       // Sus líneas salen de los renglones que se pudieron atar, así que
       // "N de N llegaron" es verdad siempre. Lo que se dice es cuántos
       // productos del papel ya tienen producto (`productosDelPapel`).
-      const vivos = conFotos.filter((x) => x.estado !== "ANULADO");
+      //
+      // Se cuentan todos los papeles juntos, no la suma de cada uno: el mismo
+      // producto en dos facturas es un producto.
+      const vivos = new Set(conFotos.filter((x) => x.estado !== "ANULADO").map((x) => x.id));
+      const { productos, conProducto } = contarProductosDelPapel(lineasDeLosPapeles.filter((l) => vivos.has(l.comprobanteId)));
       cobertura = {
         totalPedido,
         nacidoDeFactura: pedido?.nacidoDeFactura === true,
-        productosDelPapel: vivos.reduce((a, x) => a + x.productosDelPapel, 0),
-        conProducto: vivos.reduce((a, x) => a + x.conProducto, 0),
+        productosDelPapel: productos,
+        conProducto,
       };
     }
 

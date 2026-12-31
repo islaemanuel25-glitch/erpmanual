@@ -491,7 +491,7 @@ const papel = (extra = {}) => ({
   id: 155, estado: "CARGADO", tipo: "A", puntoVenta: 1, numero: 20, totalLeido: 188400, createdAt: "2026-12-29T13:05:09.000Z",
   leidoEn: "2026-12-29T13:06:00.000Z", modeloLectura: "gemini-3.1-pro-preview", usoRespaldo: false, intentosLectura: 1, imagenBorradaEn: null,
   proveedor: { id: 5, nombre: "Arcor" }, fotos: 1, archivos: [{ id: 1, orden: 1, mime: "image/jpeg", tamanoBytes: 1000 }], _count: { lineas: 2 },
-  leyendo: false, lineasVinculadas: 1, productosDelPapel: 2, conProducto: 1, ...extra,
+  leyendo: false, lineasVinculadas: 1, productosDelPapel: 2, conProducto: 1, renglonesDelPapel: 2, ...extra,
 });
 const conFactura = ({ modeloLectura, lineas = LINEAS, papeles, nacidoDeFactura = false } = {}) => {
   const detalles = aplanarDetalles(DETALLES);
@@ -549,6 +549,17 @@ test("punto 11 · nacido de la factura, arriba y en Comprobantes el mismo númer
       .filter(Boolean);
     assert.ok(dichos.length >= 1, "nadie dice cuántos");
     assert.deepEqual([...new Set(dichos)], ["2"], `${px}: ${dichos}`);
+    await desmontar();
+  }
+});
+
+test("nacido de la factura, mientras el panel no contestó cuántos trae el papel, no se muestra ninguna cifra", async () => {
+  for (const px of [1366, 390]) {
+    const f = conFactura({ nacidoDeFactura: true });
+    f.rutas["/api/compras-proveedor/comprobantes/listar"] = { ok: false, error: "No se pudo leer" };
+    await montar({ px, url: PEDIDO, ...f });
+    assert.ok(todo().includes("Nació de una factura"), `${px}`);
+    assert.doesNotMatch(todo(), /\d+ productos? del papel/, `${px}: dijo los del pedido`);
     await desmontar();
   }
 });

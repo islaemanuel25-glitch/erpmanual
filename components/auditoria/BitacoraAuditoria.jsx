@@ -7,6 +7,7 @@ import SunmiCardHeader from "@/components/sunmi/SunmiCardHeader";
 import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
 import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
 import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
+import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiSelectAdv from "@/components/sunmi/SunmiSelectAdv";
 import SunmiSeparator from "@/components/sunmi/SunmiSeparator";
@@ -20,14 +21,6 @@ const PAGE_SIZE = 25;
 // El período no es un filtro más: lo lleva el selector de fechas de Tesorería
 // (semana en curso de entrada, Emanuel 2026-11-30) y «Limpiar» no lo toca.
 const FILTROS_VACIOS = { localId: "", usuarioId: "", operadorId: "", accion: "" };
-
-function fmtFecha(iso) {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
 
 // Render legible de los cambios: por entidad, campo por campo "antes → después".
 function CambiosView({ cambios }) {
@@ -212,7 +205,7 @@ export default function BitacoraAuditoria() {
                 <Fragment key={r.id}>
                   <SunmiTableRow onClick={() => setExpandida(abierta ? null : r.id)} className="cursor-pointer">
                     <td>{abierta ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</td>
-                    <td className="whitespace-nowrap">{fmtFecha(r.createdAt)}</td>
+                    <td className="whitespace-nowrap">{fechaHoraAR(r.createdAt)}</td>
                     <td>
                       <span
                         className="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap"

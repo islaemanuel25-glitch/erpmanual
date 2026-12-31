@@ -17,13 +17,16 @@
 //     aunque después se toque «Coincide» en el otro renglón, 0 entra 0.
 //  C. Contado 3, desmarcado y «Coincide»: la base queda sin nada contado.
 //  D. Dos renglones pagos, uno en bultos y otro en unidades: 120.
+//  E. El panel de comprobantes cuenta ese producto una vez.
 
 import { correr, igual, json, n, ok, requerir, seccion } from "./lib/entregaPreparada.mjs";
+
+const R_LISTAR = await import("../../app/api/compras-proveedor/comprobantes/listar/route.js");
 
 const COSTO = 12000;
 
 await correr({ marca: "ci-pago-regalo", clienteId: 8103 }, async (E) => {
-  const { c, dep, producto, renglon, marcar, contar, detalleDe, stockDe, costoDe, herramienta, MOTIVO_DIFERENCIA } = E;
+  const { c, dep, producto, renglon, marcar, contar, detalleDe, stockDe, costoDe, herramienta, comoPantalla, MOTIVO_DIFERENCIA } = E;
 
   /** La recepción con los renglones en la misma línea, y la línea en la unidad del caso. */
   async function preparar(renglones, unidad) {
@@ -151,5 +154,16 @@ await correr({ marca: "ci-pago-regalo", clienteId: 8103 }, async (E) => {
     const r = await cerrar(P);
     requerir(`se cierra por ${quien}`, r.ok === true, (r.texto ?? json(r)).slice(0, 400));
     igual(`5 bultos y 60 unidades son 120, por ${quien}`, await stockDe(p), 120);
+  }
+
+  seccion("E · El panel cuenta productos, no renglones");
+  {
+    const p = await producto();
+    const P = await E.preparar([...dosRenglones(p, CASO), renglon({ ...p, nombre: `${p.nombre} SIN FICHA`, codigoBarra: null, codigo: null }, 2, 500)]);
+    const l = await comoPantalla(R_LISTAR, "GET", `/api/compras-proveedor/comprobantes/listar?pedidoId=${P.pedidoId}`);
+    requerir("la lista contesta", l.ok === true, json(l).slice(0, 300));
+    const [papel] = l.items;
+    igual("tres renglones, dos productos, uno con producto", [papel.renglonesDelPapel, papel.productosDelPapel, papel.conProducto], [3, 2, 1]);
+    igual("y arriba lo mismo", [l.cobertura.productosDelPapel, l.cobertura.conProducto], [2, 1]);
   }
 });

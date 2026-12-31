@@ -28,7 +28,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import ConfirmarConNumeros from "./ConfirmarConNumeros.jsx";
 import { sePuedeAnular, textoDeAnular } from "../../lib/compras-proveedor/anularPedido.js";
-import { productosDelPapel } from "../../lib/compras-proveedor/comprobante/cobertura.js";
+import { contarProductosDelPapel, productosDelPapel } from "../../lib/compras-proveedor/comprobante/cobertura.js";
+import { textoDelContexto } from "./TarjetaContextoDelPedido.jsx";
 import { rutaDeVueltaARecibir } from "../../lib/compras-proveedor/volverARecibir.js";
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -175,10 +176,35 @@ test("3 · ENVASES Y CARGOS NO SON PRODUCTOS; UN RENGLÓN SIN TIPO SÍ", () => {
     { comprobanteId: 7, tipoRenglon: "CARGO", productoLocalId: null },
     { comprobanteId: 8, tipoRenglon: "MERCADERIA", productoLocalId: 0 },
   ]);
-  assert.deepEqual(r.get(7), { productos: 3, conProducto: 2 });
+  assert.deepEqual(r.get(7), { productos: 3, conProducto: 2, renglones: 3 });
   // Un id 0 es un id, no un vacío.
-  assert.deepEqual(r.get(8), { productos: 1, conProducto: 1 });
+  assert.deepEqual(r.get(8), { productos: 1, conProducto: 1, renglones: 1 });
   assert.equal(productosDelPapel().size, 0);
+});
+
+test("3 · UN PRODUCTO PAGO Y DE REGALO ES UNO, aunque ocupe dos renglones; lo no vinculado cuenta por renglón", () => {
+  const lineas = [
+    { comprobanteId: 7, tipoRenglon: "MERCADERIA", productoLocalId: 11 },
+    { comprobanteId: 7, tipoRenglon: "MERCADERIA", productoLocalId: 11 },
+    { comprobanteId: 7, tipoRenglon: "MERCADERIA", productoLocalId: 12 },
+    { comprobanteId: 7, tipoRenglon: "MERCADERIA", productoLocalId: null },
+    { comprobanteId: 7, tipoRenglon: "MERCADERIA", productoLocalId: null },
+    { comprobanteId: 8, tipoRenglon: "MERCADERIA", productoLocalId: 12 },
+  ];
+  assert.deepEqual(productosDelPapel(lineas).get(7), { productos: 4, conProducto: 2, renglones: 5 });
+  // El 12 vino en las dos facturas: en el pedido es un producto.
+  assert.deepEqual(contarProductosDelPapel(lineas), { productos: 4, conProducto: 2, renglones: 6 });
+});
+
+test("3 · LO QUE VIO EL LECTOR SE COMPARA CONTRA RENGLONES, y la cifra espera al dato", () => {
+  const c = codigoDe(PANEL);
+  assert.equal(c.split("textoDelPapelSinTotal({ leidos: c.renglonesDelPapel,").length - 1, 2);
+  assert.doesNotMatch(c, /leidos: c\.productosDelPapel/);
+  const sinDato = textoDelContexto({ nacidoDeFactura: true, cantItems: null });
+  assert.doesNotMatch(sinDato, /\d/);
+  assert.match(textoDelContexto({ nacidoDeFactura: true, cantItems: 2 }), /2 productos del papel/);
+  // Con el papel y todavía sin la cuenta del panel, la página no usa la del pedido.
+  assert.match(codigoDe("app/modulos/compras-proveedor/[id]/page.jsx"), /cantItems: sinPedidoPrevio && proveedorId && productosDelPapel === null \? null :/);
 });
 
 test("3 · LA TARJETA CUENTA PRODUCTOS DEL PAPEL, Y EL PEDIDO NACIDO DE FACTURA SE MIDE CONTRA EL PAPEL", () => {

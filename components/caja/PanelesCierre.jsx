@@ -18,6 +18,7 @@
 import SunmiCard from "@/components/sunmi/SunmiCard";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import { horaAR } from "@/lib/fechas/formatearFechaHora";
+import { esDeHoyAR, horaConDiaAR } from "@/lib/fechas/horaConDia";
 import { TriangleAlert, Clock } from "lucide-react";
 
 import { Cifra, Fila, money } from "@/components/caja/CifrasRetiro";
@@ -137,7 +138,7 @@ export function PanelAntesDelCorte({
 
       <div className="sunmi-surface-soft sunmi-border rounded-lg p-3 space-y-1">
         <Fila label="Turno" valor={turno?.id ? `#${turno.id}` : "—"} />
-        <Fila label="Abierto desde" valor={hora(turno?.apertura)} />
+        <Fila label="Abierto desde" valor={horaConDiaAR(turno?.apertura)} />
         <Fila label="Operador" valor={operadorNombre || "Sin operario"} />
         <Fila label="Local" valor={localNombre || "—"} />
       </div>
@@ -277,7 +278,7 @@ export function FilaCajaAbiertaForzable({ item, onForzar }) {
           Turno #{item.turnoId} · {item.operadorNombre || `Sin operador (cuenta ${item.cajeroNombre || "—"})`}
         </div>
         <div className="text-sm2 sunmi-text-muted leading-tight">
-          Abierta a las {hora(item.apertura)} · fondo {money(item.montoInicial)}
+          {esDeHoyAR(item.apertura) ? "Abierta a las" : "Abierta el"} {horaConDiaAR(item.apertura)} · fondo {money(item.montoInicial)}
         </div>
       </div>
       <div className="shrink-0 flex flex-col items-stretch gap-2">
