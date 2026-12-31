@@ -50,6 +50,7 @@ import {
   renglonesDeLaLinea,
   sueltasDelCierre,
 } from "@/lib/compras-proveedor/cierreDeRecepcion";
+import { filasConLoContado } from "@/lib/compras-proveedor/recepcion/loContadoALaVista";
 import ProductosSinBoleta from "@/components/compras-proveedor/ProductosSinBoleta";
 import TarjetaContextoDelPedido from "@/components/compras-proveedor/TarjetaContextoDelPedido";
 import BloqueDeLaFactura, { TEXTO_TENGO_LA_FACTURA } from "@/components/compras-proveedor/BloqueDeLaFactura";
@@ -1700,6 +1701,9 @@ export default function DetallePedidoProveedorPage({ params }) {
     filas: filasDelCierre, recibidos, sueltas, fisicas, kgRecibidos, motivos, comoElPapel, porDefecto: pedidasPorDefecto.current,
   };
   const delCierre = loContadoDelCierre(loQueLleva);
+  // Lo que se dibuja, con lo contado a la vista. La marca de revisada queda la
+  // de la fila: un «No vino» se ve revisado aunque nadie lo haya contado.
+  const filasALaVista = filasConLoContado(filasDeLaRecepcion, { ...loQueLleva, kilosPorDefecto: kilosPorDefecto.current });
   // ── LOS QUE NO ESTÁN EN NINGUNA BOLETA ───────────────────────────────────
   //
   // Los mismos para el grupo de la pantalla y para la hoja de cierre. Sin
@@ -2184,7 +2188,7 @@ export default function DetallePedidoProveedorPage({ params }) {
           arreglos={losArreglosDelPapel}
           cargando={esperandoLasLineas}
           hayLista={hayLista}
-          filas={filasDeLaRecepcion}
+          filas={filasALaVista}
           grupos={conciliacion?.grupos || []}
           ordenDeFacturas={ordenDeFacturas}
           totalDelPapel={totalDeLasFacturas}
@@ -2431,7 +2435,7 @@ export default function DetallePedidoProveedorPage({ params }) {
               avisoDeImpuestos={
                 (conciliacion?.grupos || []).map((g) => g?.comprobante?.avisoDeImpuestos).find(Boolean) ?? null
               }
-              filas={filasDeLaRecepcion}
+              filas={filasALaVista}
               onCorregir={setLineaACorregir}
               onCoincide={aceptarLoQueDiceLaFactura}
               ocupadas={ocupadas}

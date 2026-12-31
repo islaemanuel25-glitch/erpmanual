@@ -339,7 +339,9 @@ test("LA PÁGINA: UNA SOLA RECEPCIÓN, UN SOLO RECIBIR, Y EL LÁPIZ SOLO SIN PAP
   // Y viaja en el cuerpo: es la línea que, apagada, dejó pisar el costo
   // corregido en la contraprueba contra `erpazul_al`.
   assert.match(p, /if \(extra\?\.costosExcluidos\?\.length\) bodyData\.costosExcluidos = extra\.costosExcluidos;/);
-  assert.match(p, /filas=\{filasDeLaRecepcion\}/);
+  // Con lo contado a la vista, y son las mismas filas (2026-12-31).
+  assert.match(p, /const filasALaVista = filasConLoContado\(filasDeLaRecepcion,/);
+  assert.match(p, /filas=\{filasALaVista\}/);
   assert.match(p, /onEditarProducto: sinPapel && puedeEditarProductoP \? irAEditarProducto : null,/);
   assert.match(p, /origen: ORIGENES\.PEDIDO_DETALLE/);
   // "Llegó sin factura" solo se ofrece sin comprobantes: vive en el estado

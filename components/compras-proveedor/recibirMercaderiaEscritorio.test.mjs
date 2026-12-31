@@ -1278,6 +1278,28 @@ for (const px of [390, 1366]) {
     }
   });
 
+  test(`${px} px · lo contado distinto del papel se ve en el renglón revisado, y está en Distintas`, async () => {
+    const distintas = () => Number(/Distintas\s*(\d+)/.exec(todo())?.[1]);
+    await montarEntrega([toro()]);
+    assert.equal(distintas(), 0);
+    // El papel trae 5 bultos de 12 y se cuentan 4.
+    await abrirEl(0);
+    await contar(4);
+    assert.ok(todo().includes("contaste 4 · falta 1"), todo().slice(0, 1500));
+    assert.equal(distintas(), 1, "el filtro no se movió al guardar");
+    // 4 bultos y 5 sueltas; y de más.
+    await abrirEl(0);
+    await contar(4, 5);
+    assert.ok(todo().includes("contaste 4 y 5 u · falta 7 u"));
+    await abrirEl(0);
+    await contar(6, 0);
+    assert.ok(todo().includes("contaste 6 · sobra 1"));
+    // Sin marcar deja de valer, y con lo del papel no hay nada que decir.
+    await desmarcarEl(0);
+    assert.ok(!/contaste/.test(todo()));
+    assert.equal(distintas(), 0);
+  });
+
   test(`${px} px · «Coincide» manda lo del papel, y lo que no completa un bulto va como sueltas`, async () => {
     for (const [unidades, esperado] of [[60, [5, 0, 60]], [65, [5, 5, 65]]]) {
       await montarEntrega([toro(unidades)]);

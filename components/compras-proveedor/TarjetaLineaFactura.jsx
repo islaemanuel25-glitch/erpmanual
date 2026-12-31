@@ -175,13 +175,15 @@ export default function TarjetaLineaFactura({
         // persona lo sacó del papel desde la hoja de Corregir; la palabra en
         // lugar del número. Tocarlo abre la hoja, que lo deshace.
         derecha={
-          <span className="shrink-0 whitespace-nowrap tabular-nums text-sm2 sunmi-text-strong">
+          <span className="shrink-0 text-right whitespace-nowrap tabular-nums text-sm2 sunmi-text-strong">
             {fila?.noVino ? (
               "No vino"
             ) : (
               <>
                 {cantidad}
                 {renglones.total === null ? "" : ` · ${formatearMoneda(renglones.total)}`}
+                {/* Lo contado, si no es lo del papel (2026-12-31). */}
+                {dice.contado && <span className="block text-xs sunmi-text-warning">{dice.contado}</span>}
               </>
             )}
           </span>
