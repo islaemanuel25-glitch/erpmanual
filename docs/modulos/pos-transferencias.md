@@ -1,6 +1,6 @@
 # Modulo: POS Transferencias
 
-**Última actualización:** 2026-12-31 11:34
+**Última actualización:** 2026-12-31 22:06
 
 ## Ubicacion
 - UI: `app/modulos/pos-transferencias/page.jsx`, `app/modulos/pos-transferencias/nueva/page.jsx`
@@ -111,6 +111,7 @@ model PosTransferenciaDetalle {
 ```
 
 ## Cambios recientes
+- 2026-12-31: fix(pos): el Enter agrega solo de lo que está escrito
 - 2026-12-31: fix: la transferencia sin pedido viene con el depósito donde estás
 - 2026-12-31: fix(pos-transferencias): Usuario y Modo se leen, y la flecha dice a qué depósito
 - 2026-12-24: fix: cancelar y enviar una transferencia grande no vence el tope de 5 segundos
