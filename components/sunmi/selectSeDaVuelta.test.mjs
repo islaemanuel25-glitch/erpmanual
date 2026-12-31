@@ -81,7 +81,10 @@ test("abierta hacia arriba queda pegada al campo, y con lugar abajo no se da vue
   // con 200 px la lista mide 120, y más angosta su texto se envuelve.
   const { JSDOM } = await import("jsdom");
   const dom = new JSDOM("<!doctype html><main></main>", { pretendToBeVisual: true });
-  for (const k of ["window", "document", "HTMLElement", "Node", "getComputedStyle"]) globalThis[k] = k === "window" ? dom.window : dom.window[k];
+  // Con `navigator`: Node 20, el de GitHub, no lo trae.
+  for (const k of ["window", "document", "navigator", "HTMLElement", "Node", "getComputedStyle"]) {
+    Object.defineProperty(globalThis, k, { value: k === "window" ? dom.window : dom.window[k], configurable: true, writable: true });
+  }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const React = (await import("react")).default;
   const { createRoot } = await import("react-dom/client");
