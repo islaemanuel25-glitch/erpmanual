@@ -243,7 +243,12 @@ test("LA HOJA PIDE KILOS, PRECARGADOS CON LOS DEL PAPEL", () => {
   assert.ok(!/pesoRefKg|pesoReferenciaKg/.test(hoja), "la hoja se llenó con una estimación");
   // Lo que entra al stock son esos kilos, y la franja lo dice en kg.
   // (lo que solo se recibe en kilos entra con el casillero, que son kilos).
-  assert.match(hoja, /entraEnKilos && !cantidadEnKilos \? Number\(kilos\) \|\| 0 : unidadesContadas/);
+  assert.match(hoja, /if \(!entraEnKilos \|\| cantidadEnKilos\) return unidadesContadas;/);
+  // Contado cero no entra nada, digan lo que digan los kilos (2026-12-31).
+  assert.match(hoja, /if \(bultos !== "" && unidadesContadas === 0\) return 0;\s*if \(kilos !== ""\) return Number\(kilos\) \|\| 0;/);
+  // Sin pesar, la franja muestra lo que el cierre va a estimar: lo contado por
+  // lo que pesa cada pieza. El casillero sigue vacío.
+  assert.match(hoja, /unidadesContadas \* \(Number\(fila\?\.pesoParaEstimar\) \|\| 0\)/);
   // Y ese casillero se rotula "Kilos" y acepta dos decimales.
   assert.match(hoja, /const rotuloDeCompletos = cantidadEnKilos\s*\?\s*"Kilos"/);
   assert.match(hoja, /decimales=\{cantidadEnKilos \? 2 : 0\}/);
@@ -270,8 +275,8 @@ test("EL CIERRE ESCRIBE AL STOCK LOS KILOS QUE MOSTRÓ LA HOJA", () => {
   assert.match(cierre, /kgReales = kilosQueEntran;/);
   assert.match(cierre, /incremento = esFiambreFijoEnUbicacion\(base, destinoEsDeposito\)/);
   // El respaldo por peso de referencia queda para cuando nadie pesó, y se ve
-  // que es un respaldo.
-  assert.match(cierre, /kgReales = cantRecibida \* pesoRef/);
+  // que es un respaldo. Con lo CONTADO, nunca con lo pedido (2026-12-31).
+  assert.match(cierre, /kgReales = kilosEstimados\(base, cantRecibida\);/);
 });
 
 test("Y ENTRA POR EL MISMO PREDICADO QUE USA LA HOJA, NO POR OTRO", () => {

@@ -96,7 +96,7 @@ await correr({ marca: "ci-kilos-papel", clienteId: 8134, conLocal: true }, async
   seccion("E · Lo que no cambia");
   await caso("Das: la cantidad son los kilos", { ficha: kilo(4), papel: [[10.94, null]], queda: { entran: 10.94, promedio: null } });
   await caso("peso fijo contado por pieza", { ficha: POR_PIEZA, papel: [[3, 13.2]], queda: { entran: 3, kg: 13.5, promedio: 4.5 } });
-  await caso("por unidad", { ficha: { factor: 1 }, papel: [[5, null]], queda: { entran: 5, promedio: 1 } });
+  await caso("por unidad", { ficha: { factor: 1 }, papel: [[5, null]], queda: { entran: 5, kg: null, promedio: null } });
   await caso("por bulto cerrado", { ficha: { factor: 12 }, papel: [[2, null]], queda: { entran: 24, kg: null, promedio: null } });
   await caso("No vino", { ficha: kilo(4), papel: [[2, 8.06]], antes: (P) => noVino(P, 0), queda: { entran: 0, kg: null, promedio: null } });
 

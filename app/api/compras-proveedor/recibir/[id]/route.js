@@ -3,12 +3,12 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
-import { subtotalLinea } from "@/lib/compras-proveedor/calculoPedido";
+import { kilosEstimados, subtotalLinea } from "@/lib/compras-proveedor/calculoPedido";
 import { costoLineaAMaestro, actualizarCostoRealProducto, precargarCostoReal, conSuUbicacion } from "@/lib/compras-proveedor/costoMaestro";
 import { localPropietarioDelCosto, puedeEditarCosto } from "@/lib/productos/propiedadCosto";
 import { filaNuevaDeUbicacion } from "@/lib/precios/reglaDeLaUbicacion";
 import { bultosEnFraccion, comoViene, escalaDelCosto } from "@/lib/unidades/reglaDeUnidades";
-import { esFiambreFijoEnUbicacion, elDepositoCuentaPorKilo, seRecibeEnKilos, sueltosParaCongelar, toUnidades } from "@/lib/conversiones/stock";
+import { esFiambreFijoEnUbicacion, elDepositoCuentaPorKilo, seMideEnKilos, seRecibeEnKilos, sueltosParaCongelar, toUnidades } from "@/lib/conversiones/stock";
 import { kilosQueFacturaElRenglon } from "@/lib/compras-proveedor/comprobante/precioDeLinea";
 import { esRenglonDeCambio } from "@/lib/compras-proveedor/comprobante/lector/lecturaInterpretada";
 import { QUE_TRAER_DE_CADA_HOJA } from "@/lib/compras-proveedor/comprobante/fusionarHojas";
@@ -1055,6 +1055,9 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
         // Se agrega la condición en vez de cambiarla para no tocar lo que pasa
         // cuando NADIE pesó: ahí los 36 siguen entrando como hasta hoy. Lo que
         // cambia es solo que unos kilos cargados a mano dejan de perderse.
+        //
+        // Y sin ser por kilo no hay nada que pesar, aunque la ficha diga que se
+        // compra por pieza: entra lo contado (2026-12-31).
         const kilosDeLaHoja = kgRecibidosMap[det.id];
         const hayKilosDeLaHoja =
           kilosDeLaHoja !== undefined &&
@@ -1062,7 +1065,7 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
           kilosDeLaHoja !== "" &&
           Number.isFinite(Number(kilosDeLaHoja)) &&
           Number(kilosDeLaHoja) > 0;
-        const vaPorPeso = modoCompra === "UNIDAD" || (elDepositoCuentaPorKilo(base) && hayKilosDeLaHoja);
+        const vaPorPeso = (modoCompra === "UNIDAD" && seMideEnKilos(base)) || (elDepositoCuentaPorKilo(base) && hayKilosDeLaHoja);
 
         // ── EL FIAMBRE DE PESO VARIABLE QUE EL PAPEL FACTURA EN KILOS ──────
         //
@@ -1088,13 +1091,19 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
         const unidadIngreso = unidadFisicaDelIngreso({ vaPorPeso, base, destinoEsDeposito });
 
         // Lo que viene en kilos llega aunque nadie haya contado piezas: lo que
-        // se declaró son los kilos.
-        const llegoPorPeso = vaPorPeso && kilosQueEntran !== null && kilosQueEntran > 0;
+        // se declaró son los kilos. Con un cero contado no llegó nada, traiga
+        // los kilos que traiga.
+        const llegoPorPeso = !(seDeclaro && contadas === 0) && vaPorPeso && kilosQueEntran !== null && kilosQueEntran > 0;
         if (!(contadas > 0) && !llegoPorPeso) {
           // UN CERO DECLARADO ES UN DATO: "se contó y no llegó". Se guarda,
           // porque es distinto de `null` —nunca se contó— y esa diferencia es
           // la que deja saber después si alguien miró la línea.
           const detCero = seDeclaro ? { cantidadRecibida: 0 } : {};
+          // Con su motivo: dicho por el chat, este cierre es donde se guarda.
+          if (seDeclaro && motivosMap[det.id]?.principal) {
+            detCero.motivoPrincipal = motivosMap[det.id].principal;
+            detCero.motivoDetalle = motivosMap[det.id].detalle || null;
+          }
           // Y lo que este cierre sumó a `StockLocal` por la línea también es un
           // dato, declarada o no: sumó 0, y eso se sabe con certeza. OJO: es el
           // movimiento que registró el ERP, NO que se haya comprobado que
@@ -1129,9 +1138,7 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
           // kilos, multiplicar "piezas" por el peso de referencia daría 10,94
           // × 1,8 = 19,7 kg sobre un salame que pesó 10,94.
           if ((kgReales === null || kgReales <= 0) && !vieneEnKilos) {
-            // Fallback: estimar desde pesoReferencia * cantRecibida
-            const pesoRef = Number(base.pesoReferenciaKg || 1);
-            kgReales = cantRecibida * pesoRef;
+            kgReales = kilosEstimados(base, cantRecibida);
           }
 
           // La unidad depende de DÓNDE entra el stock, no solo del producto:
@@ -1318,7 +1325,8 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
           base,
           cantidad: cantidadValorizada,
           costo: costoFinal,
-          kg: kgReales,
+          // Comprado por pieza sin ser por kilo, la plata va por lo contado.
+          kg: vaPorPeso ? kgReales : cantidadValorizada,
         });
         totalFacturaComputed += subtotalEconomico || 0;
 

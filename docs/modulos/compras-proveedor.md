@@ -135,8 +135,18 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   piezas que las del papel pide los kilos.
   `kilosDelCierre` y `kilosQueTraeElPapel`, `lib/compras-proveedor/cierreDeRecepcion.js`;
   lo cuida `scripts/pruebas-db/kilosDelPapel.mjs`. **[VERIFICADO]**
-  - En lo que va por unidad lo contado puede no entrar: es un defecto anterior,
-    sin arreglar (C-16 en `docs/business-rules/contradicciones.md`). **[VERIFICADO]**
+- **Al stock entra lo que se contó** (2026-12-31): papel 10 y contadas 8, entran 8;
+  12, entran 12; 0, nada, aunque el papel traiga kilos. Vale por unidad, por bulto
+  con o sin sueltas, por pieza, por kilo y sin factura; con regalo aparte, para los
+  dos renglones juntos. Sin tocar nada o con "Coincide" entra lo del papel. La deuda
+  es la del papel y la diferencia queda con su motivo. En lo que va por kilo, si se
+  contaron otras piezas y nadie las pesó, los kilos se estiman con lo contado.
+  Desde el 2026-02-24 se estimaban al abrir, con lo pedido, y tapaban lo contado: las
+  recepciones de antes no se corrigieron. Un producto comprado "por pieza" que no se
+  mide en kilos no guarda kilos ni peso promedio.
+  `kilosEstimados`, `lib/compras-proveedor/calculoPedido.js`; `kilosDelCierre`,
+  `lib/compras-proveedor/cierreDeRecepcion.js`; lo cuida
+  `scripts/pruebas-db/loContadoEntra.mjs`. **[VERIFICADO]**
 - **Confirmar por el chat respeta lo elegido en la pantalla** (2026-12-31): un
   renglón contestado (`decisionVigente`) queda como se eligió, y solo lo cambia el
   costo dicho para ese renglón, que se avisa. `costoMasivo` vale para los que nadie

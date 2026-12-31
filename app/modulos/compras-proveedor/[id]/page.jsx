@@ -41,7 +41,7 @@ import {
   LLEGADA,
   cantidadSinPapel,
   costosQueNoSeTocan,
-  kilosAlAbrirElPedido,
+  kilosCargados,
   kilosDelCierre,
   laContoAlguien,
   laLineaEntera,
@@ -350,9 +350,6 @@ export default function DetallePedidoProveedorPage({ params }) {
   // pedido, que es cuando recién se puede restaurar. Leyendo el
   // `sessionStorage` ahí, lo guardado ya no está.
   const recepcionAlAbrir = useRef(null);
-  // Los kilos que se pusieron solos al abrir (estimación por pieza): no pisan
-  // los kilos del papel al cerrar. Ver `kilosDelCierre` (#1079).
-  const kilosPorDefecto = useRef({});
   if (recepcionAlAbrir.current === null) {
     try {
       recepcionAlAbrir.current =
@@ -436,14 +433,8 @@ export default function DetallePedidoProveedorPage({ params }) {
           rec[d.id] = Number(d.cantidadRecibida ?? d.cantidad);
           if (d.cantidadRecibida == null && !contadasAca.current.has(d.id)) pedidasPorDefecto.current[d.id] = rec[d.id];
         }
-        // Para fiambres: los kg, con la misma función que el MCP.
-        const alAbrir = kilosAlAbrirElPedido(data.item.detalles || []);
-        const kgRec = alAbrir.kgRecibidos;
-        // Los que se cargaron mientras esta relectura venía ya no son estimación.
-        for (const guardada of completar ? guardados.despuesDe("kgRecibidos", salida) : []) {
-          if (!(guardada in kilosPorDefecto.current)) delete alAbrir.porDefecto[guardada];
-        }
-        kilosPorDefecto.current = alAbrir.porDefecto;
+        // Solo los kilos que alguien cargó, con la misma función que el MCP.
+        const kgRec = kilosCargados(data.item.detalles || []);
 
         // ── LO CORREGIDO VUELVE DE LA BASE ──────────────────────────────
         //
@@ -498,7 +489,7 @@ export default function DetallePedidoProveedorPage({ params }) {
             if (detId in rec) rec[detId] = valor;
           }
           for (const [detId, valor] of Object.entries(guardadaEnCurso.kgRecibidos || {})) {
-            if (detId in kgRec) kgRec[detId] = valor;
+            if (detId in rec) kgRec[detId] = valor;
           }
           // Se había elegido "Llegó sin factura": se vuelve ahí y no a la foto.
           // Es la vuelta del lápiz a editar producto.
@@ -833,7 +824,6 @@ export default function DetallePedidoProveedorPage({ params }) {
     let termino = null;
     // Lo que la base va a decir de esa línea si el toque borra lo contado.
     let sinContar = null;
-    const eranEstimados = kilosPorDefecto.current;
     const r = await tocarCoincide(fila, {
       renglones: fila.sinPapel ? undefined : enPantalla.current.filasDeFactura,
       enCurso: coincidiendo.current,
@@ -851,15 +841,13 @@ export default function DetallePedidoProveedorPage({ params }) {
         const { filasDeFactura: filas, revisadas: marcas, recibidos: contados, comoElPapel: papel } = enPantalla.current;
         const renglones = renglonesDeLaLinea(fila, filas).map((f) => ({ ...f, revisada: filaRevisada(f, marcas) }));
         if (laContoAlguien({ id: det, renglones, recibidos: contados, comoElPapel: papel, porDefecto: pedidasPorDefecto.current })) return habia;
-        // Del papel no quedan ni las sueltas ni el motivo de lo contado antes, y
-        // los kilos vuelven a los de una línea que nadie pesó.
+        // Del papel no quedan ni las sueltas, ni el motivo, ni los kilos de lo
+        // contado antes.
         let loPuesto = puesto;
         if (!fila.sinPapel) {
           const detalle = enPantalla.current.detalles?.find((d) => d.id === det);
-          const kilos = kilosAlAbrirElPedido([{ ...detalle, kgRecibidos: null }]).kgRecibidos[det] ?? null;
-          loPuesto = { sueltas: null, motivos: null, kgRecibidos: kilos, ...puesto, comoElPapel: true };
-          sinContar = { recibidos: Number(detalle?.cantidad), sueltas: null, fisicas: null, motivos: null, kgRecibidos: kilos };
-          if (kilos !== null) kilosPorDefecto.current = { ...kilosPorDefecto.current, [det]: kilos };
+          loPuesto = { sueltas: null, motivos: null, kgRecibidos: null, ...puesto, comoElPapel: true };
+          sinContar = { recibidos: Number(detalle?.cantidad), sueltas: null, fisicas: null, motivos: null, kgRecibidos: null };
         }
         // Lo que pone el toque no lo pisa una relectura que ya venía en camino.
         termino = guardados.guardar(det, Object.keys(loPuesto));
@@ -875,8 +863,6 @@ export default function DetallePedidoProveedorPage({ params }) {
         return habia;
       },
       devolver: (det, habia) => {
-        // Los que había cargado alguien vuelven a mandar.
-        if (!(det in eranEstimados)) delete kilosPorDefecto.current[det];
         for (const [mapa, { tenia, valor }] of Object.entries(habia)) {
           SETTERS[mapa]((prev) => {
             const n = { ...prev };
@@ -1098,10 +1084,8 @@ export default function DetallePedidoProveedorPage({ params }) {
     // por peso. Van al mismo estado que ya usa la columna de kilos de la lista:
     // dos lugares que escriben el mismo dato tienen que escribir en uno solo.
     if (datos.kgRecibidos != null) {
-      // Los cargó una persona: mandan aunque sean iguales a la estimación.
-      delete kilosPorDefecto.current[id];
       setKgRecibidos((prev) => ({ ...prev, [id]: datos.kgRecibidos }));
-    } else if (!(id in kilosPorDefecto.current)) {
+    } else {
       // La hoja los guardó vacíos: los que había cargado alguien ya no están.
       setKgRecibidos((prev) => {
         const siguiente = { ...prev };
@@ -1674,16 +1658,17 @@ export default function DetallePedidoProveedorPage({ params }) {
   // guardar Corregir no la vuelve a pedir (2026-12-30). En uno que no vino la
   // marca no dice que alguien contó.
   const conLaMarca = (filas) => filas.map((f) => ({ ...f, revisada: f.noVino !== true && filaRevisada(f, revisadas) }));
-  // Los kilos que entran, los mismos a la vista que al cerrar: los que cargó
-  // alguien, y si no los del papel antes que la estimación (#1079).
-  const kilosQueEntran = kilosDelCierre({ filas: filasDeLaRecepcion, kgRecibidos, porDefecto: kilosPorDefecto.current });
-  const loQueLleva = {
-    filas: conLaMarca(filasDeLaRecepcion), recibidos, sueltas, fisicas, kgRecibidos: kilosQueEntran, motivos, comoElPapel, porDefecto: pedidasPorDefecto.current,
+  const loContado = {
+    filas: conLaMarca(filasDeLaRecepcion), recibidos, sueltas, fisicas, motivos, comoElPapel, porDefecto: pedidasPorDefecto.current,
   };
-  const delCierre = loContadoDelCierre(loQueLleva);
+  const delCierre = loContadoDelCierre(loContado);
+  // Los kilos que entran, los mismos a la vista que al cerrar: los que cargó
+  // alguien, y si no los del papel.
+  const kilosQueEntran = kilosDelCierre({ filas: filasDeLaRecepcion, kgRecibidos, contados: delCierre.contados });
+  const loQueLleva = { ...loContado, kgRecibidos: kilosQueEntran };
   // Lo que se dibuja, con lo contado a la vista. La marca de revisada queda la
   // de la fila: un «No vino» se ve revisado aunque nadie lo haya contado.
-  const filasALaVista = filasConLoContado(filasDeLaRecepcion, { ...loQueLleva, kilosPorDefecto: kilosPorDefecto.current });
+  const filasALaVista = filasConLoContado(filasDeLaRecepcion, loQueLleva);
   // El cierre pregunta por los mismos costos que se ven en la lista.
   const filasDelCierre = conLaMarca(filasALaVista);
   // ── LOS QUE NO ESTÁN EN NINGUNA BOLETA ───────────────────────────────────

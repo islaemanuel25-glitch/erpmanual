@@ -673,11 +673,14 @@ export default function HojaCorregirLinea({
   }, [bultos, sueltas, factorDelCasillero]);
 
   // Y lo que entra al stock: kilos si el depósito lo cuenta por peso, y las
-  // piezas si no. Son dos preguntas distintas sobre el mismo renglón.
-  const entraAlStock = useMemo(
-    () => (entraEnKilos && !cantidadEnKilos ? Number(kilos) || 0 : unidadesContadas),
-    [entraEnKilos, cantidadEnKilos, kilos, unidadesContadas]
-  );
+  // piezas si no. Son dos preguntas distintas sobre el mismo renglón. Lo que no
+  // se pesó se estima con lo contado, igual que el cierre; sin piezas, nada.
+  const entraAlStock = useMemo(() => {
+    if (!entraEnKilos || cantidadEnKilos) return unidadesContadas;
+    if (bultos !== "" && unidadesContadas === 0) return 0;
+    if (kilos !== "") return Number(kilos) || 0;
+    return Math.round(unidadesContadas * (Number(fila?.pesoParaEstimar) || 0) * 1000) / 1000;
+  }, [entraEnKilos, cantidadEnKilos, bultos, kilos, unidadesContadas, fila?.pesoParaEstimar]);
 
   // ── EL COSTO CON REGALO SIGUE A LO QUE SE CUENTA (2026-12-31) ──────────
   //

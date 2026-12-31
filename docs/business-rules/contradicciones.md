@@ -308,25 +308,3 @@ permite la divergencia.
 
 **No se tocó nada de esto**: cambiar cuál manda toca el alta de locales, la
 edición, la pantalla y todo lo que hoy pregunta por cualquiera de los dos.
-
----
-
-## C-16 — En lo que va por unidad, lo contado al recibir no entra · **ABIERTA**
-
-Encontrada el 2026-12-31, ejerciendo las rutas reales contra `erpazul_al` mientras
-se arreglaban los kilos de la factura. **Verificada por la pantalla y por el
-chat, y es anterior a esa tanda. No se arregló: la orden pedía que lo que va por
-unidad quedara igual.**
-
-`kilosAlAbrirElPedido` (`lib/compras-proveedor/cierreDeRecepcion.js`) estima kilos
-para todo lo que se compra por unidad (`modoCompraProveedor` UNIDAD), también lo
-que no se mide en kilos: ahí `cantidad pedida × 1`. El cierre
-(`recibir/[id]/route.js`, `vaPorPeso`) toma esos "kilos" antes que lo contado.
-
-- Pedido 10, contadas 8: entran **10**.
-- Pedido 5 y dos papeles de 5: entran **5**, y la deuda es por 10.
-
-Se corrige no estimando kilos cuando `seMideEnKilos(base)` es falso.
-`scripts/pruebas-db/lib/entregaPreparada.mjs` ya filtra así, con la nota al lado:
-sus casos por unidad no ejercen este defecto. No se midió cuántas recepciones de
-producción lo tuvieron.

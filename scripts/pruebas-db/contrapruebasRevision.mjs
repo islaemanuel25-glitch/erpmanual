@@ -3140,6 +3140,18 @@ const CASOS = [
     inyecciones: [{ de: "yaCargados.filter((c) => abiertos.has(c.posTransferenciaId))", a: "yaCargados" }],
     esperadas: ["se piden 3 y se cargan 3"],
   },
+  {
+    n: "LC-1",
+    defecto: "lo comprado por pieza sin ser por kilo entra por kilos estimados y no por lo contado",
+    archivo: "app/api/compras-proveedor/recibir/[id]/route.js",
+    suite: "scripts/pruebas-db/loContadoEntra.mjs",
+    minimo: 0,
+    inyecciones: [
+      { de: '(modoCompra === "UNIDAD" && seMideEnKilos(base))', a: '(modoCompra === "UNIDAD")' },
+      { de: "kgReales = kilosEstimados(base, cantRecibida);", a: "kgReales = Number(det.cantidad) * Number(base.pesoReferenciaKg || 1);" },
+    ],
+    esperadas: ["por unidad, con la compra por pieza: contadas 8, por la pantalla", "por kilo: contadas 8, por la pantalla", "por unidad, con la compra por pieza: contadas 12"],
+  },
   // El desempate por id del listado (`stock_locales/listar`) NO tiene caso acá,
   // y no por olvido: sacado, la suite sigue verde, porque con treinta filas del
   // mismo nombre Postgres devuelve igual un orden estable entre páginas. El

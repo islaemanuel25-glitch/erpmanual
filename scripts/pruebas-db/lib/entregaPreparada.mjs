@@ -19,8 +19,8 @@ const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../..
 const { leerUsuario } = await import("../../../lib/mcp/oauthServidor.js");
 const { cookiesDelUsuario } = await import("../../../lib/mcp/rutaDelErp.js");
 const { totalDeLasFacturasDelCierre } = await import("../../../lib/compras-proveedor/pagoDelCierre.js");
-const { costosQueNoSeTocan, kilosAlAbrirElPedido, kilosDelCierre, loContadoDelCierre, recibidosDelCierre, sueltasDelCierre } = await import("../../../lib/compras-proveedor/cierreDeRecepcion.js");
-const { seMideEnKilos } = await import("../../../lib/conversiones/stock.js");
+const { costosQueNoSeTocan, kilosCargados, kilosDelCierre, loContadoDelCierre, recibidosDelCierre, sueltasDelCierre } = await import("../../../lib/compras-proveedor/cierreDeRecepcion.js");
+const { filaSinPapel } = await import("../../../lib/compras-proveedor/comprobante/filasDeConciliacion.js");
 const { lecturaDesdeDatos } = await import("../../../lib/compras-proveedor/comprobante/lecturaDesdeDatos.js");
 const { guardarLaLectura, procesarLoGuardado } = await import("../../../lib/compras-proveedor/comprobante/guardarLaLectura.js");
 const { calcularVencimiento } = await import("../../../lib/compras-proveedor/comprobante/retencionImagen.js");
@@ -171,6 +171,21 @@ async function armar({ marca, clienteId, conLocal }) {
     return { ...P, ...(await leerEntrega(P.pedidoId)), total: P.total + total };
   }
 
+  /** Un producto nuevo pedido al proveedor y enviado, que llega sin factura. */
+  async function pedirSinFactura(ficha, cantidad) {
+    const p = await producto(ficha);
+    const creado = await herramienta("crear_pedido_proveedor", { localId: dep.id, proveedorId: proveedor.id, renglones: [{ productoId: p.baseId, cantidad }] });
+    requerir("se crea el pedido", !creado.error, creado.texto);
+    const det = await c.pedidoProveedorDetalle.findFirst({ where: { productoLocalId: p.plId }, select: { id: true, pedidoId: true } });
+    for (const estado of ["confirmado", "enviado"]) {
+      const args = { localId: dep.id, pedido: det.pedidoId, estado };
+      const vista = await herramienta("previsualizar_cambiar_estado_pedido_proveedor", args);
+      const hecho = await herramienta("cambiar_estado_pedido_proveedor", { ...args, confirmacionId: vista.datos?.confirmacionId });
+      requerir(`queda ${estado}`, !hecho.error, hecho.texto);
+    }
+    return { p, P: { pedidoId: det.pedidoId, lineas: [], det: det.id, total: 60000 } };
+  }
+
   const conciliacionDe = (P) => comoPantalla(R.conciliacion, "GET", `/api/compras-proveedor/conciliacion/${P.pedidoId}`, { params: { pedidoId: String(P.pedidoId) } });
   const filasDe = async (P) => (await conciliacionDe(P)).grupos.flatMap((g) => g.filas);
   const marcar = (P, i, revisada, extra = {}) =>
@@ -185,7 +200,7 @@ async function armar({ marca, clienteId, conLocal }) {
         pedidoId: P.pedidoId, pedidoDetalleId: P.det, motivoPrincipal: motivo,
         ...(kilos !== null
           ? { cantidadRecibida: piezas, unidadesSueltas: null, unidadesFisicas: piezas === null ? null : kilos, kgRecibidos: kilos }
-          : { cantidadRecibida: Math.floor(unidades / factor), unidadesSueltas: unidades % factor, unidadesFisicas: unidades }),
+          : { cantidadRecibida: Math.floor(unidades / factor), unidadesSueltas: unidades % factor, unidadesFisicas: unidades, kgRecibidos: null }),
       },
     });
   /** Lo que dice el papel, corregido en la hoja: `{ i: { cantidad, importe } }` por renglón, o `{ noVino }`. */
@@ -240,8 +255,10 @@ async function armar({ marca, clienteId, conLocal }) {
   /** Cierra como la pantalla recién abierta: con lo que contesta la base y las funciones del cierre. */
   async function cerrarPorPantalla(P) {
     const g = await conciliacionDe(P);
-    const filas = (g.grupos || []).flatMap((x) => x.filas).map((f) => ({ ...f, revisada: f.noVino !== true && f.revisada === true }));
     const detalles = await c.pedidoProveedorDetalle.findMany({ where: { pedidoId: P.pedidoId }, include: { producto: { include: { base: true } } } });
+    // Sin factura las filas son las del pedido, con lo contado: «Llegó sin factura».
+    const delPedido = P.lineas.length ? [] : g.sinComprobante.map((d) => filaSinPapel(d, { contada: detalles.find((x) => x.id === d.pedidoDetalleId).cantidadRecibida }));
+    const filas = [...(g.grupos || []).flatMap((x) => x.filas), ...delPedido].map((f) => ({ ...f, revisada: f.noVino !== true && f.revisada === true }));
     const de = (armarUno) => Object.fromEntries(detalles.map((d) => [d.id, armarUno(d)]).filter(([, v]) => v !== null));
     const pantalla = loContadoDelCierre({
       filas,
@@ -255,10 +272,7 @@ async function armar({ marca, clienteId, conLocal }) {
       params: { id: String(P.pedidoId) },
       cuerpo: {
         recibidos: recibidosDelCierre({ filas, contados: pantalla.contados }),
-        // Solo lo que se mide en kilos. La pantalla estima kilos también en lo
-        // que va por unidad, y ahí lo contado no entra: es un defecto conocido,
-        // anotado en docs/business-rules/contradicciones.md (2026-12-31).
-        kgRecibidos: kilosDelCierre({ filas, ...kilosAlAbrirElPedido(detalles.filter((d) => seMideEnKilos(d.producto?.base))) }),
+        kgRecibidos: kilosDelCierre({ filas, kgRecibidos: kilosCargados(detalles), contados: pantalla.contados }),
         sueltas: sueltasDelCierre({ filas, contados: pantalla.contados, sueltas: pantalla.sueltas }),
         fisicas: pantalla.fisicas,
         motivos: de((d) => (d.motivoPrincipal ? { principal: d.motivoPrincipal, detalle: "" } : null)),
@@ -277,7 +291,7 @@ async function armar({ marca, clienteId, conLocal }) {
   }
 
   return {
-    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, vincular, conciliacionDe, filasDe, marcar, contar, noVino, corregirPapel, elegirPrecio, elPago, elegir, moverLaFicha,
+    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, pedirSinFactura, vincular, conciliacionDe, filasDe, marcar, contar, noVino, corregirPapel, elegirPrecio, elPago, elegir, moverLaFicha,
     detalleDe, stockDe, costoDe, loQueQuedo, cerrarPorPantalla, cerrarPorChat,
   };
 }
