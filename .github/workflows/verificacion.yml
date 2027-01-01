@@ -192,9 +192,9 @@ jobs:
       # engancha y un archivo que no parsea son las dos formas de que una
       # contraprueba mienta.
       #
-      # La hermana que necesita Postgres —desmarcar y el ajuste al origen— vive
-      # en scripts/pruebas-db/contrapruebasRevision.mjs y se corre a mano: cada
-      # caso corre la suite de recepción entera, y son minutos.
+      # La hermana que necesita Postgres vive en
+      # scripts/pruebas-db/contrapruebasRevision.mjs y corre, repartida, en el
+      # job `contrapruebas_de_base`.
       - name: Contrapruebas de la revisión
         run: node scripts/contrapruebas-revision.mjs
 
@@ -530,16 +530,16 @@ jobs:
   # completa…). Con el corredor no hay lista: `scripts/test/correrPruebasDeBase.mjs`
   # enumera `scripts/pruebas-db` con lo trackeado y lo nuevo, arma una
   # plantilla con las migraciones y el seed sobre una base vacía, y le da a
-  # cada prueba una base propia. Las contrapruebas de base van solas, con sus
-  # casos en bases propias también.
+  # cada prueba una base propia. Las contrapruebas de base quedan afuera: van
+  # repartidas en `contrapruebas_de_base`, el job que sigue.
   #
   # Job aparte: corre en paralelo con los otros, así la verificación no tarda
   # la suma. Usa el MISMO servidor efímero que los demás (postgres:16, el
   # usuario del servicio es superusuario y puede crear bases).
   pruebas_de_base:
     runs-on: ubuntu-latest
-    # Local, con cuatro núcleos: unos 16 minutos (13 de ellos las
-    # contrapruebas). El tope deja margen para un runner más lento.
+    # Medido el 2027-01-01 en cinco corridas de main: entre 10 y 16 minutos sin
+    # las contrapruebas. El tope deja margen para un runner más lento.
     timeout-minutes: 75
 
     services:
@@ -596,8 +596,84 @@ jobs:
       - name: prisma generate
         run: npx prisma generate
 
-      - name: Todas las pruebas contra la base (npm run test:db)
-        run: npm run test:db
+      - name: Todas las pruebas contra la base, menos las contrapruebas
+        run: npm run test:db -- --sin=contrapruebasRevision
+
+  # ── LAS CONTRAPRUEBAS DE BASE, REPARTIDAS EN SEIS MÁQUINAS (2027-01-01) ──────
+  #
+  # Cada caso rompe a propósito una defensa sobre una copia del repo y corre su
+  # suite en una base propia. Enteras en una máquina llegaron al tope de veinte
+  # minutos y cortaron la verificación. `--parte=K/N` reparte salteado: agregar
+  # un caso no pide tocar nada acá. Si las partes se alargan, se suma una: la
+  # lista de `parte` y la N del comando van juntas, y lo comprueba
+  # `scripts/test/repartoDeCasos.test.mjs`.
+  #
+  # `fail-fast: false`: una parte en rojo no corta las otras, así una sola
+  # corrida dice todo lo que está roto.
+  contrapruebas_de_base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3, 4, 5, 6]
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: erpazul
+          POSTGRES_PASSWORD: erpazul_ci
+          POSTGRES_DB: erpazul_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U erpazul -d erpazul_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql://erpazul:erpazul_ci@127.0.0.1:5432/erpazul_ci
+      NODE_ENV: test
+      AUTH_SECRET: secreto-de-ci-sin-valor-fuera-del-runner
+
+    steps:
+      # Historia completa: pedidosEnviarCancelar lee con `git show` la ruta de
+      # antes del bloqueo (e4505d0) para armar el borrador viejo que prueba, y
+      # en un clon superficial ese commit no está.
+      - name: Traer el código de ESTA rama
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Node 20 (el mismo del Dockerfile)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      # Algunas pruebas comparan contra pg_dump: el del mismo mayor que el
+      # servidor, igual que en el job de verificar.
+      - name: pg_dump 16 (el mismo mayor que el servidor y que producción)
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/pg16"
+          mkdir -p "$bin"
+          printf '%s\n' '#!/usr/bin/env bash' \
+            'exec docker run --rm -i --network host --user "$(id -u):$(id -g)" -e HOME=/tmp -v /tmp:/tmp postgres:16 pg_dump "$@"' \
+            > "$bin/pg_dump"
+          chmod +x "$bin/pg_dump"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: prisma generate
+        run: npx prisma generate
+
+      - name: Contrapruebas de base, parte ${{ matrix.parte }} de 6
+        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs --parte=${{ matrix.parte }}/6
 
   # Finanzas tiene su propio job porque la validación que importa acá es que los
   # handlers REALES lleguen a PostgreSQL. No depende de las contrapruebas

@@ -37,18 +37,54 @@ export const NO_SON_PRUEBAS = Object.freeze({
     "Medición del despliegue sobre una base efímera: contesta una pregunta, no afirma un comportamiento.",
 });
 
+/** Cuánto puede tardar una prueba antes de que el corredor la corte. */
+export const TOPE_POR_PRUEBA_MS = 20 * 60 * 1000;
+
 /**
- * Las que corren SOLAS, después del resto y sin nada al lado, con su motivo.
+ * Las que corren SOLAS, después del resto y sin nada al lado, con su motivo y,
+ * si el tope de todas no le sirve, el suyo (`topeMs`).
  * Las demás van de a varias a la vez, cada una en su base (ver el corredor).
  */
 export const CORREN_SOLAS = Object.freeze({
-  "scripts/pruebas-db/contrapruebasRevision.mjs":
-    "Reparte sus 125 casos entre todos los núcleos por su cuenta, cada uno en su base: junto a otras pruebas se pisarían por la CPU y tardaría más, no menos.",
-  "scripts/pruebas-db/topesDeTransaccion.mjs":
-    "Mide cuánto tarda cada transacción contra su tope: con otras pruebas peleando la CPU mediría la carga de la máquina, no la herramienta.",
-  "scripts/pruebas-db/aud5RendimientoAnomalias.mjs":
-    "Siembra ~185.000 movimientos y ~90.000 ventas (unos 30 s) y cronometra consultar_anomalias_operativas a 90 días contra el tope del conector: junto a otras pruebas mediría la CPU de la máquina, no la consulta.",
+  "scripts/pruebas-db/contrapruebasRevision.mjs": {
+    motivo:
+      "Reparte sus casos entre todos los núcleos por su cuenta, cada uno en su base: junto a otras pruebas se pisarían por la CPU y tardaría más, no menos.",
+    // Entera solo corre fuera de GitHub: allá va en partes, una máquina cada
+    // una (el job `contrapruebas_de_base`). En una sola máquina ya llegó a los
+    // veinte minutos con 273 casos, y cada arreglo agrega alguno.
+    topeMs: 60 * 60 * 1000,
+  },
+  "scripts/pruebas-db/topesDeTransaccion.mjs": {
+    motivo:
+      "Mide cuánto tarda cada transacción contra su tope: con otras pruebas peleando la CPU mediría la carga de la máquina, no la herramienta.",
+  },
+  "scripts/pruebas-db/aud5RendimientoAnomalias.mjs": {
+    motivo:
+      "Siembra ~185.000 movimientos y ~90.000 ventas (unos 30 s) y cronometra consultar_anomalias_operativas a 90 días contra el tope del conector: junto a otras pruebas mediría la CPU de la máquina, no la consulta.",
+  },
 });
+
+/** El tope de una prueba: el propio si lo tiene, si no el de todas. */
+export function topeDe(archivo) {
+  return CORREN_SOLAS[archivo]?.topeMs ?? TOPE_POR_PRUEBA_MS;
+}
+
+/**
+ * Qué pruebas pidió quien llama: todas, solo las nombradas, o todas menos las
+ * de `--sin=nombre`. Un nombre que no existe LANZA: sacar de menos o correr de
+ * menos en silencio se leería como cubierto.
+ */
+export function elegirPruebas(todas, argumentos) {
+  const nombre = (a) => a.split("/").pop().replace(/\.mjs$/, "");
+  const sin = argumentos.filter((a) => a.startsWith("--sin=")).map((a) => a.slice("--sin=".length));
+  const pedidas = argumentos.filter((a) => !a.startsWith("--sin="));
+  const inexistentes = [...pedidas, ...sin].filter((p) => !todas.some((a) => nombre(a) === p));
+  if (inexistentes.length) throw new Error(`no existen como prueba: ${inexistentes.join(", ")}`);
+  return {
+    aCorrer: todas.filter((a) => (pedidas.length === 0 || pedidas.includes(nombre(a))) && !sin.includes(nombre(a))),
+    afuera: todas.filter((a) => sin.includes(nombre(a))),
+  };
+}
 
 /**
  * Las que tardan mucho más que el resto, medidas el 2026-12-06 corriendo de a

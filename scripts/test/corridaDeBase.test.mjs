@@ -14,6 +14,9 @@ const {
   CARPETA,
   NO_SON_PRUEBAS,
   CORREN_SOLAS,
+  TOPE_POR_PRUEBA_MS,
+  topeDe,
+  elegirPruebas,
   LENTAS_PRIMERO,
   pruebasDeBase,
   planDeCorrida,
@@ -133,11 +136,34 @@ test("el plan corre todas, cada una una sola vez, y las lentas primero", () => {
 
 test("cada prueba que corre sola, o que arranca primero, existe y es prueba", () => {
   const lista = pruebasDeBase(archivosDelRepo);
-  for (const [a, motivo] of Object.entries(CORREN_SOLAS)) {
+  for (const [a, { motivo }] of Object.entries(CORREN_SOLAS)) {
     assert.ok(lista.includes(a), `${a} no es una prueba de la corrida: sacarla de CORREN_SOLAS`);
     assert.ok(motivo.length > 20, `${a} sin motivo`);
   }
   for (const a of LENTAS_PRIMERO) assert.ok(lista.includes(a), `${a} no es una prueba de la corrida: sacarla de LENTAS_PRIMERO`);
+});
+
+test("el tope es de veinte minutos para todas, menos las contrapruebas enteras", () => {
+  const lista = pruebasDeBase(archivosDelRepo);
+  const otras = lista.filter((a) => topeDe(a) !== 20 * 60 * 1000);
+  assert.equal(TOPE_POR_PRUEBA_MS, 20 * 60 * 1000);
+  assert.deepEqual(otras, [`${CARPETA}contrapruebasRevision.mjs`]);
+  assert.equal(topeDe(otras[0]), 60 * 60 * 1000);
+  const corredor = sinComentarios(readFileSync("scripts/test/correrPruebasDeBase.mjs", "utf8"));
+  // Las tres llamadas que corren una prueba le pasan SU tope.
+  assert.equal(corredor.match(/topeMsDe\(archivo\)\), inicio\)/g)?.length, 3);
+});
+
+test("sin opciones corre todo; --sin saca solo lo nombrado y un nombre que no existe frena", () => {
+  const lista = pruebasDeBase(archivosDelRepo);
+  const contra = `${CARPETA}contrapruebasRevision.mjs`;
+  assert.deepEqual(elegirPruebas(lista, []), { aCorrer: lista, afuera: [] });
+  const sin = elegirPruebas(lista, ["--sin=contrapruebasRevision"]);
+  assert.deepEqual(sin.afuera, [contra]);
+  assert.deepEqual([...sin.aCorrer, contra].sort(), lista);
+  assert.deepEqual(elegirPruebas(lista, ["cierreCaja"]).aCorrer, [`${CARPETA}cierreCaja.mjs`]);
+  assert.throws(() => elegirPruebas(lista, ["--sin=contraprueba"]), /no existen/);
+  assert.throws(() => elegirPruebas(lista, ["noExiste"]), /no existen/);
 });
 
 test("dos pruebas nunca comparten base, y el nombre entra en Postgres", () => {

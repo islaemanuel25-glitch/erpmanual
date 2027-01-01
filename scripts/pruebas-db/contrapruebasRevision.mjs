@@ -7,6 +7,9 @@
 //
 // Se corre con la misma DATABASE_URL que la suite:
 //   node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs
+// Con prefijos corre solo esos casos (`FC- TC-1`), con `--parte=K/N` una de N
+// partes —es como corre en CI, una máquina por parte— y con `--listar` dice
+// cuáles correría y no corre nada.
 //
 // Cada caso arranca de un esquema limpio, porque la suite monta y desmonta sus
 // propios datos y dos corridas encimadas se estorban.
@@ -18,6 +21,7 @@ import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 import { aplicarMigraciones } from "./lib/libroEnElTiempo.mjs";
+import { casosDeLaParte, leerParte } from "../test/repartoDeCasos.mjs";
 
 const ORIGEN = process.cwd();
 const execFileAsync = promisify(execFile);
@@ -80,7 +84,7 @@ const psql = (url, args) =>
 // ── CADA CASO CORRE EN SU PROPIA BASE, Y POR ESO PUEDEN IR EN PARALELO ─────
 //
 // Hasta el 2026-12-06 los casos corrían de a uno contra la base de la prueba
-// (y los de migración contra una aislada). Son 125, cada uno con una suite
+// (y los de migración contra una aislada). Eran 125, cada uno con una suite
 // entera: pasaba los diez minutos y colgaba `npm run test:db`. De a uno no era
 // una decisión, era una consecuencia de compartir la base: dos suites
 // encimadas sobre los mismos datos se estorban.
@@ -3205,15 +3209,29 @@ const CASOS = [
 ];
 
 // Sin argumento corren todos. Con un prefijo —`SI-`— solo los casos cuyo número
-// empieza así: es lo que usa el CI, que no tiene por qué pagar los minutos de
-// la suite de transferencias para probar la de compras.
+// empieza así: es para trabajar sobre un módulo sin pagar los minutos de todos.
 // Se aceptan varios prefijos a la vez (`FC- TC-1`): un caso entra si empieza
-// con cualquiera.
-const PREFIJOS = process.argv.slice(2).length ? process.argv.slice(2) : [""];
-const ELEGIDOS = CASOS.filter((c) => PREFIJOS.some((p) => String(c.n).startsWith(p)));
+// con cualquiera. `--parte=K/N` reparte lo elegido (scripts/test/repartoDeCasos.mjs).
+const { PARTE, ARGUMENTOS } = (() => {
+  try {
+    const { parte, resto } = leerParte(process.argv.slice(2));
+    return { PARTE: parte, ARGUMENTOS: resto };
+  } catch (e) {
+    console.error(`ABORTADO: ${e.message}`);
+    process.exit(2);
+  }
+})();
+const SOLO_LISTAR = ARGUMENTOS.includes("--listar");
+const pedidos = ARGUMENTOS.filter((a) => a !== "--listar");
+const PREFIJOS = pedidos.length ? pedidos : [""];
+const ELEGIDOS = casosDeLaParte(CASOS.filter((c) => PREFIJOS.some((p) => String(c.n).startsWith(p))), PARTE);
 if (ELEGIDOS.length === 0) {
-  console.log(`✗ ningún caso empieza con «${PREFIJOS.join("», «")}»: no se probó nada`);
+  console.log(`✗ ningún caso ${PARTE ? `en la parte ${PARTE.k} de ${PARTE.n} de los que empiezan` : "empieza"} con «${PREFIJOS.join("», «")}»: no se probó nada`);
   process.exit(1);
+}
+if (SOLO_LISTAR) {
+  console.log(ELEGIDOS.map((c) => c.n).join("\n"));
+  process.exit(0);
 }
 
 // `node_modules` se ENLAZA, no se copia. Copiarlo entero daba un árbol a medias

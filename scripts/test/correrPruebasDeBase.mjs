@@ -5,6 +5,7 @@
 //
 //   DATABASE_URL=postgresql://…/erpazul_al npm run test:db
 //   DATABASE_URL=… npm run test:db -- cierreCaja pedidosEnviarCancelar   (solo esas)
+//   DATABASE_URL=… npm run test:db -- --sin=contrapruebasRevision           (todas menos ésa)
 //
 // Contra el servidor de desarrollo, nunca contra producción: cada prueba pide
 // su cliente a `scripts/lib/clientePrisma.mjs`, que exige host local para
@@ -40,11 +41,13 @@ const { randomBytes } = await import("node:crypto");
 const os = await import("node:os");
 const path = await import("node:path");
 const { fileURLToPath } = await import("node:url");
-const { afirmacionesQueFallaron, nombreDeBaseDePrueba, planDeCorrida, pruebasDeBase, resumenDeCorrida, sinSecretos, veredicto } = await import("./corridaDeBase.mjs");
+const { TOPE_POR_PRUEBA_MS, afirmacionesQueFallaron, elegirPruebas, nombreDeBaseDePrueba, planDeCorrida, pruebasDeBase, resumenDeCorrida, sinSecretos, topeDe, veredicto } = await import("./corridaDeBase.mjs");
 const { aplicarMigraciones } = await import("../pruebas-db/lib/libroEnElTiempo.mjs");
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const TOPE_MS = Number(process.env.TOPE_PRUEBA_DB_MS || 20 * 60 * 1000);
+// TOPE_PRUEBA_DB_MS pisa el tope de todas, también el de la que tiene uno propio.
+const TOPE_PEDIDO_MS = Number(process.env.TOPE_PRUEBA_DB_MS) || null;
+const topeMsDe = (archivo) => TOPE_PEDIDO_MS ?? topeDe(archivo);
 const RENGLONES_DE_CIERRE = 25;
 const EN_PARALELO = Math.max(1, Number(process.env.PRUEBAS_DB_EN_PARALELO) || os.availableParallelism());
 
@@ -60,13 +63,14 @@ const archivos = execFileSync("git", ["ls-files", "--cached", "--others", "--exc
 })
   .split("\n")
   .filter(Boolean);
-const pedidas = process.argv.slice(2);
-const todas = pruebasDeBase(archivos);
-const aCorrer = pedidas.length ? todas.filter((a) => pedidas.some((p) => path.basename(a, ".mjs") === p)) : todas;
-if (pedidas.length && aCorrer.length !== pedidas.length) {
-  console.error(`ABORTADO: no existen como prueba: ${pedidas.filter((p) => !todas.some((a) => path.basename(a, ".mjs") === p)).join(", ")}`);
+let elegidas;
+try {
+  elegidas = elegirPruebas(pruebasDeBase(archivos), process.argv.slice(2));
+} catch (e) {
+  console.error(`ABORTADO: ${e.message}`);
   process.exit(2);
 }
+const { aCorrer, afuera } = elegidas;
 const { enParalelo, solas } = planDeCorrida(aCorrer);
 
 // Lo que ya estaba cambiado antes de correr, para avisar solo de lo que tocó
@@ -85,13 +89,13 @@ const urlDe = (nombre) => {
 };
 
 /** Corre un proceso y junta su salida; con el tope vencido lo mata (queda "colgada"). */
-function correr(args, entorno) {
+function correr(args, entorno, topeMs = TOPE_PEDIDO_MS ?? TOPE_POR_PRUEBA_MS) {
   return new Promise((resolve) => {
     const hijo = spawn(process.execPath, args, { cwd: RAIZ, env: entorno, stdio: ["ignore", "pipe", "pipe"] });
     let salida = "";
     hijo.stdout.on("data", (d) => { salida += d; });
     hijo.stderr.on("data", (d) => { salida += d; });
-    const tope = setTimeout(() => hijo.kill("SIGKILL"), TOPE_MS);
+    const tope = setTimeout(() => hijo.kill("SIGKILL"), topeMs);
     hijo.on("error", (error) => { clearTimeout(tope); resolve({ status: null, signal: null, error, salida }); });
     hijo.on("close", (status, signal) => { clearTimeout(tope); resolve({ status, signal, error: null, salida }); });
   });
@@ -121,13 +125,13 @@ const arrancarSolas = () =>
     for (const archivo of solas) {
       const inicio = Date.now();
       if (!paraSolas) {
-        anotar(archivo, await correr(["--import", "./scripts/alias-loader.mjs", archivo], env), inicio);
+        anotar(archivo, await correr(["--import", "./scripts/alias-loader.mjs", archivo], env, topeMsDe(archivo)), inicio);
         continue;
       }
       const nombre = nombreDeBaseDePrueba(BASE_CORRIDA, archivo);
       try {
         await paraSolas.copiar(nombre);
-        anotar(archivo, await correr(["--import", "./scripts/alias-loader.mjs", archivo], { ...env, DATABASE_URL: urlDe(nombre) }), inicio);
+        anotar(archivo, await correr(["--import", "./scripts/alias-loader.mjs", archivo], { ...env, DATABASE_URL: urlDe(nombre) }, topeMsDe(archivo)), inicio);
       } catch (error) {
         anotar(archivo, { status: null, signal: null, error, salida: `no se pudo armar su base: ${error?.message || error}` }, inicio);
       } finally {
@@ -170,7 +174,7 @@ if (enParalelo.length > 0) {
           const inicio = Date.now();
           try {
             await copiar(nombre);
-            anotar(archivo, await correr(["--import", "./scripts/alias-loader.mjs", archivo], { ...env, DATABASE_URL: urlDe(nombre) }), inicio);
+            anotar(archivo, await correr(["--import", "./scripts/alias-loader.mjs", archivo], { ...env, DATABASE_URL: urlDe(nombre) }, topeMsDe(archivo)), inicio);
           } catch (error) {
             anotar(archivo, { status: null, signal: null, error, salida: `no se pudo armar su base: ${error?.message || error}` }, inicio);
           } finally {
@@ -203,5 +207,6 @@ if (tocados.length) {
   for (const l of tocados) console.log(`  ${l}`);
 }
 console.log(`\n${lineas.join("\n")}`);
+if (afuera.length) console.log(`Afuera de esta corrida, a pedido: ${afuera.join(", ")}`);
 console.log(`(${resultados.length} pruebas, ${EN_PARALELO} a la vez, ${Math.round((Date.now() - inicioCorrida) / 1000)} s)`);
 process.exit(codigo);
