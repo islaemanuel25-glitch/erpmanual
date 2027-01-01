@@ -14,6 +14,8 @@
 //   E. 3,5 kilos llegan como 3,500 KG al depósito —pedidos, sumados a un pedido
 //      enviado y por el chat—; en lo demás el servidor no acepta decimales.
 //   F. Una carga de importe variable no aparece en el catálogo ni se puede pedir.
+//   G. Al cancelar por el chat, lo que el depósito ya preparó se dice como en el
+//      PDF: "2,500 KG", "2 PACK x10", "No hay" (decía "2.5 UNIDAD").
 //
 // NO se corre contra producción: `clientePrisma.mjs` en ESCRITURA exige host
 // local y NODE_ENV distinto de production, y aborta si no.
@@ -38,6 +40,7 @@ const R = {
   cargar: await import("../../app/api/pedidos/cargar-lista/route.js"),
   solicitar: await import("../../app/api/pos-transferencias/solicitar/route.js"),
   detalle: await import("../../app/api/pos-transferencias/detalle/route.js"),
+  editar: await import("../../app/api/pos-transferencias/detalle/editar/route.js"),
 };
 
 let pasadas = 0;
@@ -155,6 +158,27 @@ try {
   const sinCargas = await get(R.catalogo, `/api/pedidos/catalogo?q=${marca}`, f.quien);
   igual("no aparece en el catálogo", [sinCargas.total, sinCargas.items.some((i) => i.nombre === YERBA)], [FICHAS.length - 1, false]);
   igual("ni se puede pedir, y sacarla sí", [await sumar(YERBA, 1), await sumar(YERBA, 0)], ["Las cargas y los servicios de importe variable no se piden al depósito.", "ok"]);
+
+  console.log("\n── G · Lo que el depósito ya preparó, al cancelar por el chat");
+  await c.posTransferencia.update({ where: { id: conKilos.posId }, data: { estado: "Cancelada" } });
+  const SALAMETRO = FICHAS[1][0];
+  const PACK = `gaseosa ${marca}`;
+  const pack = await crearProductoVendible(c, { grupoId: f.grupo.id, localId: dep.id, nombre: PACK, precioVenta: 1000, precioCosto: 600, stock: 1000 });
+  const { baseId: basePack } = await c.productoLocal.findUnique({ where: { id: pack.productoLocalId }, select: { baseId: true } });
+  await c.productoBase.update({ where: { id: basePack }, data: { unidad_medida: "pack", factor_pack: 10 } });
+  const HORMA = FICHAS[2][0];
+  await post(R.fijar, "/api/pedidos/set-cantidad", f.quien, { productoLocalId: pack.productoLocalId, cantidad: 3, unidad: "BULTO" });
+  for (const nombre of [QUESO, SALAMETRO, HORMA]) await post(R.fijar, "/api/pedidos/set-cantidad", f.quien, { productoLocalId: ids[nombre], cantidad: 3, unidad: "UNIDAD" });
+  const { posId: paraPreparar } = await get(R.carrito, "/api/pedidos/carrito", f.quien);
+  await post(R.solicitar, "/api/pos-transferencias/solicitar", f.quien, { posId: paraPreparar });
+  const suLinea = new Map((await get(R.detalle, `/api/pos-transferencias/detalle?posId=${paraPreparar}`, enDep)).item.detalles.map((x) => [x.productoNombre, x.detalleId]));
+  // La horma queda sin decidir.
+  for (const [nombre, preparado, unidadPreparada] of [[QUESO, 2.5, "UNIDAD"], [PACK, 2, "BULTO"], [SALAMETRO, 0, "UNIDAD"]]) {
+    await post(R.editar, "/api/pos-transferencias/detalle/editar", enDep, { detalleId: suLinea.get(nombre), preparado, unidadPreparada });
+  }
+  const conPreparado = await chat("previsualizar_cancelar_pedido_deposito", { pedido: paraPreparar, localId: dep.id });
+  const loPreparado = new Map(conPreparado.pedido.productos.map((x) => [x.producto, x.preparado ?? null]));
+  igual("por kilo, por pack, en cero y sin decidir", [QUESO, PACK, SALAMETRO, HORMA].map((n) => loPreparado.get(n)), ["2,500 KG", "2 PACK x10", "No hay", null]);
 } catch (e) {
   fallas.push(`[excepción] ${e.stack || e.message}`);
   console.error(e);
