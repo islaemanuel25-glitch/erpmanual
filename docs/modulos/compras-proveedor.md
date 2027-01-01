@@ -156,6 +156,14 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   vale. Sin decir nada vale lo que lleva la recepción. `leerRecepcion`,
   `lib/mcp/herramientasCompras.js`; lo cuida
   `scripts/pruebas-db/loDesmarcadoYLoDichoPorChat.mjs`. **[VERIFICADO]**
+- **Lo contado en 0 se ve en 0** (2027-01-01): papel 41 kg y 0 cargado, la lista dice
+  "contaste 0 kg · falta 41 kg", queda en Distintas, y la ganancia y "A tus precios"
+  cuentan 0; antes decía "41 kg" y "✓". Vale con los kilos en 0 y sin ninguna pieza, en un
+  renglón o en dos, al guardar y al recargar. Al cierre no cambia nada: el 0 no viaja en
+  `kilosDelCierre`, así que la pantalla le pasa a `filasConLoContado` lo que cargó la
+  persona (`pesados`). Con piezas contadas y los kilos en 0 sigue como antes: esas
+  piezas entran igual, con los kilos del papel o los estimados. `contadaEnCero`, `lib/compras-proveedor/costoConRegalo.js`; lo
+  cuidan `loContadoALaVista.test.mjs` y `recibirMercaderiaEscritorio.test.mjs`. **[VERIFICADO]**
 - **Al stock entra lo que se contó** (2026-12-31): papel 10 y contadas 8, entran 8;
   12, entran 12; 0, nada, aunque el papel traiga kilos. Vale por unidad, por bulto
   con o sin sueltas, por pieza, por kilo y sin factura; con regalo aparte, para los

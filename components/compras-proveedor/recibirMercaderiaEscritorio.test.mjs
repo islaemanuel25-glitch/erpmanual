@@ -2000,6 +2000,44 @@ for (const px of [390, 1366]) {
     });
   }
 
+  // Con 0 cargado decía «41 kg» y ✓, y la ganancia seguía con los 41 (2027-01-01).
+  for (const [cual, armar, contado, texto, manda] of [
+    ["0 kilos", () => conSalame(true), { kilos: 0 }, "contaste 0 kg · falta 41 kg", undefined],
+    ["0 kilos, en dos renglones", () => conSalame(true, [20.5, 20.5]), { kilos: 0 }, "contaste 0 kg de 41 kg · falta 41 kg", undefined],
+    ["0 piezas donde el papel dice los kilos", () => conSalame(true), { cuantos: 0 }, "contaste 0 kg · falta 41 kg", 0],
+    ["0 piezas donde el papel dice piezas y kilos", () => conSalame(), { cuantos: 0 }, "contaste 0 kg · falta 41 kg", 0],
+  ]) {
+    test(`${px} px · contado en 0 se ve en 0, también al recargar, y no entra nada: ${cual}`, async () => {
+      const o = armar();
+      const id = o.detalles[0].id;
+      await abrirEntrega(o);
+      await contarYGuardar({ ...contado, motivo: "Faltante" });
+      for (const como of ["al guardar", "recargada", "cerrada"]) {
+        if (como === "cerrada") sessionStorage.clear();
+        if (como !== "al guardar") await recarga({ px, ...o });
+        assert.ok(todo().includes(texto), `${como}: ${/contaste[^·]*· \S+ \S+/.exec(todo())?.[0]}`);
+        assert.ok(enElFiltro("Distintas") >= 1 && enElFiltro("Coinciden") === 0, como);
+        laPlata("$0,00", "−$246.000,00", como);
+      }
+      const { kgRecibidos, recibidos, motivos } = await loQueSeManda();
+      assert.deepEqual([kgRecibidos[id], recibidos[id], motivos[id]?.principal], [undefined, manda, "Faltante"]);
+      await desmontar();
+      // Con los kilos borrados y sin piezas, vuelve a valer el papel.
+      if (contado.kilos === 0) {
+        sessionStorage.clear();
+        await recarga({ px, ...o });
+        await volverAAbrir();
+        await escribir(campo("Kilos"), "");
+        await seguir();
+        assert.ok(!todo().includes("contaste"), "borrado");
+        laPlata("$246.000,00", "$0,00", "borrado");
+        assert.equal((await loQueSeManda()).kgRecibidos[id], 41);
+        await desmontar();
+      }
+      sessionStorage.clear();
+    });
+  }
+
   test(`${px} px · pesado de más sin contar piezas ofrece «Sobrante», y adentro de la variación del proveedor nada`, async () => {
     await abrirEntrega(conSalame(true));
     for (const [kilos, motivo] of [["46", "Sobrante"], ["45", null], ["36", "Faltante"], ["37", null], ["0", "Faltante"]]) {

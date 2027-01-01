@@ -1686,7 +1686,8 @@ export default function DetallePedidoProveedorPage({ params }) {
   // Los kilos que entran, los mismos a la vista que al cerrar: los que cargó
   // alguien y siguen valiendo, y si no los que salen del papel.
   const kilosQueEntran = kilosDelCierre({ ...delCierre, filas: filasDeLaRecepcion });
-  const loQueLleva = { ...loContado, kgRecibidos: kilosQueEntran };
+  // Un cero no viaja, pero se ve: por eso va también lo que cargó la persona.
+  const loQueLleva = { ...loContado, kgRecibidos: kilosQueEntran, pesados: kgRecibidos };
   // Lo que se dibuja, con lo contado a la vista. La marca de revisada queda la
   // de la fila: un «No vino» se ve revisado aunque nadie lo haya contado.
   const filasALaVista = filasConLoContado(filasDeLaRecepcion, loQueLleva);
