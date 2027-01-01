@@ -3057,7 +3057,7 @@ const CASOS = [
     suite: "scripts/pruebas-db/loContadoConRegaloYKilos.mjs",
     minimo: 90,
     inyecciones: [{ de: "  const kgRecibidos = valia.kgRecibidos;", a: "  const kgRecibidos = { ...inicial.kgRecibidos };" }],
-    esperadas: ["los kilos en su columna · desmarcado, por el chat"],
+    esperadas: ["los kilos en su columna · desmarcado, por el chat: lo que entra, las piezas y lo que se debe"],
   },
   {
     n: "RM-2.7-aceptado",
