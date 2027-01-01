@@ -113,7 +113,7 @@ test("EL SACHET SIN UxB: «El precio subió», sin ninguna opción marcada", () 
 test("EL SACHET: la hoja no guarda sin elegir, y la recepción no se cierra", () => {
   // La hoja: con un salto sin elegir, guardar dice que hay que elegir y no sigue.
   const hoja = codigoDe("components/compras-proveedor/HojaCorregirLinea.jsx");
-  assert.match(hoja, /if \(saltoAceptable && aceptaPrecio === null\) \{\s*setError\(TEXTO_ELEGI_EL_PRECIO\);\s*return;\s*\}/);
+  assert.match(hoja, /if \(saltoAceptable && aceptaPrecio === null\) \{\s*setAviso\(\{ bloque: BLOQUE\.PRECIO, texto: TEXTO_ELEGI_EL_PRECIO \}\);\s*return;\s*\}/);
   assert.equal(TEXTO_ELEGI_EL_PRECIO, "Elegí qué precio queda antes de seguir.");
   // El cierre: el resumen lo cuenta, el texto lo dice y el botón queda apagado.
   const f = sachet();

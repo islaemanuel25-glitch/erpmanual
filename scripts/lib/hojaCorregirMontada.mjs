@@ -13,7 +13,7 @@ import { JSDOM } from "jsdom";
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/", pretendToBeVisual: true });
 const CLAVES = ["window", "document", "HTMLElement", "HTMLInputElement", "Node", "Event", "FocusEvent", "MouseEvent", "KeyboardEvent", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame", "navigator"];
 dom.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
-dom.window.HTMLElement.prototype.scrollIntoView = function () { dom.window.seMostro = this; };
+dom.window.HTMLElement.prototype.scrollIntoView = function () { dom.window.seMostro = this; dom.window.vecesQueSeMostro++; };
 
 const deAntes = {};
 function ponerNavegador() {
@@ -50,6 +50,7 @@ export async function conLaHoja(fila, props, usar) {
   const lugar = document.createElement("div");
   document.body.replaceChildren(lugar);
   dom.window.seMostro = null;
+  dom.window.vecesQueSeMostro = 0;
   let guardando = false;
   const raiz = createRoot(lugar);
   const campo = (etiqueta) => [...document.querySelectorAll("input")].find((i) => i.getAttribute("aria-label") === etiqueta);
@@ -61,7 +62,9 @@ export async function conLaHoja(fila, props, usar) {
     boton,
     /** El texto entero del botón que contiene eso, para tocarlo. */
     elQueDice: (parte) => [...document.querySelectorAll("button")].find((b) => b.textContent.includes(parte))?.textContent.trim(),
+    /** Hasta dónde se desplazó la hoja la última vez, y cuántas veces lo hizo. */
     seMostro: () => dom.window.seMostro,
+    cuantasVecesSeMostro: () => dom.window.vecesQueSeMostro,
     async escribir(etiqueta, valor) {
       const c = campo(etiqueta);
       if (!c) throw new Error(`no hay un casillero "${etiqueta}"`);

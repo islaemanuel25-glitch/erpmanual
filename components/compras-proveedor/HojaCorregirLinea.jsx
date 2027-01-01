@@ -219,6 +219,13 @@ const TEXTO_ELEGI_EL_MOTIVO = "Elegí por qué la cantidad no coincide.";
 const TEXTO_CONTA_QUE_PASO = "Contá qué pasó.";
 
 /**
+ * EN QUÉ PARTE DE LA HOJA SE DIBUJA CADA AVISO. Un aviso es `{ bloque, texto }`:
+ * sale donde está lo que pide, y la hoja se desplaza hasta ahí. Al pie quedan
+ * los que no son de un bloque —no se pudo guardar—.
+ */
+const BLOQUE = Object.freeze({ CANTIDAD: "CANTIDAD", MOTIVO: "MOTIVO", PRECIO: "PRECIO", PIE: "PIE" });
+
+/**
  * UN BLOQUE DE LA HOJA: línea fina arriba, título, y su contenido.
  *
  * Los tres se dibujan con esta misma pieza para que se vean iguales. Escritos a
@@ -228,9 +235,9 @@ const TEXTO_CONTA_QUE_PASO = "Contá qué pasó.";
  * `accion` es la ranura de la derecha del título, para el "Cambiar" del precio
  * ya decidido. Vacía no reserva espacio.
  */
-function Bloque({ titulo, accion = null, ref = null, children }) {
+function Bloque({ titulo, accion = null, children }) {
   return (
-    <section ref={ref} className="border-t sunmi-divider pt-renglon flex flex-col gap-renglon">
+    <section className="border-t sunmi-divider pt-renglon flex flex-col gap-renglon">
       <div className="flex items-center justify-between gap-renglon">
         <span className="text-sm3 font-medium sunmi-text-strong">{titulo}</span>
         {accion}
@@ -857,7 +864,12 @@ export default function HojaCorregirLinea({
   // Con una decisión vigente la hoja no pregunta: dice qué se decidió y ofrece
   // cambiarlo. Esto es el toque de "Cambiar", no una segunda decisión.
   const [cambiandoPrecio, setCambiandoPrecio] = useState(false);
-  const [error, setError] = useState("");
+  const [aviso, setAviso] = useState(null);
+  const elAviso = useRef(null);
+  // Cada aviso es un objeto nuevo: tocar dos veces lo vuelve a mostrar.
+  useEffect(() => {
+    if (aviso) elAviso.current?.scrollIntoView?.({ block: "center" });
+  }, [aviso]);
   // Lo tocado en "¿En qué viene?" mientras se guarda (ver `preguntaDeLectura`).
   const [lecturaTocada, setLecturaTocada] = useState(null);
   // ── CAMBIAR EL PRODUCTO DE UNA LÍNEA YA VINCULADA ──────────────────────
@@ -877,7 +889,6 @@ export default function HojaCorregirLinea({
   // computadora la lista queda a mano al lado, y tocar otro producto con esto a
   // medio escribir lo perdía. Lo lee quien monta la hoja, por `sinGuardar`.
   const alAbrirLaHoja = useRef(null);
-  const bloqueDelMotivo = useRef(null);
   useEffect(() => {
     if (!sinGuardar) return;
     const ahora = { bultos, sueltas, kilosEscritos, motivo, detalleMotivo, papelCantidad, papelImporte, aceptaPrecio };
@@ -1003,7 +1014,7 @@ export default function HojaCorregirLinea({
     setAceptaPrecio(inicial.aceptaPrecio);
     if (puestaAlDia) return;
     setCambiandoPrecio(false);
-    setError("");
+    setAviso(null);
     setCambiandoProducto(false);
     // Los precios salen de la fila y no de lo que se va contando: contar no
     // puede volver a arrancar los casilleros.
@@ -1127,11 +1138,11 @@ export default function HojaCorregirLinea({
   const preguntaLectura = sinProducto ? null : preguntaDeLectura(fila);
   const elegirLectura = async (opcion) => {
     setLecturaTocada(opcion.valor);
-    setError("");
+    setAviso(null);
     const r = await onElegirLectura?.(fila, opcion);
     if (r && r.ok === false) {
       setLecturaTocada(null);
-      setError(r.error || "No se pudo guardar en qué viene.");
+      setAviso({ bloque: BLOQUE.PIE, texto: r.error || "No se pudo guardar en qué viene." });
     }
   };
   const eligiendoProducto = sinProducto || cambiandoProducto;
@@ -1148,9 +1159,9 @@ export default function HojaCorregirLinea({
       : "Unidades";
 
   const quitarProducto = async () => {
-    setError("");
+    setAviso(null);
     const r = await onQuitarProducto?.(fila);
-    if (r && r.ok === false) setError(r.error || "No se pudo quitar el producto.");
+    if (r && r.ok === false) setAviso({ bloque: BLOQUE.PIE, texto: r.error || "No se pudo quitar el producto." });
   };
 
   // ── LO QUE DICE EL PAPEL, SI ALGUIEN LO CORRIGIÓ ─────────────────────────
@@ -1176,13 +1187,13 @@ export default function HojaCorregirLinea({
       importe: aNumero(papelImporte),
     });
     if (r?.ok) return true;
-    setError(r?.error || "No se pudo guardar lo que dice el papel.");
+    setAviso({ bloque: BLOQUE.PIE, texto: r?.error || "No se pudo guardar lo que dice el papel." });
     return false;
   };
   const tocarNoVino = async () => {
-    setError("");
+    setAviso(null);
     const r = await onNoVino?.(fila, !fila.noVino);
-    if (r && r.ok === false) setError(r.error || "No se pudo guardar.");
+    if (r && r.ok === false) setAviso({ bloque: BLOQUE.PIE, texto: r.error || "No se pudo guardar." });
   };
 
   /** Lo que se guarda con un toque, dicho de punta a punta a quien monta la hoja. */
@@ -1195,25 +1206,28 @@ export default function HojaCorregirLinea({
     }
   };
 
-  // Al pie de la hoja no se veía, y parecía que «Revisado y seguir» no andaba:
-  // se dice donde se elige, y la hoja va hasta ahí.
-  const pedirElMotivo = (texto) => {
-    setError(texto);
-    bloqueDelMotivo.current?.scrollIntoView?.({ block: "center" });
+  /** Cambiar lo que un aviso pedía lo saca. Solo ése: los demás siguen valiendo. */
+  const seCorrigio = (...bloques) => setAviso((a) => (bloques.includes(a?.bloque) ? null : a));
+  const alCorregir = (poner, ...bloques) => (valor) => {
+    poner(valor);
+    seCorrigio(...bloques);
   };
+  // Otra cantidad puede dejar de diferir: el aviso del motivo tampoco queda.
+  const alContar = (poner) => alCorregir(poner, BLOQUE.CANTIDAD, BLOQUE.MOTIVO);
+  const elegirPrecio = alCorregir(setAceptaPrecio, BLOQUE.PRECIO);
 
   const guardar = async () => {
-    setError("");
+    setAviso(null);
     if (cantidadDifiere && !motivo) {
-      pedirElMotivo(TEXTO_ELEGI_EL_MOTIVO);
+      setAviso({ bloque: BLOQUE.MOTIVO, texto: TEXTO_ELEGI_EL_MOTIVO });
       return;
     }
     if (cantidadDifiere && motivoExigeDetalle(motivo) && !detalleMotivo.trim()) {
-      pedirElMotivo(TEXTO_CONTA_QUE_PASO);
+      setAviso({ bloque: BLOQUE.MOTIVO, texto: TEXTO_CONTA_QUE_PASO });
       return;
     }
     if (hayQuePesar) {
-      setError("Pesá lo que llegó y poné los kilos: el papel no dice cuántas piezas son.");
+      setAviso({ bloque: BLOQUE.CANTIDAD, texto: "Pesá lo que llegó y poné los kilos: el papel no dice cuántas piezas son." });
       return;
     }
     // Lo que dice el papel va primero, y si falla no se sigue: el renglón
@@ -1225,12 +1239,12 @@ export default function HojaCorregirLinea({
     // diferencia fuera de lo normal, o una que es el factor del bulto. Adentro
     // de la variación viene marcado el más alto y esto no molesta a nadie.
     if (cambio && sugerida.exigeElegir && aceptaPrecio === null) {
-      setError(avisoDeLaDiferencia || "Elegí qué precio queda antes de seguir.");
+      setAviso({ bloque: BLOQUE.PRECIO, texto: avisoDeLaDiferencia || TEXTO_ELEGI_EL_PRECIO });
       return;
     }
     // Y un salto que sube más del 35 %, que viene sin marcar a propósito.
     if (saltoAceptable && aceptaPrecio === null) {
-      setError(TEXTO_ELEGI_EL_PRECIO);
+      setAviso({ bloque: BLOQUE.PRECIO, texto: TEXTO_ELEGI_EL_PRECIO });
       return;
     }
     // El precio primero: si falla, no se guarda un conteo que la persona iba a
@@ -1249,7 +1263,7 @@ export default function HojaCorregirLinea({
     if (cambio || (saltoAceptable && aceptaPrecio !== null) || (soloDejar && aceptaPrecio === false)) {
       const r = aceptaPrecio ? await onAceptarPrecio?.(fila, loContadoAca) : await onDejarMiPrecio?.(fila, loContadoAca);
       if (r && r.ok === false) {
-        setError(r.error || "No se pudo guardar la decisión de precio.");
+        setAviso({ bloque: BLOQUE.PRECIO, texto: r.error || "No se pudo guardar la decisión de precio." });
         return;
       }
     }
@@ -1265,12 +1279,12 @@ export default function HojaCorregirLinea({
     let pedidoDetalleId = fila.pedidoDetalleId;
     if (faltaLaLineaDelPedido(fila)) {
       if (!Number.isInteger(unidadesContadas) || unidadesContadas < 1) {
-        setError("Poné cuántas unidades entraron antes de seguir.");
+        setAviso({ bloque: BLOQUE.CANTIDAD, texto: "Poné cuántas unidades entraron antes de seguir." });
         return;
       }
       const r = await onAgregarAlPedido?.(fila, { unidades: unidadesContadas, precioPorUnidad: precioPorUnidadDelPapel });
       if (!r?.ok) {
-        setError(r?.error || "No se pudo agregar este producto al pedido.");
+        setAviso({ bloque: BLOQUE.PIE, texto: r?.error || "No se pudo agregar este producto al pedido." });
         return;
       }
       pedidoDetalleId = r.pedidoDetalleId;
@@ -1322,7 +1336,7 @@ export default function HojaCorregirLinea({
       // proveedor para que la próxima boleta no lo vuelva a preguntar.
       unidadesPorFacturada: viaPack ? viaPack.unidadesPorFacturada : null,
     });
-    if (guardado?.ok === false) setError(guardado.error);
+    if (guardado?.ok === false) setAviso({ bloque: BLOQUE.PIE, texto: guardado.error });
   };
 
   // ── EL TÍTULO DEL BLOQUE DE PRECIO DICE EN CUÁL DE LOS CUATRO CASOS ESTÁ ──
@@ -1394,7 +1408,7 @@ export default function HojaCorregirLinea({
       elegida={aceptaPrecio === false}
       titulo="Dejar el que tenía"
       detalle="Entra la mercadería sin tocar el costo."
-      onElegir={() => setAceptaPrecio(false)}
+      onElegir={() => elegirPrecio(false)}
     />
   );
   // Un pack intermedio —"7UP LATA X 6" contra el bulto de 24— se compara por
@@ -1452,7 +1466,7 @@ export default function HojaCorregirLinea({
           type="button"
           disabled={guardando || !cambioElPapel}
           onClick={avisandoQueGuarda(async () => {
-            setError("");
+            setAviso(null);
             if (await guardarElPapel()) onPapelGuardado?.(fila);
           })}
           className="w-full min-h-toque justify-center text-sm3"
@@ -1472,8 +1486,12 @@ export default function HojaCorregirLinea({
       </SunmiButton>
     </Bloque>
   );
-  const elError = error ? <span className="text-sm3 sunmi-text-danger">{error}</span> : null;
-  const faltaElMotivo = error === TEXTO_ELEGI_EL_MOTIVO || error === TEXTO_CONTA_QUE_PASO;
+  const avisoEn = (bloque) =>
+    aviso?.bloque === bloque && (
+      <span ref={elAviso} role="alert" className="text-sm3 sunmi-text-danger">
+        {aviso.texto}
+      </span>
+    );
   const botonDividir = onDividir && (
     <SunmiButton
       color={fila.surtido === true ? "primary" : "slate"}
@@ -1542,7 +1560,7 @@ export default function HojaCorregirLinea({
         {sinProducto && botonDividir}
         {/* Sin producto también se puede corregir el papel o decir que no vino. */}
         {sinProducto && loQueDiceElPapel}
-        {elError}
+        {avisoEn(BLOQUE.PIE)}
         </>
       ) : (
         <>
@@ -1699,7 +1717,7 @@ export default function HojaCorregirLinea({
                 <div className="text-sm2 sunmi-text-muted truncate">{rotuloDeCompletos}</div>
                 <SunmiCampoCantidad
                   valor={bultos}
-                  onCambiar={setBultos}
+                  onCambiar={alContar(setBultos)}
                   etiqueta={rotuloDeCompletos}
                   // `minimo` 0 y no 1: "no llegó nada" es una respuesta válida
                   // en una recepción. Sin `normalizaAlSalir`, porque el vacío
@@ -1721,7 +1739,7 @@ export default function HojaCorregirLinea({
                   <div className="text-sm2 sunmi-text-muted truncate">Sueltas</div>
                   <SunmiCampoCantidad
                     valor={sueltas}
-                    onCambiar={setSueltas}
+                    onCambiar={alContar(setSueltas)}
                     etiqueta="Sueltas"
                     minimo={0}
                     tipo="number"
@@ -1750,7 +1768,7 @@ export default function HojaCorregirLinea({
                 </div>
                 <SunmiCampoCantidad
                   valor={kilos}
-                  onCambiar={setKilosEscritos}
+                  onCambiar={alCorregir(setKilosEscritos, BLOQUE.CANTIDAD)}
                   etiqueta="Kilos"
                   minimo={0}
                   paso={0.1}
@@ -1778,6 +1796,8 @@ export default function HojaCorregirLinea({
               </p>
             )}
 
+            {avisoEn(BLOQUE.CANTIDAD)}
+
             {/* La franja SÍ lleva fondo: es el resultado de los dos campos de
                 arriba, no un bloque. */}
             <div className="min-h-barraStock sunmi-control rounded-control px-filtro py-entreFiltros flex items-center justify-between gap-renglon">
@@ -1799,7 +1819,7 @@ export default function HojaCorregirLinea({
               El único bloque condicional que queda, y no por estilo: sin
               diferencia no hay por qué preguntar por qué difiere. */}
           {cantidadDifiere && (
-            <Bloque titulo="Motivo de la diferencia" ref={bloqueDelMotivo}>
+            <Bloque titulo="Motivo de la diferencia">
               <div className="flex flex-wrap gap-dentroFiltro">
                 {MOTIVOS.map((m) => (
                   <SunmiButton
@@ -1807,10 +1827,7 @@ export default function HojaCorregirLinea({
                     color={motivo === m.valor ? "primary" : "slate"}
                     type="button"
                     aria-pressed={motivo === m.valor}
-                    onClick={() => {
-                      setMotivo(m.valor);
-                      if (faltaElMotivo) setError("");
-                    }}
+                    onClick={() => alCorregir(setMotivo, BLOQUE.MOTIVO)(m.valor)}
                     className="flex-1 min-h-toque justify-center rounded-control text-sm3"
                   >
                     {m.texto}
@@ -1823,11 +1840,11 @@ export default function HojaCorregirLinea({
                   aria-label="Qué pasó"
                   placeholder="Contá qué pasó"
                   value={detalleMotivo}
-                  onChange={(e) => setDetalleMotivo(e.target.value)}
+                  onChange={(e) => alCorregir(setDetalleMotivo, BLOQUE.MOTIVO)(e.target.value)}
                   className="w-full min-h-toque px-4 text-sm3"
                 />
               )}
-              {faltaElMotivo && elError}
+              {avisoEn(BLOQUE.MOTIVO)}
             </Bloque>
           )}
 
@@ -1910,7 +1927,7 @@ export default function HojaCorregirLinea({
                           ? textoDelCostoQueQueda(filaDelPrecio)
                           : textoSiAceptaElSalto(deUnaUnidad.papel)
                       }
-                      onElegir={() => setAceptaPrecio(true)}
+                      onElegir={() => elegirPrecio(true)}
                     />
                     <OpcionDePrecio
                       elegida={aceptaPrecio === false}
@@ -1921,7 +1938,7 @@ export default function HojaCorregirLinea({
                           : `${limpio(loQueSuma)} ${loQueSuma === 1 ? "unidad" : "unidades"}`,
                         erp: deUnaUnidad.erp,
                       })}
-                      onElegir={() => setAceptaPrecio(false)}
+                      onElegir={() => elegirPrecio(false)}
                     />
                   </div>
                 ) : soloDejar ? (
@@ -1969,7 +1986,8 @@ export default function HojaCorregirLinea({
                 {/* ── CUANDO LA DIFERENCIA ES EL FACTOR DEL BULTO ──────────
                     No es un precio: no viene marcado nada y guardar no avanza
                     hasta que el que mira el papel decida. */}
-                {avisoDeLaDiferencia && (
+                {/* Pedido al guardar, sale abajo y una sola vez. */}
+                {avisoDeLaDiferencia && aviso?.bloque !== BLOQUE.PRECIO && (
                   <p className="text-sm3 sunmi-text-warning break-words" aria-live="polite">
                     {avisoDeLaDiferencia}
                   </p>
@@ -1980,13 +1998,13 @@ export default function HojaCorregirLinea({
                     elegida={aceptaPrecio}
                     titulo="Aceptar el precio nuevo"
                     detalle={textoDelCostoQueQueda(filaDelPrecio)}
-                    onElegir={() => setAceptaPrecio(true)}
+                    onElegir={() => elegirPrecio(true)}
                   />
                   <OpcionDePrecio
                     elegida={!aceptaPrecio}
                     titulo="Dejar el que tenía"
                     detalle="Entra la mercadería sin tocar el costo."
-                    onElegir={() => setAceptaPrecio(false)}
+                    onElegir={() => elegirPrecio(false)}
                   />
                 </div>
               </>
@@ -1999,10 +2017,11 @@ export default function HojaCorregirLinea({
                 {soloDejar && laDeDejar}
               </>
             )}
+            {avisoEn(BLOQUE.PRECIO)}
           </Bloque>
           )}
 
-          {!faltaElMotivo && elError}
+          {avisoEn(BLOQUE.PIE)}
         </>
       )}
     </>
