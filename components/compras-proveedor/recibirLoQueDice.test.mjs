@@ -17,6 +17,7 @@ import HojaCorregirLinea from "./HojaCorregirLinea.jsx";
 import ListaDeLaFactura from "./ListaDeLaFactura.jsx";
 import TarjetaLineaFactura from "./TarjetaLineaFactura.jsx";
 import { filasDeConciliacion } from "@/lib/compras-proveedor/comprobante/filasDeConciliacion";
+import { cuentaDelCierre } from "@/lib/compras-proveedor/cuentaDelCierre";
 import { gananciaDelDeposito, textoDeLaGanancia } from "@/lib/compras-proveedor/gananciaDelDeposito";
 import { opcionesDeFiltro } from "@/lib/compras-proveedor/estadoDeLineaFacturada";
 import { textoDeSinProductoDelChat } from "@/lib/compras-proveedor/recepcion/renglonDividido";
@@ -112,7 +113,7 @@ test("con más de un peso de diferencia, o con un producto afuera, la ganancia d
 });
 
 test("la ventana de cierre dice qué pasa con cada cosa que queda a medias, y solo si la hay", () => {
-  const cierre = (filas) => aLaVista(React.createElement(HojaCerrarRecepcion, { abierta: true, filas, totalesDeFacturas: [27481.68], contados: {} }));
+  const cierre = (filas) => aLaVista(React.createElement(HojaCerrarRecepcion, { abierta: true, filas, cuenta: cuentaDelCierre({ grupos: [{ comprobante: { id: 1, totalAPagar: 27481.68 }, filas }] }), contados: {} }));
   const igual = { ...filaDe(), revisada: true, costoFactura: 2290.14 };
   assert.doesNotMatch(cierre([igual]), /queda como está|no entra al stock, aunque/);
   const conPrecio = { ...igual, revisada: true, costoCatalogo: 2200, costoMaestroHoy: 2200 };

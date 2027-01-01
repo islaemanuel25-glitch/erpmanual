@@ -3,11 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { resolveLocalAndGrupo } from "@/lib/grupos";
 import { checkPerm } from "@/lib/authorize";
-import { kilosEstimados, subtotalLinea } from "@/lib/compras-proveedor/calculoPedido";
+import { kilosEstimados } from "@/lib/compras-proveedor/calculoPedido";
 import { costoLineaAMaestro, actualizarCostoRealProducto, precargarCostoReal, conSuUbicacion } from "@/lib/compras-proveedor/costoMaestro";
 import { localPropietarioDelCosto, puedeEditarCosto } from "@/lib/productos/propiedadCosto";
 import { filaNuevaDeUbicacion } from "@/lib/precios/reglaDeLaUbicacion";
-import { bultosEnFraccion, comoViene, escalaDelCosto } from "@/lib/unidades/reglaDeUnidades";
+import { comoViene, escalaDelCosto } from "@/lib/unidades/reglaDeUnidades";
 import { esFiambreFijoEnUbicacion, elDepositoCuentaPorKilo, seMideEnKilos, seRecibeEnKilos, sueltosParaCongelar, toUnidades } from "@/lib/conversiones/stock";
 import { kilosQueFacturaElRenglon } from "@/lib/compras-proveedor/comprobante/precioDeLinea";
 import { esRenglonDeCambio } from "@/lib/compras-proveedor/comprobante/lector/lecturaInterpretada";
@@ -59,8 +59,9 @@ import {
   resolverTotalDelCierre,
   estadoSacaPlata,
   importeSinPapelCentavos,
-  totalAPagarDelComprobante,
 } from "@/lib/compras-proveedor/pagoDelCierre";
+import { cuentaDelCierre } from "@/lib/compras-proveedor/cuentaDelCierre";
+import { importeDeLoQueEntra, precioDeCompraDeLaLinea, precioEnLaLinea } from "@/lib/compras-proveedor/precioDeCompra";
 import { errorPagadoDeMas, loYaPagadoAlRecibir } from "@/lib/compras-proveedor/compraPorCargar";
 import { PERMISO_REGISTRAR_PAGOS, PERMISO_VER_FINANZAS, leerFechaOpcional } from "@/lib/finanzas/pagosProveedores";
 import { urlDeCuentaPorPagar } from "@/lib/finanzas/contextoFinanzas";
@@ -659,14 +660,38 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
         costosAceptados.delete(det.id);
       }
     }
-    const deuda = resolverTotalDelCierre({
-      totales: facturasDelPedido.map(totalAPagarDelComprobante),
-      totalConfirmado: pagoAlProveedor.totalAPagar,
-      confirmado: pagoAlProveedor.totalConfirmado === true,
+    // ── LA LECTURA DE CADA RENGLÓN: LA DE CORREGIR ───────────────────────
+    //
+    // La misma conciliación que dibuja la pantalla, con la lectura que
+    // decidió `analizarPrecioDeLinea` en cada fila. El aviso de escala y el
+    // costo maestro salen de acá; el cierre no vuelve a calcular la escala de
+    // un renglón por su cuenta (Emanuel, 2026-11-07). Ver `lecturaDelCierre.js`.
+    //
+    // Con lo que se está recibiendo AHORA: el regalo que divide el costo es el
+    // que entra, no el que estaba contado de antes (`costoConRegalo.js`).
+    const entran = loQueEntraEnElCierre({ detalles: pedido.detalles, recibidos, sueltas: sueltasMap, fisicas: fisicasMap, kgRecibidos: kgRecibidosMap });
+    const conciliacion = await cargarConciliacion(prisma, { grupoId, localId, pedidoId, entran });
+    const filasDelPapel = filasDelPapelPorDetalle(conciliacion);
+    // ── EL TOTAL, CALCULADO ACÁ DE NUEVO ─────────────────────────────────
+    //
+    // La misma cuenta que mostró la pantalla (`cuentaDelCierre`), con lo que se
+    // está recibiendo. Si el calculado que vino no es éste, no se recibe.
+    const loQueSePaga = cuentaDelCierre({
+      grupos: conciliacion.grupos,
+      sinComprobante: conciliacion.sinComprobante,
+      entra: { recibidos, sueltas: sueltasMap, fisicas: fisicasMap, kgRecibidos: kgRecibidosMap },
+      marcadas: llegaronSinPapel.map((d) => d.id),
       // Lo que llegó sin papel, con lo que entra y al costo de su línea.
       sinPapelCentavos: importeSinPapelCentavos(
         llegaronSinPapel.map((d) => ({ cantidad: recibidos[d.id], costo: d.precioCosto }))
       ),
+    });
+    const comprasSinPapel = new Map(conciliacion.sinComprobante.map((d) => [d.pedidoDetalleId, d.compra]));
+    const deuda = resolverTotalDelCierre({
+      ...loQueSePaga,
+      totalConfirmado: pagoAlProveedor.totalAPagar,
+      calculado: pagoAlProveedor.totalCalculado === true,
+      confirmado: pagoAlProveedor.totalConfirmado === true,
     });
     if (deuda.error) {
       return NextResponse.json(
@@ -873,17 +898,6 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
     }
     for (const d of repetidos) lineaDelPapelPorDetalle.delete(d);
 
-    // ── LA LECTURA DE CADA RENGLÓN: LA DE CORREGIR ───────────────────────
-    //
-    // La misma conciliación que dibuja la pantalla, con la lectura que
-    // decidió `analizarPrecioDeLinea` en cada fila. El aviso de escala y el
-    // costo maestro salen de acá; el cierre no vuelve a calcular la escala de
-    // un renglón por su cuenta (Emanuel, 2026-11-07). Ver `lecturaDelCierre.js`.
-    //
-    // Con lo que se está recibiendo AHORA: el regalo que divide el costo es el
-    // que entra, no el que estaba contado de antes (`costoConRegalo.js`).
-    const entran = loQueEntraEnElCierre({ detalles: pedido.detalles, recibidos, sueltas: sueltasMap, fisicas: fisicasMap, kgRecibidos: kgRecibidosMap });
-    const filasDelPapel = filasDelPapelPorDetalle(await cargarConciliacion(prisma, { grupoId, localId, pedidoId, entran }));
     // Las líneas del pedido que algún renglón trae, aunque sean dos.
     const detallesConPapel = new Set(lineasDelPapel.map((l) => l.pedidoDetalleId).filter((d) => d != null));
 
@@ -976,7 +990,7 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
         data: { llegoSinPapel: null },
       });
 
-      let totalFacturaComputed = 0;
+      let totalCentavos = 0;
 
       // ── LO QUE EL COSTO NUEVO LEE, DE UNA VEZ (2026-12-11) ─────────────
       //
@@ -1299,36 +1313,41 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
           }
         }
 
+        // ── A QUÉ PRECIO SE PAGÓ LO QUE NO TIENE PAPEL (2027-01-01) ─────────
+        //
+        // El total a pagar se sacó con el precio de compra de hoy, que puede no
+        // ser el que quedó en el pedido al armarlo. La línea guarda el que se
+        // usó: la compra recibida muestra lo mismo que se está pagando. El costo
+        // del producto no se toca: eso es `costosExcluidos`.
+        const costoFinal = detData.precioCosto !== undefined
+          ? Number(detData.precioCosto)
+          : Number(det.precioCosto || 0);
+        if (loQueSePaga.importes[det.id] !== undefined && costosExcluidos.has(det.id) && comprasSinPapel.has(det.id)) {
+          detData.precioCosto = precioEnLaLinea(comprasSinPapel.get(det.id));
+        }
+
         await tx.pedidoProveedorDetalle.update({
           where: { id: det.id },
           data: detData,
         });
 
-        // Acumular totalFactura con la fórmula económica única.
-        // Fiambre: kg × costo (kg reales recibidos); resto: cantRecibida × costo.
-        const costoFinal = detData.precioCosto !== undefined
-          ? Number(detData.precioCosto)
-          : Number(det.precioCosto || 0);
-        // Con sueltas, lo que se valoriza son las físicas contadas llevadas a la
-        // escala del costo: una suelta vale el costo del bulto dividido por su
-        // factor. Sin sueltas, o por peso, es la cantidad de siempre.
+        // ── LO QUE SUMA LA LÍNEA: LA MISMA CUENTA QUE EL TOTAL A PAGAR ──────
         //
-        // Las físicas en bultos, con su fracción, las da la pieza única (tanda
-        // 13): `bultosEnFraccion`, con el mismo `factorPack` de esta línea.
-        const cantidadValorizada =
-          vaPorPeso || sueltasRecibidas === 0
-            ? cantRecibida
-            : det.unidad === "UNIDAD"
-            ? contadas
-            : bultosEnFraccion({ unidades: contadas, base: { factor_pack: factorPack } });
-        const { subtotal: subtotalEconomico } = subtotalLinea({
-          base,
-          cantidad: cantidadValorizada,
-          costo: costoFinal,
-          // Comprado por pieza sin ser por kilo, la plata va por lo contado.
-          kg: vaPorPeso ? kgReales : cantidadValorizada,
-        });
-        totalFacturaComputed += subtotalEconomico || 0;
+        // Lo que entra por su precio de compra (`importeDeLoQueEntra`), con la
+        // escala que contesta `escalaDelCosto`: 72 botellas en una línea por
+        // unidad con el precio del pack de 6 sumaban $6.480.000 y son $1.080.000.
+        totalCentavos +=
+          loQueSePaga.importes[det.id] ??
+          importeDeLoQueEntra(
+            precioDeCompraDeLaLinea({ precio: costoFinal, unidad: det.unidad, base, variacionPct: variacionNormalPct, manda: true }),
+            {
+              cantidad: seDeclaro ? cantRecibida : null,
+              sueltas: sueltasRecibidas,
+              fisicas: fisicasMap[det.id],
+              kilos: vaPorPeso ? kgReales : null,
+            }
+          ).centavos ??
+          0;
 
         // ── EN QUÉ ESCALA ESTÁ EL COSTO DE LA LÍNEA: LA REGLA ÚNICA ─────────
         //
@@ -1607,7 +1626,7 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
         data: {
           estado: "RECIBIDO",
           fechaRecibido: new Date(),
-          totalFactura: totalFacturaComputed,
+          totalFactura: totalCentavos / 100,
           totalReal: totalDeLaDeuda,
           nroFactura: nroFinal,
           fechaFactura: fechaFinal,

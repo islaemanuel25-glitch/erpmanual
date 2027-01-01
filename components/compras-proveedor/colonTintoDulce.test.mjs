@@ -306,7 +306,7 @@ test("EL CIERRE NO VUELVE A CALCULAR LA ESCALA DE UN RENGLÓN POR SU CUENTA", ()
   const ruta = leer("../../app/api/compras-proveedor/recibir/[id]/route.js");
   // La lectura es la de la conciliación que dibuja la pantalla.
   // Desde el 2026-12-31, con lo que está por entrar: el regalo que no vino no divide.
-  assert.match(ruta, /const filasDelPapel = filasDelPapelPorDetalle\(await cargarConciliacion\(prisma, \{ grupoId, localId, pedidoId, entran \}\)\);/);
+  assert.match(ruta, /const conciliacion = await cargarConciliacion\(prisma, \{ grupoId, localId, pedidoId, entran \}\);\s*const filasDelPapel = filasDelPapelPorDetalle\(conciliacion\);/);
   // El aviso, con la misma función que la hoja.
   assert.match(ruta, /laCantidadCuadraDeLaFila\(\{ fila: filaDelPapel, fisicas: incremento \}\)/);
   // El costo, con la lectura aceptada.

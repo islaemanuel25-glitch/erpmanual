@@ -18,6 +18,8 @@
 // Controlado: el estado vive en la hoja, que es la que confirma. Acá se dibuja
 // y se avisa cada cambio.
 
+import { useState } from "react";
+
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiInput from "@/components/sunmi/SunmiInput";
 import CamposDeOrigenDelPago, { Campo } from "@/components/finanzas/pagos/CamposDeOrigenDelPago";
@@ -28,6 +30,11 @@ import {
   ROTULO_ESTADO_PAGO_CIERRE,
   estadoSacaPlata,
 } from "@/lib/compras-proveedor/pagoDelCierre";
+import { textoDelTotal } from "@/lib/compras-proveedor/cuentaDelCierre";
+import { aCentavos, desdeCentavos } from "@/lib/caja/efectivoEsperado";
+
+/** "4585412,50": el importe como se escribe en el campo. */
+const importeEnElCampo = (centavos) => desdeCentavos(centavos).toFixed(2).replace(".", ",").replace(/,00$/, "");
 
 /** Un renglón rótulo / importe. */
 function Importe({ rotulo, valor, fuerte = false }) {
@@ -49,10 +56,8 @@ export default function BloquePagoAlProveedor({
   proveedor,
   /** Lo que resolvió `pagoDelCierreEnPantalla`. */
   estadoEnPantalla,
-  /** Lo que suman las facturas que sí traen total, para ayudar a escribirlo. */
-  sumaConocida = null,
-  /** Llegó sin factura: no hay "alguna factura sin total", no hay ninguna. */
-  sinPapel = false,
+  /** La de `cuentaDelCierre`: de dónde sale el total calculado y qué le falta. */
+  cuenta,
   valor,
   onCambiar,
   puedeRegistrarPago = false,
@@ -62,14 +67,15 @@ export default function BloquePagoAlProveedor({
   deshabilitado = false,
   /** Lo pagado desde la caja del POS antes de recibir: una compra por cargar. */
   yaPagado = 0,
-  /** Sin factura, en la computadora: lo que suma lo contado al costo del pedido. */
-  loQueEntra = null,
 }) {
-  const { estado, totalEscrito, totalConfirmado, montoAhora, medio, turnoId, vencimiento } = valor;
+  const { estado, totalEscrito, montoAhora, medio, turnoId, vencimiento } = valor;
   // Por función y no sobre `valor`: la búsqueda de turnos contesta tarde, y
   // mezclar su respuesta con un `valor` viejo pisaría lo que se cargó mientras.
   const cambiar = (parcial) => onCambiar?.((previo) => ({ ...previo, ...parcial }));
-  const { pideTotal, total, saldo } = estadoEnPantalla;
+  const { pideTotal, total, saldo, calculado, confirmado, pideConfirmar } = estadoEnPantalla;
+  // Recién borrado: queda vacío para escribir otro. Al salir vuelve el calculado.
+  const [borrado, setBorrado] = useState(false);
+  const enElCampo = calculado && !borrado ? importeEnElCampo(cuenta.propuesto) : totalEscrito;
   // Ya pagada entera desde la caja: "Pagada" no saca plata otra vez.
   const cubiertaPorLaCaja = Number(yaPagado) > 0 && total != null && Number(yaPagado) >= Number(total);
   const sacaPlata = estadoSacaPlata(estado) && !(estado === ESTADO_PAGO_CIERRE.PAGADA && cubiertaPorLaCaja);
@@ -83,48 +89,38 @@ export default function BloquePagoAlProveedor({
 
       {/* ── EL TOTAL: LO QUE FACTURA EL PROVEEDOR ─────────────────────────
           Si todas las facturas traen total impreso, es ésa suma y no se toca.
-          Si alguna no lo trae, se escribe y se confirma: el sistema no lo
-          completa con los productos. */}
+          Si alguna no lo trae, viene puesto el calculado con lo que entra, y
+          cambia con lo contado mientras nadie escriba otro. Uno escrito se
+          confirma, con el calculado a la vista. */}
       {pideTotal ? (
         <div className="flex flex-col gap-dato">
           <Campo rotulo="Total a pagar al proveedor">
             <SunmiInput
               inputMode="decimal"
-              value={totalEscrito}
-              onChange={(e) => cambiar({ totalEscrito: e.target.value, totalConfirmado: false })}
-              placeholder="0,00"
+              value={enElCampo}
+              onChange={(e) => {
+                setBorrado(e.target.value === "");
+                cambiar({ totalEscrito: e.target.value, totalConfirmado: null });
+              }}
+              onBlur={() => setBorrado(false)}
+              placeholder={cuenta.propuesto === null ? "0,00" : importeEnElCampo(cuenta.propuesto)}
               aria-label="Total a pagar al proveedor"
               disabled={deshabilitado}
             />
           </Campo>
-          {sinPapel ? (
-            <span className="text-sm2 sunmi-text-muted break-words">
-              Llegó sin factura. Escribí lo que le vas a pagar al proveedor por esta mercadería.
-              {/* Para comparar, no para completarlo: el costo del pedido puede
-                  no ser lo que se acordó pagar. */}
-              {loQueEntra != null && (
-                <span className="block tabular-nums">{`Lo que entra suma ${formatearMoneda(loQueEntra)} a costo del pedido.`}</span>
-              )}
-            </span>
-          ) : (
-          <span className="text-sm2 sunmi-text-muted break-words">
-            Alguna factura no trae total impreso. Escribí el total del papel, con IVA y
-            percepciones.
-            {sumaConocida != null
-              ? ` Las que sí lo traen suman ${formatearMoneda(sumaConocida)}.`
-              : ""}
-          </span>
+          <span className="text-sm2 sunmi-text-muted tabular-nums break-words">{textoDelTotal(cuenta, { calculado })}</span>
+          {pideConfirmar && (
+            <SunmiButton
+              color={confirmado ? "primary" : "slate"}
+              type="button"
+              aria-pressed={confirmado}
+              disabled={deshabilitado || total == null}
+              onClick={() => cambiar({ totalConfirmado: confirmado ? null : aCentavos(total) })}
+              className="w-full min-h-toque justify-center rounded-control text-sm3"
+            >
+              {confirmado ? "Total confirmado" : "Confirmo que el total es éste"}
+            </SunmiButton>
           )}
-          <SunmiButton
-            color={totalConfirmado ? "primary" : "slate"}
-            type="button"
-            aria-pressed={totalConfirmado}
-            disabled={deshabilitado || total == null}
-            onClick={() => cambiar({ totalConfirmado: !totalConfirmado })}
-            className="w-full min-h-toque justify-center rounded-control text-sm3"
-          >
-            {totalConfirmado ? "Total confirmado" : "Confirmo que el total es éste"}
-          </SunmiButton>
         </div>
       ) : (
         <Importe rotulo="Total a pagar al proveedor" valor={total} fuerte />
@@ -178,7 +174,7 @@ export default function BloquePagoAlProveedor({
               />
             </Campo>
           ) : (
-            <Importe rotulo="Se paga ahora" valor={total} />
+            <Importe rotulo="Se paga ahora" valor={total == null ? null : total - Number(yaPagado || 0)} />
           )}
 
           <CamposDeOrigenDelPago

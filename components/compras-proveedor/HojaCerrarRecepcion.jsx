@@ -35,8 +35,6 @@ import SunmiModalLayout, { NIVEL_MODAL_GLOBAL } from "@/components/sunmi/SunmiMo
 import { numeroEscrito } from "@/lib/compras-proveedor/cantidadesEnTexto";
 import { formatearMoneda } from "@/lib/moneda";
 import {
-  llegaronSinPapel,
-  recibidosDelCierre,
   resumenDelCierre,
   loQueNoDejaCerrar,
   quePasaConLoQueQueda,
@@ -45,10 +43,9 @@ import {
 import {
   ESTADO_PAGO_CIERRE,
   estadoSacaPlata,
-  importeSinPapelCentavos,
   pagoDelCierreEnPantalla,
-  totalDeLasFacturasDelCierre,
 } from "@/lib/compras-proveedor/pagoDelCierre";
+import { cuentaDelCierre } from "@/lib/compras-proveedor/cuentaDelCierre";
 import {
   MEDIO_PAGO_PROVEEDOR,
   MEDIOS_PAGO_PROVEEDOR,
@@ -66,12 +63,16 @@ const MEDIOS = MEDIOS_PAGO_PROVEEDOR.map((m) => ({ valor: m, texto: ROTULO_MEDIO
 const PAGO_INICIAL = Object.freeze({
   estado: null,
   totalEscrito: "",
-  totalConfirmado: false,
+  // El importe que se confirmó, en centavos: vale para ése y no para otro.
+  totalConfirmado: null,
   montoAhora: "",
   medio: MEDIO_PAGO_PROVEEDOR.TRANSFERENCIA,
   turnoId: "",
   vencimiento: "",
 });
+
+/** Sin boletas y sin nada que entre: el total se escribe. */
+const CUENTA_VACIA = cuentaDelCierre();
 
 /** Un bloque: línea fina arriba, título, contenido. El mismo de la otra hoja. */
 function Bloque({ titulo, children }) {
@@ -106,11 +107,11 @@ export default function HojaCerrarRecepcion({
   motivoDelFallo = null,
   // ── EL PAGO AL PROVEEDOR ─────────────────────────────────────────────
   //
-  // `totalesDeFacturas` es el total impreso de cada comprobante del pedido
-  // —null donde el papel no lo trae—, de la misma conciliación que dibuja la
-  // pantalla. Con él se decide si el total se conoce o hay que escribirlo.
+  // `cuenta` es la de `cuentaDelCierre`: el total de cada comprobante —null donde
+  // el papel no lo trae— y, para ésos, el calculado con lo que entra. Con ella
+  // se decide si el total se conoce o viene puesto el calculado.
   proveedor = "el proveedor",
-  totalesDeFacturas = [],
+  cuenta = CUENTA_VACIA,
   puedeRegistrarPago = false,
   // La ubicación dueña del pedido, `{ id, nombre }`: la que debe y la única de
   // la que puede salir el pago inicial. Se muestra fija.
@@ -118,9 +119,6 @@ export default function HojaCerrarRecepcion({
   // Lo que ya se pagó desde la caja del POS (una compra por cargar). Cuenta
   // como pagado: lo de ahora es lo que falta.
   yaPagado = 0,
-  // Sin factura, en la computadora: lo que suma lo contado al costo del pedido,
-  // al lado del total que hay que escribir. No lo completa.
-  loQueEntra = null,
 }) {
   // El pago NO se reinicia al reabrir la hoja: la pantalla la cierra al
   // confirmar y la vuelve a abrir si el servidor frena, y ahí lo cargado —el
@@ -128,21 +126,14 @@ export default function HojaCerrarRecepcion({
   // cierre que entró, el pedido pasa a RECIBIDO y esta hoja deja de existir.
   const [pago, setPago] = useState(PAGO_INICIAL);
 
-  const facturas = useMemo(() => totalDeLasFacturasDelCierre(totalesDeFacturas), [totalesDeFacturas]);
   // ── LLEGÓ SIN FACTURA ────────────────────────────────────────────────────
   //
-  // Sale de la misma lista que decide la deuda: cero comprobantes. No es una
+  // Sale de la misma cuenta que decide la deuda: cero comprobantes. No es una
   // prop aparte porque serían dos formas de saber lo mismo, y el día que no
   // coincidan la hoja diría "sin factura" mientras pide el total de una.
-  const sinPapel = facturas.cantidad === 0;
-  // Lo que llegó sin ningún papel suma al total a pagar, a costo del ERP: la
-  // misma cuenta que el renglón "Sin papel" de la pantalla y que el servidor.
-  const sinPapelCentavos = importeSinPapelCentavos(
-    llegaronSinPapel({ sinComprobante, llegadas, contados })
-  );
+  const sinPapel = cuenta.sinBoletas;
   const enPantalla = pagoDelCierreEnPantalla({
-    totales: totalesDeFacturas,
-    sinPapelCentavos,
+    ...cuenta,
     totalEscrito: pago.totalEscrito,
     totalConfirmado: pago.totalConfirmado,
     estado: pago.estado,
@@ -194,11 +185,13 @@ export default function HojaCerrarRecepcion({
     const sacaPlata = estadoSacaPlata(pago.estado);
     // Lo que viaja es lo que la persona decidió, sin convertir: el total y el
     // monto tal cual se escribieron los interpreta el servidor con la misma
-    // regla que usó esta hoja para dejar confirmar.
+    // regla que usó esta hoja para dejar confirmar. El calculado viaja dicho:
+    // el servidor lo vuelve a sacar y recibe solo si da lo mismo.
     const pagoAlProveedor = {
       estado: pago.estado,
-      totalAPagar: enPantalla.pideTotal ? pago.totalEscrito : undefined,
-      totalConfirmado: enPantalla.pideTotal ? pago.totalConfirmado : undefined,
+      totalAPagar: !enPantalla.pideTotal ? undefined : enPantalla.calculado ? enPantalla.total : pago.totalEscrito,
+      totalCalculado: enPantalla.calculado || undefined,
+      totalConfirmado: enPantalla.pideTotal ? enPantalla.confirmado : undefined,
       vencimientoProveedor: pago.estado === ESTADO_PAGO_CIERRE.PAGADA ? null : pago.vencimiento || null,
       pago: sacaPlata
         ? {
@@ -211,7 +204,7 @@ export default function HojaCerrarRecepcion({
       // El saldo que se vio en el aviso: el servidor recibe solo si coincide.
       saldoConfirmado: dejandoSaldo ? desdeCentavos(saldo.saldoCentavos) : undefined,
     };
-    onConfirmar?.(recibidosDelCierre({ filas, sinComprobante, llegadas, contados }), pagoAlProveedor);
+    onConfirmar?.(pagoAlProveedor);
   };
 
   return (
@@ -286,7 +279,7 @@ export default function HojaCerrarRecepcion({
           <span className="text-sm3 sunmi-text-muted break-words">
             Entran sin papel {resumen.llegaron} de {resumen.sinComprobante}:{" "}
             {numeroEscrito(resumen.unidadesQueEntran)} {resumen.unidadesQueEntran === 1 ? "bulto" : "bultos"},
-            por {formatearMoneda(sinPapelCentavos / 100)} a costo del ERP. Los que no llegaron no entran
+            por {formatearMoneda(cuenta.sinPapelCentavos / 100)} a costo del ERP. Los que no llegaron no entran
             al stock.
           </span>
         </div>
@@ -332,8 +325,7 @@ export default function HojaCerrarRecepcion({
         <BloquePagoAlProveedor
           proveedor={proveedor}
           estadoEnPantalla={enPantalla}
-          sumaConocida={facturas.sumaConocida}
-          sinPapel={sinPapel}
+          cuenta={cuenta}
           valor={pago}
           onCambiar={setPago}
           puedeRegistrarPago={puedeRegistrarPago}
@@ -341,7 +333,6 @@ export default function HojaCerrarRecepcion({
           ubicacionDuena={ubicacionDuena}
           deshabilitado={guardando}
           yaPagado={yaPagado}
-          loQueEntra={loQueEntra}
         />
       </Bloque>
 

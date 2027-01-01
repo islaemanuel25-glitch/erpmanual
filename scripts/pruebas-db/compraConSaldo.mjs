@@ -265,6 +265,16 @@ async function casos(f) {
   const justo = await sinPago.recibir({ estado: "PENDIENTE", totalAPagar: "500", totalConfirmado: true });
   igual("pagado justo: recibe sin confirmar", [justo.status, justo.ok, justo.pagoParcial], [200, true, false]);
   igual("sin fila ni campanita", [(await filasDe(sinPago.pedidoId)).length, (await campanitas(sinPago.pedidoId)).length], [0, 0]);
+
+  seccion("H · Con el total calculado por el ERP, el aviso y el saldo salen de ése (2027-01-01)");
+  const k = await compraPorCargar(f, { pagado: 1000, cargado: 3000 });
+  const calculado = { estado: "PENDIENTE", totalAPagar: 3000, totalCalculado: true };
+  const sinSaldo = await k.recibir(calculado);
+  igual("avisa el saldo del calculado, sin pedir que se confirme el total", [sinSaldo.status, sinSaldo.codigo, sinSaldo.aviso?.total, sinSaldo.aviso?.saldo], [409, "SALDO_SIN_CONFIRMAR", 3000, 2000]);
+  const conSaldo = await k.recibir({ ...calculado, saldoConfirmado: 2000 });
+  igual("y confirmado recibe", [conSaldo.status, conSaldo.ok], [200, true]);
+  const queda = await prisma.cuentaPorPagarProveedor.findUnique({ where: { pedidoProveedorId: k.pedidoId }, select: { total: true, pagos: { select: { monto: true } } } });
+  igual("la deuda es la calculada y lo pagado sigue contando", [Number(queda.total), queda.pagos.map((p) => Number(p.monto))], [3000, [1000]]);
 }
 
 let f;

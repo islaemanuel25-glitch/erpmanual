@@ -150,7 +150,8 @@ test("EL SERVIDOR: solo vale lo guardado, no escribe costo, suma a la deuda y de
   const ruta = codigoDe("app/api/compras-proveedor/recibir/[id]/route.js");
   assert.match(ruta, /\(d\) => d\.llegoSinPapel === true && pedidosSinPapel\.has\(d\.id\)/);
   assert.match(ruta, /for \(const d of llegaronSinPapel\) \{\s*costosExcluidos\.add\(d\.id\);\s*costosAceptados\.delete\(d\.id\);/);
-  assert.match(ruta, /totales: facturasDelPedido\.map\(totalAPagarDelComprobante\)/);
+  assert.match(ruta, /const loQueSePaga = cuentaDelCierre\(\{\s*grupos: conciliacion\.grupos,/);
+  assert.match(ruta, /resolverTotalDelCierre\(\{\s*\.\.\.loQueSePaga,/);
   assert.match(ruta, /sinPapelCentavos: importeSinPapelCentavos\(/);
   assert.match(ruta, /where: \{ pedidoId, llegoSinPapel: true, id: \{ notIn: llegaronSinPapel\.map\(\(d\) => d\.id\) \} \}/);
   const correccion = codigoDe("app/api/compras-proveedor/recepcion/correccion/route.js");
@@ -160,7 +161,8 @@ test("EL SERVIDOR: solo vale lo guardado, no escribe costo, suma a la deuda y de
   assert.match(codigoDe("lib/compras-proveedor/comprobante/conciliacionDelPedido.js"), /llegoSinPapel: true,/);
   const conc = codigoDe("app/api/compras-proveedor/conciliacion/[pedidoId]/route.js");
   assert.match(conc, /\.filter\(\(d\) => llegada\(d\) === LLEGADA\.LLEGO && d\.productoBaseId != null\)/);
-  assert.match(conc, /totalAPagar: totalAPagarDelComprobante\(porId\.get\(g\.comprobante\.id\)\)/);
+  // El total de cada papel, de la misma conciliación que lee el servidor.
+  assert.match(codigoDe("lib/compras-proveedor/comprobante/conciliacionDelPedido.js"), /totalAPagar: totalAPagarDelComprobante\(porId\.get\(g\.comprobante\.id\)\)/);
 });
 
 test("LA PANTALLA: el grupo va debajo de los comprobantes y el cierre manda lo elegido", () => {
@@ -168,11 +170,13 @@ test("LA PANTALLA: el grupo va debajo de los comprobantes y el cierre manda lo e
   assert.match(p, /const losSinBoleta = \{\s*productos: huerfanas,/);
   assert.match(p, /<ProductosSinBoleta \{\.\.\.losSinBoleta\} \/>/);
   assert.match(p, /sinBoleta=\{losSinBoleta\}/);
-  assert.match(p, /llegaronSinPapel: llegaronSinPapel\(\{/);
+  assert.match(p, /const marcadasSinPapel = llegaronSinPapel\(\{/);
+  assert.match(p, /llegaronSinPapel: marcadasSinPapel\.map\(\(d\) => d\.pedidoDetalleId\)/);
   assert.match(p, /bodyData\.llegaronSinPapel = extra\.llegaronSinPapel/);
-  assert.match(p, /\(g\) => g\?\.comprobante\?\.totalAPagar \?\? null/);
+  assert.match(p, /const cuentaACerrar = cuentaDelCierre\(\{\s*grupos: conciliacion\?\.grupos,/);
+  assert.match(p, /cuenta=\{cuentaACerrar\}/);
   // La hoja ya no pregunta: CONTRAPRUEBA de que la pregunta se fue de ahí.
   const hoja = codigoDe("components/compras-proveedor/HojaCerrarRecepcion.jsx");
   assert.doesNotMatch(hoja, /setLlegadas/);
-  assert.match(hoja, /sinPapelCentavos,/);
+  assert.match(hoja, /pagoDelCierreEnPantalla\(\{\s*\.\.\.cuenta,/);
 });

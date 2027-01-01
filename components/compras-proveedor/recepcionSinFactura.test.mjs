@@ -42,6 +42,8 @@ import {
   hayQueDecidirElPrecio,
 } from "@/lib/compras-proveedor/estadoDeLineaFacturada";
 import { recibidosDelCierre, costosQueNoSeTocan } from "@/lib/compras-proveedor/cierreDeRecepcion";
+import { precioDeCompraDeLaLinea } from "@/lib/compras-proveedor/precioDeCompra";
+import { cuentaDelCierre } from "@/lib/compras-proveedor/cuentaDelCierre";
 import { hayQuePedirLaConciliacion } from "@/lib/compras-proveedor/papelDelPedido";
 import {
   serializarRecepcionEnCurso,
@@ -78,7 +80,7 @@ const DEL_ENDPOINT = {
       cantidadPedida: 4,
       unidad: "BULTO",
       costoCatalogo: 7200,
-      subtotalPedido: 28800,
+      compra: precioDeCompraDeLaLinea({ precio: 7200, unidad: "BULTO", base: { factor_pack: 6, precio_costo: 7200 } }),
       cantidadRecibida: null,
       kgRecibidos: null,
       esFiambre: false,
@@ -94,7 +96,7 @@ const DEL_ENDPOINT = {
       cantidadPedida: 2,
       unidad: "BULTO",
       costoCatalogo: 38000,
-      subtotalPedido: 76000,
+      compra: precioDeCompraDeLaLinea({ precio: 38000, unidad: "BULTO", base: { factor_pack: 10, precio_costo: 38000 } }),
       cantidadRecibida: null,
       kgRecibidos: null,
       esFiambre: false,
@@ -254,12 +256,16 @@ test("LA HOJA SIN PAPEL NO OFRECE ACEPTAR UN AUMENTO, Y SÍ EL LÁPIZ", () => {
 test("LA HOJA DE CIERRE SIN FACTURA HABLA DEL PEDIDO, NO DE UNA FACTURA SIN TOTAL", () => {
   const filas = DEL_ENDPOINT.sinComprobante.map((d) => filaSinPapel(d));
   const t = aLaVista(
-    React.createElement(HojaCerrarRecepcion, { abierta: true, filas, totalesDeFacturas: [], contados: {} })
+    React.createElement(HojaCerrarRecepcion, {
+      abierta: true, filas, contados: {}, cuenta: cuentaDelCierre({ ...DEL_ENDPOINT, entra: { recibidos: { 5: 4, 6: 2 } } }),
+    })
   );
+  // $28.800 + $76.000, a costo del ERP, y de dónde sale (2027-01-01).
+  assert.match(t, /Calculado con lo que contaste, a tu precio de compra\. Si te cobró otra cosa, cambialo\./);
   // Nadie miró nada: "lo que contaste" sería falso (2026-12-30). Entra lo pedido.
   assert.match(t, /Llegó sin factura\. /);
   assert.match(t, /Lo que no miraste entra con la cantidad pedida\./);
-  assert.doesNotMatch(t, /lo que contaste/);
+  assert.doesNotMatch(t, /entra lo que contaste/);
   assert.match(t, /productos del pedido/);
   assert.doesNotMatch(t, /Alguna factura|del papel|comprobante que los respalda/);
   assert.doesNotMatch(t, /líneas?\b|ítems?\b|renglón|renglones/i);
@@ -267,7 +273,7 @@ test("LA HOJA DE CIERRE SIN FACTURA HABLA DEL PEDIDO, NO DE UNA FACTURA SIN TOTA
   // Con todo mirado, lo contado es lo que entra, como siempre.
   const mirado = aLaVista(
     React.createElement(HojaCerrarRecepcion, {
-      abierta: true, filas: filas.map((f) => ({ ...f, revisada: true })), totalesDeFacturas: [], contados: {},
+      abierta: true, filas: filas.map((f) => ({ ...f, revisada: true })), contados: {},
     })
   );
   assert.match(mirado, /Llegó sin factura: entra lo que contaste en cada producto/);
@@ -276,15 +282,15 @@ test("LA HOJA DE CIERRE SIN FACTURA HABLA DEL PEDIDO, NO DE UNA FACTURA SIN TOTA
   // Y con uno ya contado y sin tildar, ése entra con lo contado: se dice.
   const uno = aLaVista(
     React.createElement(HojaCerrarRecepcion, {
-      abierta: true, filas: [filaSinPapel(GASEOSA, { contada: 3 }), filaSinPapel(YERBA)], totalesDeFacturas: [], contados: { 5: 3 },
+      abierta: true, filas: [filaSinPapel(GASEOSA, { contada: 3 }), filaSinPapel(YERBA)], contados: { 5: 3 },
     })
   );
   assert.match(uno, /Lo que no miraste entra con la cantidad pedida, o con la que ya habías contado\./);
 });
 
-test("CONTRAPRUEBA: CON UNA FACTURA SIN TOTAL, LA HOJA SIGUE PIDIÉNDOLO COMO SIEMPRE", () => {
+test("CONTRAPRUEBA: CON UNA FACTURA SIN TOTAL Y NADA CON QUÉ CALCULARLO, LA HOJA SIGUE PIDIÉNDOLO", () => {
   const t = aLaVista(
-    React.createElement(HojaCerrarRecepcion, { abierta: true, filas: [], totalesDeFacturas: [null] })
+    React.createElement(HojaCerrarRecepcion, { abierta: true, filas: [], cuenta: cuentaDelCierre({ grupos: [{ comprobante: { id: 1, totalAPagar: null }, filas: [] }] }) })
   );
   assert.match(t, /Alguna factura no trae total impreso/);
   assert.doesNotMatch(t, /Llegó sin factura/);

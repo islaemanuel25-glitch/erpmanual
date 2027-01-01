@@ -939,8 +939,8 @@ const CASOS = {
     antes: () => tocar(boton("Llegó sin factura")),
     mirar: () => {
       assert.deepEqual([...document.querySelectorAll("th")].map((t) => t.textContent), ["Producto", "Llegó", "Costo", "Total", ""]);
-      assert.match(enUnaLinea(document.querySelector("[data-llego-sin-factura]")), /^Llegó sin factura · Contá lo que llegó\. El costo es el del pedido\.Tengo la factura$/);
-      assert.match(texto(), /Lo que entra, a costo del pedido\$162\.000,00/);
+      assert.match(enUnaLinea(document.querySelector("[data-llego-sin-factura]")), /^Llegó sin factura · Contá lo que llegó\. Va a tu precio de compra\.Tengo la factura$/);
+      assert.match(texto(), /Lo que entra, a tu precio de compra\$162\.000,00/);
       assert.ok(!texto().includes("Ganancia") && boton("+ Agregar producto extra"));
     },
   },
@@ -1882,7 +1882,7 @@ for (const px of [390, 1366]) {
     const entra = () => guardado().recibidos[5001] === 3 && (px < 768 || celdas(renglones()[0])[1].startsWith("3"));
     assert.equal(revisadas(), "1");
     assert.ok(entra());
-    if (px >= 768) assert.match(texto(), /Lo que entra, a costo del pedido\$7\.000,00/);
+    if (px >= 768) assert.match(texto(), /Lo que entra, a tu precio de compra\$7\.000,00/);
     await tocar(boton("Tengo la factura"));
     await tocar(boton("Llegó sin factura"));
     assert.equal(revisadas(), "1", "al volver se perdió");
@@ -1893,15 +1893,28 @@ for (const px of [390, 1366]) {
   });
 }
 
-test("sin factura · la ventana de cierre dice cuánto suma lo que entra, y no lo completa", async () => {
+test("sin factura · el total a pagar viene calculado, baja con lo contado, se corrige y borrado vuelve", async () => {
   sessionStorage.clear();
+  const total = () => campo("Total a pagar al proveedor");
+  const confirmar = () => boton("Confirmo que el total es éste");
   for (const px of [1366, 390]) {
     await montar({ px, ...sinPapelCon(1) });
     await tocar(boton("Llegó sin factura"));
     await tocar(boton("✓ Coincide"));
     await tocar(boton("Recibir mercadería"));
-    assert.equal(todo().includes("Lo que entra suma $4.000,00 a costo del pedido."), px >= 768);
-    assert.equal(campo("Total a pagar al proveedor").value, "");
+    assert.equal(total().value, "4000");
+    assert.ok(todo().includes("Calculado con lo que contaste, a tu precio de compra."));
+    assert.equal(confirmar(), undefined, "el calculado no se confirma");
+    // Escrito a mano: se confirma, con el calculado al lado.
+    await escribir(total(), "3500");
+    assert.ok(todo().includes("Calculado: $4.000,00."));
+    assert.ok(confirmar());
+    // Borrado queda vacío para escribir otro, y al salir vuelve el calculado.
+    await escribir(total(), "");
+    assert.equal(total().value, "");
+    await act(async () => total().dispatchEvent(new window.FocusEvent("focusout", { bubbles: true })));
+    assert.equal(total().value, "4000");
+    assert.equal(confirmar(), undefined);
     await desmontar();
     sessionStorage.clear();
   }

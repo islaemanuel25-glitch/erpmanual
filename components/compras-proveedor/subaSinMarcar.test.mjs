@@ -122,7 +122,7 @@ test("EL SACHET: la hoja no guarda sin elegir, y la recepción no se cierra", ()
   assert.equal(r.preciosSinElegir, 1);
   const motivo = loQueNoDejaCerrar(r);
   assert.equal(motivo, "Un producto sube más del 35 % y no elegiste qué precio queda. Abrí Corregir y elegí uno.");
-  const cerrar = renderToStaticMarkup(React.createElement(HojaCerrarRecepcion, { abierta: true, filas: [f], totalesDeFacturas: [], contados: {} }));
+  const cerrar = renderToStaticMarkup(React.createElement(HojaCerrarRecepcion, { abierta: true, filas: [f], contados: {} }));
   assert.ok(aLaVista(cerrar).includes(motivo), "la hoja de cerrar dice por qué no deja");
   const cierre = codigoDe("components/compras-proveedor/HojaCerrarRecepcion.jsx");
   assert.match(cierre, /disabled=\{guardando \|\| !enPantalla\.listo \|\| Boolean\(noDejaCerrar\)\}/);

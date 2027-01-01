@@ -32,7 +32,6 @@ import { coberturaDelPedido, textoDeCobertura } from "@/lib/compras-proveedor/co
 import { renglonesSinProductoDelMcp } from "@/lib/compras-proveedor/comprobante/lecturaDesdeDatos";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { LLEGADA, llegada } from "@/lib/compras-proveedor/cierreDeRecepcion";
-import { totalAPagarDelComprobante } from "@/lib/compras-proveedor/pagoDelCierre";
 import { avisoDeImpuestos } from "@/lib/compras-proveedor/comprobante/pantalla";
 import { lecturaDeLosRenglones } from "@/lib/compras-proveedor/recepcion/edicionDeRenglon";
 
@@ -135,13 +134,9 @@ export async function GET(req, { params }) {
       : [];
     const gruposConCatalogo = grupos.map((g) => ({
       ...g,
-      // Lo que se le paga por este papel: el total impreso, o en un papel sin
-      // total la suma de sus productos. La MISMA función que usa el cierre en
-      // el servidor, para que la hoja no pida escribir lo que ya se sabe.
       comprobante: g.comprobante
         ? {
             ...g.comprobante,
-            totalAPagar: totalAPagarDelComprobante(porId.get(g.comprobante.id)),
             avisoDeImpuestos: avisoDeImpuestos({ papel: porId.get(g.comprobante.id), anteriores }),
           }
         : g.comprobante,

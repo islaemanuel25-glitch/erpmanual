@@ -47,15 +47,18 @@ import {
   laLineaEntera,
   llegaronSinPapel,
   loContadoDelCierre,
+  recibidosDelCierre,
   renglonesDeLaLinea,
   sueltasDelCierre,
 } from "@/lib/compras-proveedor/cierreDeRecepcion";
+import { cuentaDelCierre } from "@/lib/compras-proveedor/cuentaDelCierre";
+import { importeSinPapelCentavos } from "@/lib/compras-proveedor/pagoDelCierre";
 import { filasConLoContado } from "@/lib/compras-proveedor/recepcion/loContadoALaVista";
 import ProductosSinBoleta from "@/components/compras-proveedor/ProductosSinBoleta";
 import TarjetaContextoDelPedido from "@/components/compras-proveedor/TarjetaContextoDelPedido";
 import BloqueDeLaFactura, { TEXTO_TENGO_LA_FACTURA } from "@/components/compras-proveedor/BloqueDeLaFactura";
 import RecepcionDeEscritorio from "@/components/compras-proveedor/RecepcionDeEscritorio";
-import { filaRevisada, sumaDeLosTotales } from "@/lib/compras-proveedor/recepcion/listaDeLaRecepcion";
+import { filaRevisada } from "@/lib/compras-proveedor/recepcion/listaDeLaRecepcion";
 import {
   anotarEnLaBase,
   loGuardado,
@@ -1642,6 +1645,8 @@ export default function DetallePedidoProveedorPage({ params }) {
         filaSinPapel(d, {
           contada: recibidos[d.pedidoDetalleId],
           kilos: kgRecibidos[d.pedidoDetalleId],
+          sueltas: sueltas[d.pedidoDetalleId],
+          fisicas: fisicas[d.pedidoDetalleId],
         })
       )
     : [];
@@ -1680,6 +1685,35 @@ export default function DetallePedidoProveedorPage({ params }) {
   // pedido previo NO HAY: todo sale del papel. Sin papel tampoco: esas líneas
   // YA son las filas, contadas una por una, y su "No llegó" las pondría en cero.
   const huerfanas = sinPedidoPrevio || sinPapel ? [] : conciliacion?.sinComprobante || [];
+
+  // ── LO QUE SE VA A RECIBIR, Y EL TOTAL QUE SALE DE ESO ───────────────────
+  //
+  // Los mismos mapas que viajan al confirmar son con los que se calcula el total
+  // a pagar cuando ninguna boleta lo trae: el servidor lo vuelve a sacar de
+  // ellos. Cambia lo contado y cambia el total.
+  const loQueDiceCadaLinea = {
+    filas: filasDelCierre, sinComprobante: huerfanas, llegadas: llegadasSinPapel, contados: delCierre.contados,
+  };
+  const entra = {
+    recibidos: recibidosDelCierre(loQueDiceCadaLinea),
+    // Lo que no completa un bulto viaja como sueltas, nunca como bultos con
+    // decimales: ver `sueltasDelCierre`.
+    sueltas: sueltasDelCierre({ ...loQueDiceCadaLinea, sueltas: delCierre.sueltas }),
+    fisicas: delCierre.fisicas,
+    // Lo que el papel dice del fiambre que viene en kilos son kilos, y viajan en
+    // su mapa: ver `kilosDelCierre`.
+    kgRecibidos: kilosQueEntran,
+  };
+  // Las que entraron sin papel: el servidor les excluye el costo y las suma al
+  // total a pagar, si las tiene guardadas así.
+  const marcadasSinPapel = llegaronSinPapel({ sinComprobante: huerfanas, llegadas: llegadasSinPapel, contados: recibidos });
+  const cuentaACerrar = cuentaDelCierre({
+    grupos: conciliacion?.grupos,
+    sinComprobante: conciliacion?.sinComprobante,
+    entra,
+    marcadas: marcadasSinPapel.map((d) => d.pedidoDetalleId),
+    sinPapelCentavos: importeSinPapelCentavos(marcadasSinPapel),
+  });
 
   // ── LO QUE VINO SIN PEDIRSE: EL "AGREGAR PRODUCTO" QUE YA EXISTÍA ─────────
   //
@@ -2037,47 +2071,22 @@ export default function DetallePedidoProveedorPage({ params }) {
               guardando={acting}
               motivoDelFallo={motivoDelFallo}
               // ── EL PAGO AL PROVEEDOR ──────────────────────────────────────
-              // El total impreso de CADA comprobante —null donde el papel no
-              // lo trae—, de la misma conciliación: la hoja decide con eso si
-              // el total se conoce o hay que escribirlo, igual que el servidor.
+              // El total de cada boleta o, donde ninguna lo trae, el calculado:
+              // la misma cuenta que hace el servidor (`cuentaDelCierre`).
               proveedor={pedido?.proveedor?.nombre || "el proveedor"}
-              // Lo que se le paga por cada papel: el total impreso o, en uno
-              // sin total, la suma de sus productos (`totalAPagarDelComprobante`).
-              totalesDeFacturas={(conciliacion?.grupos || []).map(
-                (g) => g?.comprobante?.totalAPagar ?? null
-              )}
+              cuenta={cuentaACerrar}
               puedeRegistrarPago={puedeRegistrarPago}
               ubicacionDuena={ubicacionDuena}
               // Una compra por cargar llega con su cuenta ya pagada desde la
               // caja del POS: lo pagado cuenta y no se vuelve a pagar.
               yaPagado={cuentaPorPagar?.pagado || 0}
-              loQueEntra={desdeMd && sinPapel ? sumaDeLosTotales(filasDeLaRecepcion) : null}
-              onConfirmar={(recibidosDelCierre, pagoAlProveedor) => {
+              onConfirmar={(pagoAlProveedor) => {
                 setCerrandoRecepcion(false);
                 ejecutarAccion("recibir", {
-                  recibidos: recibidosDelCierre,
-                  // Lo que el papel dice del fiambre que viene en kilos son
-                  // kilos, y viajan en su mapa: ver `kilosDelCierre`.
-                  kgRecibidos: kilosQueEntran,
-                  // Lo que no completa un bulto viaja como sueltas, nunca
-                  // como bultos con decimales: ver `sueltasDelCierre`.
-                  sueltas: sueltasDelCierre({
-                    filas: filasDelCierre,
-                    sinComprobante: huerfanas,
-                    llegadas: llegadasSinPapel,
-                    contados: delCierre.contados,
-                    sueltas: delCierre.sueltas,
-                  }),
-                  fisicas: delCierre.fisicas,
+                  ...entra,
                   pagoAlProveedor,
                   costosExcluidos: costosQueNoSeTocan(filasDelCierre),
-                  // Las que entraron sin papel: el servidor les excluye el
-                  // costo y las suma al total a pagar, si las tiene guardadas así.
-                  llegaronSinPapel: llegaronSinPapel({
-                    sinComprobante: huerfanas,
-                    llegadas: llegadasSinPapel,
-                    contados: recibidos,
-                  }).map((d) => d.pedidoDetalleId),
+                  llegaronSinPapel: marcadasSinPapel.map((d) => d.pedidoDetalleId),
                 });
               }}
             />

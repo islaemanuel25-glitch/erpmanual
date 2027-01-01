@@ -43,7 +43,7 @@ import { siguienteSinRevisar } from "@/lib/compras-proveedor/recepcion/siguiente
 import { useEntraElPanel } from "@/lib/layout/useEsEscritorio";
 import { formatearMoneda } from "@/lib/moneda";
 
-export const ROTULO_LO_QUE_ENTRA = "Lo que entra, a costo del pedido";
+export const ROTULO_LO_QUE_ENTRA = "Lo que entra, a tu precio de compra";
 export const TEXTO_RECIBIR = "Recibir mercadería";
 export const TEXTO_AGREGAR_EXTRA = "+ Agregar producto extra";
 export const TITULO_SIN_GUARDAR = "Hay cambios sin guardar";

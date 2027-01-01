@@ -143,7 +143,10 @@ await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, asy
       const e = await E.pedirSinFactura({ costo: COSTO, margenes: { dep: 30, local: 40 }, ...f.ficha }, 10);
       if (contadas !== null) await contarEnCorregir(e.P, contadas, 10);
       const queda = contadas ?? 10;
-      await comprobar(`${forma}: ${contadas === null ? "sin tocar nada" : `contadas ${contadas}`}`, e, await E.cerrarPorPantalla(e.P), { entran: queda * (f.sinPapel ?? f.suma), recibida: queda, motivo: motivoEnLaHoja(queda, 10) });
+      // Lo que se debe es lo que entró por su costo (2027-01-01). Sin nada que
+      // entre no hay cuenta que hacer: se escribe un total, $60.000.
+      const deuda = queda * (f.sinPapel ?? f.kilos ?? 1) * COSTO || 60000;
+      await comprobar(`${forma}: ${contadas === null ? "sin tocar nada" : `contadas ${contadas}`}`, e, await E.cerrarPorPantalla(e.P), { entran: queda * (f.sinPapel ?? f.suma), recibida: queda, motivo: motivoEnLaHoja(queda, 10), deuda });
     }
   }
 
@@ -152,7 +155,7 @@ await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, asy
     const e = await E.pedirSinFactura({ costo: COSTO, margenes: { dep: 30, local: 40 }, ...FORMAS["por unidad"].ficha }, 10);
     const papel = await E.papelSinLeer(e.P);
     await contarEnCorregir(e.P, 8, 10);
-    await comprobar("contadas 8", e, await E.cerrarPorPantalla(e.P), { entran: 8, recibida: 8, motivo: motivoEnLaHoja(8, 10) });
+    await comprobar("contadas 8", e, await E.cerrarPorPantalla(e.P), { entran: 8, recibida: 8, motivo: motivoEnLaHoja(8, 10), deuda: 8 * COSTO });
     igual("la foto sigue en el pedido", await c.comprobanteProveedor.count({ where: { id: papel.id, pedidoId: e.P.pedidoId } }), 1);
   }
 

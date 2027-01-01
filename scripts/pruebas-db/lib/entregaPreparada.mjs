@@ -8,6 +8,7 @@
 // production: no corre contra producción.
 
 import { crearClientePrisma, ESCRITURA } from "../../lib/clientePrisma.mjs";
+import { randomUUID } from "node:crypto";
 
 const c = await crearClientePrisma({ nivel: ESCRITURA });
 if (!process.env.AUTH_SECRET) process.env.AUTH_SECRET = "prueba-entrega-preparada-0123456789";
@@ -18,9 +19,10 @@ const { getStore, conAuditoriaPropia } = await import("../../../lib/auditoria/co
 const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../../lib/mcp/servidorMcp.js");
 const { leerUsuario } = await import("../../../lib/mcp/oauthServidor.js");
 const { cookiesDelUsuario } = await import("../../../lib/mcp/rutaDelErp.js");
-const { totalDeLasFacturasDelCierre } = await import("../../../lib/compras-proveedor/pagoDelCierre.js");
+const { importeSinPapelCentavos, pagoDelCierreEnPantalla, totalDeLasFacturasDelCierre } = await import("../../../lib/compras-proveedor/pagoDelCierre.js");
+const { cuentaDelCierre } = await import("../../../lib/compras-proveedor/cuentaDelCierre.js");
 const { conLaHoja } = await import("../../lib/hojaCorregirMontada.mjs");
-const { costosQueNoSeTocan, kilosCargados, kilosDelCierre, laLineaEntera, loContadoDelCierre, recibidosDelCierre, sueltasDelCierre } = await import("../../../lib/compras-proveedor/cierreDeRecepcion.js");
+const { costosQueNoSeTocan, kilosCargados, kilosDelCierre, laLineaEntera, llegaronSinPapel, loContadoDelCierre, recibidosDelCierre, sueltasDelCierre } = await import("../../../lib/compras-proveedor/cierreDeRecepcion.js");
 const { filaSinPapel } = await import("../../../lib/compras-proveedor/comprobante/filasDeConciliacion.js");
 const { lecturaDesdeDatos } = await import("../../../lib/compras-proveedor/comprobante/lecturaDesdeDatos.js");
 const { guardarLaLectura, procesarLoGuardado } = await import("../../../lib/compras-proveedor/comprobante/guardarLaLectura.js");
@@ -28,6 +30,7 @@ const { calcularVencimiento } = await import("../../../lib/compras-proveedor/com
 const { MOTIVO_DIFERENCIA } = await import("../../../lib/stock/motivosDeDiferencia.js");
 
 const R = {
+  crear: await import("../../../app/api/compras-proveedor/crear/route.js"),
   recibir: await import("../../../app/api/compras-proveedor/recibir/[id]/route.js"),
   conciliacion: await import("../../../app/api/compras-proveedor/conciliacion/[pedidoId]/route.js"),
   correccion: await import("../../../app/api/compras-proveedor/recepcion/correccion/route.js"),
@@ -60,8 +63,9 @@ const HERRAMIENTA = Object.fromEntries(herramientasDeLaConexion({ puedeEscribir:
  * @param marca        el prefijo de los datos de la prueba
  * @param clienteId    la conexión del chat
  * @param conLocal     también un local que vende, con su propio porcentaje
+ * @param recibeElLocal la compra es de ese local, y no del depósito
  */
-async function armar({ marca, clienteId, conLocal }) {
+async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
   async function herramienta(nombre, args) {
     const u = await leerUsuario(c, usuario.id);
     const r = await ejecutarHerramienta(HERRAMIENTA[nombre], args, { usuario: u, clienteId, origen: ORIGEN, db: c });
@@ -74,7 +78,7 @@ async function armar({ marca, clienteId, conLocal }) {
   /** Una ruta como la llama la pantalla, con la Bitácora volcada a mano (en un script no hay `after()`). */
   async function comoPantalla(handler, metodo, ruta, { cuerpo, params } = {}) {
     const u = await leerUsuario(c, usuario.id);
-    const headers = { cookie: cookiesDelUsuario(u, { localId: dep.id, esDeposito: true }) };
+    const headers = { cookie: cookiesDelUsuario(u, { localId: donde.id, esDeposito: !recibeElLocal }) };
     if (cuerpo !== undefined) headers["content-type"] = "application/json";
     const req = new NextRequest(new URL(ruta, ORIGEN), { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
     let res;
@@ -95,8 +99,9 @@ async function armar({ marca, clienteId, conLocal }) {
     await c.grupoLocal.create({ data: { grupoId: grupo.id, localId: local.id } });
     await c.configuracionLocal.create({ data: { localId: local.id, exigirOperador: false } });
   }
+  const donde = recibeElLocal ? local : dep;
   const rol = await c.rol.create({ data: { nombre: `${marca}-admin`, permisos: ["*"] } });
-  const usuario = await c.usuario.create({ data: { nombre: `${marca}-deposito`, email: `${marca}@ci.local`, passwordHash: "x", rolId: rol.id, localId: dep.id, activo: true } });
+  const usuario = await c.usuario.create({ data: { nombre: `${marca}-deposito`, email: `${marca}@ci.local`, passwordHash: "x", rolId: rol.id, localId: donde.id, activo: true } });
   const proveedor = await c.proveedor.create({ data: { nombre: `${marca}-Distribuidora`, creadoEnLocalId: dep.id } });
 
   let cuantos = 0;
@@ -123,11 +128,12 @@ async function armar({ marca, clienteId, conLocal }) {
     });
     const enUbicacion = (localId, pct) =>
       c.productoLocal.create({ data: { localId, baseId: base.id, activo: true, precio_costo: costo, precio_venta: venta(pct ?? 100), margen: pct ?? null } });
-    const pl = await enUbicacion(dep.id, margenes.dep);
-    if (local) await enUbicacion(local.id, margenes.local);
-    await c.stockLocal.create({ data: { localId: dep.id, productoId: pl.id, cantidad: 10 } });
+    const delDep = await enUbicacion(dep.id, margenes.dep);
+    const delLocal = local ? await enUbicacion(local.id, margenes.local) : null;
+    const pl = recibeElLocal ? delLocal : delDep;
+    await c.stockLocal.create({ data: { localId: donde.id, productoId: pl.id, cantidad: 10 } });
     await c.productoCodigoProveedor.create({ data: { grupoId: grupo.id, productoBaseId: base.id, proveedorId: proveedor.id, codigoInterno: codigo, descripcionProveedor: `TORO ${cuantos}` } });
-    return { baseId: base.id, plId: pl.id, codigo, nombre: `TORO ${cuantos}`, factor };
+    return { baseId: base.id, plId: pl.id, codigo, nombre: `TORO ${cuantos}`, factor, costo, unidad: base.modoCompraProveedor };
   }
 
   /** El renglón de la factura, con la forma que pide preparar_recepcion_factura. */
@@ -141,7 +147,7 @@ async function armar({ marca, clienteId, conLocal }) {
     papeles += 1;
     const total = Math.round(renglones.reduce((a, r) => a + r.subtotal, 0) * 100) / 100;
     const prep = await herramienta("preparar_recepcion_factura", {
-      proveedorId: proveedor.id, tipo: "B", numero: `0001-${String((Date.now() + papeles * 7919) % 1e8).padStart(8, "0")}`, fecha: "2026-12-07", total, localId: dep.id, renglones, ...extra,
+      proveedorId: proveedor.id, tipo: "B", numero: `0001-${String((Date.now() + papeles * 7919) % 1e8).padStart(8, "0")}`, fecha: "2026-12-07", total, localId: donde.id, renglones, ...extra,
     });
     requerir("se prepara la recepción", !prep.error && !!prep.datos?.recepcion?.pedidoId, prep.texto);
     return { ...(await leerEntrega(Number(prep.datos.recepcion.pedidoId))), total, prep };
@@ -158,7 +164,7 @@ async function armar({ marca, clienteId, conLocal }) {
   /** Otro papel de la misma entrega, sin leer todavía: la foto recién subida. */
   const papelSinLeer = (P) =>
     c.comprobanteProveedor.create({
-      data: { grupoId: grupo.id, proveedorId: proveedor.id, pedidoId: P.pedidoId, localOperativoId: dep.id, usuarioId: usuario.id, estado: "PENDIENTE_LECTURA", venceEn: calcularVencimiento(new Date()) },
+      data: { grupoId: grupo.id, proveedorId: proveedor.id, pedidoId: P.pedidoId, localOperativoId: donde.id, usuarioId: usuario.id, estado: "PENDIENTE_LECTURA", venceEn: calcularVencimiento(new Date()) },
       select: { id: true, proveedorId: true, pedidoId: true, intentosLectura: true, cerroEnIntento: true },
     });
   /** Otro papel de la misma entrega, leído: el camino de después de la lectura. */
@@ -168,23 +174,40 @@ async function armar({ marca, clienteId, conLocal }) {
     const total = Math.round(renglones.reduce((a, r) => a + r.subtotal, 0) * 100) / 100;
     const lectura = lecturaDesdeDatos({ tipo: "B", numero: `0002-${String((Date.now() + papeles * 7919) % 1e8).padStart(8, "0")}`, fecha: "2026-12-07", total, renglones });
     await guardarLaLectura(c, { comprobante, grupoId: grupo.id, lectura });
-    await procesarLoGuardado(c, { comprobante, grupoId: grupo.id, localId: dep.id, conIa: false });
+    await procesarLoGuardado(c, { comprobante, grupoId: grupo.id, localId: donde.id, conIa: false });
     return { ...P, ...(await leerEntrega(P.pedidoId)), total: P.total + total };
   }
 
-  /** Un producto nuevo pedido al proveedor y enviado, que llega sin factura. */
-  async function pedirSinFactura(ficha, cantidad) {
-    const p = await producto(ficha);
-    const creado = await herramienta("crear_pedido_proveedor", { localId: dep.id, proveedorId: proveedor.id, renglones: [{ productoId: p.baseId, cantidad }] });
-    requerir("se crea el pedido", !creado.error, creado.texto);
-    const det = await c.pedidoProveedorDetalle.findFirst({ where: { productoLocalId: p.plId }, select: { id: true, pedidoId: true } });
+  /**
+   * Un pedido armado antes, como lo manda el editor de pedidos, y enviado.
+   *
+   * @param lineas  `{ p, cantidad, unidad, precio }`: sin precio viaja el costo
+   *                que tenía el producto al crearlo
+   * @returns la entrega sin ningún papel, con `dets`: su línea por producto
+   */
+  async function pedir(lineas) {
+    const creado = await comoPantalla(R.crear, "POST", "/api/compras-proveedor/crear", {
+      cuerpo: {
+        proveedorId: proveedor.id, idempotencyKey: randomUUID(),
+        items: lineas.map(({ p, cantidad, unidad = p.unidad, precio }) => ({ productoLocalId: p.plId, cantidad, unidad, precioCosto: precio === undefined ? p.costo : precio })),
+      },
+    });
+    requerir("se crea el pedido", creado.ok === true, json(creado).slice(0, 400));
+    const pedidoId = creado.item.id;
     for (const estado of ["confirmado", "enviado"]) {
-      const args = { localId: dep.id, pedido: det.pedidoId, estado };
+      const args = { localId: donde.id, pedido: pedidoId, estado };
       const vista = await herramienta("previsualizar_cambiar_estado_pedido_proveedor", args);
       const hecho = await herramienta("cambiar_estado_pedido_proveedor", { ...args, confirmacionId: vista.datos?.confirmacionId });
       requerir(`queda ${estado}`, !hecho.error, hecho.texto);
     }
-    return { p, P: { pedidoId: det.pedidoId, lineas: [], det: det.id, total: 60000 } };
+    const suyas = await c.pedidoProveedorDetalle.findMany({ where: { pedidoId }, select: { id: true, productoLocalId: true } });
+    const dets = lineas.map(({ p }) => suyas.find((d) => d.productoLocalId === p.plId).id);
+    return { pedidoId, lineas: [], det: dets[0], dets, total: 0 };
+  }
+  /** Un producto nuevo pedido al proveedor y enviado, que llega sin factura. */
+  async function pedirSinFactura(ficha, cantidad) {
+    const p = await producto(ficha);
+    return { p, P: await pedir([{ p, cantidad }]) };
   }
 
   const conciliacionDe = (P) => comoPantalla(R.conciliacion, "GET", `/api/compras-proveedor/conciliacion/${P.pedidoId}`, { params: { pedidoId: String(P.pedidoId) } });
@@ -241,7 +264,7 @@ async function armar({ marca, clienteId, conLocal }) {
 
   const detalleDe = (P) =>
     c.pedidoProveedorDetalle.findUnique({ where: { id: P.det }, select: { cantidad: true, cantidadRecibida: true, unidadesSueltas: true, unidadesFisicas: true, kgRecibidos: true, motivoPrincipal: true, precioCosto: true } });
-  const stockDe = async (p) => n((await c.stockLocal.findFirst({ where: { localId: dep.id, productoId: p.plId } })).cantidad) - 10;
+  const stockDe = async (p) => n((await c.stockLocal.findFirst({ where: { localId: donde.id, productoId: p.plId } })).cantidad) - 10;
   const costoDe = async (p) => n((await c.productoBase.findUnique({ where: { id: p.baseId }, select: { precio_costo: true } })).precio_costo);
 
   /** Lo que quedó: costo, venta del depósito y del local, lo que entró y la deuda. */
@@ -263,7 +286,9 @@ async function armar({ marca, clienteId, conLocal }) {
     // Sin factura las filas son las del pedido, con lo contado: «Llegó sin factura».
     const delPedido = P.lineas.length ? [] : g.sinComprobante.map((d) => {
       const det = detalles.find((x) => x.id === d.pedidoDetalleId);
-      return filaSinPapel(d, { contada: n(det.cantidadRecibida) ?? n(det.cantidad), kilos: n(det.kgRecibidos) });
+      return filaSinPapel(d, {
+        contada: n(det.cantidadRecibida) ?? n(det.cantidad), kilos: n(det.kgRecibidos), sueltas: n(det.unidadesSueltas), fisicas: n(det.unidadesFisicas),
+      });
     });
     const filas = [...(g.grupos || []).flatMap((x) => x.filas), ...delPedido].map((f) => ({ ...f, revisada: f.noVino !== true && f.revisada === true }));
     const de = (armarUno) => Object.fromEntries(detalles.map((d) => [d.id, armarUno(d)]).filter(([, v]) => v !== null));
@@ -304,26 +329,67 @@ async function armar({ marca, clienteId, conLocal }) {
     if (P.lineas.length) requerir("se marca", (await marcar(P, i, true)).ok === true);
     return { guardado: datos, visto };
   }
-  /** Cierra como la pantalla recién abierta: con lo que contesta la base y las funciones del cierre. */
-  async function cerrarPorPantalla(P) {
+  /**
+   * La hoja de cierre abierta: lo que se va a recibir y la cuenta del total, con
+   * las mismas funciones y los mismos datos que la página.
+   */
+  async function abrirElCierre(P) {
     const { g, filas, pantalla, kgRecibidos, motivos } = await abrirLaPantalla(P);
-    const facturas = totalDeLasFacturasDelCierre((g.grupos || []).map((x) => x?.comprobante?.totalAPagar ?? null));
-    return comoPantalla(R.recibir, "POST", `/api/compras-proveedor/recibir/${P.pedidoId}`, {
+    // Sin ninguna boleta las filas ya son las del pedido.
+    const huerfanas = P.lineas.length ? g.sinComprobante : [];
+    const linea = { filas, sinComprobante: huerfanas, contados: pantalla.contados };
+    const entra = {
+      recibidos: recibidosDelCierre(linea),
+      sueltas: sueltasDelCierre({ ...linea, sueltas: pantalla.sueltas }),
+      fisicas: pantalla.fisicas,
+      kgRecibidos,
+    };
+    const marcadas = llegaronSinPapel({ sinComprobante: huerfanas, contados: pantalla.contados });
+    const cuenta = cuentaDelCierre({
+      grupos: g.grupos, sinComprobante: g.sinComprobante, entra,
+      marcadas: marcadas.map((d) => d.pedidoDetalleId), sinPapelCentavos: importeSinPapelCentavos(marcadas),
+    });
+    return { filas, cuenta, cuerpo: { ...entra, motivos, costosExcluidos: costosQueNoSeTocan(filas), llegaronSinPapel: marcadas.map((d) => d.pedidoDetalleId) } };
+  }
+  /**
+   * Cierra como la pantalla recién abierta, con lo que decide la hoja
+   * (`pagoDelCierreEnPantalla`): si el botón no se puede tocar, no se manda nada.
+   *
+   * @param total       lo escrito en el campo; vacío, queda el calculado
+   * @param confirmado  si se tocó "Confirmo que el total es éste"
+   * @param estado,pago cómo queda el pago
+   * @param mandar      otros datos en lugar de los de la hoja: la pantalla vieja
+   */
+  async function cerrarPorPantalla(P, { total = "", confirmado = true, estado = "PENDIENTE", pago = {}, yaPagado = 0, saldoConfirmado, mandar = null } = {}) {
+    const { cuenta, cuerpo } = await abrirElCierre(P);
+    // Sin nada con qué calcularlo hay que escribirlo, como siempre.
+    const totalEscrito = total !== "" ? String(total) : totalDeLasFacturasDelCierre(cuenta.totales).completo || cuenta.propuesto !== null ? "" : "60000";
+    const centavos = totalEscrito === "" ? cuenta.propuesto : Math.round(Number(totalEscrito) * 100);
+    const origen = estado === "PENDIENTE" ? null : { localOrigenId: donde.id, medio: "TRANSFERENCIA", ...pago };
+    const hoja = pagoDelCierreEnPantalla({
+      ...cuenta, totalEscrito, totalConfirmado: confirmado ? centavos : null, estado, pago: origen ?? {}, yaPagadoCentavos: Math.round(yaPagado * 100),
+    });
+    if (!hoja.listo && !mandar) return { ok: false, error: hoja.error, hoja, sinMandar: true };
+    const r = await comoPantalla(R.recibir, "POST", `/api/compras-proveedor/recibir/${P.pedidoId}`, {
       params: { id: String(P.pedidoId) },
       cuerpo: {
-        recibidos: recibidosDelCierre({ filas, contados: pantalla.contados }),
-        kgRecibidos,
-        sueltas: sueltasDelCierre({ filas, contados: pantalla.contados, sueltas: pantalla.sueltas }),
-        fisicas: pantalla.fisicas,
-        motivos,
-        costosExcluidos: costosQueNoSeTocan(filas),
-        pagoAlProveedor: { estado: "PENDIENTE", totalAPagar: facturas.completo ? undefined : String(P.total), totalConfirmado: facturas.completo ? undefined : true },
+        ...cuerpo,
+        pagoAlProveedor: {
+          estado,
+          totalAPagar: !hoja.pideTotal ? undefined : hoja.calculado ? hoja.total : totalEscrito,
+          totalCalculado: hoja.calculado || undefined,
+          totalConfirmado: hoja.pideTotal ? hoja.confirmado : undefined,
+          pago: origen,
+          saldoConfirmado,
+          ...mandar,
+        },
       },
     });
+    return { ...r, hoja };
   }
   /** Cierra desde el chat, en dos pasos. */
   async function cerrarPorChat(P, args = {}) {
-    const pedido = { recepcion: P.pedidoId, localId: dep.id, ...args };
+    const pedido = { recepcion: P.pedidoId, localId: donde.id, ...args };
     const vista = await herramienta("previsualizar_confirmar_recepcion", pedido);
     if (vista.error || !vista.datos?.confirmacionId) return { ok: false, vista, texto: vista.texto };
     const hecho = await herramienta("confirmar_recepcion", { ...pedido, confirmacionId: vista.datos.confirmacionId });
@@ -331,15 +397,15 @@ async function armar({ marca, clienteId, conLocal }) {
   }
 
   return {
-    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, pedirSinFactura, vincular, conciliacionDe, filasDe, marcar, contar, noVino, corregirPapel, elegirPrecio, elPago, elegir, moverLaFicha,
-    detalleDe, stockDe, costoDe, loQueQuedo, abrirLaPantalla, enLaHoja, cerrarPorPantalla, cerrarPorChat,
+    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, pedir, pedirSinFactura, vincular, conciliacionDe, filasDe, marcar, contar, noVino, corregirPapel, elegirPrecio, elPago, elegir, moverLaFicha,
+    detalleDe, stockDe, costoDe, loQueQuedo, abrirLaPantalla, enLaHoja, abrirElCierre, cerrarPorPantalla, cerrarPorChat,
   };
 }
 
 /** Corre la prueba con su entrega armada, informa y sale con error si algo falló. */
-export async function correr({ marca, clienteId, conLocal = false }, prueba) {
+export async function correr({ marca, clienteId, conLocal = false, recibeElLocal = false }, prueba) {
   try {
-    await prueba({ c, MOTIVO_DIFERENCIA, ...(await armar({ marca: `${marca}-${Date.now()}`, clienteId, conLocal })) });
+    await prueba({ c, MOTIVO_DIFERENCIA, ...(await armar({ marca: `${marca}-${Date.now()}`, clienteId, conLocal, recibeElLocal })) });
   } catch (e) {
     fallas.push(`[excepción] ${e.stack || e.message}`);
     console.error(e);
