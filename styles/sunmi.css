@@ -791,12 +791,19 @@ tr[data-seleccionada] > .sunmi-columna-fija {
 @container caja-de-productos (min-width: 740px) {
   .sunmi-columna-acciones { width: 148px; }
 }
+/* Lo contado va debajo de lo facturado. "contaste 32,8 kg ·" mide 94 en 11 px y
+   la celda tiene 7 de cada lado: con 88 se partía en tres renglones. A 1280 de
+   ventana, con el panel, la caja mide 785, u 823 con el menú arriba. */
+@container caja-de-productos (min-width: 780px) {
+  .sunmi-columna-factura { width: 130px; }
+}
 @container caja-de-productos (min-width: 800px) {
-  .sunmi-columna-precio { width: 110px; }
   /* "$59.718,55 el pack de 6" en un renglón. */
   .sunmi-columna-papel { width: 155px; }
 }
-/* Lo contado va debajo de lo facturado y se partía en seis renglones. */
+@container caja-de-productos (min-width: 850px) {
+  .sunmi-columna-precio { width: 110px; }
+}
 @container caja-de-productos (min-width: 880px) {
   .sunmi-columna-factura { width: 150px; }
 }

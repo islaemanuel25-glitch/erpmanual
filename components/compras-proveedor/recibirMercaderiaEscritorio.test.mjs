@@ -1951,11 +1951,21 @@ test("la tabla de productos entra entera desde 768 px, y el total nunca queda ta
   // "$99.999.999,99" en 13 px seminegrita mide 103, y la celda tiene 7 de cada lado.
   assert.ok(ancho("sunmi-columna-total") >= 117);
   assert.match(document.querySelector("tr[data-sunmi-row] .sunmi-columna-fija > span").className, /flex-wrap/, "angosta, los dos botones no entran al lado");
-  // 9.4: con lugar, lo contado no se parte en seis renglones, y el nombre no se achica.
-  for (const [caja, factura] of [[880, 150], [1000, 200]]) {
-    assert.match(css, new RegExp(`\\(min-width: ${caja}px\\) \\{\\s*\\.sunmi-columna-factura \\{ width: ${factura}px`));
-    // Desde 800 px: precio 110, papel 155, total 118 y acciones 148.
-    assert.ok(caja - (factura + 110 + 155 + 118 + 148) >= 181, `a ${caja} el nombre queda más angosto que a 800`);
+  // Lo que mide cada columna en una caja de ese ancho: la última regla que entra.
+  const enUnaCajaDe = (caja, columna) => {
+    const reglas = [...css.matchAll(/@container caja-de-productos \(min-width: (\d+)px\) \{([\s\S]*?)\n\}/g)]
+      .filter(([, desde, dentro]) => Number(desde) <= caja && dentro.includes(`.${columna} {`))
+      .map(([, , dentro]) => Number(new RegExp(`\\.${columna} \\{ width: (\\d+)px`).exec(dentro)[1]));
+    return reglas.at(-1) ?? ancho(columna);
+  };
+  // 9.4 y 2027-01-01: "contaste 32,8 kg · falta 8,2 kg" en dos renglones como
+  // mucho. En 11 px "contaste 32,8 kg ·" mide 94 (99 con la letra de reserva),
+  // los dos juntos 155 (166), y la celda tiene 7 de cada lado.
+  // A 1280 de ventana la caja mide 785, u 823 con el menú arriba; a 1024, 929.
+  for (const [caja, renglones] of [[785, 2], [823, 2], [929, 2], [1000, 1]]) {
+    assert.ok(enUnaCajaDe(caja, "sunmi-columna-factura") - 14 >= (renglones === 1 ? 166 : 99), `a ${caja} lo contado se parte de más`);
+    const nombre = caja - clases.slice(1).reduce((a, c) => a + enUnaCajaDe(caja, c), 0);
+    assert.ok(nombre >= 174, `a ${caja} al nombre le quedan ${nombre}`);
   }
 });
 
