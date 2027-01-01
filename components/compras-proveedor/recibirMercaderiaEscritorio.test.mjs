@@ -2038,6 +2038,33 @@ for (const px of [390, 1366]) {
     });
   }
 
+  // Lo que deja escrito el cierre en cada caso, según `scripts/pruebas-db/loContadoEnCero.mjs`.
+  for (const [cual, armar, escrito, cantidad, entro, gano] of [
+    ["0 kilos cargados en la pantalla", () => conSalame(true), { kgRecibidos: 0, stockIngresado: 0 }, "0 kg", "$0,00", "−$246.000,00"],
+    ["0 dicho por el chat", () => conSalame(true), { cantidadRecibida: 0, stockIngresado: 0 }, "0 kg", "$0,00", "−$246.000,00"],
+    ["0 dicho por el chat, con el papel en piezas", () => conSalame(), { cantidadRecibida: 0, stockIngresado: 0 }, "0 kg", "$0,00", "−$246.000,00"],
+    ["0 dicho por el chat, con los kilos de un conteo anterior", () => conSalame(), { cantidadRecibida: 0, kgRecibidos: 33.5, unidadesFisicas: 8, stockIngresado: 0 }, "0 kg", "$0,00", "−$246.000,00"],
+    ["0 bultos dichos por el chat", () => entrega([toro()]), { cantidadRecibida: 0, stockIngresado: 0 }, "0 bultos de 12", "$0,00", "−$96.000,00"],
+    ["pesado sin contar piezas", () => conSalame(true), { cantidadRecibida: 0, kgRecibidos: 33.5, stockIngresado: 33.5 }, "33,5 kg", "$201.000,00", "−$45.000,00"],
+    ["sin contar", () => conSalame(true), { cantidadRecibida: 10, kgRecibidos: 41, stockIngresado: 41 }, "41 kg", "$246.000,00", "$0,00"],
+    ["un pedido viejo, sin el dato de cuánto entró", () => conSalame(true), { cantidadRecibida: 0, stockIngresado: null }, "41 kg", "$246.000,00", "$0,00"],
+    ["nadie la contó y no entró nada", () => conSalame(true), { cantidadRecibida: null, stockIngresado: 0 }, "41 kg", "$246.000,00", "$0,00"],
+  ]) {
+    test(`${px} px · ya recibida, ${cual}: dice ${cantidad} y ${entro}`, async () => {
+      const o = armar();
+      Object.assign(o.detalles[0], { cantidadRecibida: null, kgRecibidos: null, unidadesFisicas: null, unidadesSueltas: null, ...escrito });
+      Object.assign(o.delPedido, { estado: "RECIBIDO", fechaRecibido: "2026-12-31T10:00:00-03:00" });
+      sessionStorage.clear();
+      await montar({ px, ...o });
+      // El renglón de la lista, sin los importes que en la compu van debajo.
+      const lista = todo().split("Entró esto")[1].split("Te facturó")[0];
+      assert.match(lista, new RegExp(`(SALAME|1L)${cantidad}\\D`), lista);
+      assert.ok(lista.includes(entro), lista);
+      assert.ok(todo().includes(`A tus precios vale${entro}Ganás${gano}`), todo().slice(-500));
+      await desmontar();
+    });
+  }
+
   test(`${px} px · pesado de más sin contar piezas ofrece «Sobrante», y adentro de la variación del proveedor nada`, async () => {
     await abrirEntrega(conSalame(true));
     for (const [kilos, motivo] of [["46", "Sobrante"], ["45", null], ["36", "Faltante"], ["37", null], ["0", "Faltante"]]) {

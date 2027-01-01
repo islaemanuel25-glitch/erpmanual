@@ -164,6 +164,14 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   persona (`pesados`). Con piezas contadas y los kilos en 0 sigue como antes: esas
   piezas entran igual, con los kilos del papel o los estimados. `contadaEnCero`, `lib/compras-proveedor/costoConRegalo.js`; lo
   cuidan `loContadoALaVista.test.mjs` y `recibirMercaderiaEscritorio.test.mjs`. **[VERIFICADO]**
+- **Lo recibido en 0 se ve en 0 en la compra ya recibida** (2027-01-01): cantidad 0 y $0
+  en "Entró esto", en "A tus precios vale" y en la ganancia, se haya dicho en la pantalla o
+  por el chat; antes mostraba lo del papel. Se recibió en 0 si el cierre no sumó nada al
+  stock (`stockIngresado` en 0) **y** la línea quedó contada en 0. Con uno solo no se sabe,
+  y sigue como siempre: las compras de antes del 2026-09-25, y los combos, no tienen
+  `stockIngresado`, y una línea que nadie contó también suma 0. `seRecibioEnCero`,
+  `lib/compras-proveedor/costoConRegalo.js`; lo cuidan
+  `scripts/pruebas-db/loContadoEnCero.mjs` y `recibirMercaderiaEscritorio.test.mjs`. **[VERIFICADO]**
 - **Al stock entra lo que se contó** (2026-12-31): papel 10 y contadas 8, entran 8;
   12, entran 12; 0, nada, aunque el papel traiga kilos. Vale por unidad, por bulto
   con o sin sueltas, por pieza, por kilo y sin factura; con regalo aparte, para los
