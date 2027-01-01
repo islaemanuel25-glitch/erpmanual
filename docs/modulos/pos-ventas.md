@@ -1,6 +1,6 @@
 # Módulo: POS Ventas
 
-**Última actualización:** 2026-12-31 22:06
+**Última actualización:** 2027-01-01 03:28
 **Archivos principales:** `app/modulos/pos-ventas/page.jsx`, `components/pos-ventas/*`, `app/api/pos-ventas/*`
 
 ## Descripción
@@ -59,6 +59,7 @@ POS:
 - Ventas (registro de venta con items, forma de pago, comisiones)
 
 ## Cambios recientes
+- 2026-12-31: test: el chequeo de kilos sin papel no lista lo que la recepción ya toma en kilos
 - 2026-12-31: fix: la lista desplegable pegada al campo, los botones del POS en el celular y «Mercado Pago»
 - 2026-12-31: fix(pos): el Enter agrega solo de lo que está escrito
 - 2026-12-31: fix: el POS no dice "No se encontraron productos" al repetir la misma búsqueda

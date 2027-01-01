@@ -1,5 +1,33 @@
 # Changelog
 
+## [2027-01-01] - Actualización: pos-ventas, pos-transferencias, productos, auditoria, dashboard, proveedores, transferencias, stock
+
+### Modificado
+- **pos-ventas**: test: el chequeo de kilos sin papel no lista lo que la recepción ya toma en kilos
+- **pos-ventas**: fix: la lista desplegable pegada al campo, los botones del POS en el celular y «Mercado Pago»
+- **pos-ventas**: fix(pos): el Enter agrega solo de lo que está escrito
+- **pos-ventas**: fix: el POS no dice "No se encontraron productos" al repetir la misma búsqueda
+- **pos-ventas**: fix: «No se encontraron productos» solo cuando la búsqueda terminó
+- **pos-ventas**: fix: las líneas de separación no salen como cajas
+- **pos-ventas**: fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
+- **pos-ventas**: fix(panel): los accesos no pisan su título, 5,5 con coma, y sin enlaces que no se abren
+- **pos-ventas**: fix(pos-ventas): «Sin turno asignado» se lee en la barra, y no más «0 ventas $0» al entrar
+- **pos-ventas**: fix: el fiado cobrado en efectivo se ve con su nombre en el retiro, el cierre y el detalle de la caja
+- **pos-transferencias**: fix(pos): el Enter agrega solo de lo que está escrito
+- **pos-transferencias**: fix: la transferencia sin pedido viene con el depósito donde estás
+- **pos-transferencias**: fix(pos-transferencias): Usuario y Modo se leen, y la flecha dice a qué depósito
+- **productos**: fix: editar la ficha no borra lo que el formulario no manda
+- **productos**: fix: las líneas de separación no salen como cajas
+- **productos**: fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
+- **auditoria**: fix: textos y colores (la caja de otro día, la barra de arriba, los productos del papel y la hora de la bitácora)
+- **dashboard**: fix: el Panel, con los bordes del tema, los movimientos en palabras y el día de cada venta
+- **proveedores**: fix: las líneas de separación no salen como cajas
+- **transferencias**: fix(fechas): cinco lugares escribían las 18:15 como 06:15, sin decir p. m.
+- **transferencias**: fix(transferencias): Enviada, Recibida y Diferencia en la misma escala, y dicha
+- **transferencias**: fix(kit): el número del filtro elegido usa el color de su texto
+- **stock**: fix(kit): el número del filtro elegido usa el color de su texto
+
+
 ## [2026-12-31] - Actualización: productos, transferencias, pos-ventas, pos-transferencias, stock
 
 ### Modificado

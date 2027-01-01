@@ -155,6 +155,39 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   son 32 kg y $192.000—. La hoja, la fila, el encabezado, el cierre y el pedido
   recibido salen de `cuantoSeValoriza`, `lib/compras-proveedor/gananciaDelDeposito.js`.
   Los kilos y el peso llegan en `sinComprobante`, `filasDeConciliacion.js`. **[VERIFICADO]**
+- **Sin factura, el total a pagar lo calcula el ERP** (2027-01-01): lo
+  que entra al stock por su precio de compra, puesto en el campo en la compu y en el
+  celular. Cambia con lo contado mientras nadie escriba otro; borrarlo vuelve al
+  calculado. El calculado no pide confirmar; el escrito a mano sí. Un producto sin
+  costo, o con la escala dudosa, se nombra y ahí hay que confirmar; sin ningún costo
+  viene vacío, nunca $0. El servidor lo vuelve a calcular con lo que recibe y, si no
+  coincide, frena. Por el chat lo propone la previsualización, y `totalAPagar` lo cambia.
+  - El precio es el costo de HOY del producto, salvo que una persona haya escrito
+    otro en ese pedido. Nada guarda quién lo escribió: un precio que el producto nunca
+    tuvo en el Libro de Costos lo escribió alguien; si el libro no llega hasta el día
+    del pedido, vale el costo. `precioDeCompraDeLaLinea`,
+    `lib/compras-proveedor/precioDeCompra.js`, con `escalaDelCosto`.
+  - La deuda, el total y `totalFactura` salen de `importeDeLoQueEntra`. Con varios
+    papeles y alguno sin total: lo que dicen los otros, más lo recibido de ése.
+    `cuentaDelCierre`, `lib/compras-proveedor/cuentaDelCierre.js`; lo cuida
+    `scripts/pruebas-db/totalCalculado.mjs`. **[VERIFICADO]**
+- **Una boleta que no cierra no fija la deuda** (2027-01-01): si dice $913.000 y sus
+  productos suman $5.679.200, se muestran los dos, viene puesto el que está más cerca
+  de lo recibido a precio de compra, se puede cambiar y hay que confirmarlo. El
+  servidor no la recibe sin eso, y el chat muestra lo mismo. La que cierra no cambia:
+  la deuda es la de la factura. `losDosTotalesDelPapel`,
+  `comprobante/lecturaGuardada.js`; lo cuida `scripts/pruebas-db/deudaConBoleta.mjs`.
+  **[VERIFICADO]**
+- **Lo que llega sin papel junto con una factura suma lo que entra** (2027-01-01):
+  10 salames de 4 kg a $6.000 el kilo son 40 kg y $240.000, no $60.000. Con kilos
+  pesados mandan ésos, y las sueltas se pagan. Si de alguno no se sabe el precio, se
+  nombra y hay que confirmar el total. «No llegó» no entra ni suma, aunque antes se le
+  hubieran contado sueltas; y escribir otra cantidad borra las sueltas y los kilos del
+  conteo anterior. La pantalla y el chat arman lo que entra con `loQueSeMandaARecibir`
+  (`cierreDeRecepcion.js`), y el chat manda `llegaronSinPapel`: antes entraba y no se
+  debía. El costo de esas líneas no se toca. Lo cuidan
+  `scripts/pruebas-db/sinPapelConBoletaDeposito.mjs` y `sinPapelConBoletaLocal.mjs`.
+  Las deudas de antes no se corrigieron. **[VERIFICADO]**
 - **Lo que "No vino" cuenta en "Distintas"** (2026-12-31), no en "Coinciden": el
   papel lo cobra y no entró. `pasaFiltro`, `lib/compras-proveedor/estadoDeLineaFacturada.js`. **[VERIFICADO]**
 - **Por kilo sin peso de referencia en la ficha** (2026-12-31): si la cuenta del

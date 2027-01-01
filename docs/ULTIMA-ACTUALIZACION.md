@@ -1,11 +1,11 @@
 ## Última actualización del Proyecto Claude
 
-**Fecha:** 2026-12-31 22:06
+**Fecha:** 2027-01-01 03:28
 
 ## Módulos modificados recientemente
 
 ### pos-ventas
-- fix: la lista desplegable pegada al campo, los botones del POS en el celular y «Mercado Pago», fix(pos): el Enter agrega solo de lo que está escrito, fix: el POS no dice "No se encontraron productos" al repetir la misma búsqueda
+- test: el chequeo de kilos sin papel no lista lo que la recepción ya toma en kilos, fix: la lista desplegable pegada al campo, los botones del POS en el celular y «Mercado Pago», fix(pos): el Enter agrega solo de lo que está escrito
 - Archivos: 2 nuevos, 11 modificados (13 total)
 
 ### pos-transferencias
