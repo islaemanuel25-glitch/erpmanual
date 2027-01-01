@@ -101,6 +101,19 @@ test("y sin ningún comprobante, lo mismo", () =>
     assert.deepEqual(p.enlaces(), []);
   }));
 
+test("el precio al lado: «el bulto» con sueltas, «cada uno» con bultos justos, «el kilo» en lo que se pesa", async () => {
+  for (const [contado, cantidad, precio, total] of [
+    [{ cantidadRecibida: 0, unidadesSueltas: 5, unidadesFisicas: 5 }, "5 unidades", "$13.950,00 el bulto", 11625],
+    [{ cantidadRecibida: 2, unidadesSueltas: 3, unidadesFisicas: 15 }, "2 bultos de 6 y 3 unidades", "$13.950,00 el bulto", 34875],
+    [{ cantidadRecibida: 2, unidadesSueltas: null, unidadesFisicas: 12 }, "2 bultos de 6", "$13.950,00 cada uno", 27900],
+  ]) {
+    await enLosDos(conciliar([], [AMANO[0], { ...AMANO[1], ...contado }]), ({ texto, donde }) => {
+      const t = texto().replace(/\$ /g, "$");
+      for (const esperado of [cantidad, precio, formatearMoneda(total).replace(/\s/g, ""), "$5.000,00 el kilo"]) assert.ok(t.includes(esperado), `${donde}: falta «${esperado}» en ${t}`);
+    });
+  }
+});
+
 test("si no entró nada, el cartel no promete lo de abajo", async () => {
   for (const papeles of [[papel(5)], []]) {
     await enLosDos(conciliar(papeles, []), (p) => assert.ok(!p.texto().includes("abajo está"), p.texto()));
