@@ -40,7 +40,8 @@ const contando = (bultos, sueltas, pedidas = 3) =>
 
 for (const [nombre, fila, cantidad, total, diferencia] of [
   ["2 bultos y 3 sueltas de 3", contando(2, 3), "2 PACK x6 y 3 u", "$34.875,00", "falta 3 u"],
-  ["0 y 5 de 3", contando(0, 5), "5 u", "$11.625,00", "falta 2 y 1 u"],
+  ["0 y 5 de 3", contando(0, 5), "5 u", "$11.625,00", "falta 2 PACK x6 y 1 u"],
+  ["de más, bultos y sueltas", contando(5, 2), "5 PACK x6 y 2 u", "$74.400,00", "sobra 2 PACK x6 y 2 u"],
   ["sueltas que completan lo pedido", contando(2, 6), "3 PACK x6", "$41.850,00", null],
   ["una suelta de más", contando(3, 1), "3 PACK x6 y 1 u", "$44.175,00", "sobra 1 u"],
   ["contado otra vez, sin las sueltas de antes", filaSinPapel(detalle({ pedidas: 3, contado: { cantidadRecibida: 3, unidadesSueltas: 5, unidadesFisicas: 23 } }), { cantidadRecibida: 2, unidadesSueltas: 3, unidadesFisicas: 15 }), "2 PACK x6 y 3 u", "$34.875,00", "falta 3 u"],
@@ -58,10 +59,10 @@ for (const [nombre, fila, cantidad, total, diferencia] of [
   });
 }
 
-test("bultos justos: como estaba", () => {
+test("bultos justos: la diferencia en número, y los tres dicen la presentación", () => {
   const justos = enLasTres(contando(2, 0));
-  assert.match(justos.tabla, /2 PACK x6/);
-  assert.match(justos.tarjeta, /2 PACK x6.*falta 1/);
-  assert.match(justos.revisada, /2 · \$/);
+  assert.match(justos.tabla, /2 PACK x6 falta 1 /);
+  assert.match(justos.tarjeta, /2 PACK x6 falta 1 /);
+  assert.match(justos.revisada, /2 PACK x6 · \$/);
   assert.doesNotMatch(enLasTres(contando(3, 0)).tarjeta, /falta|sobra/);
 });

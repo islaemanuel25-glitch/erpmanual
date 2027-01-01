@@ -35,7 +35,7 @@ test("la fila y el total salen de los kilos: los pesados, o lo contado por el pe
 });
 
 test("el de peso fijo se cuenta por pieza, y sigue en piezas", () => {
-  assert.equal(dice(8, null, { ...SALAME, pesoEsFijo: true, modoVentaDeposito: "PIEZA" })[0], "8");
+  assert.equal(dice(8, null, { ...SALAME, pesoEsFijo: true, modoVentaDeposito: "PIEZA" })[0], "8 u");
 });
 
 test("la hoja dice los kilos que entran mientras se cuenta", async () => {

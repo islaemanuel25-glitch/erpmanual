@@ -21,7 +21,7 @@ import TablaDeLaRecepcion from "./TablaDeLaRecepcion.jsx";
 import TarjetaLineaFactura from "./TarjetaLineaFactura.jsx";
 
 const queso = (modoCompraProveedor) => ({ ...SALAME, nombre: "Queso", modoCompraProveedor, pesoReferenciaKg: null });
-const sinPapel = (modo) =>
+const sinPapel = (modo, contado = null) =>
   filaSinPapel(
     filasDeConciliacion({
       comprobantes: [],
@@ -29,7 +29,8 @@ const sinPapel = (modo) =>
         id: 1, cantidad: 5, unidad: modo, precioCosto: 6000, cantidadRecibida: null, unidadesSueltas: null, unidadesFisicas: null, kgRecibidos: null,
         motivoPrincipal: null, motivoDetalle: null, producto: { id: 11, baseId: SALAME.id, base: queso(modo) },
       }]),
-    }).sinComprobante[0]
+    }).sinComprobante[0],
+    contado
   );
 const conPapel = (modo, neto) => filasDelSalame([{ cantidad: 5, pesoKg: 5, neto }], { ficha: queso(modo), pedidas: 5, unidad: modo })[0];
 
@@ -85,6 +86,15 @@ for (const modo of ["BULTO", "UNIDAD"]) {
     });
   }
 }
+
+test("lo que falta, lo que sobra y lo pedido llevan «kg», en la tabla y en la tarjeta", () => {
+  for (const [contados, diferencia] of [[6.5, "sobra 1,5 kg"], [3, "falta 2 kg"]]) {
+    const f = sinPapel("BULTO", { cantidadRecibida: contados });
+    for (const t of [enLaTabla(f), enLaTarjeta(f)]) assert.ok(t.includes(diferencia), t);
+  }
+  assert.match(enLaTabla(sinPapel("BULTO")), /pediste 5 kg/);
+  assert.match(enLaTabla(conPapel("BULTO", 6600)), /pediste 5 kg/);
+});
 
 test("la frase del salto habla del kilo, y de la unidad en lo que no es por kilo", () => {
   assert.match(loQueNoCuadra(conPapel("BULTO", 60000)).texto, /^El papel cobra \$\s?60\.000,00 el kilo y vos lo tenés a /);
