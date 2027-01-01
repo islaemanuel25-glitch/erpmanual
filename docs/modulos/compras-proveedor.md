@@ -256,11 +256,29 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
 - **Lo que solo se recibe en kilos se dice en kilos** (2027-01-01), se compre por bulto o
   por unidad: "Entra al stock 5 kg", "por kilo". Es `seDiceEnKilos`, y es solo para
   escribir: las cuentas siguen mirando `porKilo`. **[VERIFICADO]**
+- **Corregir abre con lo que se contó** (2027-01-01), sin esperar la conciliación nueva:
+  bultos, sueltas, kilos, motivo y detalle salen de los mapas de la pantalla, con uno o
+  varios renglones, con factura y sin factura. Lo arma `loContadoDeLaLinea`, en
+  `cierreDeRecepcion.js`, y es la única. Qué es un conteo lo dice `laContoAlguien`: con un
+  "✓ Coincide" abre con lo del papel. Sin factura abre con lo que muestra la lista, y
+  Desmarcar vuelve la línea a lo pedido en la lista y en la base. Lo cuida
+  `recibirMercaderiaEscritorio.test.mjs`, en los dos anchos. **[VERIFICADO]**
 - **Un bulto incompleto se dice en unidades** ("6 u", "1 PACK x24 y 6 u"), nunca
   con decimales: `cantidadesEnTexto.js`. Las sueltas contadas sin papel también se
   nombran en la lista, y la diferencia las cuenta ("2 PACK x6 y 3 u · falta 3 u",
   `unidadesConSueltas`); en Pedido recibido, el precio al lado de bultos incompletos es
-  "el bulto" y no "cada uno" (2027-01-01). **[VERIFICADO]**
+  "el bulto" y no "cada uno" (2027-01-01). Con bultos y sueltas juntos el bulto va con su
+  nombre ("falta 2 PACK x6 y 1 u"), lo revisado también dice la presentación, y lo que va
+  en kilos lleva "kg" (`textoDeLoQueFalta`). **[VERIFICADO]**
+- **El papel que no cierra dice kilos en lo que va por kilo** (2027-01-01): "41 kg", y el
+  precio "el kilo". Si la cantidad del renglón son kilos lo sabe la ficha, no la lectura,
+  así que lo marca el servidor (`conLosKilosMarcados`, con `kilosQueFacturaElRenglon`) en
+  la recepción y en la receta propuesta. Lo cuidan `papelSinCerrarEnPantalla.test.mjs` y
+  `scripts/pruebas-db/kilosDelPapel.mjs`. **[VERIFICADO]**
+- **Una foto que ya se usó dice en qué pedido está** (2027-01-01), si es de la misma
+  ubicación: `avisoDeFotoRepetida`. En el mismo pedido, "ya está en la lista"; sin pedido,
+  que ya está cargada; de otra ubicación no se dice cuál. Si no entró ninguna foto va solo
+  el motivo (`mensajeDeLoSubido`). **[VERIFICADO]**
 - **El margen nunca se toca desde compras**, pero el precio de venta **sí** se
   recalcula en todas las ubicaciones, usando el margen de **cada una** —
   `costoMaestro.js:11-14` y `:136`.
