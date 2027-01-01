@@ -167,10 +167,10 @@ await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, asy
       [kilo, 8, 31, "31 kg", "31 kg", 186000, "31 kg el kilo"],
       [kilo, null, undefined, "40 kg", "40 kg", 240000, "40 kg el kilo"],
       [kilo, 0, undefined, "0 kg", "0 kg", 0, "0 kg el kilo"],
-      // Lo que no va por kilo sigue en lo que se cuenta.
-      [FORMAS["por unidad"], 8, undefined, "8", "8 unidades", 48000, "8 piezas cada una"],
-      [FORMAS["por bulto"], 8, undefined, "8", "96 unidades", 48000, "8 bultos de 12 cada uno"],
-      [FORMAS["por pieza"], 8, undefined, "8", "8 unidades", 216000, "8 piezas cada una"],
+      // Lo que no va por kilo sigue en lo que se cuenta, con su presentación.
+      [FORMAS["por unidad"], 8, undefined, "8 u", "8 unidades", 48000, "8 piezas cada una"],
+      [FORMAS["por bulto"], 8, undefined, "8 PACK x12", "96 unidades", 48000, "8 bultos de 12 cada uno"],
+      [FORMAS["por pieza"], 8, undefined, "8 u", "8 unidades", 216000, "8 piezas cada una"],
       [{ ficha: { factor: 1, enKilos: true, ficha: { pesoReferenciaKg: null } } }, 8, undefined, "8 kg", "8 kg", 48000, "8 kg el kilo"],
     ];
     for (const [f, contadas, kilos, enLaFila, enLaHoja, total, recibido] of CASOS) {

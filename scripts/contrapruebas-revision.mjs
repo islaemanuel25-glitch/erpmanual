@@ -1468,7 +1468,7 @@ const CASOS = [
     n: "RM-2.1-escala",
     defecto: "«contaste 4 u de 2»: el papel en bultos sin decirlo",
     archivo: "lib/compras-proveedor/loQueDiceLaLinea.js",
-    de: "every((n) => n % factor === 0)",
+    de: "every((n) => sonJustas(n, factor))",
     a: "every(() => true)",
     candado: "390 px · 18 + 6: contado en el de regalo, «Coincide» en el pago no pisa lo contado",
     suite: "components/compras-proveedor/recibirMercaderiaEscritorio.test.mjs",
