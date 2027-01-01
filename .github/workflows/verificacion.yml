@@ -182,22 +182,6 @@ jobs:
       - name: Suite de candados
         run: npm test
 
-      # Un candado que nunca se vio en rojo se lee igual que uno que funciona.
-      # Esto rompe a propósito, uno por uno, los doce defectos que la revisión
-      # arquitectónica del 2026-09-08 encontró con la suite en verde, y exige
-      # que el candado que cubre cada uno se ponga rojo POR SU NOMBRE.
-      #
-      # Corre sobre copias descartables: no toca el árbol. Y verifica que la
-      # inyección aplicó y que el módulo siguió cargando, porque un ancla que no
-      # engancha y un archivo que no parsea son las dos formas de que una
-      # contraprueba mienta.
-      #
-      # La hermana que necesita Postgres vive en
-      # scripts/pruebas-db/contrapruebasRevision.mjs y corre, repartida, en el
-      # job `contrapruebas_de_base`.
-      - name: Contrapruebas de la revisión
-        run: node scripts/contrapruebas-revision.mjs
-
       - name: Aplicar las migraciones DESDE CERO
         # El mismo comando que corre el despliegue, sobre una base vacía. Desde
         # el saneamiento del historial hay UNA sola migración —la baseline— y
@@ -520,6 +504,51 @@ jobs:
             echo ""
             echo "Sin secretos y sin contacto con producción."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ── LAS CONTRAPRUEBAS DE CANDADOS, EN SU PROPIO JOB (2027-01-01) ─────────────
+  #
+  # Un candado que nunca se vio en rojo se lee igual que uno que funciona. Esto
+  # rompe a propósito, uno por uno, los defectos que los candados dicen atajar, y
+  # exige que el candado que cubre cada uno se ponga rojo POR SU NOMBRE.
+  #
+  # Corre sobre copias descartables: no toca el árbol. Y verifica que la
+  # inyección aplicó y que el módulo siguió cargando, porque un ancla que no
+  # engancha y un archivo que no parsea son las dos formas de que una
+  # contraprueba mienta.
+  #
+  # No toca ninguna base: por eso va sin Postgres y fuera de `verificar`. Corre
+  # un caso a la vez, así que se reparte en tres máquinas con el mismo
+  # `--parte=K/N` que las de base (`contrapruebas_de_base`).
+  contrapruebas_de_candados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
+
+    env:
+      NODE_ENV: test
+      AUTH_SECRET: secreto-de-ci-sin-valor-fuera-del-runner
+
+    steps:
+      - name: Traer el código de ESTA rama
+        uses: actions/checkout@v4
+
+      - name: Node 20 (el mismo del Dockerfile)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: prisma generate
+        run: npx prisma generate
+
+      - name: Contrapruebas de candados, parte ${{ matrix.parte }} de 3
+        run: node scripts/contrapruebas-revision.mjs --parte=${{ matrix.parte }}/3
 
   # ── TODAS LAS PRUEBAS CONTRA LA BASE, CON `npm run test:db` (2026-12-07) ─────
   #

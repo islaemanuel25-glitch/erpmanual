@@ -13,11 +13,15 @@
 //     que deja de parsear pone todo rojo y eso no prueba nada.
 //
 //   node scripts/contrapruebas-revision.mjs
+//   node scripts/contrapruebas-revision.mjs PR-1.1 PR-1.2   (solo esas)
+//   node scripts/contrapruebas-revision.mjs --parte=1/3     (una de tres partes, como en CI)
+//   node scripts/contrapruebas-revision.mjs --listar        (dice cuáles y no corre nada)
 
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
+import { casosDeLaParte, leerParte } from "./test/repartoDeCasos.mjs";
 
 const ORIGEN = process.cwd();
 
@@ -1900,11 +1904,28 @@ const correr = (raiz, suite, solo) => {
 };
 
 // Con argumentos, solo esas: `node scripts/contrapruebas-revision.mjs PR-1.1 PR-1.2`.
-const pedidas = process.argv.slice(2);
-const aCorrer = pedidas.length ? CASOS.filter((c) => pedidas.includes(String(c.n))) : CASOS;
-if (pedidas.length && aCorrer.length < pedidas.length) {
+// `--parte=K/N` reparte lo elegido (scripts/test/repartoDeCasos.mjs).
+let parte, argumentos;
+try {
+  ({ parte, resto: argumentos } = leerParte(process.argv.slice(2)));
+} catch (e) {
+  console.error(`ABORTADO: ${e.message}`);
+  process.exit(2);
+}
+const pedidas = argumentos.filter((a) => a !== "--listar");
+const elegidas = pedidas.length ? CASOS.filter((c) => pedidas.includes(String(c.n))) : CASOS;
+if (pedidas.length && elegidas.length < pedidas.length) {
   console.error("Alguna de las contrapruebas pedidas no existe.");
   process.exit(2);
+}
+const aCorrer = casosDeLaParte(elegidas, parte);
+if (aCorrer.length === 0) {
+  console.error(`La parte ${parte.k} de ${parte.n} no tiene ningún caso: no se probó nada.`);
+  process.exit(1);
+}
+if (argumentos.includes("--listar")) {
+  console.log(aCorrer.map((c) => c.n).join("\n"));
+  process.exit(0);
 }
 
 let fallas = 0;
