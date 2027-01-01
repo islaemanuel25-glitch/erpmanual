@@ -3069,6 +3069,15 @@ const CASOS = [
     esperadas: ["8 de 10 y desmarcado, por el chat: entra lo del papel, sin motivo"],
   },
   {
+    n: "CK-2.1",
+    defecto: "dichos 0 kilos por el chat sobre algo desmarcado, entran los del papel",
+    archivo: "lib/mcp/herramientasCompras.js",
+    suite: "scripts/pruebas-db/loDesmarcadoYLoDichoPorChat.mjs",
+    minimo: 8,
+    inyecciones: [{ de: "          contados[det] = 0;\n          delete pedidas[det];\n", a: "          contados[det] = 0;\n" }],
+    esperadas: ["los kilos en la cantidad · contado 0, desmarcado y dichos 0 kilos"],
+  },
+  {
     n: "RM-2.7-aceptado",
     defecto: "aceptar el precio del papel cambia el estimado al pedir",
     archivo: "lib/compras-proveedor/estimadoAlPedir.js",

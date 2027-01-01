@@ -150,6 +150,12 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   sin contar piezas, lo que "No vino" y las líneas sin papel. Es la misma
   `loContadoDelCierre`; lo cuidan `scripts/pruebas-db/loDesmarcadoYLoDichoPorChat.mjs` y
   `recibirMercaderiaEscritorio.test.mjs`. **[VERIFICADO]**
+- **Lo dicho al confirmar por el chat es un conteo, también en kilos** (2027-01-01): 0
+  kilos es que no llegó nada, aunque el producto estuviera desmarcado, y entran 0; antes
+  entraban los del papel. Al revés también: dichos unos kilos, un 0 contado antes ya no
+  vale. Sin decir nada vale lo que lleva la recepción. `leerRecepcion`,
+  `lib/mcp/herramientasCompras.js`; lo cuida
+  `scripts/pruebas-db/loDesmarcadoYLoDichoPorChat.mjs`. **[VERIFICADO]**
 - **Al stock entra lo que se contó** (2026-12-31): papel 10 y contadas 8, entran 8;
   12, entran 12; 0, nada, aunque el papel traiga kilos. Vale por unidad, por bulto
   con o sin sueltas, por pieza, por kilo y sin factura; con regalo aparte, para los
