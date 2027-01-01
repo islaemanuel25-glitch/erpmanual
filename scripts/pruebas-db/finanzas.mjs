@@ -1025,6 +1025,7 @@ async function pedidoParaCerrar(f, { owner, totales = [], cantidad = 2 }) {
     include: { detalles: { select: { id: true } } },
   });
   creado.pedidoIds.push(pedido.id);
+  const enCada = cantidad / (totales.filter((t) => t != null).length || 1);
   for (const t of totales) {
     await prisma.comprobanteProveedor.create({
       data: {
@@ -1034,6 +1035,11 @@ async function pedidoParaCerrar(f, { owner, totales = [], cantidad = 2 }) {
         localOperativoId: owner,
         estado: t == null ? "SIN_TOTAL" : "CARGADO",
         totalLeido: t,
+        // Una boleta que cierra siempre trae los renglones que dan su total: sin
+        // ninguno, el ERP la juzga como que no cierra (2027-01-01).
+        ...(t == null
+          ? {}
+          : { lineas: { create: [{ orden: 1, textoCrudo: "PRODUCTO", cantidad: enCada, netoUnitario: t / enCada, subtotalImpreso: t, costoFinalRenglon: t, productoLocalId: f.plDeposito.id, pedidoDetalleId: pedido.detalles[0].id }] } }),
       },
     });
   }
@@ -1133,7 +1139,7 @@ async function correrCierre(f) {
   console.log("\n── Cierre: 5 · varias facturas");
   const p5 = await pedidoParaCerrar(f, { owner: f.deposito.id, totales: [300000.1, 211968.18] });
   const r5 = await cerrar(deposito, p5, { estado: "PENDIENTE" });
-  ok("la deuda es la suma de las facturas", r5.cuentaPorPagar?.total === 511968.28, JSON.stringify(r5.cuentaPorPagar));
+  ok("la deuda es la suma de las facturas", r5.cuentaPorPagar?.total === 511968.28, r5.error ?? JSON.stringify(r5.cuentaPorPagar));
 
   console.log("\n── Cierre: 6 · una factura sin total impreso");
   const p6 = await pedidoParaCerrar(f, { owner: f.deposito.id, totales: [300000, null] });
