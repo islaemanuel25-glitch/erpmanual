@@ -435,15 +435,32 @@ try {
     const foto = archivo();
     requerir("A sube la foto", (await subir(A, {}, foto)).datos.ok === true);
     const { id: deA } = await c.comprobanteProveedor.findFirst({ where: { grupoId: grupo.id }, orderBy: { id: "desc" }, select: { id: true } });
-    const repetir = async (quien) => {
-      const r = await subir(quien, {}, foto);
+    const repetir = async (quien, campos = {}) => {
+      const r = await subir(quien, campos, foto);
       const uno = [...(r.datos.resultados ?? []), ...(r.datos.items ?? [])].find((x) => x.codigo === "YA_SUBIDO");
-      return [uno?.queHacer, uno?.comprobanteId];
+      return [uno?.queHacer, uno?.comprobanteId, r.datos.subidos];
     };
     const antesDeRepetir = await c.comprobanteProveedor.count();
-    for (const quien of [B, D]) igual(`subir: ${quien.nombre}, sin el número`, await repetir(quien), ["Esta factura ya está cargada. No se agregó dos veces.", null]);
-    igual("subir: A, como siempre", await repetir(A), ["No hace falta subirlo de nuevo: ya está en la lista.", deA]);
+    const AJENA = ["Esta factura ya está cargada. No se agregó dos veces.", null, 0];
+    const [este, otro] = [await pedidoVacio(A), await pedidoVacio(A)];
+    igual("subir: A, sin pedido", [await repetir(A), await repetir(A, { pedidoId: este.id })], [["Esta foto ya está cargada.", deA, 0], ["Esta foto ya está cargada.", deA, 0]]);
+    await c.comprobanteProveedor.update({ where: { id: deA }, data: { pedidoId: otro.id } });
+    igual("subir: A, en otro pedido suyo", await repetir(A, { pedidoId: este.id }), [`Esta foto ya está cargada en el pedido #${otro.id}.`, deA, 0]);
+    igual("subir: A, en el mismo pedido", await repetir(A, { pedidoId: otro.id }), ["No hace falta subirlo de nuevo: ya está en la lista.", deA, 0]);
+    for (const quien of [B, D]) {
+      const suyo = await pedidoVacio(quien);
+      igual(`subir: ${quien.nombre}, sin decir cuál`, [await repetir(quien), await repetir(quien, { pedidoId: suyo.id })], [AJENA, AJENA]);
+    }
     igual("subir: no se agregó ninguno", await c.comprobanteProveedor.count(), antesDeRepetir);
+
+    // La repetida junto con una nueva: entra la nueva, y de la otra se dice dónde está.
+    const form = new FormData();
+    form.append("proveedorId", String(proveedor.id));
+    form.append("pedidoId", String(este.id));
+    form.append("archivos", foto);
+    form.append("archivos", archivo());
+    const juntas = (await llamar(A, R.subir, "POST", { form })).datos;
+    igual("subir: la repetida con una nueva", [juntas.subidos, juntas.resultados.map((x) => [x.ok, x.queHacer ?? null])], [1, [[false, `Esta foto ya está cargada en el pedido #${otro.id}.`], [true, null]]]);
   }
 
   // ═════════════════════════════════════════════════════════════════════════

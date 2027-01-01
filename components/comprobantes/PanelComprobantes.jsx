@@ -52,6 +52,7 @@ import {
   LIMITES_COMPROBANTE,
   OPERACION,
   demasiadasFotos,
+  mensajeDeLoSubido,
   queHacerHttp,
   tandasParaSubir,
   SIN_RESPUESTA,
@@ -474,16 +475,7 @@ export default function PanelComprobantes({
       const d = { ok: true, resultados, subidos };
 
       {
-        // Los fallos POR ARCHIVO se muestran todos juntos: quien subió cinco
-        // fotos tiene que ver de una cuáles entraron y qué pasó con las otras.
-        const fallados = (d.resultados || []).filter((x) => !x.ok);
-        setMensaje({
-          tipo: fallados.length ? "aviso" : "ok",
-          texto:
-            `${d.subidos} ${d.subidos === 1 ? "foto subida" : "fotos subidas"}. ` +
-            "Se agrupan en facturas al leerlas: cada una cierra donde está su total impreso.",
-          detalles: fallados.map((f) => `${f.nombre}: ${f.queHacer || f.error}`),
-        });
+        setMensaje(mensajeDeLoSubido(d));
 
         // ── Y SE LEE SOLA, CUANDO EL PEDIDO NACE DE ESTA FACTURA ────────
         //

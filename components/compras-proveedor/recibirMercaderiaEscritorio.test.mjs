@@ -83,7 +83,7 @@ async function montar({ px = 1366, url = RECIBIR, estado = "ENVIADO", items = [D
   const esLista = pathname === RECIBIR;
   globalThis.fetch = async (pedida, opciones) => {
     const ruta = new URL(pedida, "http://localhost").pathname;
-    pedidas.push({ ruta, cuerpo: opciones?.body ? JSON.parse(opciones.body) : null });
+    pedidas.push({ ruta, cuerpo: typeof opciones?.body === "string" ? JSON.parse(opciones.body) : opciones?.body ?? null });
     const respuestas = {
       "/api/me": { ok: true, user: { id: 1, nombre: "Admin", permisos: ["compras.ver"] } },
       "/api/contexto-activo/get": { ok: true, localId: 2, nombre: "Local 1", esDeposito: false, grupoId: 1 },
@@ -537,6 +537,38 @@ test("punto 8 · nacido de la factura, la ventana no habla de un pedido que la r
     await tocar(boton("Recibir mercadería"));
     assert.equal(todo().includes("tienen un comprobante que los respalda"), !nacidoDeFactura);
     await desmontar();
+  }
+});
+
+test("la foto que ya estaba cargada: si no entró ninguna va solo el motivo; con una nueva, las dos cosas", async () => {
+  // Lo que contesta la ruta con cada una, probado contra la base en `papelesPorUbicacion.mjs`.
+  const repetida = (nombre, queHacer) => ({ nombre, ok: false, codigo: "YA_SUBIDO", error: "Este archivo ya se había subido para este proveedor.", queHacer, comprobanteId: 155 });
+  const nueva = { nombre: "b.jpg", ok: true, comprobanteId: 300, archivoId: 9, orden: 1 };
+  const OTRO = "Esta foto ya está cargada en el pedido #1190.";
+  const ACA = "No hace falta subirlo de nuevo: ya está en la lista.";
+  const SE_AGRUPAN = "Se agrupan en facturas al leerlas: cada una cierra donde está su total impreso.";
+  for (const px of [1366, 390]) {
+    for (const [resultados, dice] of [
+      [[repetida("a.jpg", OTRO)], [OTRO]],
+      [[repetida("a.jpg", ACA)], [ACA]],
+      [[repetida("a.jpg", OTRO), repetida("c.jpg", OTRO)], [OTRO]],
+      [[repetida("a.jpg", OTRO), repetida("c.jpg", ACA)], [`a.jpg: ${OTRO}`, `c.jpg: ${ACA}`]],
+      [[repetida("a.jpg", OTRO), nueva], [`1 foto subida. ${SE_AGRUPAN}`, `a.jpg: ${OTRO}`]],
+      [[nueva], [`1 foto subida. ${SE_AGRUPAN}`]],
+    ]) {
+      const f = conFactura();
+      const subidos = resultados.filter((x) => x.ok).length;
+      f.rutas["/api/compras-proveedor/comprobantes/subir"] = { ok: subidos > 0, subidos, rechazados: resultados.length - subidos, resultados };
+      await montar({ px, url: PEDIDO, ...f });
+      const campo = document.querySelector('input[type="file"]');
+      Object.defineProperty(campo, "files", { configurable: true, value: resultados.map((x) => new File(["x"], x.nombre, { type: "image/jpeg" })) });
+      await act(async () => campo.dispatchEvent(new window.Event("change", { bubbles: true })));
+      await asentar();
+      assert.equal(pedidas.find((p) => p.ruta.endsWith("/comprobantes/subir"))?.cuerpo.get("pedidoId"), "1258", "no se subió a este pedido");
+      const parrafos = [...document.querySelectorAll("p")].map((p) => p.textContent.trim()).filter((t) => /foto|en la lista/.test(t) && /subid|cargada|hace falta/.test(t));
+      assert.deepEqual(parrafos, dice, `${px} px`);
+      await desmontar();
+    }
   }
 });
 

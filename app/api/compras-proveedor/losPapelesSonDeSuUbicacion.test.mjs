@@ -100,8 +100,10 @@ test("el aviso de factura repetida lo decide una sola función, y mira la ubicac
     "app/api/compras-proveedor/comprobantes/desde-datos/route.js",
     "lib/mcp/herramientasCompras.js",
   ]) {
-    assert.match(sinComentarios(leer(archivo)), /await avisoDeRepetida\(/, archivo);
+    // La foto tiene su aviso, en el mismo archivo y armado con el de siempre.
+    assert.match(sinComentarios(leer(archivo)), /await avisoDe(Foto)?Repetida\(/, archivo);
   }
+  assert.match(sinComentarios(leer(DUENA)), /function avisoDeFotoRepetida\([\s\S]*?await avisoDeRepetida\(db, ubicacion,/);
   // Quien arme el texto por su cuenta vuelve a nombrar el pedido de otro local.
   const porFuera = execFileSync("git", ["grep", "-l", "--untracked", "textoDeDuplicado(", "--", "app", "lib", ":!*.test.mjs"], { cwd: RAIZ, encoding: "utf8" })
     .split("\n")

@@ -44,7 +44,7 @@ import {
   traducirErrorDeEscritura,
   AlmacenNoDisponible,
 } from "@/lib/compras-proveedor/comprobante/almacenDisco";
-import { avisoDeRepetida } from "@/lib/compras-proveedor/comprobante/facturaRepetida";
+import { avisoDeFotoRepetida } from "@/lib/compras-proveedor/comprobante/facturaRepetida";
 import { calcularVencimiento } from "@/lib/compras-proveedor/comprobante/retencionImagen";
 import {
   LIMITES_COMPROBANTE,
@@ -186,15 +186,14 @@ export async function POST(req) {
             hash: { in: hashes },
             comprobante: { grupoId, proveedorId, estado: { not: "ANULADO" } },
           },
-          select: { hash: true, comprobanteId: true },
+          select: { hash: true, comprobante: { select: { id: true, pedidoId: true } } },
         })
       : [];
-    // Frena sea de quien sea; el número se dice solo si el papel es de esta
-    // ubicación. Si está en las dos, vale el propio.
+    // Frena sea de quien sea; dónde está se dice solo si es de esta ubicación.
     const hashRepetido = new Map();
-    for (const { hash, comprobanteId } of yaEstaban) {
-      if (hashRepetido.get(hash)?.propia) continue;
-      hashRepetido.set(hash, { comprobanteId, ...(await avisoDeRepetida(prisma, { grupoId, localId }, { id: comprobanteId })) });
+    for (const hash of new Set(yaEstaban.map((y) => y.hash))) {
+      const repetidas = yaEstaban.filter((y) => y.hash === hash).map((y) => y.comprobante);
+      hashRepetido.set(hash, await avisoDeFotoRepetida(prisma, { grupoId, localId }, pedidoId, repetidas));
     }
 
     // ── 5. Un comprobante para todas, o uno por foto ─────────────────────
@@ -239,10 +238,8 @@ export async function POST(req) {
           ok: false,
           codigo: "YA_SUBIDO",
           error: "Este archivo ya se había subido para este proveedor.",
-          queHacer: repetida.propia
-            ? "No hace falta subirlo de nuevo: ya está en la lista."
-            : `${repetida.texto} No se agregó dos veces.`,
-          comprobanteId: repetida.propia ? repetida.comprobanteId : null,
+          queHacer: repetida.texto,
+          comprobanteId: repetida.comprobanteId,
         });
         continue;
       }
