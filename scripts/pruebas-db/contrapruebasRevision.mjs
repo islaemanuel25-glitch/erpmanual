@@ -3051,7 +3051,7 @@ const CASOS = [
     suite: "scripts/pruebas-db/pagoYRegaloEnDosRenglones.mjs",
     minimo: 40,
     inyecciones: [
-      { de: "const contado = loContadoDelCierre({ filas: contadas, recibidos: contados, sueltas, fisicas, kgRecibidos, motivos, porDefecto: pedidas });", a: "const contado = { contados, sueltas, fisicas: inicial.fisicas, motivos };" },
+      { de: "const contado = loContadoDelCierre({ filas: contadas, recibidos: contados, sueltas, fisicas, kgRecibidos, motivos, porDefecto: pedidas });", a: "const contado = { contados, sueltas, fisicas: inicial.fisicas, kgRecibidos, motivos };" },
     ],
     esperadas: ["18 + 6 en unidades, pago primero, sin tocar nada, por chat", "pedidas 36 y marcado, entran las 24 del papel, por chat"],
   },
