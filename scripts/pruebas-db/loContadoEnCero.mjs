@@ -8,6 +8,7 @@
 //
 //  A. Recibida en 0, desde la pantalla y desde el chat: 0 y $0.
 //  B. Sin contar, sin el dato de cuánto entró y «No vino»: como siempre.
+//  C. La vista previa del chat, con el 0 ya cargado en la pantalla.
 
 import { correr, igual, requerir, seccion } from "./lib/entregaPreparada.mjs";
 import { formasDeRecibir } from "./lib/formasDeRecibir.mjs";
@@ -67,6 +68,23 @@ await correr({ marca: "ci-en-cero", clienteId: 8152, conLocal: true }, async (E)
       const { entran, deuda } = await E.loQueQuedo(p, P);
       igual(`${cual} · ${como}: al stock, lo que se debe y el motivo`, [entran, deuda, (await E.detalleDe(P)).motivoPrincipal], [0, renglones.length > 1 ? 60000 : vale, FALTANTE]);
       igual(`${cual} · ${como}: se ve en 0 y vale $0`, await recibida(P), [cero, 0, 0, renglones.length > 1 ? -60000 : -vale]);
+    }
+
+    seccion(`C · La vista previa del chat, sin decir nada: ${cual}`);
+    for (const [como, contar] of Object.entries({
+      "contada en 0 en la pantalla": (P) => contarEnCorregir(P, 0, piezas),
+      ...(enLaCantidad ? { "con 0 kilos en la pantalla": (P) => soloLosKilos(P, 0) } : {}),
+    })) {
+      const { P } = await nueva();
+      const vistaDe = async (args = {}) => {
+        const { aIngresar, kilos, diferenciaContraElPapel, diferenciaContraElPedido } =
+          (await E.herramienta("previsualizar_confirmar_recepcion", { recepcion: P.pedidoId, localId: E.dep.id, ...args })).datos?.renglones?.[0]?.cantidad ?? {};
+        return [aIngresar, kilos, diferenciaContraElPapel, diferenciaContraElPedido];
+      };
+      await contar(P);
+      const sinDecir = await vistaDe();
+      igual(`${cual} · ${como}: entran 0, y cuánto falta`, sinDecir, enLaCantidad ? [0, undefined, -41, -41] : [0, porKilo ? 0 : undefined, undefined, -piezas]);
+      igual(`${cual} · ${como}: lo mismo que dicho por el chat`, sinDecir, await vistaDe({ renglones: [{ renglon: 1, cantidad: 0, motivo: FALTANTE }] }));
     }
 
     if (renglones.length > 1) continue;

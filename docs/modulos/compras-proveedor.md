@@ -172,6 +172,10 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   `stockIngresado`, y una línea que nadie contó también suma 0. `seRecibioEnCero`,
   `lib/compras-proveedor/costoConRegalo.js`; lo cuidan
   `scripts/pruebas-db/loContadoEnCero.mjs` y `recibirMercaderiaEscritorio.test.mjs`. **[VERIFICADO]**
+- **La vista previa del chat dice 0 con los 0 kilos ya cargados en la pantalla**
+  (2027-01-01): `aIngresar` 0 y las dos diferencias, lo mismo que si se dice 0 por el chat;
+  antes venía vacío. `leerRecepcion`, `lib/mcp/herramientasCompras.js`; lo cuida
+  `scripts/pruebas-db/loContadoEnCero.mjs`. **[VERIFICADO]**
 - **Al stock entra lo que se contó** (2026-12-31): papel 10 y contadas 8, entran 8;
   12, entran 12; 0, nada, aunque el papel traiga kilos. Vale por unidad, por bulto
   con o sin sueltas, por pieza, por kilo y sin factura; con regalo aparte, para los

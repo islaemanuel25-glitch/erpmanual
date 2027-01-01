@@ -3083,6 +3083,15 @@ const CASOS = [
     esperadas: ["los kilos en la cantidad · contado 0, desmarcado y dichos 0 kilos"],
   },
   {
+    n: "VP-CERO",
+    defecto: "con 0 kilos cargados en la pantalla, la vista previa del chat no dice cuánto entra",
+    archivo: "lib/mcp/herramientasCompras.js",
+    suite: "scripts/pruebas-db/loContadoEnCero.mjs",
+    minimo: 60,
+    inyecciones: [{ de: "cuerpo.kgRecibidos[det] ?? (enCero ? 0 : null)", a: "cuerpo.kgRecibidos[det] ?? (cuerpo.recibidos[det] === 0 ? 0 : null)" }],
+    esperadas: ["los kilos en la cantidad · con 0 kilos en la pantalla: entran 0, y cuánto falta"],
+  },
+  {
     n: "RM-2.7-aceptado",
     defecto: "aceptar el precio del papel cambia el estimado al pedir",
     archivo: "lib/compras-proveedor/estimadoAlPedir.js",
