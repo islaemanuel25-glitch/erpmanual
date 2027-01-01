@@ -80,6 +80,28 @@ import {
   textoDelPrecioPorUnidad,
 } from "@/lib/compras-proveedor/loQueEntro";
 import { PAPEL, papelDelPedido } from "@/lib/compras-proveedor/papelDelPedido";
+import { nombreDeFactura } from "@/components/comprobantes/PanelComprobantes";
+import VisorDeFoto from "@/components/compras-proveedor/VisorDeFoto";
+
+/**
+ * LAS FOTOS DE LOS PAPELES DEL PEDIDO, con el nombre que tenían en Comprobantes.
+ *
+ * Aquella lista va de la última subida a la primera y los grupos al revés: el
+ * lugar se cuenta desde el final.
+ *
+ * @returns `[{ comprobanteId, orden, texto }]`; con una sola, "Ver la foto"
+ */
+function fotosDelPedido(conciliacion) {
+  const papeles = (conciliacion?.grupos ?? []).map((g) => g?.comprobante).reverse();
+  const fotos = papeles.flatMap((c, i) =>
+    (c?.fotos ?? []).map((orden, h, todas) => ({
+      comprobanteId: c.id,
+      orden,
+      texto: `Ver la foto · ${nombreDeFactura(i)}${todas.length > 1 ? `, hoja ${h + 1}` : ""}`,
+    }))
+  );
+  return fotos.length === 1 ? [{ ...fotos[0], texto: "Ver la foto" }] : fotos;
+}
 
 /** Un renglón de producto: nombre arriba, cuenta abajo, total a la derecha. */
 function RenglonDeProducto({ r }) {
@@ -189,9 +211,6 @@ export default function PedidoRecibido({
   sinComprobante = [],
   conciliacion = null,
   falloElPapel = false,
-  // El pedido nació de esta factura: todo lo que entró salió del papel, así que
-  // el bloque de "los que no venían en el papel" no tiene de qué hablar.
-  sinPedidoPrevio = false,
   // La deuda con el proveedor que nació al cerrar, con total, pagado, saldo y
   // estado ya resueltos por `serializarCuenta`. Null en las compras cerradas
   // antes de que el cierre la creara: ahí el bloque no se dibuja.
@@ -214,6 +233,8 @@ export default function PedidoRecibido({
   volver = null,
 }) {
   const [anulando, setAnulando] = useState(false);
+  // La foto que se está mirando: `{ comprobanteId, orden }`.
+  const [mirandoFoto, setMirandoFoto] = useState(null);
   const anulada = Boolean(anulacion);
   const ofreceAnular = !anulada && ofreceAnularRecepcion({ permisos, pedido });
   const proveedor = pedido?.proveedor?.nombre || "el proveedor";
@@ -247,6 +268,9 @@ export default function PedidoRecibido({
   // entraron en cero y no son "esto entró". Un pedido cerrado antes no tiene la
   // columna, y ahí el cierre viejo los metía con lo pedido: se muestran los que
   // tienen algo recibido, como antes.
+  //
+  // Da igual que la compra haya nacido de un pedido o de la factura: cargada a
+  // mano con la foto sin leer, todo lo que entró está acá (2027-01-01).
   const entraronSinPapel = (Array.isArray(sinComprobante) ? sinComprobante : []).filter(
     (d) => d?.llegoSinPapel === true || (d?.llegoSinPapel == null && Number(d?.cantidadRecibida) > 0)
   );
@@ -334,8 +358,14 @@ export default function PedidoRecibido({
   // Cada estado dice lo suyo. Lo que no puede pasar —y es de donde salió este
   // bloque— es que "todavía no pregunté" se dibuje con el mismo cartel que "no
   // hay papel".
+  const loDeAbajo = sinPapel.length > 0 ? ": abajo está lo que entró, a tus precios." : ".";
+  const lasFotos = fotosDelPedido(conciliacion);
   const comoEstaElPapel = (
       <>
+      {mirandoFoto && (
+        <VisorDeFoto comprobanteId={mirandoFoto.comprobanteId} orden={mirandoFoto.orden} abierto onCerrar={() => setMirandoFoto(null)} />
+      )}
+
       {estadoDelPapel === PAPEL.CARGANDO && <SunmiLoader />}
 
       {estadoDelPapel === PAPEL.NO_SE_PUDO && (
@@ -348,11 +378,20 @@ export default function PedidoRecibido({
       )}
 
       {estadoDelPapel === PAPEL.SIN_LEER && (
-        <SunmiCard className="p-3">
+        <SunmiCard className="p-3 space-y-dato">
           <p className="text-sm2 sunmi-text-muted break-words">
             El papel de {proveedor} está subido pero todavía no se leyó, así que no hay con qué
-            comparar lo que costó: abajo está lo que entró, a tus precios.
+            comparar lo que costó{loDeAbajo}
           </p>
+          {lasFotos.length > 0 && (
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              {lasFotos.map((f) => (
+                <SunmiLinkButton key={`${f.comprobanteId}-${f.orden}`} onClick={() => setMirandoFoto(f)}>
+                  {f.texto}
+                </SunmiLinkButton>
+              ))}
+            </div>
+          )}
         </SunmiCard>
       )}
 
@@ -360,7 +399,7 @@ export default function PedidoRecibido({
         <SunmiCard className="p-3">
           <p className="text-sm2 sunmi-text-muted break-words">
             Este pedido se cerró sin ningún papel del proveedor, así que no hay con qué comparar
-            lo que costó: abajo está lo que entró, a tus precios.
+            lo que costó{loDeAbajo}
           </p>
         </SunmiCard>
       )}
@@ -439,7 +478,6 @@ export default function PedidoRecibido({
   // que el papel no trajo": son todo lo que entró, y llamarlas por la ausencia
   // de algo que no existe es la misma clase de frase falsa que trajo esta
   // corrección.
-  const losSinPapel = sinPedidoPrevio ? [] : sinPapel;
   const tituloSinPapel = !hayPapel
     ? TITULO_ENTRO
     : sinPapel.length === 1
@@ -481,11 +519,11 @@ export default function PedidoRecibido({
         {!anulada && comoEstaElPapel}
         {/* Desde 1024 la plata va al costado de lo que entró; antes, debajo. */}
         <div className="grid grid-cols-1 lg:grid-cols-3 items-start gap-4">
-          {!anulada && (delPapel.length > 0 || losSinPapel.length > 0) && (
+          {!anulada && (delPapel.length > 0 || sinPapel.length > 0) && (
             <div className={hayColumna ? "min-w-0 lg:col-span-2" : "min-w-0 lg:col-span-3"}>
               <TablaDeLoQueEntro
                 delPapel={delPapel}
-                sinPapel={losSinPapel}
+                sinPapel={sinPapel}
                 tituloSinPapel={tituloSinPapel}
                 bajadaSinPapel={bajadaSinPapel}
               />
@@ -550,14 +588,14 @@ export default function PedidoRecibido({
         </div>
       )}
 
-      {losSinPapel.length > 0 && (
+      {sinPapel.length > 0 && (
         <div className="space-y-1">
           <span className="block text-sm3 font-medium sunmi-text-strong">{tituloSinPapel}</span>
           <SunmiCard className="p-3 space-y-renglon">
             {bajadaSinPapel && (
               <p className="text-sm2 sunmi-text-muted break-words">{bajadaSinPapel}</p>
             )}
-            {losSinPapel.map((r, i) => (
+            {sinPapel.map((r, i) => (
               <div key={r.pedidoDetalleId ?? i} className="space-y-renglon">
                 {/* El separador va entre renglones. Con la frase de arriba
                     presente también va antes del primero, porque ahí separa del

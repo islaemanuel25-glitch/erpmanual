@@ -1832,7 +1832,6 @@ export default function DetallePedidoProveedorPage({ params }) {
           pedido={pedido}
           enEscritorio={desdeMd}
           volver={volverDeEscritorio}
-          sinPedidoPrevio={sinPedidoPrevio}
           comprobante={comprobanteActivo}
           // Lo mismo que se le pasa a la recepción, desde el mismo lugar: el
           // total impreso del papel. Dos pantallas que dicen "te facturó" no
