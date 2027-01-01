@@ -203,6 +203,8 @@ async function casos(f) {
   ok("y cuándo", fila && fila.confirmadoEn.getTime() >= antes - 1000 && fila.confirmadoEn.getTime() <= Date.now(), String(fila?.confirmadoEn));
   igual("y los tres números que vio", fila && [Number(fila.total), Number(fila.pagado), Number(fila.saldo)], [16000, 10000, 6000]);
   igual("del local que debe", fila?.localId, f.local.id);
+  const { ubicacionDuena } = await leer(await rutaObtener.GET(pedido(`${BASE}/compras-proveedor/obtener?id=${c.pedidoId}`, { sesion: f.compras.sesion }, { metodo: "GET" })));
+  igual("y la pantalla sabe que no es un depósito", [ubicacionDuena?.id, ubicacionDuena?.es_deposito], [f.local.id, false]);
   const notifs = await campanitas(c.pedidoId);
   igual("UNA campanita", notifs.length, 1);
   const cuenta = await prisma.cuentaPorPagarProveedor.findUnique({ where: { pedidoProveedorId: c.pedidoId }, select: { id: true } });

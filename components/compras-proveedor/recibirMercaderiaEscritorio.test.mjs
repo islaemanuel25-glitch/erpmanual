@@ -1040,6 +1040,17 @@ const RECIBIDA = () => {
   });
   return { ...o, estado: "RECIBIDO", conElPedido: { cuentaPorPagar: { id: 4, total: 1444800, pagado: 0, saldo: 1444800, estado: "PENDIENTE", rotuloEstado: "Pendiente" } } };
 };
+for (const px of [390, 1366]) {
+  // Una compra de un local decía que ganaba el depósito (2027-01-01).
+  test(`${px} px · recibida: dice si gana el local o el depósito`, async () => {
+    for (const [es_deposito, quien] of [[false, "el local"], [true, "el depósito"]]) {
+      const o = RECIBIDA();
+      await montar({ px, ...o, conElPedido: { ...o.conElPedido, ubicacionDuena: { id: 2, nombre: "Uno", es_deposito } } });
+      assert.match(texto(), new RegExp(`Es lo que gana ${quien} con esta compra`));
+      await desmontar();
+    }
+  });
+}
 for (const px of ANCHOS) {
   test(`${px} px · recibida`, async () => {
     await montar({ px, ...RECIBIDA() });

@@ -227,6 +227,8 @@ export default function PedidoRecibido({
   anulacion = null,
   // Después de anular: la página relee el pedido.
   onAnulado = null,
+  /** La ubicación que compró, de `/obtener`: dice de quién es la ganancia. */
+  ubicacionDuena = null,
   /** Desde 768 px: la tarjeta de arriba con los botones, y lo que entró en una tabla. */
   enEscritorio = false,
   /** El botón de volver, que en la computadora va en la tarjeta de arriba. */
@@ -440,7 +442,7 @@ export default function PedidoRecibido({
         <SunmiSeparator />
         <RenglonDePlata rotulo="Ganás" valor={cuenta.ganancia} fuerte />
         <p className="text-sm2 sunmi-text-muted break-words">
-          Es lo que gana el depósito con esta compra
+          Es lo que gana {ubicacionDuena?.es_deposito === false ? "el local" : "el depósito"} con esta compra
           {cuenta.porcentaje != null
             ? `: ${textoDelPorcentaje(cuenta.porcentaje)}`
             : ""}

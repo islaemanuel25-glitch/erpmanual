@@ -697,6 +697,7 @@ try {
       })).replace(/\s+/g, " ");
 
     const antes = await obtener();
+    igual("la compra es de un depósito, y obtener lo dice", antes.ubicacionDuena?.es_deposito, true);
     igual("confirmada, sin anulación", antes.anulacionDeLaRecepcion, null);
     ok("y la pantalla ofrece Anular recepción", dibujarRecibido(antes).includes(">Anular recepción</button>"), dibujarRecibido(antes).slice(0, 400));
 

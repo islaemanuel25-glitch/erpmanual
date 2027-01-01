@@ -87,10 +87,11 @@ export async function GET(req) {
     const cuenta = cuentaPorPagar ? serializarCuenta(cuentaPorPagar) : null;
     // La ubicación DUEÑA, con nombre: es la que debe la compra y la única de
     // la que puede salir el pago inicial. La hoja de cierre la muestra fija
-    // ("Sale de: …") en vez de ofrecer un selector.
+    // ("Sale de: …") en vez de ofrecer un selector, y el pedido recibido dice
+    // si lo que se gana es del local o del depósito.
     const duenaId = ownerLocalIdDePedido(pedido);
     const ubicacionDuena = duenaId
-      ? await prisma.local.findUnique({ where: { id: duenaId }, select: { id: true, nombre: true } })
+      ? await prisma.local.findUnique({ where: { id: duenaId }, select: { id: true, nombre: true, es_deposito: true } })
       : null;
     // La recepción anulada (2026-12-07): quién, cuándo y por qué, con el
     // nombre resuelto acá, para la línea "Anulada por … el … · Motivo: …".

@@ -1783,6 +1783,16 @@ const CASOS = [
     solo: "390 px · pesado de más sin contar piezas",
   },
   {
+    n: "GL-4.1",
+    defecto: "en la compra de un local, dice que gana el depósito",
+    archivo: "app/modulos/compras-proveedor/[id]/page.jsx",
+    de: "          pedido={pedido}\n          ubicacionDuena={ubicacionDuena}\n",
+    a: "          pedido={pedido}\n",
+    candado: "390 px · recibida: dice si gana el local o el depósito",
+    suite: "components/compras-proveedor/recibirMercaderiaEscritorio.test.mjs",
+    solo: "390 px · recibida: dice si gana",
+  },
+  {
     n: "PR-1.3-coincide",
     defecto: "«Coincide» en el otro renglón pisa lo contado",
     archivo: "app/modulos/compras-proveedor/[id]/page.jsx",

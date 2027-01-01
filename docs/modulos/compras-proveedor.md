@@ -242,7 +242,8 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   La cuenta es por producto (`gananciaDelDeposito`), la misma en la lista y en el
   pedido recibido; con el costo dividido aceptado da cero. Lo que entra es lo
   contado —`loContado`, que pone `filasConLoContado` en cada dibujo— o, sin
-  contar, lo del papel. "Ganás" es la resta de los dos importes que se ven.
+  contar, lo del papel. "Ganás" es la resta de los dos importes que se ven, y abajo
+  dice si lo gana el local o el depósito, según quién compró (2027-01-01).
   **[VERIFICADO]**
 - **El estimado al pedir es el del día del pedido** (2026-12-31): lo pedido por el
   costo que tenía la línea antes de aceptar un precio (`precioPedidoPrevio`). Lo

@@ -1838,6 +1838,7 @@ export default function DetallePedidoProveedorPage({ params }) {
       <div className={desdeMd ? "sunmi-bg w-full" : "sunmi-bg w-full min-h-full p-2 lg:p-3"}>
         <PedidoRecibido
           pedido={pedido}
+          ubicacionDuena={ubicacionDuena}
           enEscritorio={desdeMd}
           volver={volverDeEscritorio}
           comprobante={comprobanteActivo}
