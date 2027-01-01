@@ -679,9 +679,11 @@ jobs:
   # handlers REALES lleguen a PostgreSQL. No depende de las contrapruebas
   # históricas de Recepción: si una de aquéllas tiene un ancla vieja, este job
   # igual debe decir si las consultas nuevas de Finanzas existen de verdad.
+  #
+  # Que cada una de estas pruebas MIRA lo dicen sus contrapruebas, que corren en
+  # `contrapruebas_de_base`.
   finanzas_postgres:
     runs-on: ubuntu-latest
-    # Las contrapruebas TV- y VA- copian el repo y corren su suite una vez cada una.
     timeout-minutes: 24
 
     services:
@@ -769,24 +771,11 @@ jobs:
       - name: Ejercer Pagar desde el POS contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/pagarDesdeElPos.mjs
 
-      # Y que esa prueba MIRA: sin el tope, Pagar saca más de lo que hay.
-      - name: Contrapruebas del tope de efectivo de Pagar
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs TP-
-
-      # Y que lo pagado desde el POS se ve en Gastos sin elegir filtro: con la
-      # lista abriendo en Pendientes, o sin el turno del pago, se pone rojo.
-      - name: Contrapruebas de Gastos abriendo en Todas
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs GT-
-
       # El consumo del personal: sale del stock con las funciones de la venta,
       # no crea Venta ni toca la caja, el gasto va al costo y el resultado del
       # turno lo resta una vez. Y la foto de un gasto se guarda y se lee.
       - name: Ejercer el consumo del personal contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/consumoPersonal.mjs
-
-      # Y que esa prueba MIRA: vuelve a crear una Venta, y el gasto al precio.
-      - name: Contrapruebas del consumo del personal
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs CP-
 
       # Empleados: la migración con su relleno sobre una base con datos de
       # antes, y que el relleno es idempotente; operador nuevo con su empleado;
@@ -794,10 +783,6 @@ jobs:
       # caja que se carga a mano no descuenta la caja otra vez.
       - name: Ejercer Empleados y la carga a mano contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/empleados.mjs
-
-      # Y que esa prueba MIRA: el relleno sin su condición, y el doble descuento.
-      - name: Contrapruebas de Empleados y la carga a mano
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs EM-
 
       # Finanzas → Sueldos: un sueldo sin empleado, sin tipo o de otro local es
       # 400 desde Finanzas, el POS y Gastos; los pagos de la caja y de Finanzas
@@ -812,11 +797,6 @@ jobs:
       - name: Ejercer el aviso de pago parcial contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/compraConSaldo.mjs
 
-      # Y que esa prueba MIRA: sin la confirmación obligatoria, sin el
-      # registro, con el saldo ignorado y con el evento de otro local.
-      - name: Contrapruebas del aviso de pago parcial
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs PP-
-
       # Operadores y empleados son de UN local: la migración con los de hoy y
       # su freno, Administración por el local activo, el login del POS por
       # local, y Pagar/Consumo que rechazan un empleado de otro local (sueldo
@@ -824,26 +804,12 @@ jobs:
       - name: Ejercer operadores y empleados por local contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/operadoresPorLocal.mjs
 
-      # Y que esa prueba MIRA: sin la validación del backend, sin el freno del
-      # relleno, sin el filtro de la lista, con locales en el alta y en el login.
-      - name: Contrapruebas de operadores y empleados por local
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs OL-
-
-      # Y que esa prueba MIRA: se rompe el cierre sobre una copia, tres veces, y
-      # cada vez tienen que gritar las afirmaciones que nombra el caso. Solo los
-      # casos `SI-`: los de transferencias tardan minutos y se corren a mano.
-      - name: Contrapruebas de la recepción de compras
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs SI-
-
       # El freno de costo del cierre, con un costo maestro real distinto de
       # cero: qué frena, qué acepta y qué queda escrito. Estuvo apagado desde
       # el 2026-08-11 porque el `select` no traía `precio_costo`, y ningún
       # candado lo veía: miraban funciones puras o el texto del fuente.
       - name: Ejercer el freno de costo de la recepción contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/frenoDeCosto.mjs
-
-      - name: Contrapruebas del freno de costo
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs FC-
 
       # El origen de las escrituras de costo, para el futuro Libro de Costos: un
       # trigger de captura en una base descartable anota lo que cada transacción
@@ -884,9 +850,6 @@ jobs:
       # turno sin resolver, y estos son los candados de ese ciclo.
       - name: Ejercer el ciclo de cierre de caja contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/cierreCaja.mjs
-
-      - name: Contrapruebas del ciclo de cierre de caja
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs CC-
 
       # La caja es del OPERADOR: mismo local, misma cuenta ERP, dos operadores y
       # dos cajas simultáneas. A −$5.000 y B +$5.000 tienen que llegar así hasta
@@ -935,9 +898,6 @@ jobs:
       - name: Caja +/− contra corte y cierre contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/cajaMovimientoAtomico.mjs
 
-      - name: Contrapruebas de Caja +/− contra corte y cierre
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs CM-
-
       # La lectura de Tesorería: el efectivo declarado sale solo de las entregas
       # (CajaMovimiento RECAUDACION/CIERRE por vínculo), una vez por id aunque el
       # mismo retiro esté copiado en Turno, ArqueoCaja y las preparaciones; un
@@ -948,18 +908,12 @@ jobs:
       - name: Lectura de Tesorería contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/tesoreriaLectura.mjs
 
-      - name: Contrapruebas de la lectura de Tesorería
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs TE-
-
       # La puerta de Tesorería (GET /api/finanzas/tesoreria): pide tesoreria.ver,
       # un local no lee a otro, el período es el de Finanzas, la respuesta es la
       # lectura canónica, la cantidad de consultas no crece con las cajas y un
       # GET no escribe nada.
       - name: API de Tesorería contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/tesoreriaApi.mjs
-
-      - name: Contrapruebas de la API de Tesorería
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs TA-
 
       # La persistencia de la verificación de efectivo: lo que la BASE sostiene
       # sola —exclusividad de la entrega con carrera forzada, foto fiel e
@@ -970,9 +924,6 @@ jobs:
       - name: Verificación de efectivo contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/verificacionEfectivo.mjs
 
-      - name: Contrapruebas de la verificación de efectivo
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs TV-
-
       # Verificar y anular por las rutas: permisos separados, alcance por local,
       # declarado del servidor, idempotencia con huella, anulación segura, la
       # lectura con lo pendiente y lo verificado aparte, la alerta de
@@ -980,17 +931,6 @@ jobs:
       # carreras forzadas sobre el turno.
       - name: Acciones de verificación de efectivo contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/verificacionEfectivoAcciones.mjs
-
-      - name: Contrapruebas de las acciones de verificación
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs VA-
-
-      # El contrato que lee la pantalla móvil (PR #138): «Otro» mal armado es 400
-      # y no otro período, los pagos se nombran con datos reales, las
-      # capacidades salen del permiso, el operador no se completa con la cuenta
-      # y un acto que cruza el período no se da por completo. Las suites son las
-      # dos de arriba; esto rompe cada regla y exige el rojo.
-      - name: Contrapruebas del contrato de Tesorería
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs TC-
 
       # El turno operativo: se elige al abrir la caja (activo y del local, por
       # las tres rutas), la caja lo conserva con su fecha operativa y la base no
@@ -1000,34 +940,8 @@ jobs:
       - name: Turno operativo contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/turnoOperativo.mjs
 
-      - name: Contrapruebas del turno operativo
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs TO-
-
       # La corrección histórica de caja: el ensayo en seco que escribe y deshace,
       # la aplicación con huella autorizada, la idempotencia y el fallo a mitad.
       # Se arma el incidente ×1000 con las rutas reales del circuito.
       - name: Ejercer la corrección histórica de caja contra PostgreSQL
         run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/correccionCaja.mjs
-
-      - name: Contrapruebas de la corrección histórica de caja
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs CH-
-
-      # Límites en lote y control de stock completo del MCP: la huella de los
-      # límites y que deshacer la puesta en cero no sume dos veces; y los cinco
-      # errores de las pruebas reales (MS-3 a MS-10); y el criterio único de
-      # sobrantes y faltantes, el deshacer masivo sin recorte, el formato y los
-      # cortes que dicen cuántos quedaron afuera (MS-11 a MS-16). Las suites
-      # (mcpStockLimitesYControl, mcpStockReversionYErrores,
-      # mcpStockCriterioYPaginas) ya corren en `npm run test:db`.
-      - name: Contrapruebas de límites y control de stock del MCP
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs MS-
-
-      # Compras y recepción desde el chat: editar solo un borrador, el costo
-      # más alto por defecto, la marca de la variación normal, los bloqueos de
-      # duplicada, sin vínculo, sin permiso y diferencia que no se guarda, el
-      # tope del costo a mano, los faltantes (pendientes y redondeo a bulto) y
-      # la cuenta corriente separada por local. La suite (mcpComprasYRecepcion)
-      # ya corre en `npm run test:db`.
-      - name: Contrapruebas de compras y recepción del MCP
-        run: node --import ./scripts/alias-loader.mjs scripts/pruebas-db/contrapruebasRevision.mjs MC-
-

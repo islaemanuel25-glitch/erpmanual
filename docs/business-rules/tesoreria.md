@@ -517,8 +517,8 @@ shell, como en el resto del ERP; el selector de local ocupa su propio renglón;
   lee `lib/finanzas/movimientosDeCajaServer.js`, el mismo lector que usa el
   tablero de Finanzas.
 - Contra PostgreSQL, con rutas reales: `scripts/pruebas-db/tesoreriaLectura.mjs`
-  y las contrapruebas `TE-` en `scripts/pruebas-db/contrapruebasRevision.mjs`,
-  en el job `finanzas_postgres`.
+  en el job `finanzas_postgres`, y las contrapruebas `TE-` en
+  `scripts/pruebas-db/contrapruebasRevision.mjs`, en `contrapruebas_de_base`.
 - Pantalla móvil: `components/tesoreria/`, `lib/tesoreria/pantallaTesoreria.js` y
   `lib/tesoreria/contextoTesoreria.js`; candados [1] a [47] en
   `components/tesoreria/tesoreriaMovil.test.mjs` sobre una lectura real
