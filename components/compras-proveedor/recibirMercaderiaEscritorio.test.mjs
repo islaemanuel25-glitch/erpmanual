@@ -1754,13 +1754,18 @@ const guardarAsi = async () => {
 const volverAAbrir = (i = 0) =>
   tocar([...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Corregir" || /^Ver (VINO|SALAME|Producto)/.test(b.getAttribute("aria-label") ?? ""))[i]);
 
-/** Un salame por pieza que entra por kilo: 10 piezas, 41 kg. `enKilos`: el papel dice 41 kilos y ninguna pieza. */
-const conSalame = (enKilos = false) => {
+/** Un salame por pieza que entra por kilo: 10 piezas, 41 kg. `enKilos`: el papel dice 41 kilos y ninguna pieza, en los renglones de `partes`. */
+const conSalame = (enKilos = false, partes = [41]) => {
   const ficha = { ...SALAME, nombre: "SALAME" };
   const [de] = VINOS.detalles;
-  const neto = enKilos ? 6000 : 24600;
+  const linea = (kilos, i) => {
+    const cantidad = enKilos ? kilos : 10;
+    const neto = enKilos ? 6000 : 24600;
+    const de1 = toro();
+    return { ...de1, id: de1.id + i, orden: de1.orden + i, textoCrudo: "SALAME", codigoProveedor: null, productoLocalId: 11, cantidad, pesoKg: enKilos ? null : kilos, netoUnitario: neto, subtotalImpreso: cantidad * neto, costoFinalRenglon: cantidad * neto, unidadElegida: null, enQueViene: "unidad" };
+  };
   return entrega(
-    [{ ...toro(), textoCrudo: "SALAME", codigoProveedor: null, productoLocalId: 11, cantidad: enKilos ? 41 : 10, pesoKg: enKilos ? null : 41, netoUnitario: neto, subtotalImpreso: 246000, costoFinalRenglon: 246000, unidadElegida: null, enQueViene: "unidad" }],
+    partes.map(linea),
     { fichas: [ficha], detalles: [{ ...de, cantidad: 10, unidad: "UNIDAD", precioCosto: 6000, productoLocalId: 11, baseId: ficha.id, llegoSinPapel: null, producto: { id: 11, baseId: ficha.id, base: ficha } }] }
   );
 };
@@ -1784,7 +1789,8 @@ const AL_REABRIR = [
   ["contado 0", () => entrega([toro()]), { cuantos: "0", motivo: "Faltante" }],
   ["kilos pesados a mano", () => conSalame(), { cuantos: "8", kilos: "33.5", motivo: "Faltante" }],
   ["facturado en kilos, con piezas y pesado", () => conSalame(true), { cuantos: "8", kilos: "33.5", motivo: "Faltante" }],
-  ["facturado en kilos, pesado sin contar piezas", () => conSalame(true), { cuantos: "", kilos: "33.5" }],
+  ["facturado en kilos, pesado sin contar piezas", () => conSalame(true), { cuantos: "", kilos: "33.5", motivo: "Faltante" }],
+  ["facturado en kilos, pesado casi lo del papel", () => conSalame(true), { cuantos: "", kilos: "39" }],
   ["facturado en kilos, contado 0", () => conSalame(true), { cuantos: "0", motivo: "Faltante" }],
   ["sin factura, de más y con sueltas", () => sinFactura(), { cuantos: "5", sueltas: "4", motivo: "Sobrante" }],
   ["sin factura, contado 0", () => sinFactura(), { cuantos: "0", motivo: "Faltante" }],
@@ -1898,7 +1904,7 @@ for (const px of [390, 1366]) {
   for (const [nombre, enKilos, contado] of [
     ["con piezas", false, { cuantos: 8, kilos: 33.5, motivo: "Faltante" }],
     ["facturado en kilos", true, { cuantos: 8, kilos: 33.5, motivo: "Faltante" }],
-    ["facturado en kilos, sin contar piezas", true, { kilos: 33.5 }],
+    ["facturado en kilos, sin contar piezas", true, { kilos: 33.5, motivo: "Faltante" }],
   ]) {
     test(`${px} px · pesado entran los kilos pesados, y desmarcado los del papel: ${nombre}`, async () => {
       for (const desmarcado of [false, true]) {
@@ -1930,6 +1936,68 @@ for (const px of [390, 1366]) {
       sessionStorage.clear();
     });
   }
+
+  // Decía «41 kg» y ✓, y la ganancia seguía con los 41 (2027-01-01).
+  const enElFiltro = (t) => Number(new RegExp(`${t}\\s*(\\d+)`).exec(todo())?.[1]);
+  const laPlata = (aTusPrecios, ganancia, que) => {
+    assert.ok(todo().includes(`A tus precios: ${aTusPrecios}`), `${que}: ${/A tus precios: \S+/.exec(todo())?.[0]}`);
+    assert.ok(todo().includes(ganancia), `${que}: no dice ${ganancia}`);
+  };
+  for (const [cual, partes, texto, chica] of [
+    ["en un renglón", [41], "contaste 33,5 kg · falta 7,5 kg", "contaste 39 kg · falta 2 kg"],
+    ["en dos renglones", [20.5, 20.5], "contaste 33,5 kg de 41 kg · falta 7,5 kg", "contaste 39 kg de 41 kg · falta 2 kg"],
+  ]) {
+    test(`${px} px · pesado sin contar piezas se ve en la lista y en la ganancia, y pide el motivo: ${cual}`, async () => {
+      const o = conSalame(true, partes);
+      const id = o.detalles[0].id;
+      await abrirEntrega(o);
+      laPlata("$246.000,00", "$0,00", "del papel");
+      await escribir(campo("Kilos"), "33.5");
+      await seguir();
+      assert.ok(todo().includes("Elegí por qué la cantidad no coincide."), "no pide el motivo");
+      assert.deepEqual([Boolean(boton("Faltante")), Boolean(boton("Sobrante"))], [true, false]);
+      await contarYGuardar({ motivo: "Faltante" });
+      for (const como of ["al guardar", "recargada"]) {
+        if (como === "recargada") await recarga({ px, ...o });
+        assert.ok(todo().includes(texto), `${como}: ${/contaste[^·]*· \S+ \S+ kg/.exec(todo())?.[0]}`);
+        assert.ok(enElFiltro("Distintas") >= 1 && enElFiltro("Coinciden") === 0, como);
+        laPlata("$201.000,00", "−$45.000,00", como);
+      }
+      assert.equal((await loQueSeManda()).kgRecibidos[id], 33.5, "lo que entra es lo que se ve");
+      await desmontar();
+      sessionStorage.clear();
+    });
+
+    test(`${px} px · pesado casi lo del papel: se ve y no pide el motivo; borrado, vuelve el papel: ${cual}`, async () => {
+      const o = conSalame(true, partes);
+      const id = o.detalles[0].id;
+      await abrirEntrega(o);
+      await escribir(campo("Kilos"), "39");
+      assert.deepEqual([boton("Faltante"), boton("Sobrante")], [undefined, undefined]);
+      await seguir();
+      assert.ok(todo().includes(chica), /contaste[^·]*· \S+ \S+ kg/.exec(todo())?.[0]);
+      assert.equal(enElFiltro("Coinciden"), 0);
+      laPlata("$234.000,00", "−$12.000,00", "39 kg");
+      await volverAAbrir();
+      await escribir(campo("Kilos"), "");
+      await seguir();
+      assert.ok(!todo().includes("contaste"), `sin kilos escritos vale el papel: ${todo().slice(-700)}`);
+      laPlata("$246.000,00", "$0,00", "borrado");
+      assert.equal((await loQueSeManda()).kgRecibidos[id], 41);
+      await desmontar();
+      sessionStorage.clear();
+    });
+  }
+
+  test(`${px} px · pesado de más sin contar piezas ofrece «Sobrante», y adentro de la variación del proveedor nada`, async () => {
+    await abrirEntrega(conSalame(true));
+    for (const [kilos, motivo] of [["46", "Sobrante"], ["45", null], ["36", "Faltante"], ["37", null], ["0", "Faltante"]]) {
+      await escribir(campo("Kilos"), kilos);
+      assert.deepEqual(["Faltante", "Sobrante"].filter((m) => boton(m)), motivo ? [motivo] : [], `${kilos} kg`);
+    }
+    await desmontar();
+    sessionStorage.clear();
+  });
 
   test(`${px} px · sin factura, Desmarcar vuelve a lo pedido: en la lista, al reabrir y al recargar`, async () => {
     const o = sinFactura();

@@ -124,6 +124,7 @@ import {
   piezasEstimadasDeLaFactura,
   porcentajeDelPrecio,
   saltoDePrecioAceptable,
+  seApartaDeLoNormal,
   subeMasQueLoPlausible,
   TEXTO_ELEGI_EL_PRECIO,
   textoSiAceptaElSalto,
@@ -1120,7 +1121,13 @@ export default function HojaCorregirLinea({
     // con la tolerancia del proveedor. Una diferencia chica no pide motivo.
     if (fila?.cantidadEnKilos === true) {
       const contadas = bultos === "" || !Number.isFinite(Number(bultos)) ? null : unidadesContadas;
-      const { difiere, diferencia } = difiereDeLoPedido(fila, { piezasContadas: contadas });
+      // Pesado sin contar las piezas: contra los kilos del papel, con la misma
+      // tolerancia (2027-01-01). Guardaba 33,5 de 41 kg sin preguntar por qué.
+      if (contadas === null && kilosDelPapel !== null && (kilosEscritos ?? "") !== "") {
+        return seApartaDeLoNormal(fila, kilosDelPapel, Number(kilosEscritos)) ? direccionDeDiferencia(kilosDelPapel, kilosEscritos) : null;
+      }
+      // En varios renglones, los kilos de todos: con los de uno solo faltaba la mitad.
+      const { difiere, diferencia } = difiereDeLoPedido(entera ? { ...fila, peso: entera.kilos } : fila, { piezasContadas: contadas });
       // `diferencia` es lo que falta: contra cero, su signo es la dirección.
       return difiere ? direccionDeDiferencia(diferencia, 0) : null;
     }
@@ -1132,15 +1139,16 @@ export default function HojaCorregirLinea({
     // producto por peso eso son kilos, y comparar kilos contra piezas pediría
     // el motivo de una diferencia que no existe en cada fiambre.
     return direccionDeDiferencia(esperadas, unidadesContadas);
-  }, [fila, bultos, unidadesContadas, unidadesDeLaLinea]);
+  }, [fila, entera, bultos, unidadesContadas, unidadesDeLaLinea, kilosDelPapel, kilosEscritos]);
   const cantidadDifiere = direccion !== null;
 
   // ── EL MOTIVO ELEGIDO, SI TODAVÍA EXPLICA LO CONTADO (2027-01-01) ───────
   //
   // «Faltante» no explica que haya de más: al pasar de menos a más se pide de
   // nuevo. Uno guardado de antes se ve como está mientras no se vuelva a contar.
-  const sinRecontar = bultos === alAbrirLaHoja.current?.bultos && sueltas === alAbrirLaHoja.current?.sueltas;
-  const guardadoDeAntes = sinRecontar && motivo !== null && motivo === alAbrirLaHoja.current?.motivo;
+  const alAbrir = alAbrirLaHoja.current;
+  const sinRecontar = bultos === alAbrir?.bultos && sueltas === alAbrir?.sueltas && kilosEscritos === alAbrir?.kilosEscritos;
+  const guardadoDeAntes = sinRecontar && motivo !== null && motivo === alAbrir.motivo;
   const motivoQueVale = guardadoDeAntes || motivosParaDireccion(direccion).includes(motivo) ? motivo : null;
   const motivosAElegir = [...new Set([...motivosParaDireccion(direccion), ...(motivoQueVale ? [motivoQueVale] : [])])];
 
@@ -1809,7 +1817,7 @@ export default function HojaCorregirLinea({
                 </div>
                 <SunmiCampoCantidad
                   valor={kilos}
-                  onCambiar={alCorregir(setKilosEscritos, BLOQUE.CANTIDAD)}
+                  onCambiar={alContar(setKilosEscritos)}
                   etiqueta="Kilos"
                   minimo={0}
                   paso={0.1}

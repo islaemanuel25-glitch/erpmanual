@@ -163,7 +163,7 @@ function Acciones({ f, dice, revisada, corregida, guardando, onCoincide, onCorre
           }`}
           data-revisada
         >
-          {f.noVino ? TEXTO_NO_VINO : dice.coincide && !corregida ? TEXTO_COINCIDE : TEXTO_REVISADA}
+          {f.noVino ? TEXTO_NO_VINO : dice.coincide && !corregida && !f.loContado?.faltan ? TEXTO_COINCIDE : TEXTO_REVISADA}
         </span>
       ) : onDividir ? (
         <SunmiButton color="primary" type="button" disabled={guardando} onClick={() => onDividir(f)} className={principal}>

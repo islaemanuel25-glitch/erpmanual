@@ -284,6 +284,16 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   "✓ Coincide" abre con lo del papel. Sin factura abre con lo que muestra la lista, y
   Desmarcar vuelve la línea a lo pedido en la lista y en la base. Lo cuida
   `recibirMercaderiaEscritorio.test.mjs`, en los dos anchos. **[VERIFICADO]**
+- **Lo pesado sin contar las piezas se ve como un conteo** (2027-01-01): el papel factura
+  41 kg, se pesan 33,5, y la lista dice "contaste 33,5 kg · falta 7,5 kg"; sale de
+  Coinciden, y la ganancia y "A tus precios" salen de los 33,5. Antes decía 41 kg y "✓".
+  Qué es un conteo lo contesta `loContadoDeLaLinea`, también para la lista
+  (`recepcion/loContadoALaVista.js`). Corregir pide el motivo cuando los kilos escritos se
+  apartan de los del papel más que la variación normal del proveedor
+  (`seApartaDeLoNormal`, `estadoDeLineaFacturada.js`); adentro se ve y no lo pide. Con el
+  producto en varios renglones se compara contra la suma, también sin pesar. Borrados los
+  kilos, vale el papel. Lo cuidan `recibirMercaderiaEscritorio.test.mjs`, en los dos
+  anchos, y `loContadoALaVista.test.mjs`. **[VERIFICADO]**
 - **Con la cantidad vacía no se guarda** (2027-01-01): Corregir avisa en "Cuánto entró"
   —"Poné cuánto entró. Si no llegó nada, poné 0."— y "Entra al stock" dice "—". Antes
   guardaba sin contar y al cerrar entraba lo contado antes, o lo del papel. El 0 escrito
