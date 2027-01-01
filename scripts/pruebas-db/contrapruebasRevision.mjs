@@ -21,6 +21,7 @@ import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { crearClientePrisma, ESCRITURA } from "../lib/clientePrisma.mjs";
 import { aplicarMigraciones } from "./lib/libroEnElTiempo.mjs";
+import { resumenDeTiempos, topeDelJobMs } from "../test/avisoDeTope.mjs";
 import { casosDeLaParte, leerParte } from "../test/repartoDeCasos.mjs";
 
 const ORIGEN = process.cwd();
@@ -3429,6 +3430,16 @@ async function correrCaso(c) {
 // hilos que núcleos solo se pisan. Se puede pisar con CONTRAPRUEBAS_EN_PARALELO.
 const EN_PARALELO = Math.max(1, Number(process.env.CONTRAPRUEBAS_EN_PARALELO) || os.availableParallelism());
 const inicio = Date.now();
+const tiempos = [];
+// Se mide el caso corriendo, sin lo que esperó a otro de su misma suite.
+const medirCaso = async (c) => {
+  const desde = Date.now();
+  try {
+    return await correrCaso(c);
+  } finally {
+    tiempos.push({ que: `el caso ${c.n}`, ms: Date.now() - desde });
+  }
+};
 if (sueltas.length > 0) {
   // ESCRITURA: la fábrica exige servidor local y NODE_ENV distinto de production.
   admin = await crearClientePrisma({ nivel: ESCRITURA, url: urlDeBase("postgres").toString() });
@@ -3441,7 +3452,7 @@ if (sueltas.length > 0) {
       while (pendientes.length > 0) {
         const c = pendientes.shift();
         const clave = SUITES_DE_A_UNA.has(c.suite) ? c.suite : null;
-        const r = await conCandado(clave, () => correrCaso(c)).catch((e) => ({
+        const r = await conCandado(clave, () => medirCaso(c)).catch((e) => ({
           ok: false,
           lineas: [`✗ ${c.n}  la contraprueba se cayó: ${sinSecreto(e?.message || e)}`],
         }));
@@ -3460,6 +3471,8 @@ if (sueltas.length > 0) {
 }
 
 console.log(`\n(${ELEGIDOS.length} casos, ${EN_PARALELO} a la vez, ${Math.round((Date.now() - inicio) / 1000)} s)`);
+const entera = PARTE ? `la parte ${PARTE.k} de ${PARTE.n} de las contrapruebas de base` : "las contrapruebas de base";
+for (const l of resumenDeTiempos(tiempos, { que: entera, ms: Date.now() - inicio, topeMs: topeDelJobMs(process.env) })) console.log(l);
 console.log(fallas === 0
   ? `${ELEGIDOS.length}/${ELEGIDOS.length} contrapruebas de base en rojo, como corresponde`
   : `${fallas} contrapruebas de base NO probaron nada: ${queFallaron.join(", ")}`);

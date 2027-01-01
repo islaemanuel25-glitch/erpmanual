@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
+import { resumenDeTiempos, topeDelJobMs } from "./test/avisoDeTope.mjs";
 import { casosDeLaParte, leerParte } from "./test/repartoDeCasos.mjs";
 
 const ORIGEN = process.cwd();
@@ -1929,7 +1930,10 @@ if (argumentos.includes("--listar")) {
 }
 
 let fallas = 0;
+const inicio = Date.now();
+const tiempos = [];
 for (const c of aCorrer) {
+  const inicioDelCaso = Date.now();
   const raiz = copiar();
   const archivo = path.join(raiz, c.archivo);
   const antes = fs.readFileSync(archivo, "utf8");
@@ -1961,7 +1965,12 @@ for (const c of aCorrer) {
     fallas++;
   }
   fs.rmSync(raiz, { recursive: true, force: true });
+  tiempos.push({ que: `el caso ${c.n}`, ms: Date.now() - inicioDelCaso });
 }
+
+const entera = parte ? `la parte ${parte.k} de ${parte.n} de las contrapruebas de candados` : "las contrapruebas de candados";
+console.log("");
+for (const l of resumenDeTiempos(tiempos, { que: entera, ms: Date.now() - inicio, topeMs: topeDelJobMs(process.env) })) console.log(l);
 
 console.log(fallas === 0 ? `\n${aCorrer.length}/${aCorrer.length} contrapruebas en rojo, como corresponde` : `\n${fallas} contrapruebas NO probaron nada`);
 process.exit(fallas === 0 ? 0 : 1);

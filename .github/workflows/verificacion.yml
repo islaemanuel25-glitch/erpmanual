@@ -530,6 +530,8 @@ jobs:
     env:
       NODE_ENV: test
       AUTH_SECRET: secreto-de-ci-sin-valor-fuera-del-runner
+      # El mismo número que timeout-minutes: con él, la corrida avisa si se acerca.
+      TOPE_DEL_JOB_MIN: "20"
 
     steps:
       - name: Traer el código de ESTA rama
@@ -590,6 +592,8 @@ jobs:
       DATABASE_URL: postgresql://erpazul:erpazul_ci@127.0.0.1:5432/erpazul_ci
       NODE_ENV: test
       AUTH_SECRET: secreto-de-ci-sin-valor-fuera-del-runner
+      # El mismo número que timeout-minutes: con él, la corrida avisa si se acerca.
+      TOPE_DEL_JOB_MIN: "75"
 
     steps:
       # Historia completa: pedidosEnviarCancelar lee con `git show` la ruta de
@@ -666,6 +670,8 @@ jobs:
       DATABASE_URL: postgresql://erpazul:erpazul_ci@127.0.0.1:5432/erpazul_ci
       NODE_ENV: test
       AUTH_SECRET: secreto-de-ci-sin-valor-fuera-del-runner
+      # El mismo número que timeout-minutes: con él, la corrida avisa si se acerca.
+      TOPE_DEL_JOB_MIN: "20"
 
     steps:
       # Historia completa: pedidosEnviarCancelar lee con `git show` la ruta de

@@ -42,6 +42,7 @@ const os = await import("node:os");
 const path = await import("node:path");
 const { fileURLToPath } = await import("node:url");
 const { TOPE_POR_PRUEBA_MS, afirmacionesQueFallaron, elegirPruebas, nombreDeBaseDePrueba, planDeCorrida, pruebasDeBase, resumenDeCorrida, sinSecretos, topeDe, veredicto } = await import("./corridaDeBase.mjs");
+const { resumenDeTiempos, topeDelJobMs } = await import("./avisoDeTope.mjs");
 const { aplicarMigraciones } = await import("../pruebas-db/lib/libroEnElTiempo.mjs");
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -102,11 +103,14 @@ function correr(args, entorno, topeMs = TOPE_PEDIDO_MS ?? TOPE_POR_PRUEBA_MS) {
 }
 
 const resultados = [];
+const tiempos = [];
 const anotar = (archivo, r, inicio) => {
   const resultado = { archivo, status: r.status, signal: r.signal, error: r.error, salida: sinSecretos(r.salida) };
   resultados.push(resultado);
+  const ms = Date.now() - inicio;
+  tiempos.push({ que: path.basename(archivo), ms, topeMs: topeMsDe(archivo) });
   const v = veredicto(resultado);
-  console.log(`${v === "verde" ? "✓" : "✗"} ${archivo} (${Math.round((Date.now() - inicio) / 1000)} s)`);
+  console.log(`${v === "verde" ? "✓" : "✗"} ${archivo} (${Math.round(ms / 1000)} s)`);
 };
 
 // Las solas arrancan apenas no queda ninguna en cola, sin esperar a que
@@ -209,4 +213,5 @@ if (tocados.length) {
 console.log(`\n${lineas.join("\n")}`);
 if (afuera.length) console.log(`Afuera de esta corrida, a pedido: ${afuera.join(", ")}`);
 console.log(`(${resultados.length} pruebas, ${EN_PARALELO} a la vez, ${Math.round((Date.now() - inicioCorrida) / 1000)} s)`);
+for (const l of resumenDeTiempos(tiempos, { que: "la corrida de pruebas de base", ms: Date.now() - inicioCorrida, topeMs: topeDelJobMs(process.env) })) console.log(l);
 process.exit(codigo);
