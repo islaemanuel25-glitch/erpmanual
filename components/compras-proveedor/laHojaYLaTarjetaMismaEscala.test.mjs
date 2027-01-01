@@ -256,8 +256,9 @@ test("LA HOJA PIDE KILOS, PRECARGADOS CON LOS DEL PAPEL", () => {
   assert.match(hoja, /const rotuloDeCompletos = cantidadEnKilos\s*\?\s*"Kilos"/);
   assert.match(hoja, /decimales=\{cantidadEnKilos \? 2 : 0\}/);
   // Marcado «No vino», de ese renglón no entra nada (2026-12-30).
-  assert.match(hoja, /const loQueSuma = fila\?\.noVino === true \? 0 : entraAlStock;/);
-  assert.match(hoja, /Entra al stock<\/span>\s*<span[^>]*>\s*\{seDiceEnKilos\(fila\) \? \(\s*formatearKgExacto\(loQueSuma\)/);
+  // Y con el casillero vacío nadie dijo cuánto: va una raya, no un 0 (2027-01-01).
+  assert.match(hoja, /const loQueSuma = fila\?\.noVino === true \? 0 : bultos === "" && !kilosALaVista \? null : entraAlStock;/);
+  assert.match(hoja, /Entra al stock<\/span>\s*<span[^>]*>\s*\{loQueSuma === null \? \(\s*"—"\s*\) : seDiceEnKilos\(fila\) \? \(\s*formatearKgExacto\(loQueSuma\)/);
   // Y con el formateador del sistema, no con uno escrito al lado: "2,1 kg", con
   // coma, como el resto de los números de la pantalla.
   assert.match(hoja, /import \{ formatearMoneda, formatearKgExacto \} from "@\/lib\/moneda"/);

@@ -211,6 +211,7 @@ export function precioDeLaUnidad(cantidad, importe, pack = null, enKilos = false
   return `Precio ${enKilos ? "del kilo" : "de la unidad"}: ${hay ? formatearMoneda(i / c) : "—"}`;
 }
 
+const TEXTO_PONE_CUANTO_ENTRO = "Poné cuánto entró. Si no llegó nada, poné 0.";
 const TEXTO_ELEGI_EL_MOTIVO = "Elegí por qué la cantidad no coincide.";
 const TEXTO_CONTA_QUE_PASO = "Contá qué pasó.";
 
@@ -1046,7 +1047,10 @@ export default function HojaCorregirLinea({
   }, [costoConRegalo]);
 
   // Lo que dice la franja: marcado «No vino», de este renglón no entra nada.
-  const loQueSuma = fila?.noVino === true ? 0 : entraAlStock;
+  // Con el casillero vacío nadie dijo cuánto, y no es 0 (2027-01-01); salvo los
+  // kilos, que salen del papel o de su propio casillero.
+  const kilosALaVista = entraEnKilos && !cantidadEnKilos && (kilos !== "" || kilosSinPesar !== null);
+  const loQueSuma = fila?.noVino === true ? 0 : bultos === "" && !kilosALaVista ? null : entraAlStock;
 
   // ── EL PRECIO DELATA LA ESCALA ────────────────────────────────────────
   //
@@ -1246,6 +1250,15 @@ export default function HojaCorregirLinea({
 
   const guardar = async () => {
     setAviso(null);
+    // ── VACÍO NO ES 0, Y NO SE GUARDA (2027-01-01) ─────────────────────
+    //
+    // Guardaba "sin contar" sin pedir nada, y al cerrar entraban los bultos
+    // contados antes, sin sus sueltas, o lo del papel. Solo lo que el papel
+    // factura en kilos sin decir piezas se guarda sin contarlas.
+    if (bultos === "" && fila.cantidadEnKilos !== true) {
+      setAviso({ bloque: BLOQUE.CANTIDAD, texto: TEXTO_PONE_CUANTO_ENTRO });
+      return;
+    }
     if (cantidadDifiere && !motivoQueVale) {
       setAviso({ bloque: BLOQUE.MOTIVO, texto: TEXTO_ELEGI_EL_MOTIVO });
       return;
@@ -1831,7 +1844,9 @@ export default function HojaCorregirLinea({
             <div className="min-h-barraStock sunmi-control rounded-control px-filtro py-entreFiltros flex items-center justify-between gap-renglon">
               <span className="text-sm3 sunmi-text-muted">Entra al stock</span>
               <span className="text-sm3 font-bold tabular-nums">
-                {seDiceEnKilos(fila) ? (
+                {loQueSuma === null ? (
+                  "—"
+                ) : seDiceEnKilos(fila) ? (
                   formatearKgExacto(loQueSuma)
                 ) : (
                   <>
@@ -1961,7 +1976,9 @@ export default function HojaCorregirLinea({
                       elegida={aceptaPrecio === false}
                       titulo="Dejar el que tenía"
                       detalle={textoSiNoAceptaElSalto({
-                        entra: seDiceEnKilos(fila)
+                        entra: loQueSuma === null
+                          ? "—"
+                          : seDiceEnKilos(fila)
                           ? formatearKgExacto(loQueSuma)
                           : `${limpio(loQueSuma)} ${loQueSuma === 1 ? "unidad" : "unidades"}`,
                         erp: deUnaUnidad.erp,

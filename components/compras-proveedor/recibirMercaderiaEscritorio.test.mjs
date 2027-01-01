@@ -1804,6 +1804,57 @@ for (const px of [390, 1366]) {
     });
   }
 
+  // ── VACÍO NO ES 0 (2027-01-01) ──────────────────────────────────────────
+  //
+  // Se borraba el casillero, la hoja decía "Entra al stock 0 unidades" y al
+  // cerrar entraban los bultos contados antes, o lo del papel.
+  const PONE_CUANTO = "Poné cuánto entró. Si no llegó nada, poné 0.";
+  for (const [nombre, armar, contado, conKilos] of [
+    ["nadie había contado", () => entrega([toro()]), null],
+    ["contado antes, con sueltas", () => entrega([toro()]), { cuantos: 6, sueltas: 2, motivo: "Sobrante" }],
+    ["sin factura", () => sinFactura(), null],
+    ["sin factura, contado antes", () => sinFactura(), { cuantos: 5, sueltas: 4, motivo: "Sobrante" }],
+    ["sin factura por kilo", () => sinFactura(SALAME), null],
+    ["en dos renglones", () => dosRenglones(de18y6), null],
+    ["en dos renglones, contado antes", () => dosRenglones(de18y6), { cuantos: 1, sueltas: 4, motivo: "Faltante" }],
+    ["por kilo con piezas", () => conSalame(), null, "41 kg"],
+    ["por kilo con piezas, pesado antes", () => conSalame(), { cuantos: 8, kilos: 33.5, motivo: "Faltante" }, "33,5 kg"],
+  ]) {
+    test(`${px} px · con la cantidad vacía no se guarda y avisa: ${nombre}`, async () => {
+      await abrirEntrega(armar());
+      if (contado) {
+        await contarYGuardar(contado);
+        await volverAAbrir();
+      }
+      const antes = [deLaRuta("recepcion/correccion").length, enLaPestana()];
+      for (const sueltas of campo("Sueltas") ? ["", "3"] : [null]) {
+        await escribir(elCasillero(), "");
+        if (sueltas !== null) await escribir(campo("Sueltas"), sueltas);
+        assert.ok(todo().includes(`Entra al stock${conKilos ?? "—"}`), todo().slice(-700));
+        await seguir();
+        assert.deepEqual([deLaRuta("recepcion/correccion").length, enLaPestana()], antes, "guardó");
+        assert.equal(todo().split(PONE_CUANTO).length, 2, "el aviso va una vez");
+        // En su bloque: entre el título y lo que entra al stock.
+        const t = todo();
+        assert.ok(t.indexOf("Cuánto entró") < t.indexOf(PONE_CUANTO) && t.indexOf(PONE_CUANTO) < t.indexOf("Entra al stock"));
+        // Al escribir algo, se va.
+        await escribir(elCasillero(), "1");
+        assert.ok(!todo().includes(PONE_CUANTO));
+      }
+      // El 0 escrito sí es una respuesta: pide el motivo y entra 0.
+      await escribir(elCasillero(), "0");
+      if (campo("Sueltas")) await escribir(campo("Sueltas"), "");
+      assert.match(todo(), /Entra al stock0 (unidades|kg)/);
+      if (!contado) {
+        await seguir();
+        assert.ok(todo().includes("Elegí por qué la cantidad no coincide."));
+      }
+      const mandado = await contarYGuardar({ motivo: "Faltante" });
+      assert.deepEqual([mandado.cantidadRecibida, mandado.unidadesFisicas], [0, 0]);
+      sessionStorage.clear();
+    });
+  }
+
   test(`${px} px · «Coincide» y Desmarcar: al reabrir, lo del papel`, async () => {
     for (const conSueltas of [false, true]) {
       const o = entrega([toro()]);

@@ -263,6 +263,12 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   "✓ Coincide" abre con lo del papel. Sin factura abre con lo que muestra la lista, y
   Desmarcar vuelve la línea a lo pedido en la lista y en la base. Lo cuida
   `recibirMercaderiaEscritorio.test.mjs`, en los dos anchos. **[VERIFICADO]**
+- **Con la cantidad vacía no se guarda** (2027-01-01): Corregir avisa en "Cuánto entró"
+  —"Poné cuánto entró. Si no llegó nada, poné 0."— y "Entra al stock" dice "—". Antes
+  guardaba sin contar y al cerrar entraba lo contado antes, o lo del papel. El 0 escrito
+  pide el motivo y entran 0. Lo que el papel factura en kilos sin decir piezas se sigue
+  guardando sin contarlas. `HojaCorregirLinea.jsx`; lo cuida
+  `recibirMercaderiaEscritorio.test.mjs`, en los dos anchos. **[VERIFICADO]**
 - **Un bulto incompleto se dice en unidades** ("6 u", "1 PACK x24 y 6 u"), nunca
   con decimales: `cantidadesEnTexto.js`. Las sueltas contadas sin papel también se
   nombran en la lista, y la diferencia las cuenta ("2 PACK x6 y 3 u · falta 3 u",
