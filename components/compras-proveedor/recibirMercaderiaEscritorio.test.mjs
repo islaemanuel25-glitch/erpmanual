@@ -1984,7 +1984,7 @@ for (const px of [390, 1366]) {
       const id = o.detalles[0].id;
       await abrirEntrega(o);
       await escribir(campo("Kilos"), "39");
-      assert.deepEqual([boton("Faltante"), boton("Sobrante")], [undefined, undefined]);
+      assert.deepEqual([Boolean(boton("Faltante")), Boolean(boton("Sobrante"))], [false, false]);
       await seguir();
       assert.ok(todo().includes(chica), /contaste[^·]*· \S+ \S+ kg/.exec(todo())?.[0]);
       assert.equal(enElFiltro("Coinciden"), 0);
