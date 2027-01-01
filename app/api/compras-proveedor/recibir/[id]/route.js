@@ -58,7 +58,6 @@ import {
   planDelPagoInicial,
   resolverTotalDelCierre,
   estadoSacaPlata,
-  importeSinPapelCentavos,
 } from "@/lib/compras-proveedor/pagoDelCierre";
 import { cuentaDelCierre } from "@/lib/compras-proveedor/cuentaDelCierre";
 import { importeDeLoQueEntra, precioDeCompraDeLaLinea, precioEnLaLinea } from "@/lib/compras-proveedor/precioDeCompra";
@@ -680,11 +679,8 @@ async function cerrarLaRecepcion(prisma, req, { params }) {
       grupos: conciliacion.grupos,
       sinComprobante: conciliacion.sinComprobante,
       entra: { recibidos, sueltas: sueltasMap, fisicas: fisicasMap, kgRecibidos: kgRecibidosMap },
+      // Lo que llegó sin papel suma por lo que entra, a su precio de compra.
       marcadas: llegaronSinPapel.map((d) => d.id),
-      // Lo que llegó sin papel, con lo que entra y al costo de su línea.
-      sinPapelCentavos: importeSinPapelCentavos(
-        llegaronSinPapel.map((d) => ({ cantidad: recibidos[d.id], costo: d.precioCosto }))
-      ),
     });
     const comprasSinPapel = new Map(conciliacion.sinComprobante.map((d) => [d.pedidoDetalleId, d.compra]));
     const deuda = resolverTotalDelCierre({

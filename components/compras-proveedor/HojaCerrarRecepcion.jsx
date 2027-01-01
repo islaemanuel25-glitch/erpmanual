@@ -32,7 +32,6 @@ import { useMemo, useState } from "react";
 import SunmiAviso from "@/components/sunmi/SunmiAviso";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiModalLayout, { NIVEL_MODAL_GLOBAL } from "@/components/sunmi/SunmiModalLayout";
-import { numeroEscrito } from "@/lib/compras-proveedor/cantidadesEnTexto";
 import { formatearMoneda } from "@/lib/moneda";
 import {
   resumenDelCierre,
@@ -45,7 +44,7 @@ import {
   estadoSacaPlata,
   pagoDelCierreEnPantalla,
 } from "@/lib/compras-proveedor/pagoDelCierre";
-import { cuentaDelCierre } from "@/lib/compras-proveedor/cuentaDelCierre";
+import { cuentaDelCierre, textoDeLoQueEntraSinPapel } from "@/lib/compras-proveedor/cuentaDelCierre";
 import {
   MEDIO_PAGO_PROVEEDOR,
   MEDIOS_PAGO_PROVEEDOR,
@@ -93,7 +92,6 @@ export default function HojaCerrarRecepcion({
   // Lo elegido en el grupo "No están en ninguna boleta" que todavía no volvió
   // de la base. Lo guardado viaja en cada elemento de `sinComprobante`.
   llegadas = {},
-  contados = {},
   // Nació de la factura: no hubo pedido del que decir que está respaldado.
   sinPedidoPrevio = false,
   guardando = false,
@@ -164,9 +162,10 @@ export default function HojaCerrarRecepcion({
   const avisando = Boolean(saldo?.pideConfirmacion) && avisoDelSaldo === saldo.saldoCentavos;
 
   const resumen = useMemo(
-    () => resumenDelCierre({ filas, sinComprobante, llegadas, contados }),
-    [filas, sinComprobante, llegadas, contados]
+    () => resumenDelCierre({ filas, sinComprobante, llegadas }),
+    [filas, sinComprobante, llegadas]
   );
+  const loQueEntraSinPapel = textoDeLoQueEntraSinPapel(cuenta.sinPapel);
   const loQueQueda = textoDeLoQueQueda(resumen, { sinPapel });
   // Una suba de más del 35 % sin elegir no deja cerrar (Emanuel, 2026-11-05).
   const noDejaCerrar = loQueNoDejaCerrar(resumen);
@@ -277,10 +276,9 @@ export default function HojaCerrarRecepcion({
               : `${sinComprobante.length} productos del pedido no están en ninguna boleta`}
           </span>
           <span className="text-sm3 sunmi-text-muted break-words">
-            Entran sin papel {resumen.llegaron} de {resumen.sinComprobante}:{" "}
-            {numeroEscrito(resumen.unidadesQueEntran)} {resumen.unidadesQueEntran === 1 ? "bulto" : "bultos"},
-            por {formatearMoneda(cuenta.sinPapelCentavos / 100)} a costo del ERP. Los que no llegaron no entran
-            al stock.
+            Entran sin papel {resumen.llegaron} de {resumen.sinComprobante}
+            {loQueEntraSinPapel ? `: ${loQueEntraSinPapel}, por ${formatearMoneda(cuenta.sinPapelCentavos / 100)} a tu precio de compra` : ""}.
+            Los que no llegaron no entran al stock.
           </span>
         </div>
       ) : sinPapel ? (

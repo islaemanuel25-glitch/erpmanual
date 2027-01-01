@@ -31,12 +31,10 @@ import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiCampoCantidad from "@/components/sunmi/SunmiCampoCantidad";
 import { numeroEscrito } from "@/lib/compras-proveedor/cantidadesEnTexto";
 import { formatearMoneda } from "@/lib/moneda";
-import {
-  LLEGADA,
-  llegada,
-  llegaronSinPapel,
-} from "@/lib/compras-proveedor/cierreDeRecepcion";
-import { importeSinPapelCentavos } from "@/lib/compras-proveedor/pagoDelCierre";
+import { LLEGADA, llegada } from "@/lib/compras-proveedor/cierreDeRecepcion";
+import { textoDeLoQueEntraSinPapel } from "@/lib/compras-proveedor/cuentaDelCierre";
+import { precioEnLaLinea } from "@/lib/compras-proveedor/precioDeCompra";
+import { seMideEnKilos } from "@/lib/conversiones/stock";
 import { desdeCentavos } from "@/lib/caja/efectivoEsperado";
 
 export const TITULO_SIN_BOLETA = "No están en ninguna boleta";
@@ -44,18 +42,38 @@ export const BAJADA_SIN_BOLETA = "Productos del pedido que ningún papel trae. D
 export const TEXTO_LLEGO_SIN_PAPEL = "Llegó sin papel";
 export const TEXTO_NO_LLEGO = "No llegó";
 
-/** "Sin papel: $…": lo que suman los que se marcaron, al costo del ERP. */
-export const textoDelTotalSinPapel = ({ productos, llegadas, contados }) =>
-  `Sin papel: ${formatearMoneda(
-    desdeCentavos(importeSinPapelCentavos(llegaronSinPapel({ sinComprobante: productos, llegadas, contados })))
-  )}`;
+/** "Sin papel: $…": lo que suman los que se marcaron, como en la hoja de cierre. */
+export const textoDelTotalSinPapel = (cuenta) => `Sin papel: ${formatearMoneda(desdeCentavos(cuenta?.sinPapelCentavos ?? 0))}`;
 
-/** "Pediste 100 · costo del ERP $1.012,50". */
-export const textoDeLoPedidoSinBoleta = (d) =>
-  `Pediste ${numeroEscrito(d.cantidadPedida)} · costo del ERP ${formatearMoneda(d.precioCostoDelPedido ?? d.costoCatalogo)}`;
+/**
+ * "Pediste 100 · costo del ERP $1.012,50". Lo que va por kilo dice que el costo
+ * es del kilo y, si llegó, cuántos kilos se toman: "Pediste 10 · costo $6.000,00
+ * el kilo · 40 kg estimados".
+ *
+ * @param d       la línea del pedido, con su precio de compra (`compra`)
+ * @param cuenta  la de `cuentaDelCierre`
+ */
+export function textoDeLoPedidoSinBoleta(d, cuenta) {
+  const pediste = `Pediste ${numeroEscrito(d.cantidadPedida)}`;
+  if (!seMideEnKilos(d.compra?.base)) {
+    // En un pedido ya recibido no hay precio que proponer: el de la línea.
+    const precio = d.compra ? precioEnLaLinea(d.compra) : d.costoCatalogo;
+    return precio == null ? `${pediste} · sin costo en el ERP` : `${pediste} · costo del ERP ${formatearMoneda(precio)}`;
+  }
+  const entra = cuenta?.sinPapel?.find((x) => x.pedidoDetalleId === d.pedidoDetalleId);
+  return [
+    d.recibeEnKilos ? `${pediste} kg` : pediste,
+    d.compra.costo == null ? "sin costo en el ERP" : `costo ${formatearMoneda(d.compra.costo)} el kilo`,
+    ...(entra && !d.recibeEnKilos && entra.entra.kilos > 0 ? [textoDeLoQueEntraSinPapel([entra])] : []),
+  ].join(" · ");
+}
+
+/** Cómo se escribe cuánto llegó: lo que solo se recibe en kilos, con decimales. */
+export const campoDeLoQueLlego = (d) => (d.recibeEnKilos ? { tipo: "text", decimales: 2 } : { tipo: "number" });
 
 /**
  * @param productos  los `sinComprobante` de la conciliación
+ * @param cuenta     la de `cuentaDelCierre`: lo que entra y suma cada uno
  * @param llegadas   lo elegido en esta pantalla y todavía no vuelto de la base
  * @param contados   las cantidades escritas, por línea del pedido
  * @param onElegir   (producto, LLEGADA)
@@ -63,6 +81,7 @@ export const textoDeLoPedidoSinBoleta = (d) =>
  */
 export default function ProductosSinBoleta({
   productos = [],
+  cuenta = null,
   llegadas = {},
   contados = {},
   onElegir,
@@ -94,8 +113,8 @@ export default function ProductosSinBoleta({
             <span className="text-sm3 font-semibold sunmi-text-strong truncate">
               {d.producto || "Sin nombre"}
             </span>
-            <span className="text-sm2 sunmi-text-muted tabular-nums truncate">
-              Pediste {numeroEscrito(d.cantidadPedida)} · costo del ERP {formatearMoneda(d.precioCostoDelPedido ?? d.costoCatalogo)}
+            <span className="text-sm2 sunmi-text-muted tabular-nums break-words">
+              {textoDeLoPedidoSinBoleta(d, cuenta)}
             </span>
             <SunmiCampoCantidad
               // Lo escrito tal cual, aunque esté vacío mientras se escribe; lo
@@ -104,7 +123,7 @@ export default function ProductosSinBoleta({
               onCambiar={(n) => onCantidad?.(d, n)}
               etiqueta={`Cuánto llegó de ${d.producto || "este producto"}`}
               minimo={0}
-              tipo="number"
+              {...campoDeLoQueLlego(d)}
               ocupaElAncho
               deshabilitado={deshabilitado || !llego}
             />
@@ -134,10 +153,10 @@ export default function ProductosSinBoleta({
         );
       })}
 
-      {/* El renglón propio del total a pagar: a costo del ERP, siempre a la
-          vista —también en $0— para que elegir no lo haga aparecer. */}
+      {/* El renglón propio del total a pagar: siempre a la vista —también en
+          $0— para que elegir no lo haga aparecer. */}
       <span className="text-sm3 font-semibold tabular-nums sunmi-text-strong">
-        {textoDelTotalSinPapel({ productos, llegadas, contados })}
+        {textoDelTotalSinPapel(cuenta)}
       </span>
     </section>
   );

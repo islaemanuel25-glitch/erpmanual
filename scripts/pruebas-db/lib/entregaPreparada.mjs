@@ -19,10 +19,10 @@ const { getStore, conAuditoriaPropia } = await import("../../../lib/auditoria/co
 const { ejecutarHerramienta, herramientasDeLaConexion } = await import("../../../lib/mcp/servidorMcp.js");
 const { leerUsuario } = await import("../../../lib/mcp/oauthServidor.js");
 const { cookiesDelUsuario } = await import("../../../lib/mcp/rutaDelErp.js");
-const { importeSinPapelCentavos, pagoDelCierreEnPantalla, totalDeLasFacturasDelCierre } = await import("../../../lib/compras-proveedor/pagoDelCierre.js");
+const { elTotalLoDicenLasBoletas, pagoDelCierreEnPantalla } = await import("../../../lib/compras-proveedor/pagoDelCierre.js");
 const { cuentaDelCierre } = await import("../../../lib/compras-proveedor/cuentaDelCierre.js");
 const { conLaHoja } = await import("../../lib/hojaCorregirMontada.mjs");
-const { costosQueNoSeTocan, kilosCargados, kilosDelCierre, laLineaEntera, llegaronSinPapel, loContadoDelCierre, recibidosDelCierre, sueltasDelCierre } = await import("../../../lib/compras-proveedor/cierreDeRecepcion.js");
+const { costosQueNoSeTocan, kilosCargados, kilosDelCierre, laLineaEntera, llegaronSinPapel, loContadoDelCierre, loQueSeMandaARecibir } = await import("../../../lib/compras-proveedor/cierreDeRecepcion.js");
 const { filaSinPapel } = await import("../../../lib/compras-proveedor/comprobante/filasDeConciliacion.js");
 const { lecturaDesdeDatos } = await import("../../../lib/compras-proveedor/comprobante/lecturaDesdeDatos.js");
 const { guardarLaLectura, procesarLoGuardado } = await import("../../../lib/compras-proveedor/comprobante/guardarLaLectura.js");
@@ -227,6 +227,14 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
           : { cantidadRecibida: Math.floor(unidades / factor), unidadesSueltas: unidades % factor, unidadesFisicas: unidades, kgRecibidos: null }),
       },
     });
+  /**
+   * «Llegó sin papel» / «No llegó» en una línea que ninguna boleta trae, con lo
+   * que se contó (`cantidadRecibida`, `unidadesSueltas`, `kgRecibidos`).
+   */
+  const sinPapel = async (P, pedidoDetalleId, { llego = true, ...contado } = {}) => {
+    const r = await comoPantalla(R.correccion, "POST", "/api/compras-proveedor/recepcion/correccion", { cuerpo: { pedidoId: P.pedidoId, pedidoDetalleId, llegoSinPapel: llego, ...contado } });
+    requerir("se guarda si llegó sin papel", r.ok === true, json(r).slice(0, 400));
+  };
   /** Lo que dice el papel, corregido en la hoja: `{ i: { cantidad, importe } }` por renglón, o `{ noVino }`. */
   const corregirPapel = (P, cambios) =>
     comoPantalla(R.corregir, "POST", `/api/compras-proveedor/comprobantes/corregir/${P.lineas[0].comprobanteId}`, {
@@ -337,19 +345,10 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
     const { g, filas, pantalla, kgRecibidos, motivos } = await abrirLaPantalla(P);
     // Sin ninguna boleta las filas ya son las del pedido.
     const huerfanas = P.lineas.length ? g.sinComprobante : [];
-    const linea = { filas, sinComprobante: huerfanas, contados: pantalla.contados };
-    const entra = {
-      recibidos: recibidosDelCierre(linea),
-      sueltas: sueltasDelCierre({ ...linea, sueltas: pantalla.sueltas }),
-      fisicas: pantalla.fisicas,
-      kgRecibidos,
-    };
-    const marcadas = llegaronSinPapel({ sinComprobante: huerfanas, contados: pantalla.contados });
-    const cuenta = cuentaDelCierre({
-      grupos: g.grupos, sinComprobante: g.sinComprobante, entra,
-      marcadas: marcadas.map((d) => d.pedidoDetalleId), sinPapelCentavos: importeSinPapelCentavos(marcadas),
-    });
-    return { filas, cuenta, cuerpo: { ...entra, motivos, costosExcluidos: costosQueNoSeTocan(filas), llegaronSinPapel: marcadas.map((d) => d.pedidoDetalleId) } };
+    const entra = loQueSeMandaARecibir({ filas, sinComprobante: huerfanas, contado: pantalla, kgRecibidos });
+    const marcadas = llegaronSinPapel({ sinComprobante: huerfanas });
+    const cuenta = cuentaDelCierre({ grupos: g.grupos, sinComprobante: g.sinComprobante, entra, marcadas });
+    return { filas, cuenta, cuerpo: { ...entra, motivos, costosExcluidos: costosQueNoSeTocan(filas), llegaronSinPapel: marcadas } };
   }
   /**
    * Cierra como la pantalla recién abierta, con lo que decide la hoja
@@ -363,7 +362,7 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
   async function cerrarPorPantalla(P, { total = "", confirmado = true, estado = "PENDIENTE", pago = {}, yaPagado = 0, saldoConfirmado, mandar = null } = {}) {
     const { cuenta, cuerpo } = await abrirElCierre(P);
     // Sin nada con qué calcularlo hay que escribirlo, como siempre.
-    const totalEscrito = total !== "" ? String(total) : totalDeLasFacturasDelCierre(cuenta.totales).completo || cuenta.propuesto !== null ? "" : "60000";
+    const totalEscrito = total !== "" ? String(total) : elTotalLoDicenLasBoletas(cuenta) || cuenta.propuesto !== null ? "" : "60000";
     const centavos = totalEscrito === "" ? cuenta.propuesto : Math.round(Number(totalEscrito) * 100);
     const origen = estado === "PENDIENTE" ? null : { localOrigenId: donde.id, medio: "TRANSFERENCIA", ...pago };
     const hoja = pagoDelCierreEnPantalla({
@@ -397,7 +396,7 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
   }
 
   return {
-    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, pedir, pedirSinFactura, vincular, conciliacionDe, filasDe, marcar, contar, noVino, corregirPapel, elegirPrecio, elPago, elegir, moverLaFicha,
+    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, pedir, pedirSinFactura, vincular, conciliacionDe, filasDe, marcar, contar, sinPapel, noVino, corregirPapel, elegirPrecio, elPago, elegir, moverLaFicha,
     detalleDe, stockDe, costoDe, loQueQuedo, abrirLaPantalla, enLaHoja, abrirElCierre, cerrarPorPantalla, cerrarPorChat,
   };
 }

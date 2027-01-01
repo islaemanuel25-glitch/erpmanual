@@ -1984,8 +1984,14 @@ test("el número y su unidad van juntos, y cada importe del papel con su rótulo
   assert.match(unidad, /^\$[\d.]+,\d\d \/ u$/);
 });
 
+// Una línea del pedido que ningún papel trae, con su precio de compra como lo
+// arma `precioDeCompraDeLaLinea`.
+const suelto = {
+  pedidoDetalleId: 5009, producto: "Suelto 9", cantidadPedida: 100, cantidadRecibida: null, llegoSinPapel: null, unidad: "UNIDAD", costoCatalogo: 1012.5, factorPack: 1,
+  compra: { costo: 1012.5, falta: null, unidad: "UNIDAD", base: { factor_pack: 1, modoCompraProveedor: "UNIDAD", modoVentaDeposito: null, unidad_medida: "unidad", pesoReferenciaKg: null, pesoPromedioKg: null, pesoEsFijo: false } },
+};
+
 test("lo que va después de la lista no empuja el panel abajo de la tarjeta fija", async () => {
-  const suelto = { pedidoDetalleId: 5009, producto: "Suelto 9", cantidadPedida: 100, cantidadRecibida: null, llegoSinPapel: null, unidad: "UNIDAD", costoCatalogo: 1012.5, factorPack: 1 };
   for (const px of [1366, 1024]) {
     await montar({ px, ...pedidoCon([[filaReal(1)]], { sinComprobante: [suelto] }) });
     const raiz = document.querySelector("[data-recepcion-escritorio]");
@@ -2003,7 +2009,6 @@ test("lo que va después de la lista no empuja el panel abajo de la tarjeta fija
 });
 
 test("«No están en ninguna boleta»: una fila por producto y el total al pie", async () => {
-  const suelto = { pedidoDetalleId: 5009, producto: "Suelto 9", cantidadPedida: 100, cantidadRecibida: null, llegoSinPapel: null, unidad: "UNIDAD", costoCatalogo: 1012.5, factorPack: 1 };
   await montar({ px: 1366, ...pedidoCon([[filaReal(1)]], { sinComprobante: [suelto] }) });
   const tarjeta = document.querySelector("[data-sin-boleta]");
   assert.match(enUnaLinea(tarjeta), /Suelto 9Pediste 100 · costo del ERP \$1\.012,50/);

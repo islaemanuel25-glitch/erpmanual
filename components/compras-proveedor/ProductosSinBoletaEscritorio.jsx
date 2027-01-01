@@ -12,6 +12,7 @@ import {
   TEXTO_LLEGO_SIN_PAPEL,
   TEXTO_NO_LLEGO,
   TITULO_SIN_BOLETA,
+  campoDeLoQueLlego,
   textoDeLoPedidoSinBoleta,
   textoDelTotalSinPapel,
 } from "@/components/compras-proveedor/ProductosSinBoleta";
@@ -20,6 +21,7 @@ import { LLEGADA, llegada } from "@/lib/compras-proveedor/cierreDeRecepcion";
 /** Las mismas props que `ProductosSinBoleta`. */
 export default function ProductosSinBoletaEscritorio({
   productos = [],
+  cuenta = null,
   llegadas = {},
   contados = {},
   onElegir,
@@ -61,7 +63,7 @@ export default function ProductosSinBoletaEscritorio({
           >
             <div className="min-w-0 flex-1 basis-1/3">
               <p className="text-sm3 font-medium sunmi-text-strong break-words">{d.producto || "Sin nombre"}</p>
-              <p className="text-sm2 sunmi-text-muted tabular-nums">{textoDeLoPedidoSinBoleta(d)}</p>
+              <p className="text-sm2 sunmi-text-muted tabular-nums">{textoDeLoPedidoSinBoleta(d, cuenta)}</p>
             </div>
             <div className="ml-auto flex items-center gap-2">
               <SunmiCampoCantidad
@@ -69,7 +71,7 @@ export default function ProductosSinBoletaEscritorio({
                 onCambiar={(n) => onCantidad?.(d, n)}
                 etiqueta={`Cuánto llegó de ${d.producto || "este producto"}`}
                 minimo={0}
-                tipo="number"
+                {...campoDeLoQueLlego(d)}
                 deshabilitado={deshabilitado || !llego}
               />
               {opcion(llego, TEXTO_LLEGO_SIN_PAPEL, LLEGADA.LLEGO)}
@@ -79,7 +81,7 @@ export default function ProductosSinBoletaEscritorio({
         );
       })}
       <p className="border-t sunmi-divider pt-3 text-sm3 font-semibold tabular-nums sunmi-text-strong">
-        {textoDelTotalSinPapel({ productos, llegadas, contados })}
+        {textoDelTotalSinPapel(cuenta)}
       </p>
     </SunmiCard>
   );

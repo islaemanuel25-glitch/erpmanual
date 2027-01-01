@@ -47,12 +47,10 @@ import {
   laLineaEntera,
   llegaronSinPapel,
   loContadoDelCierre,
-  recibidosDelCierre,
+  loQueSeMandaARecibir,
   renglonesDeLaLinea,
-  sueltasDelCierre,
 } from "@/lib/compras-proveedor/cierreDeRecepcion";
 import { cuentaDelCierre } from "@/lib/compras-proveedor/cuentaDelCierre";
-import { importeSinPapelCentavos } from "@/lib/compras-proveedor/pagoDelCierre";
 import { filasConLoContado } from "@/lib/compras-proveedor/recepcion/loContadoALaVista";
 import ProductosSinBoleta from "@/components/compras-proveedor/ProductosSinBoleta";
 import TarjetaContextoDelPedido from "@/components/compras-proveedor/TarjetaContextoDelPedido";
@@ -1166,8 +1164,15 @@ export default function DetallePedidoProveedorPage({ params }) {
     setRecibidos((p) => ({ ...p, [detId]: valor }));
     // Vacío mientras se escribe no se guarda: no es un número.
     if (valor !== "" && Number.isFinite(Number(valor))) {
+      // Es un conteo nuevo: las sueltas y los kilos del anterior ya no valen, y
+      // entrarían al stock y a la deuda en lugar de lo escrito (2027-01-01).
+      for (const poner of [setSueltas, setFisicas, setKgRecibidos]) poner((p) => ({ ...p, [detId]: null }));
       // La cuenta de llegados no cambia con la cantidad: no hace falta recargar.
-      guardarSinPapel(detId, { cantidadRecibida: Number(valor) }, { recargar: false });
+      guardarSinPapel(
+        detId,
+        { cantidadRecibida: Number(valor), unidadesSueltas: null, unidadesFisicas: null, kgRecibidos: null },
+        { recargar: false }
+      );
     }
   }, [guardarSinPapel]);
 
@@ -1691,28 +1696,17 @@ export default function DetallePedidoProveedorPage({ params }) {
   // Los mismos mapas que viajan al confirmar son con los que se calcula el total
   // a pagar cuando ninguna boleta lo trae: el servidor lo vuelve a sacar de
   // ellos. Cambia lo contado y cambia el total.
-  const loQueDiceCadaLinea = {
-    filas: filasDelCierre, sinComprobante: huerfanas, llegadas: llegadasSinPapel, contados: delCierre.contados,
-  };
-  const entra = {
-    recibidos: recibidosDelCierre(loQueDiceCadaLinea),
-    // Lo que no completa un bulto viaja como sueltas, nunca como bultos con
-    // decimales: ver `sueltasDelCierre`.
-    sueltas: sueltasDelCierre({ ...loQueDiceCadaLinea, sueltas: delCierre.sueltas }),
-    fisicas: delCierre.fisicas,
-    // Lo que el papel dice del fiambre que viene en kilos son kilos, y viajan en
-    // su mapa: ver `kilosDelCierre`.
-    kgRecibidos: kilosQueEntran,
-  };
+  const entra = loQueSeMandaARecibir({
+    filas: filasDelCierre, sinComprobante: huerfanas, llegadas: llegadasSinPapel, contado: delCierre, kgRecibidos: kilosQueEntran,
+  });
   // Las que entraron sin papel: el servidor les excluye el costo y las suma al
   // total a pagar, si las tiene guardadas así.
-  const marcadasSinPapel = llegaronSinPapel({ sinComprobante: huerfanas, llegadas: llegadasSinPapel, contados: recibidos });
+  const marcadasSinPapel = llegaronSinPapel({ sinComprobante: huerfanas, llegadas: llegadasSinPapel });
   const cuentaACerrar = cuentaDelCierre({
     grupos: conciliacion?.grupos,
     sinComprobante: conciliacion?.sinComprobante,
     entra,
-    marcadas: marcadasSinPapel.map((d) => d.pedidoDetalleId),
-    sinPapelCentavos: importeSinPapelCentavos(marcadasSinPapel),
+    marcadas: marcadasSinPapel,
   });
 
   // ── LO QUE VINO SIN PEDIRSE: EL "AGREGAR PRODUCTO" QUE YA EXISTÍA ─────────
@@ -2001,6 +1995,7 @@ export default function DetallePedidoProveedorPage({ params }) {
   // no hay ninguno: todo sale del papel.
   const losSinBoleta = {
     productos: huerfanas,
+    cuenta: cuentaACerrar,
     llegadas: llegadasSinPapel,
     contados: recibidos,
     onElegir: elegirSinPapel,
@@ -2066,7 +2061,6 @@ export default function DetallePedidoProveedorPage({ params }) {
               // se eligió ahí: la hoja ya no pregunta, dice qué entra.
               sinComprobante={huerfanas}
               llegadas={llegadasSinPapel}
-              contados={delCierre.contados}
               sinPedidoPrevio={sinPedidoPrevio}
               guardando={acting}
               motivoDelFallo={motivoDelFallo}
@@ -2086,7 +2080,7 @@ export default function DetallePedidoProveedorPage({ params }) {
                   ...entra,
                   pagoAlProveedor,
                   costosExcluidos: costosQueNoSeTocan(filasDelCierre),
-                  llegaronSinPapel: marcadasSinPapel.map((d) => d.pedidoDetalleId),
+                  llegaronSinPapel: marcadasSinPapel,
                 });
               }}
             />
