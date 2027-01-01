@@ -93,6 +93,46 @@ await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, asy
     await comprobar("los kilos en la cantidad · No vino: no entra nada", e, await E.cerrarPorPantalla(e.P), { entran: 0, motivo: null });
   }
 
+  seccion("B · Pesado y desmarcado: entra lo del papel, y el total a pagar sale de eso");
+  for (const [cual, { f, papel, deuda }] of Object.entries(PAPELES)) {
+    const enLaCantidad = f.columna === null;
+    /** Contadas 8 y pesados 33,5, en un papel sin total impreso: lo que se debe sale de lo que entra. */
+    const pesada = async (desmarcar = true) => {
+      const e = await entrega(f, papel);
+      await c.comprobanteProveedor.update({ where: { id: e.P.lineas[0].comprobanteId }, data: { totalLeido: null, estado: "SIN_TOTAL" } });
+      await c.comprobanteLinea.update({ where: { id: e.P.lineas[0].id }, data: { costoFinalRenglon: null } });
+      await contarEnCorregir(e.P, 8, enLaCantidad ? 10.25 : 10, { kilos: 33.5 });
+      if (desmarcar) requerir("se desmarca", (await E.marcar(e.P, 0, false)).ok === true);
+      return e;
+    };
+    const quedo = async (e) => {
+      const { entran, deuda: debe } = await E.loQueQuedo(e.p, e.P);
+      return [entran, enLaCantidad ? null : num((await E.detalleDe(e.P)).cantidadRecibida), debe];
+    };
+    const delPapel = [41, enLaCantidad ? null : 10, deuda];
+    const loPesado = [33.5, enLaCantidad ? null : 8, 33.5 * COSTO];
+    const CIERRES = {
+      "por la pantalla": (e) => E.cerrarPorPantalla(e.P),
+      "por el chat": (e) => E.cerrarPorChat(e.P),
+    };
+    for (const [como, cerrar] of Object.entries(CIERRES)) {
+      for (const [t, desmarcar, queda] of [["desmarcado", true, delPapel], ["revisado", false, loPesado]]) {
+        const e = await pesada(desmarcar);
+        const r = await cerrar(e);
+        igual(`${cual} · ${t}, ${como}: lo que entra, las piezas y lo que se debe`, [r.ok, ...(await quedo(e))], [true, ...queda]);
+      }
+    }
+    // Lo que se dice al confirmar vale, y no trae de vuelta lo desmarcado.
+    const dichos = await pesada();
+    const r = await E.cerrarPorChat(dichos.P, { renglones: [{ renglon: 1, kilos: 40.2, ...(enLaCantidad ? { motivo: FALTANTE } : {}) }] });
+    igual(`${cual} · desmarcado y dichos 40,2 kg por el chat`, [r.ok, ...(await quedo(dichos))], [true, 40.2, enLaCantidad ? null : 10, 241200]);
+    if (!enLaCantidad) {
+      const piezas = await pesada();
+      const s = await E.cerrarPorChat(piezas.P, { renglones: [{ renglon: 1, cantidad: 10 }] });
+      igual(`${cual} · desmarcado y dichas las 10 piezas por el chat: sus kilos son los del papel`, [s.ok, ...(await quedo(piezas))], [true, ...delPapel]);
+    }
+  }
+
   {
     // Lo que se cuenta por pieza guarda además sus kilos: los de las 8, no los de las 10.
     const e = await entrega(FORMAS["por pieza"], [[10]]);

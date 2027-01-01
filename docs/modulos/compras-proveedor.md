@@ -135,6 +135,13 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   piezas que las del papel pide los kilos.
   `kilosDelCierre` y `kilosQueTraeElPapel`, `lib/compras-proveedor/cierreDeRecepcion.js`;
   lo cuida `scripts/pruebas-db/kilosDelPapel.mjs`. **[VERIFICADO]**
+- **Lo pesado vale mientras valga el conteo** (2027-01-01): si se desmarca el producto,
+  de una línea con papel entran las piezas y los kilos del papel, no los pesados. Lo que
+  se factura en kilos y se pesó sin contar piezas es un conteo. La regla es una,
+  `loContadoDelCierre`, para la lista, la hoja, el total a pagar, el cierre y el chat; los
+  kilos dichos al confirmar por el chat valen. Las líneas sin papel siguen igual. Lo
+  cuidan `scripts/pruebas-db/loContadoConRegaloYKilos.mjs` y
+  `recibirMercaderiaEscritorio.test.mjs`. **[VERIFICADO]**
 - **Al stock entra lo que se contó** (2026-12-31): papel 10 y contadas 8, entran 8;
   12, entran 12; 0, nada, aunque el papel traiga kilos. Vale por unidad, por bulto
   con o sin sueltas, por pieza, por kilo y sin factura; con regalo aparte, para los

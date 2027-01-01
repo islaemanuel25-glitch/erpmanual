@@ -1680,12 +1680,12 @@ export default function DetallePedidoProveedorPage({ params }) {
   // marca no dice que alguien contó.
   const conLaMarca = (filas) => filas.map((f) => ({ ...f, revisada: f.noVino !== true && filaRevisada(f, revisadas) }));
   const loContado = {
-    filas: conLaMarca(filasDeLaRecepcion), recibidos, sueltas, fisicas, motivos, comoElPapel, porDefecto: pedidasPorDefecto.current,
+    filas: conLaMarca(filasDeLaRecepcion), recibidos, sueltas, fisicas, kgRecibidos, motivos, comoElPapel, porDefecto: pedidasPorDefecto.current,
   };
   const delCierre = loContadoDelCierre(loContado);
   // Los kilos que entran, los mismos a la vista que al cerrar: los que cargó
-  // alguien, y si no los que salen del papel.
-  const kilosQueEntran = kilosDelCierre({ filas: filasDeLaRecepcion, kgRecibidos, contados: delCierre.contados, sueltas: delCierre.sueltas });
+  // alguien y siguen valiendo, y si no los que salen del papel.
+  const kilosQueEntran = kilosDelCierre({ ...delCierre, filas: filasDeLaRecepcion });
   const loQueLleva = { ...loContado, kgRecibidos: kilosQueEntran };
   // Lo que se dibuja, con lo contado a la vista. La marca de revisada queda la
   // de la fila: un «No vino» se ve revisado aunque nadie lo haya contado.
@@ -2034,7 +2034,7 @@ export default function DetallePedidoProveedorPage({ params }) {
     lineaEntera: (fila) => laLineaEntera(fila, loContado),
     // Al reabrir, lo que lleva la pantalla: guardar no vuelve a pedir la
     // conciliación. Con los kilos que cargó alguien, no con los que salen del papel.
-    loContado: (fila) => loContadoDeLaLinea(fila, { ...loContado, kgRecibidos }),
+    loContado: (fila) => loContadoDeLaLinea(fila, loContado),
     onEditarProducto: sinPapel && puedeEditarProductoP ? irAEditarProducto : null,
     puedeCrearProducto: puedeCrearProductoP,
     // Cuánto se le mueve el precio a ESTE proveedor sin que sea raro. Decide

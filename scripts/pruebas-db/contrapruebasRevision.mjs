@@ -3051,6 +3051,15 @@ const CASOS = [
     esperadas: ["18 + 6 en unidades, pago primero, sin tocar nada, por chat", "pedidas 36 y marcado, entran las 24 del papel, por chat"],
   },
   {
+    n: "CV-2.2",
+    defecto: "por el chat entran los kilos pesados y desmarcados, con las piezas del papel",
+    archivo: "lib/mcp/herramientasCompras.js",
+    suite: "scripts/pruebas-db/loContadoConRegaloYKilos.mjs",
+    minimo: 90,
+    inyecciones: [{ de: "  const kgRecibidos = valia.kgRecibidos;", a: "  const kgRecibidos = { ...inicial.kgRecibidos };" }],
+    esperadas: ["los kilos en su columna · desmarcado, por el chat"],
+  },
+  {
     n: "RM-2.7-aceptado",
     defecto: "aceptar el precio del papel cambia el estimado al pedir",
     archivo: "lib/compras-proveedor/estimadoAlPedir.js",

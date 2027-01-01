@@ -308,12 +308,13 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
       recibidos: de((d) => n(d.cantidadRecibida) ?? n(d.cantidad)),
       sueltas: de((d) => n(d.unidadesSueltas)),
       fisicas: de((d) => n(d.unidadesFisicas)),
+      kgRecibidos: kilosCargados(detalles),
       porDefecto: de((d) => (d.cantidadRecibida === null ? n(d.cantidad) : null)),
     };
     const pantalla = loContadoDelCierre(loContado);
-    const kgRecibidos = kilosDelCierre({ filas, kgRecibidos: kilosCargados(detalles), contados: pantalla.contados, sueltas: pantalla.sueltas });
+    const kgRecibidos = kilosDelCierre({ ...pantalla, filas });
     const motivos = de((d) => (d.motivoPrincipal ? { principal: d.motivoPrincipal, detalle: "" } : null));
-    return { g, filas, pantalla, kgRecibidos, motivos, lleva: { ...loContado, kgRecibidos: kilosCargados(detalles), motivos } };
+    return { g, filas, pantalla, kgRecibidos, motivos, lleva: { ...loContado, motivos } };
   }
   /**
    * Corregir, usada de verdad: abre la hoja del renglón `i`, `usar` escribe y

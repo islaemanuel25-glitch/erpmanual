@@ -1874,6 +1874,43 @@ for (const px of [390, 1366]) {
     sessionStorage.clear();
   });
 
+  // Entraban las 10 piezas del papel con los 33,5 kg pesados (2027-01-01).
+  for (const [nombre, enKilos, contado] of [
+    ["con piezas", false, { cuantos: 8, kilos: 33.5, motivo: "Faltante" }],
+    ["facturado en kilos", true, { cuantos: 8, kilos: 33.5, motivo: "Faltante" }],
+    ["facturado en kilos, sin contar piezas", true, { kilos: 33.5 }],
+  ]) {
+    test(`${px} px · pesado entran los kilos pesados, y desmarcado los del papel: ${nombre}`, async () => {
+      for (const desmarcado of [false, true]) {
+        for (const como of ["en el momento", "recargada", "cerrada"]) {
+          const o = conSalame(enKilos);
+          const id = o.detalles[0].id;
+          await abrirEntrega(o);
+          await contarYGuardar(contado);
+          if (desmarcado) {
+            await volverAAbrir();
+            await tocar(boton("Desmarcar este producto"));
+          }
+          if (como === "cerrada") sessionStorage.clear();
+          if (como !== "en el momento") await recarga({ px, ...o });
+          const caso = `desmarcado: ${desmarcado}, ${como}`;
+          if (desmarcado) {
+            assert.ok(!todo().includes("33,5"), caso);
+            await volverAAbrir();
+            assert.equal(campo("Kilos").value, "41", caso);
+            // En la computadora la hoja va al costado y no tapa el botón de recibir.
+            if (px === 390) await tocar(boton("Cerrar") ?? document.querySelector('[aria-label="Cerrar"]'));
+          }
+          const { kgRecibidos, recibidos } = await loQueSeManda();
+          assert.equal(kgRecibidos[id], desmarcado ? 41 : 33.5, caso);
+          if (!enKilos) assert.equal(recibidos[id], desmarcado ? 10 : 8, caso);
+          await desmontar();
+        }
+      }
+      sessionStorage.clear();
+    });
+  }
+
   test(`${px} px · sin factura, Desmarcar vuelve a lo pedido: en la lista, al reabrir y al recargar`, async () => {
     const o = sinFactura();
     await abrirEntrega(o);
