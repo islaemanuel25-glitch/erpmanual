@@ -165,7 +165,8 @@ test("LA HOJA NO TIENE SU PROPIA LECTURA DE LA ESCALA", () => {
   // conversión de pack. La cuenta propia de la hoja era la que pedía motivo
   // sobre el Gancia de la #253.
   assert.match(hoja, /unidadesFisicasEsperadas\(fila\)/, "la hoja volvió a contar lo esperado por su cuenta");
-  assert.match(hoja, /esperadas !== unidadesContadas/);
+  // Y de esa misma comparación sale si llegó de menos o de más (2027-01-01).
+  assert.match(hoja, /direccionDeDiferencia\(esperadas, unidadesContadas\)/);
 });
 
 test("Y EL CIERRE USA LO QUE LA HOJA DIJO, NO SU PROPIA CUENTA", () => {
@@ -256,7 +257,7 @@ test("LA HOJA PIDE KILOS, PRECARGADOS CON LOS DEL PAPEL", () => {
   assert.match(hoja, /decimales=\{cantidadEnKilos \? 2 : 0\}/);
   // Marcado «No vino», de ese renglón no entra nada (2026-12-30).
   assert.match(hoja, /const loQueSuma = fila\?\.noVino === true \? 0 : entraAlStock;/);
-  assert.match(hoja, /Entra al stock<\/span>\s*<span[^>]*>\s*\{entraEnKilos \? \(\s*formatearKgExacto\(loQueSuma\)/);
+  assert.match(hoja, /Entra al stock<\/span>\s*<span[^>]*>\s*\{seDiceEnKilos\(fila\) \? \(\s*formatearKgExacto\(loQueSuma\)/);
   // Y con el formateador del sistema, no con uno escrito al lado: "2,1 kg", con
   // coma, como el resto de los números de la pantalla.
   assert.match(hoja, /import \{ formatearMoneda, formatearKgExacto \} from "@\/lib\/moneda"/);

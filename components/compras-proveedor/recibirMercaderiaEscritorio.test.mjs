@@ -1302,8 +1302,7 @@ const campoDeBultos = () => [...document.querySelectorAll("input")].find((e) => 
 const contar = async (bultos, sueltas = null) => {
   await escribir(campoDeBultos(), String(bultos));
   if (sueltas !== null) await escribir(campo("Sueltas"), String(sueltas));
-  // Los motivos son los mismos llegue de menos o de más.
-  const motivo = boton("Faltante");
+  const motivo = boton("Faltante") ?? boton("Sobrante");
   if (motivo && motivo.getAttribute("aria-pressed") !== "true") await tocar(motivo);
   await seguir();
 };
