@@ -119,7 +119,9 @@ export default function AsiLoEntendio({ resultado }) {
             onClick={() => setVerTodos(true)}
             className="w-full min-h-toque justify-center text-sm3 sunmi-text-accent"
           >
-            Ver los {resultado.productos.length - PRODUCTOS_A_LA_VISTA} restantes
+            {resultado.productos.length - PRODUCTOS_A_LA_VISTA === 1
+              ? "Ver el que falta"
+              : `Ver los ${resultado.productos.length - PRODUCTOS_A_LA_VISTA} restantes`}
           </SunmiButton>
         )}
       </SunmiCard>

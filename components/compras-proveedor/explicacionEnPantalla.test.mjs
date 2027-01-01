@@ -239,7 +239,9 @@ test("LA CUENTA SE REHACE CON LA MISMA FUNCIÓN QUE EL SERVIDOR", () => {
   // función, no que las tres llamadas sean idénticas letra por letra.
   assert.match(codigoDe(EXPLICACION), /comoLoEntendio\(\{ lectura, productos \}\)/);
   assert.match(codigoDe(CORRECCION), /comoLoEntendio\(\{ lectura \}\)/);
-  assert.match(codigoDe(RUTA), /comoLoEntendio\(\{\s*lectura: resultado\.lectura/);
+  // La lectura es la que contestó el modelo, con los renglones por kilo marcados.
+  assert.match(codigoDe(RUTA), /const lectura = conLosKilosMarcados\(resultado\.lectura,/);
+  assert.match(codigoDe(RUTA), /comoLoEntendio\(\{\s*lectura,\s*receta,/);
 });
 
 test("Y LA UNIDAD QUE RESOLVIÓ EL SERVIDOR NO SE PIERDE AL REDIBUJAR", () => {

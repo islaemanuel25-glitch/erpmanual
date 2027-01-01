@@ -210,6 +210,8 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
     return { p, P: await pedir([{ p, cantidad }]) };
   }
 
+  /** Lo que se leyó del papel, como lo pide el recuadro del que no cierra. */
+  const loLeido = async (P) => (await comoPantalla(R.corregir, "GET", `/api/compras-proveedor/comprobantes/corregir/${P.lineas[0].comprobanteId}`, { params: { id: String(P.lineas[0].comprobanteId) } })).lectura;
   const conciliacionDe = (P) => comoPantalla(R.conciliacion, "GET", `/api/compras-proveedor/conciliacion/${P.pedidoId}`, { params: { pedidoId: String(P.pedidoId) } });
   const filasDe = async (P) => (await conciliacionDe(P)).grupos.flatMap((g) => g.filas);
   const marcar = (P, i, revisada, extra = {}) =>
@@ -398,7 +400,7 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
   }
 
   return {
-    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, pedir, pedirSinFactura, vincular, conciliacionDe, filasDe, marcar, contar, sinPapel, noVino, corregirPapel, elegirPrecio, elPago, elegir, moverLaFicha,
+    grupo, dep, local, proveedor, herramienta, comoPantalla, producto, renglon, preparar, leerEntrega, papelSinLeer, sumarPapel, pedir, pedirSinFactura, vincular, loLeido, conciliacionDe, filasDe, marcar, contar, sinPapel, noVino, corregirPapel, elegirPrecio, elPago, elegir, moverLaFicha,
     detalleDe, stockDe, costoDe, loQueQuedo, abrirLaPantalla, enLaHoja, abrirElCierre, cerrarPorPantalla, cerrarPorChat,
   };
 }

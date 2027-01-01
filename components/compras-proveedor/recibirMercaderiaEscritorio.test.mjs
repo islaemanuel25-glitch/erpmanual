@@ -540,6 +540,20 @@ test("punto 8 · nacido de la factura, la ventana no habla de un pedido que la r
   }
 });
 
+test("el botón que lee lo que falta: en singular con una, con su número con dos", async () => {
+  const sinLeer = (id) => papel({ id, estado: "PENDIENTE_LECTURA", tipo: null, puntoVenta: null, numero: null, totalLeido: null, leidoEn: null });
+  // En la computadora, con una sola alcanza el «Leer» de su fila.
+  for (const [px, cuantas, dice] of [[390, 1, "Leer la que falta"], [390, 2, "Leer las 2 sin leer"], [1366, 1, null], [1366, 2, "Leer las 2 sin leer"]]) {
+    await montar({ px, url: PEDIDO, ...conFactura({ papeles: [papel(), ...[201, 202].slice(0, cuantas).map(sinLeer)] }) });
+    assert.deepEqual(
+      [...document.querySelectorAll("button")].map((b) => b.textContent.trim()).filter((t) => /^Leer las? /.test(t)),
+      dice ? [dice] : [],
+      `${px} px, ${cuantas}`
+    );
+    await desmontar();
+  }
+});
+
 test("punto 11 · nacido de la factura, arriba y en Comprobantes el mismo número de productos del papel", async () => {
   for (const px of [1366, 390]) {
     await montar({ px, url: PEDIDO, ...conFactura({ nacidoDeFactura: true }) });

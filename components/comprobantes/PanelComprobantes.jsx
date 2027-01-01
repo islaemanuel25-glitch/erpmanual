@@ -75,6 +75,9 @@ import {
  */
 export const TEXTO_LEER_DE_NUEVO = "Leer de nuevo";
 
+/** El botón que lee, de un toque, las facturas que faltan leer. */
+export const textoDeLeerLasQueFaltan = (sinLeer) => (sinLeer === 1 ? "Leer la que falta" : `Leer las ${sinLeer} sin leer`);
+
 const TONOS = {
   ok: "sunmi-text-success",
   info: "sunmi-text-accent",
@@ -852,7 +855,7 @@ export default function PanelComprobantes({
                 onClick={leerLasQueFaltan}
                 className="py-3 justify-center"
               >
-                {leyendo != null ? "Leyendo…" : `Leer las ${resumen.sinLeer} sin leer`}
+                {leyendo != null ? "Leyendo…" : textoDeLeerLasQueFaltan(resumen.sinLeer)}
               </SunmiButton>
             )}
           </div>
@@ -1013,7 +1016,7 @@ export default function PanelComprobantes({
             {/* Con una sola sin leer alcanza el "Leer" de su fila. */}
             {puedeRecibir && resumen.sinLeer > 1 && (
               <SunmiButton color="slate" type="button" disabled={leyendo != null || subiendo} onClick={leerLasQueFaltan}>
-                {leyendo != null ? "Leyendo…" : `Leer las ${resumen.sinLeer} sin leer`}
+                {leyendo != null ? "Leyendo…" : textoDeLeerLasQueFaltan(resumen.sinLeer)}
               </SunmiButton>
             )}
             {botonAgregar}

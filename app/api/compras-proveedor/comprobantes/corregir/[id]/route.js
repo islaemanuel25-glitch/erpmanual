@@ -43,6 +43,7 @@ import {
   papelGuardadoSinImpuestos,
   productoPuestoAMano,
 } from "@/lib/compras-proveedor/comprobante/lecturaGuardada";
+import { lecturaConSusKilos } from "@/lib/compras-proveedor/comprobante/kilosDeLaLectura";
 import { errorInesperado } from "@/lib/compras-proveedor/comprobante/errorDeRuta";
 import { papelConDivision, RENGLON_VIGENTE, TEXTO_PAPEL_DIVIDIDO } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 
@@ -128,7 +129,7 @@ export async function GET(req, { params }) {
     return NextResponse.json({
       ok: true,
       comprobante: { id: c.id, estado: c.estado, pedidoId: c.pedidoId, proveedorId: c.proveedorId },
-      lectura: lecturaDesdeLoGuardado(c),
+      lectura: await lecturaConSusKilos(prisma, lecturaDesdeLoGuardado(c), c.id),
     });
   } catch (err) {
     console.error("Error comprobantes/corregir GET:", err);

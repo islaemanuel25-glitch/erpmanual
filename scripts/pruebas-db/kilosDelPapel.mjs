@@ -14,10 +14,14 @@
 //  D. Lo que se compra por bulto y lo que solo se recibe en kilos.
 //  E. Lo que no cambia.
 //  F. El chat pide los kilos si las piezas son otras, y los muestra.
+//  G. El recuadro con lo que se leyó dice kilos en lo que va por kilo.
 
 import { correr, igual, json, ok, requerir, seccion } from "./lib/entregaPreparada.mjs";
 
+import { comoLoEntendio } from "@/lib/compras-proveedor/comprobante/pruebaDeExplicacion";
 import { textoDeLaCantidad } from "@/lib/compras-proveedor/tarjetaDeRecepcion";
+
+const rutaReceta = await import("../../app/api/compras-proveedor/recetas/explicacion/route.js");
 
 const pesos = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
 const num = (v) => (v == null ? null : Number(v));
@@ -99,6 +103,30 @@ await correr({ marca: "ci-kilos-papel", clienteId: 8134, conLocal: true }, async
   await caso("por unidad", { ficha: { factor: 1 }, papel: [[5, null]], queda: { entran: 5, kg: null, promedio: null } });
   await caso("por bulto cerrado", { ficha: { factor: 12 }, papel: [[2, null]], queda: { entran: 24, kg: null, promedio: null } });
   await caso("No vino", { ficha: kilo(4), papel: [[2, 8.06]], antes: (P) => noVino(P, 0), queda: { entran: 0, kg: null, promedio: null } });
+
+  seccion("G · Lo que se leyó, en el papel que no cierra y en la receta propuesta");
+  {
+    const salame = await E.producto({ costo: 6000, margenes: { dep: 30, local: 40 }, ...kilo(4) });
+    const queso = await E.producto({ costo: 6600, margenes: { dep: 30, local: 40 }, ...kilo(null) });
+    const alfajor = await E.producto({ costo: 300, margenes: { dep: 30, local: 40 }, factor: 1 });
+    const P = await E.preparar([renglon(salame, 41, 6000), renglon(queso, 5, 6600), renglon(alfajor, 41, 300), renglon(salame, 2, 24180)]);
+    await c.comprobanteLinea.update({ where: { id: P.lineas[3].id }, data: { pesoKg: 8.06 } });
+    const dicen = (lectura) => comoLoEntendio({ lectura }).productos.map((p) => [p.textoCantidad, p.textoPrecio, p.neto]);
+    const esperado = [["41 kg", "el kilo", 6000], ["5 kg", "el kilo", 6600], ["41 unidades", null, null], ["2 piezas · 8.06 kg", null, null]];
+    const leido = await E.loLeido(P);
+    igual("el papel que no cierra", dicen(leido), esperado);
+
+    // La propuesta guarda la lectura como salió del lector: sin orden y sin saber de kilos.
+    const { proveedorId } = await c.comprobanteProveedor.findUnique({ where: { id: P.lineas[0].comprobanteId } });
+    const cruda = { ...leido, lineas: leido.lineas.map(({ orden, enKilos, ...l }) => l) };
+    await c.recetaPropuestaProveedor.create({
+      data: { grupoId: E.grupo.id, proveedorId, tipoComprobante: "A", respuestas: { explicacion: "Se lee así." }, lectura: cruda, comprobanteId: P.lineas[0].comprobanteId, modelo: "prueba", creadaEn: new Date() },
+    });
+    const r = await E.comoPantalla(rutaReceta, "GET", `/api/compras-proveedor/recetas/explicacion?proveedorId=${proveedorId}`);
+    requerir("se abre la receta", r.ok === true, json(r).slice(0, 400));
+    igual("la receta propuesta", dicen(r.propuestas[0]?.lectura), esperado);
+    ok("la ficha no viaja con la lectura", !json(r.propuestas[0].lectura).includes("precio_costo"));
+  }
 
   seccion("F · El chat");
   {

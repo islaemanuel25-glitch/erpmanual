@@ -43,7 +43,8 @@ import {
   estadoDeLaFalla,
   MOTIVO_LECTURA,
 } from "@/lib/compras-proveedor/comprobante/lector/contrato";
-import { comoLoEntendio } from "@/lib/compras-proveedor/comprobante/pruebaDeExplicacion";
+import { comoLoEntendio, conLosKilosMarcados } from "@/lib/compras-proveedor/comprobante/pruebaDeExplicacion";
+import { lecturaConSusKilos } from "@/lib/compras-proveedor/comprobante/kilosDeLaLectura";
 import {
   cargarContexto,
   buscarProductoDeLaLinea,
@@ -185,6 +186,15 @@ export async function GET(req) {
       idsDeOrigen.length ? (await comprobantesDeLaUbicacion(prisma, ctx, { id: { in: idsDeOrigen } })).id.in : []
     );
 
+    // La explicación es de toda la empresa; la lectura trae los costos de un
+    // papel, que son de su ubicación.
+    const lecturaDe = new Map();
+    for (const p of pendientes) {
+      if (p.lectura && origenes.has(p.comprobanteId)) {
+        lecturaDe.set(p, await lecturaConSusKilos(prisma, p.lectura, p.comprobanteId));
+      }
+    }
+
     return NextResponse.json({
       ok: true,
       proveedor,
@@ -201,9 +211,7 @@ export async function GET(req) {
           tipoComprobante: p.tipoComprobante,
           rotulo: rotuloDelTipo(p.tipoComprobante),
           explicacion: explicacionPropuesta(p.respuestas),
-          // La explicación es de toda la empresa; la lectura trae los costos de
-          // un papel, que son de su ubicación.
-          lectura: origenes.has(p.comprobanteId) ? p.lectura : null,
+          lectura: lecturaDe.get(p) ?? null,
           comprobanteId: origenes.has(p.comprobanteId) ? p.comprobanteId : null,
           creadaEn: p.creadaEn,
         })),
@@ -595,12 +603,13 @@ async function leerElPapel({ papel, receta, proveedorId, grupoId, localId }) {
     productosPorIndice = null;
   }
 
+  const lectura = conLosKilosMarcados(resultado.lectura, (_, i) => productosPorIndice?.get(i) ?? null);
   return {
     ok: true,
     probado: true,
     comprobanteId: papel.id,
     resultado: comoLoEntendio({
-      lectura: resultado.lectura,
+      lectura,
       receta,
       productos: productosPorIndice,
     }),
@@ -608,7 +617,7 @@ async function leerElPapel({ papel, receta, proveedorId, grupoId, localId }) {
     // los dos controles con `comoLoEntendio` —la MISMA función— cuando alguien
     // corrige un número. Reconstruirlos del resultado ya armado sería un
     // segundo criterio esperando el día en que uno de los dos cambie.
-    lectura: resultado.lectura,
+    lectura,
     receta,
     // Y la unidad de cada renglón, para que esa segunda pasada no la pierda.
     // Viaja SOLO `unidad_medida`: el costo del producto no tiene nada que hacer
