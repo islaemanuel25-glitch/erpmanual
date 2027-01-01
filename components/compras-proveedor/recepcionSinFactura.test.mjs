@@ -288,12 +288,65 @@ test("LA HOJA DE CIERRE SIN FACTURA HABLA DEL PEDIDO, NO DE UNA FACTURA SIN TOTA
   assert.match(uno, /Lo que no miraste entra con la cantidad pedida, o con la que ya habías contado\./);
 });
 
+/** Los papeles como los arma la conciliación: sin leer, o con un renglón de la gaseosa. */
+const fotoSinLeer = (id) => ({ comprobante: { id, totalAPagar: null, noCierra: null }, filas: [] });
+const facturaLeida = (id, d = DEL_ENDPOINT.sinComprobante[0]) => ({
+  comprobante: { id, totalAPagar: null, noCierra: null },
+  filas: [{ ...filaSinPapel(d), sinPapel: undefined, lineaId: id * 10, costoFactura: 7200, revisada: true }],
+});
+const hojaCon = ({ grupos, filas, recibidos = { 5: 4, 6: 2 }, sinComprobante = DEL_ENDPOINT.sinComprobante, ...props }) => {
+  const cuenta = cuentaDelCierre({ grupos, sinComprobante, entra: { recibidos } });
+  return [aLaVista(React.createElement(HojaCerrarRecepcion, { abierta: true, filas, cuenta, ...props })), cuenta.propuesto];
+};
+
 test("CONTRAPRUEBA: CON UNA FACTURA SIN TOTAL Y NADA CON QUÉ CALCULARLO, LA HOJA SIGUE PIDIÉNDOLO", () => {
-  const t = aLaVista(
-    React.createElement(HojaCerrarRecepcion, { abierta: true, filas: [], cuenta: cuentaDelCierre({ grupos: [{ comprobante: { id: 1, totalAPagar: null }, filas: [] }] }) })
-  );
+  const sinPrecio = { ...DEL_ENDPOINT.sinComprobante[0], compra: null };
+  const grupos = [facturaLeida(1, sinPrecio)];
+  const [t] = hojaCon({ grupos, filas: grupos[0].filas, sinComprobante: [] });
   assert.match(t, /Alguna factura no trae total impreso/);
-  assert.doesNotMatch(t, /Llegó sin factura/);
+  assert.doesNotMatch(t, /Llegó sin factura|no se leyó/);
+});
+
+test("CON UNA FOTO QUE NADIE LEYÓ, LA HOJA DE CIERRE HABLA DE LO CONTADO Y NO DE LA BOLETA", () => {
+  const sinMirar = DEL_ENDPOINT.sinComprobante.map((d) => filaSinPapel(d));
+  const miradas = sinMirar.map((f) => ({ ...f, revisada: true }));
+  const DEL_PAPEL = /del papel|boletas|declara el papel|comprobante que los respalda|Alguna factura|Llegó sin factura/;
+  for (const grupos of [[fotoSinLeer(1)], [fotoSinLeer(1), fotoSinLeer(2)]]) {
+    const [t, propuesto] = hojaCon({ grupos, filas: miradas });
+    assert.match(t, /La foto quedó guardada y no se leyó: entra lo que contaste en cada producto\./);
+    assert.match(t, /Calculado con lo que contaste, a tu precio de compra\. Si te cobró otra cosa, cambialo\./);
+    assert.match(t, /Entra al stock lo contado, el pedido/);
+    assert.doesNotMatch(t, DEL_PAPEL);
+    // El importe es el de siempre: $28.800 + $76.000, con la foto y sin ella.
+    assert.equal(propuesto, 10480000);
+    assert.equal(hojaCon({ grupos: [], filas: miradas })[1], propuesto);
+
+    const [aMedias] = hojaCon({ grupos, filas: sinMirar });
+    assert.match(aMedias, /La foto quedó guardada y no se leyó\. /);
+    assert.match(aMedias, /De los 2 productos del pedido: 2 sin mirar\./);
+    assert.match(aMedias, /Lo que no miraste entra con la cantidad pedida\./);
+    assert.doesNotMatch(aMedias, DEL_PAPEL);
+
+    // Sin ningún precio conocido el total se escribe, y no se habla de la factura.
+    const [pide] = hojaCon({ grupos, filas: miradas, sinComprobante: DEL_ENDPOINT.sinComprobante.map((d) => ({ ...d, compra: null })) });
+    assert.match(pide, /La foto no se leyó: escribí el total a pagar al proveedor y confirmalo\./);
+    assert.match(pide, /La foto no se leyó\. Escribí lo que le vas a pagar al proveedor por esta mercadería\./);
+    assert.doesNotMatch(pide, DEL_PAPEL);
+  }
+});
+
+test("CON UN PAPEL LEÍDO, SOLO O CON OTRO SIN LEER, LA HOJA DE CIERRE QUEDA COMO ESTABA", () => {
+  for (const [grupos, sinComprobante, propuesto] of [
+    [[facturaLeida(1)], [], 2880000],
+    [[facturaLeida(1), fotoSinLeer(2)], [DEL_ENDPOINT.sinComprobante[1]], 10480000],
+  ]) {
+    const [t, total] = hojaCon({ grupos, filas: grupos[0].filas, sinComprobante });
+    assert.match(t, /Todos los productos del pedido tienen un comprobante que los respalda\./);
+    assert.match(t, /Lo que dicen las boletas con total, más lo recibido de las otras a tu precio de compra\./);
+    assert.match(t, /Entra al stock lo contado y lo que declara el papel/);
+    assert.doesNotMatch(t, /no se leyó/);
+    assert.equal(total, propuesto);
+  }
 });
 
 // ── EL CIERRE ─────────────────────────────────────────────────────────────

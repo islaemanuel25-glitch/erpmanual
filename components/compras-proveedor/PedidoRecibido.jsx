@@ -342,7 +342,11 @@ export default function PedidoRecibido({
               {cuentaPorPagar.rotuloEstado}
             </SunmiPill>
           </div>
-          <RenglonDePlata rotulo="Total factura" valor={cuentaPorPagar.total} />
+          {/* Sin ningún papel leído el total no lo dijo una factura. */}
+          <RenglonDePlata
+            rotulo={estadoDelPapel === PAPEL.SIN_LEER || estadoDelPapel === PAPEL.SIN_PAPEL ? "Total" : "Total factura"}
+            valor={cuentaPorPagar.total}
+          />
           <RenglonDePlata rotulo="Pagado" valor={cuentaPorPagar.pagado} />
           <SunmiSeparator />
           <RenglonDePlata rotulo="Saldo" valor={cuentaPorPagar.saldo} fuerte />

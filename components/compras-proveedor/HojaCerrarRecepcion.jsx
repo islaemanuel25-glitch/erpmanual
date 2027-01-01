@@ -124,12 +124,14 @@ export default function HojaCerrarRecepcion({
   // cierre que entró, el pedido pasa a RECIBIDO y esta hoja deja de existir.
   const [pago, setPago] = useState(PAGO_INICIAL);
 
-  // ── LLEGÓ SIN FACTURA ────────────────────────────────────────────────────
+  // ── LLEGÓ SIN FACTURA, O CON UNA FOTO QUE NADIE LEYÓ ─────────────────────
   //
-  // Sale de la misma cuenta que decide la deuda: cero comprobantes. No es una
-  // prop aparte porque serían dos formas de saber lo mismo, y el día que no
-  // coincidan la hoja diría "sin factura" mientras pide el total de una.
-  const sinPapel = cuenta.sinBoletas;
+  // Sale de la misma cuenta que decide la deuda: ningún comprobante con
+  // renglones. No es una prop aparte porque serían dos formas de saber lo mismo,
+  // y el día que no coincidan la hoja diría "sin factura" mientras pide el total
+  // de una. Solo cambia lo que se dice (2027-01-01): hablaba de "los productos
+  // del papel" sobre una foto sin leer y cargada a mano.
+  const sinPapel = cuenta.nadaLeido;
   const enPantalla = pagoDelCierreEnPantalla({
     ...cuenta,
     totalEscrito: pago.totalEscrito,
@@ -283,9 +285,8 @@ export default function HojaCerrarRecepcion({
         </div>
       ) : sinPapel ? (
         <span className="text-sm3 sunmi-text-muted break-words">
-          {faltaMirarSinPapel
-            ? "Llegó sin factura."
-            : "Llegó sin factura: entra lo que contaste en cada producto."}
+          {/* Con alguno sin mirar, "lo que contaste" sería falso. */}
+          {`${cuenta.sinBoletas ? "Llegó sin factura" : "La foto quedó guardada y no se leyó"}${faltaMirarSinPapel ? "." : ": entra lo que contaste en cada producto."}`}
         </span>
       ) : sinPedidoPrevio ? null : (
         <span className="text-sm3 sunmi-text-muted break-words">

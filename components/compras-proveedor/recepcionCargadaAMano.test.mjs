@@ -114,6 +114,15 @@ test("el precio al lado: «el bulto» con sueltas, «cada uno» con bultos justo
   }
 });
 
+test("el total de la deuda es «Total factura» solo con un papel leído", async () => {
+  const cuentaPorPagar = { id: 3, total: 68300, pagado: 0, saldo: 68300, rotuloEstado: "Pendiente" };
+  const leido = papel(5, { estado: "LEIDO", lineas: [renglonLeido(50, AMANO[1])] });
+  for (const [papeles, rotulo] of [[[], "Total"], [[papel(5)], "Total"], [[leido], "Total factura"], [[leido, papel(6)], "Total factura"]]) {
+    await enLosDos(conciliar(papeles), ({ texto, donde }) =>
+      assert.equal(/Pendiente(Total(?: factura)?)\s*\$/.exec(texto())?.[1], rotulo, `${donde}: ${texto()}`), { cuentaPorPagar });
+  }
+});
+
 test("si no entró nada, el cartel no promete lo de abajo", async () => {
   for (const papeles of [[papel(5)], []]) {
     await enLosDos(conciliar(papeles, []), (p) => assert.ok(!p.texto().includes("abajo está"), p.texto()));
