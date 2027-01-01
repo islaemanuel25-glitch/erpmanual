@@ -1343,7 +1343,7 @@ export default function DetallePedidoProveedorPage({ params }) {
           kgRecibidos: extra?.kgRecibidos ?? kgRecibidos,
           sueltas: extra?.sueltas ?? sueltas,
           fisicas: extra?.fisicas ?? fisicas,
-          motivos,
+          motivos: extra?.motivos ?? motivos,
           costos,
           // La deuda y el pago inicial, como los decidió la hoja. `totalReal`
           // ya no viaja suelto: es el total de esa deuda y lo resuelve el

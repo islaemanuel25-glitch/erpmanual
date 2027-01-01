@@ -94,10 +94,11 @@ test("«LLEGÓ SIN PAPEL» ENTRA CON LO PEDIDO O CON LO ESCRITO; «NO LLEGÓ» Y
 
 test("DE LA QUE NO LLEGÓ NO ENTRA NADA, aunque antes se le hubieran contado sueltas o kilos", () => {
   // Entraban al stock 30 unidades de una que se marcó «No llegó» (2027-01-01).
-  const contado = { contados: { 2578: 20, 2573: 2 }, sueltas: { 2578: 3, 2573: 6 }, fisicas: { 2578: 203, 2573: 26 } };
+  const contado = { contados: { 2578: 20, 2573: 2 }, sueltas: { 2578: 3, 2573: 6 }, fisicas: { 2578: 203, 2573: 26 }, motivos: { 2573: { principal: "Faltante", detalle: "" } } };
   const entra = loQueSeMandaARecibir({ filas: [], sinComprobante, contado, kgRecibidos: { 2578: 5, 2573: 41 } });
   assert.deepEqual(entra, {
     recibidos: { 2578: 20, 2573: 0, 2560: 0 }, sueltas: { 2578: 3, 2573: 0 }, fisicas: { 2578: 203, 2573: 0 }, kgRecibidos: { 2578: 5 },
+    motivos: contado.motivos,
   });
 });
 

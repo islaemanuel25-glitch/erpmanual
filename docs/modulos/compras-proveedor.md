@@ -142,6 +142,14 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   kilos dichos al confirmar por el chat valen. Las líneas sin papel siguen igual. Lo
   cuidan `scripts/pruebas-db/loContadoConRegaloYKilos.mjs` y
   `recibirMercaderiaEscritorio.test.mjs`. **[VERIFICADO]**
+- **El motivo sigue al conteo** (2027-01-01): desmarcado el producto, al cerrar va en
+  null, por la pantalla y por el chat, y la ruta de recibir vuelve a controlar la escala
+  ("entrarían N unidades y el papel factura M"), que con un motivo no mira. Antes la línea
+  quedaba recibida con "Faltante" y la cantidad del papel. Va en null y no se omite: lo
+  que no viaja, la ruta lo deja como está escrito. Viaja lo contado y revisado, lo pesado
+  sin contar piezas, lo que "No vino" y las líneas sin papel. Es la misma
+  `loContadoDelCierre`; lo cuidan `scripts/pruebas-db/loDesmarcadoYLoDichoPorChat.mjs` y
+  `recibirMercaderiaEscritorio.test.mjs`. **[VERIFICADO]**
 - **Al stock entra lo que se contó** (2026-12-31): papel 10 y contadas 8, entran 8;
   12, entran 12; 0, nada, aunque el papel traiga kilos. Vale por unidad, por bulto
   con o sin sueltas, por pieza, por kilo y sin factura; con regalo aparte, para los

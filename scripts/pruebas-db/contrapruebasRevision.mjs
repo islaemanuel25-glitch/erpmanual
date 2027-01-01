@@ -3046,7 +3046,7 @@ const CASOS = [
     suite: "scripts/pruebas-db/pagoYRegaloEnDosRenglones.mjs",
     minimo: 40,
     inyecciones: [
-      { de: "const contado = loContadoDelCierre({ filas: contadas, recibidos: contados, sueltas, fisicas, porDefecto: pedidas });", a: "const contado = { contados, sueltas, fisicas: inicial.fisicas };" },
+      { de: "const contado = loContadoDelCierre({ filas: contadas, recibidos: contados, sueltas, fisicas, kgRecibidos, motivos, porDefecto: pedidas });", a: "const contado = { contados, sueltas, fisicas: inicial.fisicas, motivos };" },
     ],
     esperadas: ["18 + 6 en unidades, pago primero, sin tocar nada, por chat", "pedidas 36 y marcado, entran las 24 del papel, por chat"],
   },
@@ -3058,6 +3058,15 @@ const CASOS = [
     minimo: 90,
     inyecciones: [{ de: "  const kgRecibidos = valia.kgRecibidos;", a: "  const kgRecibidos = { ...inicial.kgRecibidos };" }],
     esperadas: ["los kilos en su columna · desmarcado, por el chat: lo que entra, las piezas y lo que se debe"],
+  },
+  {
+    n: "MD-1.2",
+    defecto: "por el chat, lo desmarcado se recibe con el motivo de lo contado antes",
+    archivo: "lib/mcp/herramientasCompras.js",
+    suite: "scripts/pruebas-db/loDesmarcadoYLoDichoPorChat.mjs",
+    minimo: 8,
+    inyecciones: [{ de: "      ...loRecibido,\n      costos: inicial.costos,", a: "      ...loRecibido,\n      motivos,\n      costos: inicial.costos," }],
+    esperadas: ["8 de 10 y desmarcado, por el chat: entra lo del papel, sin motivo"],
   },
   {
     n: "RM-2.7-aceptado",

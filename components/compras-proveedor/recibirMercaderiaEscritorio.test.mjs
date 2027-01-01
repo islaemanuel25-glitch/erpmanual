@@ -1504,6 +1504,26 @@ for (const px of [390, 1366]) {
     }
   });
 
+  test(`${px} px · el motivo viaja con lo contado, y no con lo desmarcado: también después de recargar`, async () => {
+    for (const desmarcado of [false, true]) {
+      for (const como of ["en el momento", "recargada", "cerrada"]) {
+        const o = await montarEntrega([toro()]);
+        await abrirEl(0);
+        await contar(3);
+        assert.equal(o.detalles[0].motivoPrincipal, "Faltante");
+        if (desmarcado) await desmarcarEl(0);
+        if (como === "cerrada") sessionStorage.clear();
+        if (como !== "en el momento") await recarga({ px, ...o });
+        const { motivos, fisicas } = await loQueSeManda();
+        const caso = `desmarcado: ${desmarcado}, ${como}`;
+        // En null, que la ruta escribe: sin mandarlo, queda el de la base.
+        assert.ok(TORO in motivos, caso);
+        assert.deepEqual([motivos[TORO]?.principal ?? null, fisicas[TORO]], desmarcado ? [null, 60] : ["Faltante", 36], caso);
+        await desmontar();
+      }
+    }
+  });
+
   test(`${px} px · si «Coincide» no se pudo guardar, vuelve lo contado con sus sueltas y su motivo`, async () => {
     const o = await montarEntrega([toro()]);
     await abrirEl(0);

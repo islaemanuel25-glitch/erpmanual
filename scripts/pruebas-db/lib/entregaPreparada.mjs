@@ -309,12 +309,12 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
       sueltas: de((d) => n(d.unidadesSueltas)),
       fisicas: de((d) => n(d.unidadesFisicas)),
       kgRecibidos: kilosCargados(detalles),
+      motivos: de((d) => (d.motivoPrincipal ? { principal: d.motivoPrincipal, detalle: "" } : null)),
       porDefecto: de((d) => (d.cantidadRecibida === null ? n(d.cantidad) : null)),
     };
     const pantalla = loContadoDelCierre(loContado);
     const kgRecibidos = kilosDelCierre({ ...pantalla, filas });
-    const motivos = de((d) => (d.motivoPrincipal ? { principal: d.motivoPrincipal, detalle: "" } : null));
-    return { g, filas, pantalla, kgRecibidos, motivos, lleva: { ...loContado, motivos } };
+    return { g, filas, pantalla, kgRecibidos, lleva: loContado };
   }
   /**
    * Corregir, usada de verdad: abre la hoja del renglón `i`, `usar` escribe y
@@ -347,13 +347,13 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
    * las mismas funciones y los mismos datos que la página.
    */
   async function abrirElCierre(P) {
-    const { g, filas, pantalla, kgRecibidos, motivos } = await abrirLaPantalla(P);
+    const { g, filas, pantalla, kgRecibidos } = await abrirLaPantalla(P);
     // Sin ninguna boleta las filas ya son las del pedido.
     const huerfanas = P.lineas.length ? g.sinComprobante : [];
     const entra = loQueSeMandaARecibir({ filas, sinComprobante: huerfanas, contado: pantalla, kgRecibidos });
     const marcadas = llegaronSinPapel({ sinComprobante: huerfanas });
     const cuenta = cuentaDelCierre({ grupos: g.grupos, sinComprobante: g.sinComprobante, entra, marcadas });
-    return { filas, cuenta, cuerpo: { ...entra, motivos, costosExcluidos: costosQueNoSeTocan(filas), llegaronSinPapel: marcadas } };
+    return { filas, cuenta, cuerpo: { ...entra, costosExcluidos: costosQueNoSeTocan(filas), llegaronSinPapel: marcadas } };
   }
   /**
    * Cierra como la pantalla recién abierta, con lo que decide la hoja
@@ -363,8 +363,9 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
    * @param confirmado  si se tocó "Confirmo que el total es éste"
    * @param estado,pago cómo queda el pago
    * @param mandar      otros datos en lugar de los de la hoja: la pantalla vieja
+   * @param conLineas   otras cantidades en lugar de las de la pantalla
    */
-  async function cerrarPorPantalla(P, { total = "", confirmado = true, estado = "PENDIENTE", pago = {}, yaPagado = 0, saldoConfirmado, mandar = null } = {}) {
+  async function cerrarPorPantalla(P, { total = "", confirmado = true, estado = "PENDIENTE", pago = {}, yaPagado = 0, saldoConfirmado, mandar = null, conLineas = null } = {}) {
     const { cuenta, cuerpo } = await abrirElCierre(P);
     // Sin nada con qué calcularlo hay que escribirlo, como siempre.
     const totalEscrito = total !== "" ? String(total) : elTotalLoDicenLasBoletas(cuenta) || cuenta.propuesto !== null ? "" : "60000";
@@ -378,6 +379,7 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
       params: { id: String(P.pedidoId) },
       cuerpo: {
         ...cuerpo,
+        ...conLineas,
         pagoAlProveedor: {
           estado,
           totalAPagar: !hoja.pideTotal ? undefined : hoja.calculado ? hoja.total : totalEscrito,
