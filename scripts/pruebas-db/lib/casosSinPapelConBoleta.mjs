@@ -5,7 +5,8 @@
 // Un pedido armado antes, con una factura de $100.000 que cierra, y productos de
 // ese pedido que no están en ella y se marcan «Llegó sin papel»: suman a la deuda
 // lo que entra al stock por su precio de compra. Diez salames de 4 kg a $6.000
-// el kilo entraban 40 kg y sumaban $60.000.
+// el kilo entraban 40 kg y sumaban $60.000, y confirmando por el chat entraban y
+// no sumaban nada. Cada caso se cierra por los dos lados.
 
 import { igual, json, n, ok, requerir, seccion } from "./entregaPreparada.mjs";
 
@@ -67,6 +68,7 @@ async function armar({ producto, pedir, renglon, sumarPapel, vincular, sinPapel 
 /** Por dónde se cierra, y el total que mostró antes. */
 const VIAS = {
   "por la pantalla": [(E, P) => E.cerrarPorPantalla(P, { confirmado: false }), (r) => r.hoja.total],
+  "por el chat": [(E, P) => E.cerrarPorChat(P), (r) => r.vista.datos.deuda.total],
 };
 
 export async function losCasos(E, { enElLocal = false } = {}) {
@@ -100,7 +102,7 @@ export async function losCasos(E, { enElLocal = false } = {}) {
 }
 
 export async function elPagoYAnular(E) {
-  const { c, cerrarPorPantalla, abrirElCierre, herramienta, stockDe, dep } = E;
+  const { c, sinPapel, cerrarPorPantalla, cerrarPorChat, abrirElCierre, herramienta, stockDe, dep } = E;
   const SALAMES = [{ p: KILO, pide: 10 }];
 
   seccion("El pago y el saldo salen de ese total, y anular");
@@ -134,6 +136,25 @@ export async function elPagoYAnular(E) {
   igual("y el servidor tampoco lo recibe", [colada.status, await stockDe(e.ps[0]), (await laCompra(E, e.P)).deuda], [400, 0, null]);
   const puesto = await cerrarPorPantalla(e.P, { total: 107500 });
   igual("con el total puesto, entra y se debe eso", [puesto.ok, await stockDe(e.ps[0]), (await laCompra(E, e.P)).deuda], [true, 5, 107500]);
+
+  const f = await armar(E, SIN_COSTO);
+  const r = await cerrarPorChat(f.P, { totalAPagar: 107500 });
+  igual("por el chat igual", [r.ok, r.vista.datos?.deuda?.sinPrecio?.length, r.vista.datos?.deuda?.calculadoPorElErp, (await laCompra(E, f.P)).deuda], [true, 1, 100000, 107500]);
+
+  seccion("Lo que muestra el chat");
+  const g = await armar(E, [...SALAMES, { p: BULTO, pide: 3 }, { p: KILO, pide: 2, llego: false }]);
+  const pedido = { recepcion: g.P.pedidoId, localId: dep.id };
+  const previa = await herramienta("previsualizar_confirmar_recepcion", pedido);
+  requerir("se previsualiza", !previa.error, previa.texto);
+  igual(
+    "los que llegaron, lo que entra y lo que suman",
+    [previa.datos.llegaronSinPapel?.map((d) => [d.productoId, d.entra, d.sumaALaDeuda]), previa.datos.deuda.deLoQueLlegoSinPapel, previa.datos.deuda.total],
+    [[[g.ps[0].baseId, "40 kg estimados", 240000], [g.ps[1].baseId, "3 bultos", 36000]], 276000, 376000]
+  );
+  // Si después se marca distinto en la pantalla, lo mostrado ya no vale.
+  await sinPapel(g.P, g.P.dets[2], { llego: false });
+  const tarde = await herramienta("confirmar_recepcion", { ...pedido, confirmacionId: previa.datos.confirmacionId });
+  igual("no se confirma si cambió lo marcado", [Boolean(tarde.error), (await laCompra(E, g.P)).deuda], [true, null]);
 }
 
 const SIN_COSTO = [{ p: { ...UNIDAD, costo: 0 }, pide: 5, precio: null }];
