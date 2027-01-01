@@ -25,6 +25,7 @@ import { analizarPrecioDeLinea } from "@/lib/compras-proveedor/comprobante/preci
 import { filasDeConciliacion } from "@/lib/compras-proveedor/comprobante/filasDeConciliacion";
 import { cuantoSeValoriza } from "@/lib/compras-proveedor/gananciaDelDeposito";
 import { formatearMoneda } from "@/lib/moneda";
+import { conLaHoja } from "../../scripts/lib/hojaCorregirMontada.mjs";
 import {
   TEXTO_ELEGI_EN_QUE_VIENE,
   contadoEnLaEscala,
@@ -64,7 +65,7 @@ const DETALLE = { id: 3218, cantidad: 30, precioCosto: 40140, unidad: "UNIDAD", 
 const santaJulia30 = (decision = null) =>
   fila({ texto: "Santa Julia", cantidad: 30, neto: 3890, importe: 116700, producto: SANTA_JULIA, unidadesGuardadas: 3, detalle: DETALLE, decision });
 
-test("1 · 5 BULTOS DE 6 QUE PASAN A UNIDADES SON 30, NO 5", () => {
+test("1 · 5 BULTOS DE 6 QUE PASAN A UNIDADES SON 30, NO 5", async () => {
   // Como está hoy: el producto frena y "Cuánto entró" va en unidades.
   const enUnidades = santaJulia30();
   assert.deepEqual(contadoEnLaEscala(enUnidades), { completos: 30, sueltas: 0 }, "quedaba el 5: 5 botellas y 25 de faltante");
@@ -83,14 +84,15 @@ test("1 · 5 BULTOS DE 6 QUE PASAN A UNIDADES SON 30, NO 5", () => {
   // lo revisó arranca con lo que dice el papel).
   assert.deepEqual(cuantoEntroAlAbrir({ ...enUnidades, revisada: true }), { completos: 30, sueltas: 0 });
   assert.deepEqual(cuantoEntroAlAbrir({ ...enBultos, revisada: true }), { completos: 5, sueltas: 0 });
-  const hoja = codigoDe("components/compras-proveedor/HojaCorregirLinea.jsx");
+  // Los 5 bultos que lleva la pantalla, vueltos a abrir en las dos escalas.
+  const contado = { cantidadRecibida: 5, unidadesSueltas: null, unidadesFisicas: 30, kgRecibidos: null, motivoPrincipal: null, motivoDetalle: null };
+  for (const [f, campo, cuantos] of [[enUnidades, "Unidades", "30"], [enBultos, "Bultos de 6", "5"]]) {
+    assert.equal(await conLaHoja(f, { loContado: () => contado }, (h) => h.valor(campo)), cuantos, campo);
+  }
   // Con el bulto que trae el papel y la ficha no tiene (Cheddar, 2026-11-09)
   // el casillero cuenta bultos: los completos se dividen por ese bulto.
-  // Con la única cantidad que cierra con el importe, si la hay (2026-11-15):
-  // reemplaza lo de la factura, no lo contado.
-  // `quien` es la fila misma si la línea viene en un solo renglón (2026-12-30).
-  assert.match(hoja, /const quien = linea\s*\?[^;]*: fila;/);
-  assert.match(hoja, /cuantoEntroAlAbrir\(quien, \{ unidadesQueCierran: linea \? linea\.unidades : unidadesQueCierran \}\);[\s\S]*?: alAbrir\s*\? String\(bultoDelPapel \? alAbrir\.completos \/ bultoDelPapel : alAbrir\.completos\)/);
+  const hoja = codigoDe("components/compras-proveedor/HojaCorregirLinea.jsx");
+  assert.match(hoja, /: alAbrir\s*\? String\(bultoDelPapel \? alAbrir\.completos \/ bultoDelPapel : alAbrir\.completos\)/);
 });
 
 // Del 2026-10-26 al 2026-11-07 esta fila decía que lo que no cuadraba era el

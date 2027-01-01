@@ -530,6 +530,19 @@ function ElegirProducto({ fila, onVincular, onCerrar, guardando, proveedorId, pr
 
 export const TEXTO_GUARDAR_EL_PAPEL = "Guardar lo que dice el papel";
 
+const SIN_CONTAR = { cantidadRecibida: null, unidadesSueltas: null, unidadesFisicas: null, kgRecibidos: null, motivoPrincipal: null, motivoDetalle: null };
+
+/**
+ * La fila con la que arrancan los campos: la del papel con lo que la pantalla
+ * lleva contado, o limpia si no es un conteo. La de sin factura ya viene armada
+ * con eso, y en la que «No vino» no hay nada que contar.
+ */
+const conLoContado = (fila, loContado) => {
+  if (!loContado || !fila || fila.sinPapel === true || fila.noVino === true) return fila;
+  const contado = loContado(fila);
+  return { ...fila, ...SIN_CONTAR, ...contado, revisada: contado !== null };
+};
+
 export default function HojaCorregirLinea({
   // El pedido nació de esta factura: no hubo pedido contra el cual comparar,
   // así que la frase de "Pediste X · la factura dice Y" no se dibuja.
@@ -603,6 +616,12 @@ export default function HojaCorregirLinea({
    * uno solo. El pago y el regalo del mismo producto se cuentan juntos.
    */
   lineaEntera = null,
+  /**
+   * `(fila)` → lo que la pantalla lleva contado de esa línea, o null si nadie la
+   * contó (`loContadoDeLaLinea`). La fila es la de la última conciliación, que
+   * guardar acá no vuelve a pedir: sin esto, al reabrir faltaba lo contado.
+   */
+  loContado = null,
   /** "Dividir renglón", debajo del producto: `(fila)`. Solo en la computadora; en el celular está en la tarjeta. */
   onDividir = null,
   /**
@@ -931,19 +950,25 @@ export default function HojaCorregirLinea({
   // Lo que hay AHORA de la línea, para el momento de abrir: que cambie el otro
   // renglón con ésta abierta no vuelve a arrancar los campos.
   const deLaLinea = useRef(null);
-  deLaLinea.current = entera && { ...entera, unidades: unidadesDeLaLinea };
+  deLaLinea.current = { entera: entera !== null, unidades: unidadesDeLaLinea, quien: conLoContado(fila, loContado) };
 
   useEffect(() => {
     // Vale una sola vez: al volver más tarde a este producto se arranca limpio.
     const puestaAlDia = conservar?.current != null && conservar.current === fila;
     if (conservar) conservar.current = null;
     if (!abierta || !fila) return;
+    const { entera: esDeVarios, unidades, quien } = deLaLinea.current;
     // El fiambre de peso variable que viene en kilos: el papel no dice cuántas
     // piezas llegaron, así que el campo arranca VACÍO —no contado— y no con los
     // kilos puestos como si fueran piezas. Lo que sí se ofrece son los kilos,
-    // abajo, que es lo que entra al stock.
+    // abajo, que es lo que entra al stock. Lo que contó una persona va como está,
+    // el 0 también: vacío volvería a entrar lo del papel.
     const contadasDelFiambre =
-      fila.cantidadEnKilos === true ? piezasContadasDeLaFila(fila) : null;
+      fila.cantidadEnKilos !== true
+        ? null
+        : quien.revisada === true && Number.isInteger(quien.cantidadRecibida)
+          ? quien.cantidadRecibida
+          : piezasContadasDeLaFila(quien);
     // Lo ya contado, rearmado desde las unidades físicas en la escala de HOY:
     // si el producto cambió de bultos a unidades, 5 bultos de 6 son 30, no 5
     // (Pablo #337, `contadoEnLaEscala`).
@@ -957,15 +982,10 @@ export default function HojaCorregirLinea({
     // ── Y SI LA LÍNEA VIENE EN VARIOS RENGLONES, LA SUMA ─────────────────
     //
     // O lo ya guardado desde cualquiera de ellos: lo contado es de la línea.
-    const linea = deLaLinea.current;
-    const contada = linea?.contado ?? null;
-    const quien = linea
-      ? { ...fila, kgRecibidos: null, motivoPrincipal: null, motivoDetalle: null, ...contada, revisada: contada !== null }
-      : fila;
     const alAbrir =
-      fila.cantidadEnKilos === true || (linea && !contada && linea.unidades === null)
+      fila.cantidadEnKilos === true || (esDeVarios && quien.revisada !== true && unidades === null)
         ? null
-        : cuantoEntroAlAbrir(quien, { unidadesQueCierran: linea ? linea.unidades : unidadesQueCierran });
+        : cuantoEntroAlAbrir(quien, { unidadesQueCierran: esDeVarios ? unidades : unidadesQueCierran });
     const delPapel = fila.correccionDelPapel;
     const aTexto = (v) => (v != null ? String(v) : "");
     const inicial = {

@@ -22,7 +22,7 @@ const { cookiesDelUsuario } = await import("../../../lib/mcp/rutaDelErp.js");
 const { elTotalLoDicenLasBoletas, pagoDelCierreEnPantalla } = await import("../../../lib/compras-proveedor/pagoDelCierre.js");
 const { cuentaDelCierre } = await import("../../../lib/compras-proveedor/cuentaDelCierre.js");
 const { conLaHoja } = await import("../../lib/hojaCorregirMontada.mjs");
-const { costosQueNoSeTocan, kilosCargados, kilosDelCierre, laLineaEntera, llegaronSinPapel, loContadoDelCierre, loQueSeMandaARecibir } = await import("../../../lib/compras-proveedor/cierreDeRecepcion.js");
+const { costosQueNoSeTocan, kilosCargados, kilosDelCierre, laLineaEntera, llegaronSinPapel, loContadoDeLaLinea, loContadoDelCierre, loQueSeMandaARecibir } = await import("../../../lib/compras-proveedor/cierreDeRecepcion.js");
 const { filaSinPapel } = await import("../../../lib/compras-proveedor/comprobante/filasDeConciliacion.js");
 const { lecturaDesdeDatos } = await import("../../../lib/compras-proveedor/comprobante/lecturaDesdeDatos.js");
 const { guardarLaLectura, procesarLoGuardado } = await import("../../../lib/compras-proveedor/comprobante/guardarLaLectura.js");
@@ -295,7 +295,8 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
     const delPedido = P.lineas.length ? [] : g.sinComprobante.map((d) => {
       const det = detalles.find((x) => x.id === d.pedidoDetalleId);
       return filaSinPapel(d, {
-        contada: n(det.cantidadRecibida) ?? n(det.cantidad), kilos: n(det.kgRecibidos), sueltas: n(det.unidadesSueltas), fisicas: n(det.unidadesFisicas),
+        cantidadRecibida: n(det.cantidadRecibida) ?? n(det.cantidad), kgRecibidos: n(det.kgRecibidos), unidadesSueltas: n(det.unidadesSueltas), unidadesFisicas: n(det.unidadesFisicas),
+        motivoPrincipal: det.motivoPrincipal, motivoDetalle: det.motivoDetalle,
       });
     });
     const filas = [...(g.grupos || []).flatMap((x) => x.filas), ...delPedido].map((f) => ({ ...f, revisada: f.noVino !== true && f.revisada === true }));
@@ -324,6 +325,7 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
     let datos = null;
     const visto = await conLaHoja(filas[i], {
       lineaEntera: (f) => laLineaEntera(f, lleva),
+      loContado: (f) => loContadoDeLaLinea(f, lleva),
       onAceptarPrecio: (f, entra) => elegirPrecio(P, f, "ACEPTA_FACTURA", entra),
       onDejarMiPrecio: (f, entra) => elegirPrecio(P, f, "DEJA_EL_MIO", entra),
       onGuardar: (d) => { datos = d; },

@@ -29,8 +29,7 @@ const sinPapel = (modo) =>
         id: 1, cantidad: 5, unidad: modo, precioCosto: 6000, cantidadRecibida: null, unidadesSueltas: null, unidadesFisicas: null, kgRecibidos: null,
         motivoPrincipal: null, motivoDetalle: null, producto: { id: 11, baseId: SALAME.id, base: queso(modo) },
       }]),
-    }).sinComprobante[0],
-    { contada: null }
+    }).sinComprobante[0]
   );
 const conPapel = (modo, neto) => filasDelSalame([{ cantidad: 5, pesoKg: 5, neto }], { ficha: queso(modo), pedidas: 5, unidad: modo })[0];
 

@@ -36,14 +36,14 @@ const enLasTres = (fila) => ({
 });
 
 const contando = (bultos, sueltas, pedidas = 3) =>
-  filaSinPapel(detalle({ pedidas }), { contada: bultos, sueltas, fisicas: bultos * 6 + sueltas });
+  filaSinPapel(detalle({ pedidas }), { cantidadRecibida: bultos, unidadesSueltas: sueltas, unidadesFisicas: bultos * 6 + sueltas });
 
 for (const [nombre, fila, cantidad, total, diferencia] of [
   ["2 bultos y 3 sueltas de 3", contando(2, 3), "2 PACK x6 y 3 u", "$34.875,00", "falta 3 u"],
   ["0 y 5 de 3", contando(0, 5), "5 u", "$11.625,00", "falta 2 y 1 u"],
   ["sueltas que completan lo pedido", contando(2, 6), "3 PACK x6", "$41.850,00", null],
   ["una suelta de más", contando(3, 1), "3 PACK x6 y 1 u", "$44.175,00", "sobra 1 u"],
-  ["guardado y vuelto a abrir", filaSinPapel(detalle({ pedidas: 3, contado: { cantidadRecibida: 2, unidadesSueltas: 3, unidadesFisicas: 15 } }), { contada: 2, sueltas: 3 }), "2 PACK x6 y 3 u", "$34.875,00", "falta 3 u"],
+  ["contado otra vez, sin las sueltas de antes", filaSinPapel(detalle({ pedidas: 3, contado: { cantidadRecibida: 3, unidadesSueltas: 5, unidadesFisicas: 23 } }), { cantidadRecibida: 2, unidadesSueltas: 3, unidadesFisicas: 15 }), "2 PACK x6 y 3 u", "$34.875,00", "falta 3 u"],
 ]) {
   test(`${nombre}: ${cantidad}${diferencia ? ` · ${diferencia}` : ""}, en la tabla, la tarjeta y los revisados`, () => {
     const dicen = enLasTres(fila);

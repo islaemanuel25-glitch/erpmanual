@@ -154,8 +154,8 @@ test("LA CLAVE DE UNA FILA SIN PAPEL NO CHOCA CON LA DE UN RENGLÓN DEL PAPEL", 
 test("ARRANCA EN LO PEDIDO Y DICE SI FALTA O SOBRA CONTRA LO PEDIDO", () => {
   assert.equal(filaSinPapel(GASEOSA).cantidad, 4, "no arrancó en lo pedido");
   assert.equal(estadoDeLinea(filaSinPapel(GASEOSA)), ESTADO_LINEA.COINCIDE);
-  assert.equal(estadoDeLinea(filaSinPapel(GASEOSA, { contada: 3 })), ESTADO_LINEA.FALTA);
-  assert.equal(estadoDeLinea(filaSinPapel(GASEOSA, { contada: 5 })), ESTADO_LINEA.SOBRA);
+  assert.equal(estadoDeLinea(filaSinPapel(GASEOSA, { cantidadRecibida: 3 })), ESTADO_LINEA.FALTA);
+  assert.equal(estadoDeLinea(filaSinPapel(GASEOSA, { cantidadRecibida: 5 })), ESTADO_LINEA.SOBRA);
 });
 
 test("SIN PAPEL NO HAY PRECIO QUE DECIDIR: EL COSTO ES EL DEL PEDIDO", () => {
@@ -169,7 +169,7 @@ test("SIN PAPEL NO HAY PRECIO QUE DECIDIR: EL COSTO ES EL DEL PEDIDO", () => {
 // ── LO QUE SE VE ──────────────────────────────────────────────────────────
 
 test("LA TARJETA DICE 'LLEGÓ' Y EL COSTO DEL PEDIDO, NO 'FACTURA' NI 'PAPEL'", () => {
-  const t = aLaVista(React.createElement(TarjetaLineaFactura, { fila: filaSinPapel(GASEOSA, { contada: 3 }) }));
+  const t = aLaVista(React.createElement(TarjetaLineaFactura, { fila: filaSinPapel(GASEOSA, { cantidadRecibida: 3 }) }));
   assert.match(t, /Llegó 3 PACK x6/);
   assert.match(t, /falta 1/);
   assert.match(t, /Costo \$ ?7\.200,00/);
@@ -282,7 +282,7 @@ test("LA HOJA DE CIERRE SIN FACTURA HABLA DEL PEDIDO, NO DE UNA FACTURA SIN TOTA
   // Y con uno ya contado y sin tildar, ése entra con lo contado: se dice.
   const uno = aLaVista(
     React.createElement(HojaCerrarRecepcion, {
-      abierta: true, filas: [filaSinPapel(GASEOSA, { contada: 3 }), filaSinPapel(YERBA)], contados: { 5: 3 },
+      abierta: true, filas: [filaSinPapel(GASEOSA, { cantidadRecibida: 3 }), filaSinPapel(YERBA)], contados: { 5: 3 },
     })
   );
   assert.match(uno, /Lo que no miraste entra con la cantidad pedida, o con la que ya habías contado\./);
@@ -352,7 +352,7 @@ test("CON UN PAPEL LEÍDO, SOLO O CON OTRO SIN LEER, LA HOJA DE CIERRE QUEDA COM
 // ── EL CIERRE ─────────────────────────────────────────────────────────────
 
 test("AL CERRAR SIN PAPEL ENTRA LO CONTADO, LÍNEA POR LÍNEA", () => {
-  const filas = [filaSinPapel(GASEOSA, { contada: 3 }), filaSinPapel(YERBA)];
+  const filas = [filaSinPapel(GASEOSA, { cantidadRecibida: 3 }), filaSinPapel(YERBA)];
   assert.deepEqual(recibidosDelCierre({ filas, sinComprobante: [], contados: { 5: 3, 6: 2 } }), {
     5: 3,
     6: 2,

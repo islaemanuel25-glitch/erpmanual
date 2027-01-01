@@ -1652,6 +1652,203 @@ for (const px of [390, 1366]) {
   });
 }
 
+// ── AL REABRIR CORREGIR ESTÁ LO QUE SE CONTÓ (2027-01-01) ────────────────
+//
+// Guardar no vuelve a pedir la conciliación, y la hoja arrancaba con esa fila:
+// contados 6 bultos y 2 sueltas decía los 5 del papel, y otro toque los pisaba.
+
+const { SALAME } = await import("./salamePorKilo.fixture.mjs");
+const elCasillero = () => {
+  const campos = [...document.querySelectorAll("input")];
+  return campos.find((i) => /^(Bultos|Unidades)/.test(i.getAttribute("aria-label") ?? "")) ?? campo("Kilos");
+};
+const enLosCampos = () => ({
+  cuantos: elCasillero().value,
+  sueltas: campo("Sueltas")?.value ?? "",
+  kilos: campo("Kilos")?.value ?? null,
+  motivo: ["Faltante", "Dañado", "Sobrante", "Otro"].find((m) => boton(m)?.getAttribute("aria-pressed") === "true") ?? null,
+  detalle: campo("Qué pasó")?.value ?? "",
+});
+/** Escribe lo que dice `contado` y guarda. Devuelve lo que se mandó a guardar. */
+const contarYGuardar = async ({ cuantos, sueltas, kilos, motivo, detalle }) => {
+  if (cuantos != null) await escribir(elCasillero(), String(cuantos));
+  if (sueltas != null) await escribir(campo("Sueltas"), String(sueltas));
+  if (kilos != null) await escribir(campo("Kilos"), String(kilos));
+  if (motivo) await tocar(boton(motivo));
+  if (detalle) await escribir(campo("Qué pasó"), detalle);
+  return guardarAsi();
+};
+const guardarAsi = async () => {
+  const antes = deLaRuta("recepcion/correccion").length;
+  await seguir();
+  const mandados = deLaRuta("recepcion/correccion");
+  assert.equal(mandados.length, antes + 1, `no se guardó: ${todo().slice(-400)}`);
+  return mandados.at(-1).cuerpo;
+};
+const volverAAbrir = (i = 0) =>
+  tocar([...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Corregir" || /^Ver (VINO|SALAME|Producto)/.test(b.getAttribute("aria-label") ?? ""))[i]);
+
+/** Un salame por pieza que entra por kilo: 10 piezas, 41 kg. `enKilos`: el papel dice 41 kilos y ninguna pieza. */
+const conSalame = (enKilos = false) => {
+  const ficha = { ...SALAME, nombre: "SALAME" };
+  const [de] = VINOS.detalles;
+  const neto = enKilos ? 6000 : 24600;
+  return entrega(
+    [{ ...toro(), textoCrudo: "SALAME", codigoProveedor: null, productoLocalId: 11, cantidad: enKilos ? 41 : 10, pesoKg: enKilos ? null : 41, netoUnitario: neto, subtotalImpreso: 246000, costoFinalRenglon: 246000, unidadElegida: null, enQueViene: "unidad" }],
+    { fichas: [ficha], detalles: [{ ...de, cantidad: 10, unidad: "UNIDAD", precioCosto: 6000, productoLocalId: 11, baseId: ficha.id, llegoSinPapel: null, producto: { id: 11, baseId: ficha.id, base: ficha } }] }
+  );
+};
+/** Sin factura: 4 pedidos de un pack de 10, o 10 piezas que entran por kilo. */
+const sinFactura = (ficha = null) => {
+  const o = sinPapelCon(1);
+  const [d] = o.item.detalles;
+  if (ficha) Object.assign(d, { cantidad: 10, unidad: "UNIDAD", precioCosto: 6000, producto: { baseId: ficha.id, base: { ...ficha, nombre: "SALAME" } } });
+  o.rutas["/api/compras-proveedor/conciliacion/1258"] = () => ({ ok: true, ...filasDeConciliacion({ comprobantes: [], detalles: aplanarDetalles(o.item.detalles) }), sinProductoDelChat: [] });
+  o.rutas["/api/compras-proveedor/recepcion/correccion"] = ({ pedidoId, pedidoDetalleId, ...puesto }) => {
+    Object.assign(d, puesto);
+    return { ok: true };
+  };
+  return o;
+};
+
+const AL_REABRIR = [
+  ["de más, bultos y sueltas", () => entrega([toro()]), { cuantos: "6", sueltas: "2", motivo: "Sobrante" }],
+  ["de menos", () => entrega([toro()]), { cuantos: "3", motivo: "Faltante" }],
+  ["con el motivo contado", () => entrega([toro()]), { cuantos: "4", sueltas: "7", motivo: "Otro", detalle: "Vino una caja abierta" }],
+  ["contado 0", () => entrega([toro()]), { cuantos: "0", motivo: "Faltante" }],
+  ["kilos pesados a mano", () => conSalame(), { cuantos: "8", kilos: "33.5", motivo: "Faltante" }],
+  ["facturado en kilos, con piezas y pesado", () => conSalame(true), { cuantos: "8", kilos: "33.5", motivo: "Faltante" }],
+  ["facturado en kilos, pesado sin contar piezas", () => conSalame(true), { cuantos: "", kilos: "33.5" }],
+  ["facturado en kilos, contado 0", () => conSalame(true), { cuantos: "0", motivo: "Faltante" }],
+  ["sin factura, de más y con sueltas", () => sinFactura(), { cuantos: "5", sueltas: "4", motivo: "Sobrante" }],
+  ["sin factura, contado 0", () => sinFactura(), { cuantos: "0", motivo: "Faltante" }],
+  ["sin factura por kilo", () => sinFactura(SALAME), { cuantos: "8", kilos: "33.5", motivo: "Faltante" }],
+  ["en dos renglones", () => dosRenglones(de18y6), { cuantos: "1", sueltas: "4", motivo: "Faltante" }],
+];
+
+for (const px of [390, 1366]) {
+  const abrirEntrega = async (o) => {
+    sessionStorage.clear();
+    await montar({ px, ...o });
+    if (boton("Llegó sin factura") && o.item) await tocar(boton("Llegó sin factura"));
+    await volverAAbrir();
+  };
+
+  for (const [nombre, armar, contado] of AL_REABRIR) {
+    test(`${px} px · al reabrir está lo contado, y guardar sin tocar manda lo mismo: ${nombre}`, async () => {
+      const esperado = { sueltas: "", motivo: null, detalle: "", ...contado };
+      const o = armar();
+      await abrirEntrega(o);
+      const mandado = await contarYGuardar({ ...contado, cuantos: contado.cuantos || null });
+      await volverAAbrir();
+      const { kilos, ...campos } = enLosCampos();
+      const { kilos: pesados, ...losDemas } = esperado;
+      assert.deepEqual(campos, losDemas);
+      if (pesados) assert.equal(kilos, pesados);
+      assert.deepEqual(await guardarAsi(), mandado);
+      // Con la conciliación pedida de nuevo, lo mismo.
+      const recibidos = enLaPestana();
+      await desmontar();
+      await montar({ px, ...o });
+      await volverAAbrir();
+      assert.deepEqual(enLosCampos(), { ...campos, kilos }, "renovada");
+      assert.deepEqual(await guardarAsi(), mandado, "renovada");
+      for (const mapa of ["recibidos", "sueltas", "fisicas", "kgRecibidos"]) assert.deepEqual(enLaPestana()[mapa], recibidos[mapa], mapa);
+      sessionStorage.clear();
+    });
+  }
+
+  test(`${px} px · «Coincide» y Desmarcar: al reabrir, lo del papel`, async () => {
+    for (const conSueltas of [false, true]) {
+      const o = entrega([toro()]);
+      sessionStorage.clear();
+      await montar({ px, ...o });
+      if (conSueltas) {
+        await volverAAbrir();
+        await contarYGuardar({ cuantos: 3, sueltas: 2, motivo: "Faltante" });
+        // También con la fila de una conciliación que ya la trae contada.
+        await recarga({ px, ...o });
+        await desmarcarEl(0);
+      } else await tocar(boton("✓ Coincide"));
+      await volverAAbrir();
+      assert.deepEqual(enLosCampos(), { cuantos: "5", sueltas: "", kilos: null, motivo: null, detalle: "" }, `contado antes: ${conSueltas}`);
+      await desmontar();
+    }
+    sessionStorage.clear();
+  });
+
+  test(`${px} px · sin factura, Desmarcar vuelve a lo pedido: en la lista, al reabrir y al recargar`, async () => {
+    const o = sinFactura();
+    await abrirEntrega(o);
+    await contarYGuardar({ cuantos: 5, sueltas: 4, motivo: "Sobrante" });
+    assert.match(todo(), /5 PACK x10 y 4 u/);
+    await volverAAbrir();
+    await tocar(boton("Desmarcar este producto"));
+    for (const recargada of [false, true]) {
+      if (recargada) {
+        sessionStorage.clear();
+        await recarga({ px, ...o });
+        await tocar(boton("Llegó sin factura"));
+      }
+      assert.match(todo(), /4 PACK x10/);
+      assert.doesNotMatch(todo(), /5 PACK x10/);
+      await volverAAbrir();
+      assert.deepEqual(enLosCampos(), { cuantos: "4", sueltas: "", kilos: null, motivo: null, detalle: "" }, `recargada: ${recargada}`);
+    }
+    sessionStorage.clear();
+  });
+
+  test(`${px} px · sin factura, contados 3 bultos de 10 y el producto pasa a bultos de 6: abre en 5`, async () => {
+    const o = sinFactura();
+    await abrirEntrega(o);
+    await contarYGuardar({ cuantos: 3, motivo: "Faltante" });
+    o.item.detalles[0].producto.base.factor_pack = 6;
+    await recarga({ px, ...o });
+    await volverAAbrir();
+    assert.deepEqual([elCasillero().getAttribute("aria-label"), elCasillero().value], ["Bultos de 6", "5"]);
+    assert.match(todo(), /Entra al stock30 unidades/);
+    sessionStorage.clear();
+  });
+
+  test(`${px} px · deshecho un «No vino», abre con lo del papel si nadie contó y con lo contado si se contó`, async () => {
+    for (const cuantos of [null, 3]) {
+      await abrirEntrega(entrega([toro(), otroVino()]));
+      if (cuantos) {
+        await contarYGuardar({ cuantos, motivo: "Faltante" });
+        await volverAAbrir();
+      }
+      await tocar(boton("No vino"));
+      await volverAAbrir();
+      await tocar(boton("Vino: deshacer «No vino»"));
+      await volverAAbrir();
+      assert.equal(enLosCampos().cuantos, String(cuantos ?? 5));
+      await desmontar();
+    }
+    sessionStorage.clear();
+  });
+
+  test(`${px} px · llega una conciliación nueva con la hoja reabierta: no se pierde lo escrito ni vuelve el papel`, async () => {
+    for (const escrito of [false, true]) {
+      const o = entrega([toro(), otroVino()]);
+      await abrirEntrega(o);
+      await contarYGuardar({ cuantos: 6, sueltas: 2, motivo: "Sobrante" });
+      // Corregir el papel del otro vuelve a pedirla; tarda en llegar.
+      let soltar;
+      o.espera.conciliacion = new Promise((r) => { soltar = r; });
+      await volverAAbrir(1);
+      await escribir(campo("Importe"), String(o.lineas[1].subtotalImpreso * 0.95));
+      await seguir();
+      await volverAAbrir(0);
+      if (escrito) await escribir(elCasillero(), "7");
+      soltar();
+      await asentar();
+      assert.deepEqual([elCasillero().value, campo("Sueltas").value], [escrito ? "7" : "6", "2"]);
+      await desmontar();
+    }
+    sessionStorage.clear();
+  });
+}
+
 // ── EL COSTO SE DIVIDE CON LO QUE VINO GRATIS (2026-12-31) ───────────────
 //
 // 5 bultos de 6 pagos a $59.718,55 y 1 de regalo.

@@ -46,6 +46,7 @@ import {
   laContoAlguien,
   laLineaEntera,
   llegaronSinPapel,
+  loContadoDeLaLinea,
   loContadoDelCierre,
   loQueSeMandaARecibir,
   renglonesDeLaLinea,
@@ -1109,8 +1110,20 @@ export default function DetallePedidoProveedorPage({ params }) {
   //
   // El servidor desmarca todos los renglones de esa línea del pedido, así que
   // el tilde se saca de todos: con uno puesto, lo contado parecía valer.
+  //
+  // Con factura, sin el tilde vuelve a mandar el papel. Sin factura no hay papel
+  // que mande: lo contado seguía en la lista y en lo que entra, así que vuelve a
+  // lo pedido, también en la base (2027-01-01).
   const desmarcarLinea = useCallback(async (fila) => {
     setLineaACorregir(null);
+    if (fila.sinPapel) {
+      const det = fila.pedidoDetalleId;
+      pedidasPorDefecto.current[det] = fila.cantidadPedida;
+      contadasAca.current.delete(det);
+      setRecibidos((p) => ({ ...p, [det]: fila.cantidadPedida }));
+      for (const poner of [setSueltas, setFisicas, setKgRecibidos, setMotivos]) poner((p) => ({ ...p, [det]: null }));
+      guardarEnLaBase({ pedidoDetalleId: det }).then((r) => { if (!r.ok) showError(r.error); });
+    }
     const otras = renglonesDeLaLinea(fila, enPantalla.current.filasDeFactura).map(claveDeFila).filter((k) => k !== claveDeFila(fila));
     const ponerlas = (valor) =>
       otras.length && setRevisadas((prev) => ({ ...prev, ...Object.fromEntries(otras.map((k) => [k, valor(k)])) }));
@@ -1118,7 +1131,7 @@ export default function DetallePedidoProveedorPage({ params }) {
     ponerlas(() => false);
     const r = await marcarRevisada(fila, false);
     if (!r.ok) ponerlas((k) => antes[k]);
-  }, [marcarRevisada]);
+  }, [marcarRevisada, guardarEnLaBase]);
 
   // ── LO QUE NO ESTÁ EN NINGUNA BOLETA: LLEGÓ SIN PAPEL O NO LLEGÓ ───────
   //
@@ -1647,12 +1660,7 @@ export default function DetallePedidoProveedorPage({ params }) {
   // lo pedido para decir si falta o sobra.
   const filasSinPapel = sinPapel
     ? (conciliacion?.sinComprobante || []).map((d) =>
-        filaSinPapel(d, {
-          contada: recibidos[d.pedidoDetalleId],
-          kilos: kgRecibidos[d.pedidoDetalleId],
-          sueltas: sueltas[d.pedidoDetalleId],
-          fisicas: fisicas[d.pedidoDetalleId],
-        })
+        filaSinPapel(d, loContadoDeLaLinea({ sinPapel: true, pedidoDetalleId: d.pedidoDetalleId }, { recibidos, sueltas, fisicas, kgRecibidos, motivos }))
       )
     : [];
   const filasDeLaRecepcion = sinPapel ? filasSinPapel : filasDeFactura;
@@ -2023,8 +2031,10 @@ export default function DetallePedidoProveedorPage({ params }) {
     onQuitarProducto: quitarProductoDeLinea,
     onDesmarcar: desmarcarLinea,
     // El pago y el regalo del mismo producto se cuentan juntos.
-    // Con los kilos que cargó alguien, no con los que salen del papel.
-    lineaEntera: (fila) => laLineaEntera(fila, { ...loContado, kgRecibidos }),
+    lineaEntera: (fila) => laLineaEntera(fila, loContado),
+    // Al reabrir, lo que lleva la pantalla: guardar no vuelve a pedir la
+    // conciliación. Con los kilos que cargó alguien, no con los que salen del papel.
+    loContado: (fila) => loContadoDeLaLinea(fila, { ...loContado, kgRecibidos }),
     onEditarProducto: sinPapel && puedeEditarProductoP ? irAEditarProducto : null,
     puedeCrearProducto: puedeCrearProductoP,
     // Cuánto se le mueve el precio a ESTE proveedor sin que sea raro. Decide

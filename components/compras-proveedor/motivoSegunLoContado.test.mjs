@@ -28,7 +28,7 @@ const gaseosa = (guardado = {}) =>
         producto: { id: 11, baseId: 21, base: { id: 21, nombre: "Gaseosa", factor_pack: 6, precio_costo: 13950 } },
       }]),
     }).sinComprobante[0],
-    { contada: guardado.cantidadRecibida ?? null }
+    guardado.cantidadRecibida == null ? null : guardado
   );
 
 const ofrecidos = (h) => ["Faltante", "Dañado", "Sobrante", "Otro"].filter((t) => h.boton(t));

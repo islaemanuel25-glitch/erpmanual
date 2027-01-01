@@ -36,6 +36,7 @@ import { filasDeConciliacion } from "@/lib/compras-proveedor/comprobante/filasDe
 import { cuantoEntroAlAbrir } from "@/lib/compras-proveedor/estadoDeLineaFacturada";
 import { recibidosDelCierre } from "@/lib/compras-proveedor/cierreDeRecepcion";
 import { laCantidadCuadraDeLaFila } from "@/lib/compras-proveedor/laCantidadCuadraConElPrecio";
+import { conLaHoja } from "../../scripts/lib/hojaCorregirMontada.mjs";
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const codigoDe = (rel) =>
@@ -88,23 +89,22 @@ test("el caso es el real: el papel dice 10 unidades y eso es 1 bulto de 10; lo p
 });
 
 // ── DEFECTO 2 ─────────────────────────────────────────────────────────────
-test("DEFECTO 2 · «Cuánto entró» arranca con el papel (1 bulto), no con lo pedido ni lo de otra fila (6)", () => {
+test("DEFECTO 2 · «Cuánto entró» arranca con el papel (1 bulto), no con lo pedido ni lo de otra fila (6)", async () => {
   assert.deepEqual(cuantoEntroAlAbrir(fuxi()), { completos: 1, sueltas: 0 });
   // Lo que contó una persona en ESTE renglón sí manda.
   assert.deepEqual(cuantoEntroAlAbrir(fuxi({ revisado: true })), { completos: 6, sueltas: 0 });
   // Sin certeza sobre la unidad del papel, arranca vacío.
   assert.equal(cuantoEntroAlAbrir({ ...fuxi(), unidad: { ...fuxi().unidad, requiereDecision: true } }), null);
-  // Y la hoja arranca con esto.
-  const hoja = codigoDe("components/compras-proveedor/HojaCorregirLinea.jsx");
-  // Con la única cantidad que cierra con el importe, si la hay (2026-11-15).
-  // Esa cantidad no pisa lo que contó una persona:
-  // Y si la línea viene en varios renglones, con la suma (2026-12-30): lo que
-  // muestra se prueba montado en `recibirMercaderiaEscritorio.test.mjs`.
-  assert.match(hoja, /const quien = linea\s*\? \{[^}]*\}\s*: fila;/, "con un renglón solo no arranca de la fila");
-  assert.match(
-    hoja,
-    /const alAbrir =\s*fila\.cantidadEnKilos === true \|\| \(linea && !contada && linea\.unidades === null\)\s*\? null\s*: cuantoEntroAlAbrir\(quien, \{ unidadesQueCierran: linea \? linea\.unidades : unidadesQueCierran \}\);/
-  );
+  // Y la hoja arranca con esto: con lo que lleva la pantalla si alguien lo contó,
+  // y si no con el papel, aunque la fila sea de cuando estaba revisada.
+  const abreCon = (fila, contado) =>
+    conLaHoja(fila, { loContado: () => contado }, (h) => h.valor("Bultos de 10"));
+  const contado = { cantidadRecibida: 6, unidadesSueltas: null, unidadesFisicas: 60, kgRecibidos: null, motivoPrincipal: "Sobrante", motivoDetalle: null };
+  for (const revisado of [false, true]) {
+    assert.equal(await abreCon(fuxi({ revisado }), null), "1", `sin contar, revisado ${revisado}`);
+    assert.equal(await abreCon(fuxi({ revisado }), contado), "6", `contado, revisado ${revisado}`);
+  }
+  // La única cantidad que cierra con el importe (2026-11-15) no pisa lo contado.
   assert.deepEqual(cuantoEntroAlAbrir(fuxi({ revisado: true }), { unidadesQueCierran: 1 }), { completos: 6, sueltas: 0 });
 });
 

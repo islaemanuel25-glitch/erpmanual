@@ -23,7 +23,7 @@ const delPedido = (ficha = SALAME) =>
   }).sinComprobante[0];
 
 const dice = (contada, kilos = null, ficha) => {
-  const fila = filaSinPapel(delPedido(ficha), { contada, kilos });
+  const fila = filaSinPapel(delPedido(ficha), { cantidadRecibida: contada, kgRecibidos: kilos });
   return [loQueDiceLaLinea(fila).cantidad, sumaDeLosTotales([fila])];
 };
 
@@ -39,7 +39,7 @@ test("el de peso fijo se cuenta por pieza, y sigue en piezas", () => {
 });
 
 test("la hoja dice los kilos que entran mientras se cuenta", async () => {
-  await conLaHoja(filaSinPapel(delPedido(), { contada: 10 }), {}, async (h) => {
+  await conLaHoja(filaSinPapel(delPedido(), { cantidadRecibida: 10 }), {}, async (h) => {
     assert.equal(h.entra(), "40 kg");
     await h.contar(8);
     assert.equal(h.entra(), "32 kg");
