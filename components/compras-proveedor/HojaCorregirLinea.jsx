@@ -107,7 +107,9 @@ import {
   cantidadEnEscalaDelPedido,
   cuantoEntroAlAbrir,
   frenoYaDecidido,
+  laUnidadEsUnKilo,
   precioDeUnaUnidad,
+  seDiceEnKilos,
   cantidadFueConvertida,
   costoPropioParaDecidir,
   difiereDeLoPedido,
@@ -144,6 +146,7 @@ import {
   textoDeLosPapeles,
   textoDelCostoDeVariosPapeles,
   unidadDeComparacion,
+  unidadDeUnaUnidad,
 } from "@/lib/compras-proveedor/tarjetaDeRecepcion";
 import {
   laCantidadCuadraDeLaFila,
@@ -1808,7 +1811,7 @@ export default function HojaCorregirLinea({
             <div className="min-h-barraStock sunmi-control rounded-control px-filtro py-entreFiltros flex items-center justify-between gap-renglon">
               <span className="text-sm3 sunmi-text-muted">Entra al stock</span>
               <span className="text-sm3 font-bold tabular-nums">
-                {entraEnKilos ? (
+                {seDiceEnKilos(fila) ? (
                   formatearKgExacto(loQueSuma)
                 ) : (
                   <>
@@ -1904,14 +1907,14 @@ export default function HojaCorregirLinea({
               <>
                 {yaDecidioElFreno && !saltoAceptable && !soloDejar && deUnaUnidad && (
                   <span className="text-sm3 sunmi-text-muted break-words">
-                    {textoDeDecision(DECISION_DE_PRECIO.DEJA_EL_MIO)} · {formatearMoneda(deUnaUnidad.erp)} la unidad
+                    {textoDeDecision(DECISION_DE_PRECIO.DEJA_EL_MIO)} · {formatearMoneda(deUnaUnidad.erp)} {laUnidadEsUnKilo(fila) ? "el kilo" : "la unidad"}
                   </span>
                 )}
                 {/* En el salto de precio no va la frase: van los dos precios de
                     una unidad con el porcentaje, igual que en la tarjeta. */}
                 {esSaltoDePrecio ? (
                   <>
-                    {losDosPrecios(deUnaUnidad.erp, deUnaUnidad.papel, "u")}
+                    {losDosPrecios(deUnaUnidad.erp, deUnaUnidad.papel, unidadDeUnaUnidad(fila))}
                     {/* Salvo que, con la cantidad del papel ya leída, el precio
                         no se parezca al del producto: ahí se dice, y el
                         «Cambiar» de arriba es la salida (bebidas, 2026-11-07). */}
@@ -1938,7 +1941,7 @@ export default function HojaCorregirLinea({
                       elegida={aceptaPrecio === false}
                       titulo="Dejar el que tenía"
                       detalle={textoSiNoAceptaElSalto({
-                        entra: entraEnKilos
+                        entra: seDiceEnKilos(fila)
                           ? formatearKgExacto(loQueSuma)
                           : `${limpio(loQueSuma)} ${loQueSuma === 1 ? "unidad" : "unidades"}`,
                         erp: deUnaUnidad.erp,

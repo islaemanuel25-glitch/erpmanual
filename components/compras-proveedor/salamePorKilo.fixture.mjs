@@ -12,9 +12,9 @@ export const SALAME = {
 };
 
 /** @param renglones  `[{ cantidad, pesoKg, neto }]`, todos del mismo producto */
-export function filasDelSalame(renglones, { ficha = SALAME, pedidas = 10 } = {}) {
+export function filasDelSalame(renglones, { ficha = SALAME, pedidas = 10, unidad = "UNIDAD" } = {}) {
   const detalles = aplanarDetalles([{
-    id: 1, cantidad: pedidas, unidad: "UNIDAD", precioCosto: ficha.precio_costo, cantidadRecibida: null, unidadesSueltas: null, kgRecibidos: null,
+    id: 1, cantidad: pedidas, unidad, precioCosto: ficha.precio_costo, cantidadRecibida: null, unidadesSueltas: null, kgRecibidos: null,
     motivoPrincipal: null, motivoDetalle: null, producto: { id: 11, baseId: ficha.id, base: ficha },
   }]);
   const lineas = renglones.map(({ cantidad, pesoKg = null, neto }, i) => ({
