@@ -238,8 +238,29 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   «Cargar a mano, sin papel» aparece debajo del papel cuando ninguno trajo renglones,
   abre las mismas filas que «Llegó sin factura» y la foto queda en el pedido.
   `sinPapel` en `app/modulos/compras-proveedor/[id]/page.jsx`. **[VERIFICADO]**
+- **Sin ningún papel leído, Pedido recibido muestra todo lo que entró** (2027-01-01),
+  haya nacido de un pedido o de una factura; con el papel leído, también lo agregado a
+  mano que entró sin estar en él. El cartel de la foto sin leer tiene «Ver la foto», uno
+  por foto. `PedidoRecibido.jsx`; lo cuida `recepcionCargadaAMano.test.mjs`. **[VERIFICADO]**
+- **Al cerrar con una foto sin leer, la hoja habla de lo contado y no de una boleta**
+  (2027-01-01): `nadaLeido` de `cuentaDelCierre` decide solo los textos; qué se exige y
+  qué se guarda sigue saliendo de `sinBoletas`. **[VERIFICADO]**
+- **En Corregir cada aviso sale donde se corrige** (2027-01-01): los de la cantidad, el
+  motivo y el precio, dentro de su bloque; lo que no es de un bloque, al pie. La hoja va
+  hasta ahí, y el aviso se va al corregir. `BLOQUE` en `HojaCorregirLinea.jsx`, que es el
+  único mecanismo; lo cuida `avisosDondeSeCorrigen.test.mjs`. **[VERIFICADO]**
+- **Los motivos van según el signo** (2027-01-01): de menos, Faltante, Dañado u Otro; de
+  más, Sobrante u Otro, como en transferencias. Si se recuenta y el elegido ya no
+  corresponde, se pide de nuevo; uno viejo guardado se ve como está hasta que se recuente.
+  `lib/stock/motivosDeDiferencia.js`; lo cuida `motivoSegunLoContado.test.mjs`. **[VERIFICADO]**
+- **Lo que solo se recibe en kilos se dice en kilos** (2027-01-01), se compre por bulto o
+  por unidad: "Entra al stock 5 kg", "por kilo". Es `seDiceEnKilos`, y es solo para
+  escribir: las cuentas siguen mirando `porKilo`. **[VERIFICADO]**
 - **Un bulto incompleto se dice en unidades** ("6 u", "1 PACK x24 y 6 u"), nunca
-  con decimales: `cantidadesEnTexto.js`. **[VERIFICADO]**
+  con decimales: `cantidadesEnTexto.js`. Las sueltas contadas sin papel también se
+  nombran en la lista, y la diferencia las cuenta ("2 PACK x6 y 3 u · falta 3 u",
+  `unidadesConSueltas`); en Pedido recibido, el precio al lado de bultos incompletos es
+  "el bulto" y no "cada uno" (2027-01-01). **[VERIFICADO]**
 - **El margen nunca se toca desde compras**, pero el precio de venta **sí** se
   recalcula en todas las ubicaciones, usando el margen de **cada una** —
   `costoMaestro.js:11-14` y `:136`.

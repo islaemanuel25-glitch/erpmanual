@@ -217,6 +217,10 @@ Puntos que hacen a la regla:
   escritura) hace que una segunda confirmación corte antes de devolver stock,
   acreditar destino, limpiar tránsito o auditar.
 
+**Lo preparado se dice igual en el chat que en el PDF del pedido** (2027-01-01):
+`previsualizar_cancelar_pedido_deposito` usa `textoDeLoPreparado`, así que lo que se
+pesa dice "2,500 KG" y lo decidido en cero, "No hay".
+
 **Lo que esto NO resuelve:** el ajuste comercial. Si la transferencia nació de una
 venta interna, esa venta sigue facturando lo enviado aunque el inventario ya haya
 vuelto al origen. La resolución contable de esa diferencia es una etapa aparte,
