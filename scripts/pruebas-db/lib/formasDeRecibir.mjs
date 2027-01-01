@@ -11,8 +11,6 @@ export const num = (v) => (v == null ? null : Number(v));
 export function formasDeRecibir(E) {
   const { c, renglon, MOTIVO_DIFERENCIA } = E;
   const motivoDe = (contadas, papel) => (contadas === papel ? null : contadas < papel ? MOTIVO_DIFERENCIA.FALTANTE : MOTIVO_DIFERENCIA.SOBRANTE);
-  /** La hoja no ofrece "Sobrante": lo que llega de más va con "Otro" y su detalle. */
-  const motivoEnLaHoja = (contadas, papel) => (contadas > papel ? MOTIVO_DIFERENCIA.OTRO : motivoDe(contadas, papel));
 
   /** Cómo se recibe cada uno: lo que suma al stock cada pieza o bulto contado. */
   const FORMAS = {
@@ -51,12 +49,11 @@ export function formasDeRecibir(E) {
 
   /** Contar en Corregir: los bultos o las piezas, y los kilos solo si se pesaron. */
   async function contarEnCorregir(P, contadas, papel, { i = 0, kilos, sueltas = null } = {}) {
-    const motivo = motivoEnLaHoja(contadas + (sueltas ? 0.5 : 0), papel);
+    const motivo = motivoDe(contadas + (sueltas ? 0.5 : 0), papel);
     const { guardado, visto } = await E.enLaHoja(P, async (h) => {
       await h.contar(contadas, sueltas);
       if (kilos !== undefined) await h.escribir("Kilos", kilos);
       if (motivo) await h.tocar(motivo);
-      if (motivo === MOTIVO_DIFERENCIA.OTRO) await h.escribir("Qué pasó", "vinieron de más");
       const entra = h.entra();
       await h.tocar("✓ Revisado y seguir");
       return { entra, texto: h.texto() };
@@ -72,5 +69,5 @@ export function formasDeRecibir(E) {
     igual(t, { entran: q.entran, recibida: recibida === undefined ? undefined : num(d.cantidadRecibida), motivo: d.motivoPrincipal, costo: q.costo, deuda: q.deuda }, { entran, recibida, motivo, costo, deuda });
   }
 
-  return { COSTO, FORMAS, motivoDe, motivoEnLaHoja, entrega, entranDe, dicho, contarEnCorregir, comprobar };
+  return { COSTO, FORMAS, motivoDe, entrega, entranDe, dicho, contarEnCorregir, comprobar };
 }

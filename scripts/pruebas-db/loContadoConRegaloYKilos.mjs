@@ -22,16 +22,15 @@ const { sumaDeLosTotales } = await import("../../lib/compras-proveedor/recepcion
 
 await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, async (E) => {
   const { c, noVino, MOTIVO_DIFERENCIA } = E;
-  const { COSTO, FORMAS, motivoDe, motivoEnLaHoja, entrega, entranDe, dicho, contarEnCorregir, comprobar } = formasDeRecibir(E);
+  const { COSTO, FORMAS, motivoDe, entrega, entranDe, dicho, contarEnCorregir, comprobar } = formasDeRecibir(E);
 
   seccion("A · Con regalo en renglón aparte: 10 que se pagan y 2 de regalo");
   for (const [forma, f] of Object.entries(FORMAS)) {
     for (const contadas of [10, 0, 12, 13]) {
-      const motivo = motivoDe(contadas, 12);
-      const queda = { entran: entranDe(f, contadas), recibida: contadas, motivo };
+      const queda = { entran: entranDe(f, contadas), recibida: contadas, motivo: motivoDe(contadas, 12) };
       const porPantalla = await entrega(f, [[10], [2, 0]]);
       await contarEnCorregir(porPantalla.P, contadas, 12);
-      await comprobar(`${forma}: contadas ${contadas} de 12, por la pantalla`, porPantalla, await E.cerrarPorPantalla(porPantalla.P), { ...queda, motivo: motivoEnLaHoja(contadas, 12) });
+      await comprobar(`${forma}: contadas ${contadas} de 12, por la pantalla`, porPantalla, await E.cerrarPorPantalla(porPantalla.P), queda);
       const porChat = await entrega(f, [[10], [2, 0]]);
       await comprobar(`${forma}: contadas ${contadas} de 12, por el chat`, porChat, await E.cerrarPorChat(porChat.P, { renglones: dicho(f, contadas, 12).renglones }), { ...queda, entran: dicho(f, contadas, 12).entran });
     }
@@ -55,7 +54,7 @@ await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, asy
   seccion("B · Los kilos");
   /** Lo que quedó de los kilos: los cargados antes de cerrar, los de la línea y el peso promedio de la ficha. */
   const promedioDe = async (p) => num((await c.productoBase.findUnique({ where: { id: p.baseId }, select: { pesoPromedioKg: true } })).pesoPromedioKg);
-  const { FALTANTE, OTRO } = MOTIVO_DIFERENCIA;
+  const { FALTANTE, SOBRANTE } = MOTIVO_DIFERENCIA;
   // 10 piezas que pesan 41: en su columna, o en la cantidad sin decir piezas (Das).
   const PAPELES = {
     "los kilos en su columna": { f: FORMAS["por kilo"], papel: [[10]], deuda: 246000 },
@@ -67,12 +66,12 @@ await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, asy
     const CASOS = [
       ...(enLaCantidad ? [] : [
         ["8 sin tocar los kilos", [[8]], { entran: 32.8, recibida: 8, motivo: FALTANTE, pesados: null, promedio: 4.1 }],
-        ["12 sin tocar los kilos", [[12]], { entran: 49.2, recibida: 12, motivo: OTRO, pesados: null, promedio: 4.1 }],
+        ["12 sin tocar los kilos", [[12]], { entran: 49.2, recibida: 12, motivo: SOBRANTE, pesados: null, promedio: 4.1 }],
         ["8, y después 10", [[8], [10]], { entran: 41, recibida: 10, motivo: null, pesados: null, promedio: 4.1 }],
         ["8 pesando 31,7, y después 9 sin pesar de nuevo", [[8, 31.7], [9]], { entran: 31.7, recibida: 9, motivo: FALTANTE, pesados: 31.7, promedio: 3.522 }],
       ]),
       ["8 pesando 31,7", [[8, 31.7]], { entran: 31.7, recibida: 8, motivo: FALTANTE, pesados: 31.7, promedio: 3.963 }],
-      ["12 pesando 48,5", [[12, 48.5]], { entran: 48.5, recibida: 12, motivo: OTRO, pesados: 48.5, promedio: 4.042 }],
+      ["12 pesando 48,5", [[12, 48.5]], { entran: 48.5, recibida: 12, motivo: SOBRANTE, pesados: 48.5, promedio: 4.042 }],
       ["0", [[0]], { entran: 0, recibida: 0, motivo: FALTANTE, pesados: null, promedio: null }],
     ];
     for (const [paso, conteos, queda] of CASOS) {
@@ -146,7 +145,7 @@ await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, asy
       // Lo que se debe es lo que entró por su costo (2027-01-01). Sin nada que
       // entre no hay cuenta que hacer: se escribe un total, $60.000.
       const deuda = queda * (f.sinPapel ?? f.kilos ?? 1) * COSTO || 60000;
-      await comprobar(`${forma}: ${contadas === null ? "sin tocar nada" : `contadas ${contadas}`}`, e, await E.cerrarPorPantalla(e.P), { entran: queda * (f.sinPapel ?? f.suma), recibida: queda, motivo: motivoEnLaHoja(queda, 10), deuda });
+      await comprobar(`${forma}: ${contadas === null ? "sin tocar nada" : `contadas ${contadas}`}`, e, await E.cerrarPorPantalla(e.P), { entran: queda * (f.sinPapel ?? f.suma), recibida: queda, motivo: motivoDe(queda, 10), deuda });
     }
   }
 
@@ -155,7 +154,7 @@ await correr({ marca: "ci-contado-kilos", clienteId: 8138, conLocal: true }, asy
     const e = await E.pedirSinFactura({ costo: COSTO, margenes: { dep: 30, local: 40 }, ...FORMAS["por unidad"].ficha }, 10);
     const papel = await E.papelSinLeer(e.P);
     await contarEnCorregir(e.P, 8, 10);
-    await comprobar("contadas 8", e, await E.cerrarPorPantalla(e.P), { entran: 8, recibida: 8, motivo: motivoEnLaHoja(8, 10), deuda: 8 * COSTO });
+    await comprobar("contadas 8", e, await E.cerrarPorPantalla(e.P), { entran: 8, recibida: 8, motivo: motivoDe(8, 10), deuda: 8 * COSTO });
     igual("la foto sigue en el pedido", await c.comprobanteProveedor.count({ where: { id: papel.id, pedidoId: e.P.pedidoId } }), 1);
   }
 

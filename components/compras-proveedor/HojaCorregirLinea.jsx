@@ -153,8 +153,8 @@ import {
 import { contenidoDelBulto, textoDelContenido } from "@/lib/compras-proveedor/contenidoDelBulto";
 import { lecturaElegida } from "@/lib/compras-proveedor/comprobante/unidadPorPrecio";
 import {
-  DIRECCION_DIFERENCIA,
   MOTIVO_DIFERENCIA,
+  direccionDeDiferencia,
   motivoExigeDetalle,
   motivosParaDireccion,
 } from "@/lib/stock/motivosDeDiferencia";
@@ -167,22 +167,15 @@ import {
 /** Los MISMOS motivos que la recepción de una transferencia, con sus valores
  *  canónicos: un reporte por motivo no puede ver dos vocabularios.
  *
- *  Los valores salen de `lib/stock/motivosDeDiferencia.js`; lo único propio de
- *  compras es el texto corto de los botones. Y compras ofrece SIEMPRE los de
- *  una disminución, también cuando llegó de más: es la regla que ya tenía, y
- *  compartir el vocabulario no la cambia. */
-const TEXTO_BOTON_MOTIVO = Object.freeze({
+ *  Los valores, y cuáles van si llegó de menos o de más, salen de
+ *  `lib/stock/motivosDeDiferencia.js`; lo único propio de compras es el texto
+ *  corto de los botones. */
+export const TEXTO_BOTON_MOTIVO = Object.freeze({
   [MOTIVO_DIFERENCIA.FALTANTE]: "Faltante",
   [MOTIVO_DIFERENCIA.PRODUCTO_DANADO]: "Dañado",
+  [MOTIVO_DIFERENCIA.SOBRANTE]: "Sobrante",
   [MOTIVO_DIFERENCIA.OTRO]: "Otro",
 });
-
-export const MOTIVOS = Object.freeze(
-  motivosParaDireccion(DIRECCION_DIFERENCIA.DISMINUCION).map((valor) => ({
-    valor,
-    texto: TEXTO_BOTON_MOTIVO[valor],
-  }))
-);
 
 /**
  * ¿LA CANTIDAD IMPRESA SON KILOS? El fiambre que se factura pesado (Das), y lo
@@ -1075,7 +1068,8 @@ export default function HojaCorregirLinea({
     contenidoDelBulto({ texto: fila?.textoCrudo, factorPack: fila?.factorPack })
   );
 
-  const cantidadDifiere = useMemo(() => {
+  /** Si llegó de menos o de más, o null si la cantidad es la esperada. */
+  const direccion = useMemo(() => {
     // ── LAS DOS EN UNIDADES FÍSICAS ──────────────────────────────────────
     //
     // Acá se comparaba `cantidadPedida` contra el número del campo dando por
@@ -1099,18 +1093,29 @@ export default function HojaCorregirLinea({
     // con la tolerancia del proveedor. Una diferencia chica no pide motivo.
     if (fila?.cantidadEnKilos === true) {
       const contadas = bultos === "" || !Number.isFinite(Number(bultos)) ? null : unidadesContadas;
-      return difiereDeLoPedido(fila, { piezasContadas: contadas }).difiere;
+      const { difiere, diferencia } = difiereDeLoPedido(fila, { piezasContadas: contadas });
+      // `diferencia` es lo que falta: contra cero, su signo es la dirección.
+      return difiere ? direccionDeDiferencia(diferencia, 0) : null;
     }
     //
     // Con la línea en varios renglones, contra la suma de lo que dice el papel.
     const esperadas = unidadesDeLaLinea ?? unidadesFisicasEsperadas(fila);
-    if (esperadas === null) return false;
-    if (bultos === "" || !Number.isFinite(Number(bultos))) return false;
+    if (bultos === "" || !Number.isFinite(Number(bultos))) return null;
     // Contra las PIEZAS contadas, no contra lo que entra al stock: en un
     // producto por peso eso son kilos, y comparar kilos contra piezas pediría
     // el motivo de una diferencia que no existe en cada fiambre.
-    return esperadas !== unidadesContadas;
+    return direccionDeDiferencia(esperadas, unidadesContadas);
   }, [fila, bultos, unidadesContadas, unidadesDeLaLinea]);
+  const cantidadDifiere = direccion !== null;
+
+  // ── EL MOTIVO ELEGIDO, SI TODAVÍA EXPLICA LO CONTADO (2027-01-01) ───────
+  //
+  // «Faltante» no explica que haya de más: al pasar de menos a más se pide de
+  // nuevo. Uno guardado de antes se ve como está mientras no se vuelva a contar.
+  const sinRecontar = bultos === alAbrirLaHoja.current?.bultos && sueltas === alAbrirLaHoja.current?.sueltas;
+  const guardadoDeAntes = sinRecontar && motivo !== null && motivo === alAbrirLaHoja.current?.motivo;
+  const motivoQueVale = guardadoDeAntes || motivosParaDireccion(direccion).includes(motivo) ? motivo : null;
+  const motivosAElegir = [...new Set([...motivosParaDireccion(direccion), ...(motivoQueVale ? [motivoQueVale] : [])])];
 
   if (!fila) return null;
 
@@ -1218,11 +1223,11 @@ export default function HojaCorregirLinea({
 
   const guardar = async () => {
     setAviso(null);
-    if (cantidadDifiere && !motivo) {
+    if (cantidadDifiere && !motivoQueVale) {
       setAviso({ bloque: BLOQUE.MOTIVO, texto: TEXTO_ELEGI_EL_MOTIVO });
       return;
     }
-    if (cantidadDifiere && motivoExigeDetalle(motivo) && !detalleMotivo.trim()) {
+    if (cantidadDifiere && motivoExigeDetalle(motivoQueVale) && !detalleMotivo.trim()) {
       setAviso({ bloque: BLOQUE.MOTIVO, texto: TEXTO_CONTA_QUE_PASO });
       return;
     }
@@ -1327,8 +1332,8 @@ export default function HojaCorregirLinea({
       // Si el casillero de la cantidad ya son los kilos, van solo ahí.
       // Los que nadie escribió no van: el cierre hace la misma cuenta.
       kgRecibidos: entraEnKilos && !cantidadEnKilos && (kilosEscritos ?? "") !== "" ? Number(kilosEscritos) : null,
-      motivoPrincipal: cantidadDifiere ? motivo : null,
-      motivoDetalle: cantidadDifiere && motivoExigeDetalle(motivo) ? detalleMotivo.trim() : null,
+      motivoPrincipal: cantidadDifiere ? motivoQueVale : null,
+      motivoDetalle: cantidadDifiere && motivoExigeDetalle(motivoQueVale) ? detalleMotivo.trim() : null,
       // ── EL PACK INTERMEDIO QUE ESTA HOJA MOSTRÓ, CONFIRMADO AL GUARDAR ──
       //
       // "Dyssa lo trae por pack de 6: 8 packs = 2 bultos de 24" estaba arriba
@@ -1821,20 +1826,20 @@ export default function HojaCorregirLinea({
           {cantidadDifiere && (
             <Bloque titulo="Motivo de la diferencia">
               <div className="flex flex-wrap gap-dentroFiltro">
-                {MOTIVOS.map((m) => (
+                {motivosAElegir.map((valor) => (
                   <SunmiButton
-                    key={m.valor}
-                    color={motivo === m.valor ? "primary" : "slate"}
+                    key={valor}
+                    color={motivoQueVale === valor ? "primary" : "slate"}
                     type="button"
-                    aria-pressed={motivo === m.valor}
-                    onClick={() => alCorregir(setMotivo, BLOQUE.MOTIVO)(m.valor)}
+                    aria-pressed={motivoQueVale === valor}
+                    onClick={() => alCorregir(setMotivo, BLOQUE.MOTIVO)(valor)}
                     className="flex-1 min-h-toque justify-center rounded-control text-sm3"
                   >
-                    {m.texto}
+                    {TEXTO_BOTON_MOTIVO[valor] ?? valor}
                   </SunmiButton>
                 ))}
               </div>
-              {motivoExigeDetalle(motivo) && (
+              {motivoExigeDetalle(motivoQueVale) && (
                 <SunmiInput
                   type="text"
                   aria-label="Qué pasó"

@@ -21,17 +21,16 @@ import { formasDeRecibir, num } from "./lib/formasDeRecibir.mjs";
 
 await correr({ marca: "ci-lo-contado", clienteId: 8137, conLocal: true }, async (E) => {
   const { renglon, marcar, noVino, MOTIVO_DIFERENCIA } = E;
-  const { COSTO, FORMAS, motivoDe, motivoEnLaHoja, entrega, entranDe, dicho, contarEnCorregir, comprobar } = formasDeRecibir(E);
+  const { COSTO, FORMAS, motivoDe, entrega, entranDe, dicho, contarEnCorregir, comprobar } = formasDeRecibir(E);
 
   seccion("A · Papel 10");
   for (const [forma, f] of Object.entries(FORMAS)) {
     for (const contadas of [8, 0, 10, 12]) {
       const queda = { entran: entranDe(f, contadas), recibida: contadas, motivo: motivoDe(contadas, 10) };
-      const enLaHoja = { ...queda, motivo: motivoEnLaHoja(contadas, 10) };
       {
         const e = await entrega(f, [[10]]);
         await contarEnCorregir(e.P, contadas, 10);
-        await comprobar(`${forma}: contadas ${contadas}, por la pantalla`, e, await E.cerrarPorPantalla(e.P), enLaHoja);
+        await comprobar(`${forma}: contadas ${contadas}, por la pantalla`, e, await E.cerrarPorPantalla(e.P), queda);
       }
       {
         const e = await entrega(f, [[10]]);
@@ -80,7 +79,7 @@ await correr({ marca: "ci-lo-contado", clienteId: 8137, conLocal: true }, async 
   for (const [quien, cerrar] of [["la pantalla", E.cerrarPorPantalla], ["el chat", E.cerrarPorChat]]) {
     for (const [unidades, recibida, sueltas] of [[101, 8, 5], [5, 0, 5], [125, 10, 5]]) {
       const e = await entrega(FORMAS["por bulto"], [[10]]);
-      const motivo = motivoEnLaHoja(unidades, 120);
+      const motivo = motivoDe(unidades, 120);
       await contarEnCorregir(e.P, recibida, 10, { sueltas });
       await comprobar(`${unidades} unidades, por ${quien}`, e, await cerrar(e.P), { entran: unidades, recibida, motivo });
       igual(`${unidades} unidades: las sueltas guardadas`, num((await E.detalleDe(e.P)).unidadesSueltas), sueltas);
