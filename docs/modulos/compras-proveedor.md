@@ -98,19 +98,32 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
     de antes, sin límite (`conLosDeAntes=1`); yendo para atrás, solo los del
     período. Lo cuida `pendientesDeAntes.test.mjs`, en los dos anchos.
   - Anular usa la misma ventana que la pantalla del pedido,
-    `components/compras-proveedor/VentanaDeAnular.jsx`. Si la ruta lo rechaza, el
-    motivo queda ahí y el pedido sigue en la lista.
+    `components/compras-proveedor/VentanaDeAnular.jsx`. Si la ruta lo rechaza o
+    se corta la conexión, el motivo queda ahí y, al cerrarla, se vuelve a pedir
+    la lista: puede haberlo anulado otro. Cerrar sin intentar no pide nada.
+  - **En la computadora es el molde de Recibir mercadería**: las dos dibujan
+    `components/compras-proveedor/BandejaDePedidosEscritorio.jsx` (la fila de
+    arriba, el buscador con el resumen y la tabla de columnas fijas) y cada una
+    pone sus palabras y sus botones. Trae todos, sin páginas, en los dos anchos.
+  - El estado, el rojo y los días salen de `diasEsperando`, que cuenta días de
+    calendario de Argentina: con más de siete dice "Antiguo · revisar".
+  - El buscador de las dos bandejas es `lib/compras-proveedor/buscarPedidos.js`:
+    `#1338` y `1338` encuentran lo mismo.
+  - «Anular» y «Continuar pedido» piden `compras.crear`; «Ver pedido»,
+    `compras.ver`. Lo cuida `pedidosPendientes.test.mjs`, montando la página.
 - **Por el chat, una cantidad con coma no se redondea** (2027-01-02). El pedido va
   en enteros. `crear_pedido_proveedor` con 3,5 —kilos, piezas o bultos, con
   `productoId` o sin él— deja el renglón pendiente con el motivo y no crea nada.
-  Antes, con `productoId`, guardaba 4 sin avisar. Y la previsualización de anular
+  Antes, con `productoId`, guardaba 4 sin avisar. Si ya vino `unidad: "kg"` y el
+  producto va por kilo, es fiambre o falta elegirlo, no vuelve a pedir la unidad;
+  en un pack sí. Y la previsualización de anular
   dice lo mismo que la pantalla según el estado. Lo cuida
   `scripts/pruebas-db/pedirPorElChat.mjs`. **[VERIFICADO]**
 - **Recibir mercadería muestra y suma todos los pedidos del período**
   (2027-01-02). Abre en la semana en curso, sin los de antes. Cada período se le
   pide a la base (`fechaPor=envio`, `todos=1` en `listar`), por la fecha de envío
   o la de creación si no tiene. Antes se pedían 200, la ruta cortaba en 50 y las
-  semanas viejas salían vacías. Pedidos pendientes en el celular pide igual. Sin
+  semanas viejas salían vacías. Pedidos pendientes pide igual. Sin
   esos parámetros —Historial y el chat— `listar` sigue por fecha de creación y de
   a 50 como mucho. Lo cuidan `recibirTodosLosDelPeriodo.test.mjs` y
   `scripts/pruebas-db/bandejasDePedidos.mjs`. **[VERIFICADO]**
