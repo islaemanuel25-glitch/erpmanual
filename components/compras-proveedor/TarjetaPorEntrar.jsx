@@ -24,9 +24,16 @@
 // copias sueltas de ese helper en el módulo y una tercera sería peor.
 import { formatearMoneda } from "@/lib/moneda";
 
+/** "· el más viejo hace 10 días". Con 0 días se dice que es de hoy. */
+function cuantoHace(pedidos, dias) {
+  if (dias === 0) return pedidos === 1 ? " · de hoy" : " · el más viejo, de hoy";
+  return ` · el más viejo hace ${dias} ${dias === 1 ? "día" : "días"}`;
+}
+
 // Los textos llegan por props con el default de Recibir mercadería: Pedidos
-// pendientes usa esta misma tarjeta y solo cambia las palabras. Recibir no pasa
-// ninguna y se dibuja como antes.
+// pendientes usa esta misma tarjeta y cambia las palabras. `sinDatos` es que
+// todavía no se sabe cuántos hay —cargando, o no se pudieron traer—: un $0,00 y
+// un "Sin pedidos" ahí serían falsos.
 export default function TarjetaPorEntrar({
   total = 0,
   rotuloDelPeriodo = "",
@@ -36,6 +43,7 @@ export default function TarjetaPorEntrar({
   aclaracion = "estimado al pedir",
   estadoSingular = "pedido esperando",
   estadoPlural = "pedidos esperando",
+  sinDatos = false,
 }) {
   const hayPedidos = pedidos > 0;
 
@@ -44,7 +52,7 @@ export default function TarjetaPorEntrar({
       <span className="text-sm3 sunmi-text-muted">{titulo}</span>
 
       <span className="text-xl3 font-bold sunmi-text-strong tabular-nums">
-        {formatearMoneda(total)}
+        {sinDatos ? "—" : formatearMoneda(total)}
       </span>
 
       {/* El período debajo del monto: sin esto el número no dice DE CUÁNDO es,
@@ -57,14 +65,12 @@ export default function TarjetaPorEntrar({
 
       <div className="border-t sunmi-divider pt-dato mt-dato">
         <span className="text-sm3 font-medium sunmi-text-accent">
-          {hayPedidos
+          {sinDatos
+            ? "\u00a0"
+            : hayPedidos
             ? `${pedidos} ${pedidos === 1 ? estadoSingular : estadoPlural}`
             : `Sin ${estadoPlural}`}
-          {hayPedidos && diasDelMasViejo != null
-            ? ` · el más viejo hace ${diasDelMasViejo} ${
-                diasDelMasViejo === 1 ? "día" : "días"
-              }`
-            : ""}
+          {!sinDatos && hayPedidos && diasDelMasViejo != null ? cuantoHace(pedidos, diasDelMasViejo) : ""}
         </span>
       </div>
     </div>

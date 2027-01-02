@@ -225,6 +225,7 @@ function Pendientes({ desdeMd, puedeCrear }) {
             rotuloDelPeriodo={periodo.titulo}
             pedidos={visibles.length}
             diasDelMasViejo={masViejo}
+            sinDatos={sinDatos}
             titulo="Pendientes"
             aclaracion="estimado"
             estadoSingular="pedido pendiente"
@@ -263,9 +264,9 @@ function Pendientes({ desdeMd, puedeCrear }) {
                     <SunmiButton
                       key={texto}
                       type="button"
-                      color={peligro ? "red" : "primary"}
+                      color={peligro ? "ghost" : "primary"}
                       onClick={onClick}
-                      className={claseBoton}
+                      className={peligro ? `border sunmi-border-danger sunmi-text-danger ${claseBoton}` : claseBoton}
                     >
                       {texto}
                     </SunmiButton>

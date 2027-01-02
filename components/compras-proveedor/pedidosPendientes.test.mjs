@@ -114,6 +114,30 @@ for (const px of [COMPU, CELU]) {
   });
 }
 
+// ── EL CELULAR ────────────────────────────────────────────────────────────
+
+test("360 px · cargando y con la red caída la tarjeta dice «—», y no $0,00 ni «Sin pedidos pendientes»", async () => {
+  for (const respuesta of [nunca, sinRed, () => ({ ok: false })]) {
+    await montar(CELU, [], { rutas: { [LISTAR]: respuesta } });
+    assert.ok(pantalla().includes("Pendientes—"), pantalla());
+    assert.ok(!pantalla().includes("$0,00") && !pantalla().includes("Sin pedidos pendientes"), pantalla());
+    await desmontarPagina();
+  }
+  await montar(CELU, []);
+  assert.ok(pantalla().includes("$0,00") && pantalla().includes("Sin pedidos pendientes"), "vacía de verdad sí lo dice");
+});
+
+test("360 px · Anular va con contorno y texto rojos, sin relleno y con la medida del de al lado", async () => {
+  await montar(CELU, [BORRADOR_DE_HOY]);
+  const [abrir, anular] = [boton("Continuar pedido"), boton("Anular")];
+  assert.match(anular.className, /\bsunmi-btn-ghost\b/);
+  assert.match(anular.className, /\bborder sunmi-border-danger sunmi-text-danger\b/);
+  for (const medida of ["min-h-botonRecibir", "rounded-control", "px-4", "text-sm3"]) {
+    for (const b of [abrir, anular]) assert.ok(b.classList.contains(medida), medida);
+  }
+  assert.match(abrir.className, /\bsunmi-btn-primary\b/, "el de abrir queda como estaba");
+});
+
 // ── LA COMPUTADORA ────────────────────────────────────────────────────────
 
 test("la tabla: el orden, el estado, los días y los botones de cada pedido", async () => {

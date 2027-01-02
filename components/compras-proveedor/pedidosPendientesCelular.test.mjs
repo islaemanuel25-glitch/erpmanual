@@ -63,4 +63,18 @@ test("P3 · la tarjeta del total dice pendientes, no esperando", async () => {
   assert.match(h(TarjetaPorEntrar, { ...props, pedidos: 2, diasDelMasViejo: 4 }), />2 pedidos pendientes · el más viejo hace 4 días</);
   assert.match(h(TarjetaPorEntrar, { ...props, pedidos: 1, diasDelMasViejo: 1 }), />1 pedido pendiente · el más viejo hace 1 día</);
   assert.match(h(TarjetaPorEntrar, { ...props, pedidos: 0 }), />Sin pedidos pendientes</);
+  assert.match(h(TarjetaPorEntrar, { ...props, pedidos: 1, diasDelMasViejo: 10 }), />1 pedido pendiente · el más viejo hace 10 días</);
+  assert.match(h(TarjetaPorEntrar, { ...props, pedidos: 3, diasDelMasViejo: 10 }), />3 pedidos pendientes · el más viejo hace 10 días</);
+  assert.match(h(TarjetaPorEntrar, { ...props, pedidos: 2, diasDelMasViejo: 1 }), />2 pedidos pendientes · el más viejo hace 1 día</);
+});
+
+test("P4 · de hoy no es «hace 0 días», en Pendientes y en Recibir", async () => {
+  const { default: TarjetaPorEntrar } = await import("@/components/compras-proveedor/TarjetaPorEntrar.jsx");
+  for (const [props, uno, varios] of [
+    [{}, "pedido esperando", "pedidos esperando"],
+    [{ estadoSingular: "pedido pendiente", estadoPlural: "pedidos pendientes" }, "pedido pendiente", "pedidos pendientes"],
+  ]) {
+    assert.ok(h(TarjetaPorEntrar, { ...props, pedidos: 1, diasDelMasViejo: 0 }).includes(`>1 ${uno} · de hoy<`));
+    assert.ok(h(TarjetaPorEntrar, { ...props, pedidos: 4, diasDelMasViejo: 0 }).includes(`>4 ${varios} · el más viejo, de hoy<`));
+  }
 });
