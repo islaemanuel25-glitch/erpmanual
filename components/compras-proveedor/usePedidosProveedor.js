@@ -1,10 +1,13 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 
 export const ESTADOS_ACTIVOS = ["BORRADOR", "CONFIRMADO", "ENVIADO"];
 export const ESTADOS_PENDIENTES = ["BORRADOR", "CONFIRMADO"];
 export const ESTADOS_HISTORIAL = ["RECIBIDO", "ANULADO"];
+
+/** Lo que dice la lista vacía cuando `error`: no es lo mismo que no haya pedidos. */
+export const NO_SE_PUDIERON_TRAER = "No se pudieron traer los pedidos. Probá de nuevo.";
 
 // Umbral operativo: lo normal son los últimos 7 días.
 export const DIAS_OPERATIVO = 7;
@@ -49,8 +52,16 @@ function ordenarPorPrioridad(list) {
  *  - estado:  string    estado puntual (tiene prioridad sobre estados)
  *  - proveedorId: string|number
  *  - fechaDesde, fechaHasta: string (YYYY-MM-DD); solo filtran si vienen ambos
+ *  - porEnvio: boolean   la fecha que filtra es la de envío, o la de creación si
+ *                        todavía no se envió (las bandejas)
+ *  - todos: boolean      el período entero, sin páginas. La ruta corta en 50 por
+ *                        página: una bandeja que pedía 200 mostraba 50 y sumaba 50
  *  - pageSize: number
  *  - ordenar: boolean    aplica orden por prioridad (vistas operativas)
+ *
+ * `items` son siempre los de los filtros de ahora: mientras llega otro período
+ * está vacío y `loading` es true, para no mostrar los de una semana con el
+ * título de otra. `error` es que no se pudieron traer.
  */
 export default function usePedidosProveedor({
   estados,
@@ -58,56 +69,77 @@ export default function usePedidosProveedor({
   proveedorId = "",
   fechaDesde = "",
   fechaHasta = "",
+  porEnvio = false,
+  todos = false,
   pageSize = 20,
   ordenar = false,
 }) {
-  const [loading, setLoading] = useState(true);
-  const [items, setItems] = useState([]);
-  const [total, setTotal] = useState(0);
+  const [trayendo, setTrayendo] = useState(true);
+  // `consulta` es la que contestó: con ella se sabe si lo traído es lo de ahora.
+  const [traido, setTraido] = useState({ consulta: null, items: [], total: 0, error: false });
   const [page, setPage] = useState(1);
+  const ultimoPedido = useRef(0);
 
   // Reset de página al cambiar filtros.
   useEffect(() => {
     setPage(1);
   }, [estado, proveedorId, fechaDesde, fechaHasta]);
 
-  const cargar = useCallback(async () => {
-    setLoading(true);
-    try {
-      const qs = new URLSearchParams({
-        page: String(page),
-        pageSize: String(pageSize),
-      });
-      if (proveedorId) qs.set("proveedorId", String(proveedorId));
-      if (estado) {
-        qs.set("estado", estado);
-      } else if (estados && estados.length) {
-        qs.set("estados", estados.join(","));
-      }
-      if (fechaDesde && fechaHasta) {
-        qs.set("fechaDesde", fechaDesde);
-        qs.set("fechaHasta", fechaHasta);
-      }
+  const qs = new URLSearchParams(todos ? { todos: "1" } : { page: String(page), pageSize: String(pageSize) });
+  if (proveedorId) qs.set("proveedorId", String(proveedorId));
+  if (estado) {
+    qs.set("estado", estado);
+  } else if (estados && estados.length) {
+    qs.set("estados", estados.join(","));
+  }
+  if (fechaDesde && fechaHasta) {
+    qs.set("fechaDesde", fechaDesde);
+    qs.set("fechaHasta", fechaHasta);
+    if (porEnvio) qs.set("fechaPor", "envio");
+  }
+  const consulta = qs.toString();
 
-      const res = await fetch(`/api/compras-proveedor/listar?${qs}`, {
+  const cargar = useCallback(async () => {
+    // Tocando la flecha dos veces seguidas puede contestar primero la segunda:
+    // vale la última que se pidió.
+    const pedido = ++ultimoPedido.current;
+    setTrayendo(true);
+    let data = null;
+    try {
+      const res = await fetch(`/api/compras-proveedor/listar?${consulta}`, {
         credentials: "include",
       });
-      const data = await res.json();
-      if (data.ok) {
-        const list = data.items || [];
-        setItems(ordenar ? ordenarPorPrioridad(list) : list);
-        setTotal(data.total || 0);
-      }
-    } finally {
-      setLoading(false);
+      data = await res.json();
+    } catch {
+      data = null;
     }
-  }, [page, pageSize, proveedorId, estado, estados, fechaDesde, fechaHasta, ordenar]);
+    if (pedido !== ultimoPedido.current) return;
+    setTraido((antes) =>
+      data?.ok
+        ? { consulta, items: data.items || [], total: data.total || 0, error: false }
+        : { ...antes, consulta, items: antes.consulta === consulta ? antes.items : [], error: true }
+    );
+    setTrayendo(false);
+  }, [consulta]);
 
   useEffect(() => {
     cargar();
   }, [cargar]);
 
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const alDia = traido.consulta === consulta;
+  const items = useMemo(
+    () => (!alDia ? [] : ordenar ? ordenarPorPrioridad(traido.items) : traido.items),
+    [alDia, ordenar, traido.items]
+  );
+  const totalPages = todos ? 1 : Math.max(1, Math.ceil(traido.total / pageSize));
 
-  return { loading, items, total, page, setPage, totalPages, recargar: cargar };
+  return {
+    loading: trayendo || !alDia,
+    error: alDia && traido.error,
+    items,
+    page,
+    setPage,
+    totalPages,
+    recargar: cargar,
+  };
 }

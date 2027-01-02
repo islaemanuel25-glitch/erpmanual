@@ -38,7 +38,6 @@ import SunmiPantallaDeTrabajo from "@/components/sunmi/SunmiPantallaDeTrabajo";
 
 import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
 import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
-import { caeEnElPeriodo } from "@/lib/transferencias/periodoDePago";
 
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
@@ -49,8 +48,8 @@ import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 import usePedidosProveedor, {
   diasDesde,
   DIAS_OPERATIVO,
-  // Referencia estable: un array escrito en el render rehace la consulta sin fin.
   ESTADOS_PENDIENTES,
+  NO_SE_PUDIERON_TRAER,
 } from "@/components/compras-proveedor/usePedidosProveedor";
 import FiltrosPedidosProveedor from "@/components/compras-proveedor/FiltrosPedidosProveedor";
 import ListadoPedidosProveedor from "@/components/compras-proveedor/ListadoPedidosProveedor";
@@ -60,6 +59,15 @@ import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/dia
 // El mismo texto que el buscador de Recibir. No se importa de su página para
 // no arrastrar una pantalla entera dentro de la otra.
 const PLACEHOLDER_BUSCADOR = "Buscar pedido por número o proveedor";
+
+/** Lo que se pide en los dos anchos: los pendientes del período elegido. */
+const pedidosDelPeriodo = (periodo) => ({
+  estados: ESTADOS_PENDIENTES,
+  fechaDesde: periodo.rango.desde,
+  fechaHasta: periodo.rango.hasta,
+  porEnvio: true,
+  ordenar: true,
+});
 
 /** Un borrador se sigue editando; un confirmado ya no, y se abre en su pantalla. */
 const comoSeAbre = (item) =>
@@ -128,13 +136,10 @@ function PendientesEscritorio() {
   const { periodo, selector } = usePeriodoEnPantalla();
 
   const { loading, items, page, setPage, totalPages, recargar } = usePedidosProveedor({
-    estados: ESTADOS_PENDIENTES,
+    ...pedidosDelPeriodo(periodo),
     estado,
     proveedorId,
-    fechaDesde: periodo.rango.desde,
-    fechaHasta: periodo.rango.hasta,
     pageSize: 50,
-    ordenar: true,
   });
 
   const renderAccion = (item) => (
@@ -193,27 +198,22 @@ function PendientesCelular() {
   const { periodo, selector } = usePeriodoEnPantalla();
   const [busqueda, setBusqueda] = useState("");
 
-  // La misma consulta que Recibir, con los estados de esta pantalla. El
-  // período y el texto se aplican en el cliente sobre esta lista, igual que
-  // allá: sin proveedor ni fechas en la consulta.
-  const { loading, items, recargar } = usePedidosProveedor({
-    estados: ESTADOS_PENDIENTES,
-    pageSize: 200,
-    ordenar: true,
+  // La misma consulta que Recibir, con los estados de esta pantalla: el período
+  // lo filtra la base y vienen todos. El texto se busca acá sobre esa lista.
+  const { loading, error, items, recargar } = usePedidosProveedor({
+    ...pedidosDelPeriodo(periodo),
+    todos: true,
   });
 
   const visibles = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
-    return (items || []).filter((p) => {
-      const fecha = p.fechaEnviado || p.createdAt;
-      if (!caeEnElPeriodo(fecha, periodo.rango)) return false;
-      if (!texto) return true;
-      return (
+    return items.filter(
+      (p) =>
+        !texto ||
         String(p.id).includes(texto) ||
         String(p.proveedorNombre || "").toLowerCase().includes(texto)
-      );
-    });
-  }, [items, periodo.rango, busqueda]);
+    );
+  }, [items, busqueda]);
 
   const dias = useMemo(() => agruparPedidosPorDia(visibles), [visibles]);
   const total = useMemo(
@@ -252,13 +252,15 @@ function PendientesCelular() {
           </>
         }
         lista={
-          loading && !items?.length ? (
+          loading && !items.length ? (
             <div className="py-12">
               <SunmiLoader />
             </div>
           ) : dias.length === 0 ? (
             <p className="text-center py-6 sunmi-text-muted text-sm2">
-              {busqueda.trim()
+              {error
+                ? NO_SE_PUDIERON_TRAER
+                : busqueda.trim()
                 ? `No hay pedidos que coincidan con “${busqueda.trim()}”.`
                 : "No hay pedidos pendientes en este período."}
             </p>

@@ -21,8 +21,8 @@
 // ── LA ESTRUCTURA ES LA DE LA CUENTA DE TRANSFERENCIAS ────────────────────
 //
 // El período es el selector estándar del celular, el de Tesorería
-// (`SelectorDePeriodo`), alimentado por `usePeriodoEnPantalla`, que filtra en el
-// cliente con el mismo cálculo de `periodoDePago` / `descripcionDelPeriodo`.
+// (`SelectorDePeriodo`), alimentado por `usePeriodoEnPantalla`, que calcula el
+// rango con `periodoDePago` / `descripcionDelPeriodo`; con él filtra la base.
 //
 // El armado —gutter, separación entre bloques, lista y pie— lo pone
 // `SunmiPantallaDeTrabajo`, que ya existe.
@@ -49,7 +49,7 @@ import DiaDePedidos from "@/components/compras-proveedor/DiaDePedidos";
 import EntradaSinPedido from "@/components/compras-proveedor/EntradaSinPedido";
 import ElegirProveedor from "@/components/compras-proveedor/ElegirProveedor";
 import RecibirMercaderiaEscritorio from "@/components/compras-proveedor/RecibirMercaderiaEscritorio";
-import usePedidosProveedor from "@/components/compras-proveedor/usePedidosProveedor";
+import usePedidosProveedor, { NO_SE_PUDIERON_TRAER } from "@/components/compras-proveedor/usePedidosProveedor";
 import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/diasDePedidos";
 import { claveParaElEnvio, INTENTO_VACIO } from "@/lib/compras-proveedor/claveDelIntento";
 import { consultaDeRetorno, consultaHaciaElPedido, leerRetorno } from "@/lib/compras-proveedor/volverARecibir";
@@ -59,7 +59,6 @@ import useContextoActivo from "@/hooks/useContextoActivo";
 import SinPermisos from "@/components/auth/SinPermisos";
 import { useAccionDePagina } from "@/app/context/AccionDePaginaContext";
 import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
-import { caeEnElPeriodo } from "@/lib/transferencias/periodoDePago";
 
 export const PLACEHOLDER_BUSCADOR = "Buscar pedido por número o proveedor";
 
@@ -146,31 +145,32 @@ export default function RecepcionMercaderiaPage() {
 
   // Bandeja de recepción: SOLO pedidos ENVIADO. Deja de ser un campo en
   // pantalla porque nunca fue una elección: es qué es esta pantalla.
-  const { loading, items } = usePedidosProveedor({
+  //
+  // El período lo filtra la base, por la fecha de envío, y vienen todos los de
+  // ese período. Antes se pedían 200 y se filtraban acá, pero la ruta corta en
+  // 50: un local con 481 enviados veía los últimos 50 y, yendo para atrás, "No
+  // hay pedidos" donde sí había.
+  const { loading, error: errorLista, items } = usePedidosProveedor({
     estado: "ENVIADO",
-    pageSize: 200,
+    fechaDesde: periodo.rango.desde,
+    fechaHasta: periodo.rango.hasta,
+    porEnvio: true,
+    todos: true,
     ordenar: true,
   });
 
-  // ── FILTRAR Y AGRUPAR ───────────────────────────────────────────────────
-  //
-  // El período y el texto se aplican del lado del cliente sobre la misma lista.
-  // Con dos pedidos y un tope de 200 no hay nada que pedirle al servidor, y
-  // pedirle un rango por cada flecha sería un viaje por toque.
+  // ── LA BÚSQUEDA, EN EL CLIENTE ──────────────────────────────────────────
   const visibles = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
     // La pantalla escribe "#1227", así que el número se busca con y sin el #.
     const numero = texto.replace(/^#\s*/, "");
-    return (items || []).filter((p) => {
-      const fecha = p.fechaEnviado || p.createdAt;
-      if (!caeEnElPeriodo(fecha, periodo.rango)) return false;
-      if (!texto) return true;
-      return (
+    return items.filter(
+      (p) =>
+        !texto ||
         String(p.id).includes(numero) ||
         String(p.proveedorNombre || "").toLowerCase().includes(texto)
-      );
-    });
-  }, [items, periodo.rango, busqueda]);
+    );
+  }, [items, busqueda]);
 
   // La lista de proveedores se pide al entrar a elegir, no al abrir la
   // bandeja: el camino de todos los días es tocar un pedido de la lista, y
@@ -251,8 +251,10 @@ export default function RecepcionMercaderiaPage() {
   if (!autorizado) return <SinPermisos />;
 
   // Lo que dicen las dos versiones, la del celular y la de la computadora.
-  const cargando = loading && !items?.length;
-  const mensajeVacio = busqueda.trim()
+  const cargando = loading && !items.length;
+  const mensajeVacio = errorLista
+    ? NO_SE_PUDIERON_TRAER
+    : busqueda.trim()
     ? `No hay pedidos que coincidan con “${busqueda.trim()}”.`
     : "No hay pedidos esperando mercadería en este período.";
   const irARecibir = (p) => router.push(`/modulos/compras-proveedor/${p.id}${consultaDelPedido}`);

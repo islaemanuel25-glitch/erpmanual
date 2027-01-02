@@ -50,10 +50,23 @@ export async function GET(req) {
       where.estado = estado;
     }
 
-    // Filtro por rango de fecha de creación (AR). Solo aplica si vienen ambos.
+    // ── LO QUE PIDEN SOLO LAS BANDEJAS (2027-01-02) ──────────────────────
+    //
+    // Historial y el chat no mandan ninguno de los dos y siguen igual: por
+    // fecha de creación y de a cincuenta como mucho.
+    //   · fechaPor=envio  la fecha que manda es la de envío, o la de creación
+    //                     si todavía no se envió.
+    //   · todos=1         sin páginas. Se pide siempre con un período: los
+    //                     pedidos vienen con sus renglones.
+    const porEnvio = url.searchParams.get("fechaPor") === "envio";
+    const todos = url.searchParams.get("todos") === "1";
+
+    // Filtro por rango de fecha (AR). Solo aplica si vienen ambos.
     if (fechaDesde && fechaHasta) {
       const { fechaInicio, fechaFin } = getRangoArgentina(fechaDesde, fechaHasta);
-      where.createdAt = { gte: fechaInicio, lte: fechaFin };
+      const enElPeriodo = { gte: fechaInicio, lte: fechaFin };
+      if (porEnvio) where.OR = [{ fechaEnviado: enElPeriodo }, { fechaEnviado: null, createdAt: enElPeriodo }];
+      else where.createdAt = enElPeriodo;
     }
 
     const [items, total] = await Promise.all([
@@ -110,8 +123,7 @@ export async function GET(req) {
           },
         },
         orderBy: { createdAt: "desc" },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+        ...(todos ? {} : { skip: (page - 1) * pageSize, take: pageSize }),
       }),
       prisma.pedidoProveedor.count({ where }),
     ]);

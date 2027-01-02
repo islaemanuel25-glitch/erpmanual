@@ -15,6 +15,7 @@
 import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
+import { listarPedidos } from "../../scripts/test/listarPedidos.mjs";
 
 // Martes 29 de diciembre: los de hace 5 y 12 días caen en el mismo mes.
 mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-29T15:00:00-03:00") });
@@ -87,7 +88,7 @@ async function montar({ px = 1366, url = RECIBIR, estado = "ENVIADO", items = [D
     const respuestas = {
       "/api/me": { ok: true, user: { id: 1, nombre: "Admin", permisos: ["compras.ver"] } },
       "/api/contexto-activo/get": { ok: true, localId: 2, nombre: "Local 1", esDeposito: false, grupoId: 1 },
-      "/api/compras-proveedor/listar": { ok: true, items, total: items.length },
+      "/api/compras-proveedor/listar": listarPedidos(items, new URL(pedida, "http://localhost").search),
       "/api/proveedores/listar": { ok: true, items: [{ id: 5, nombre: "Arcor" }, { id: 6, nombre: "Mauro" }] },
       "/api/compras-proveedor/crear": crear,
       "/api/compras-proveedor/obtener": {
@@ -162,7 +163,8 @@ test("computadora · tres pedidos: un renglón cada uno, del más reciente al m�
   assert.ok(texto().includes("3 pedidos esperando · $3.000,00 estimado al pedir · el más viejo hace 12 días"));
   await tocar(renglones()[1].querySelector("button"));
   assert.deepEqual(empujadas, ["/modulos/compras-proveedor/1258?unidad=MES&viene=recibir"]);
-  assert.equal(pedidas.filter((p) => p.ruta === "/api/compras-proveedor/listar").length, 1, "la lista se pide una sola vez");
+  // Desde el 2027-01-02 a la base se le pide solo el período que se mira.
+  assert.equal(pedidas.filter((p) => p.ruta === "/api/compras-proveedor/listar").length, 2, "la lista se pide una vez por período: la semana y el mes");
 });
 
 test("computadora · arranca en Semana, y con un solo pedido el resumen va en singular", async () => {

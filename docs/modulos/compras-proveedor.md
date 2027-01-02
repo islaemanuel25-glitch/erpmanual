@@ -92,6 +92,14 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
 - **Pedidos pendientes trae `BORRADOR` y `CONFIRMADO`** (2027-01-02). Un
   confirmado sin enviar no estaba en ninguna lista. Se abre con «Ver pedido».
   Lo cuida `confirmadosEnPendientes.test.mjs`. **[VERIFICADO]**
+- **Recibir mercadería muestra y suma todos los pedidos del período**
+  (2027-01-02). Abre en la semana en curso, sin los de antes. Cada período se le
+  pide a la base (`fechaPor=envio`, `todos=1` en `listar`), por la fecha de envío
+  o la de creación si no tiene. Antes se pedían 200, la ruta cortaba en 50 y las
+  semanas viejas salían vacías. Pedidos pendientes en el celular pide igual. Sin
+  esos parámetros —Historial y el chat— `listar` sigue por fecha de creación y de
+  a 50 como mucho. Lo cuidan `recibirTodosLosDelPeriodo.test.mjs` y
+  `scripts/pruebas-db/bandejasDePedidos.mjs`. **[VERIFICADO]**
 - **Solo se recibe un pedido `ENVIADO`** — `recibir/[id]/route.js:107`.
 - **El destino del stock no viene del body.** El `depositoId` es siempre el
   depósito del grupo, y el destino real lo fija `creadoEnLocalId` desde el
