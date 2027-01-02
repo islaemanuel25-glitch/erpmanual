@@ -308,6 +308,9 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   papel no trae total, se suman sus líneas, y la cantidad que el papel dio en kilos no
   se multiplica por el peso de la pieza —la 1309 daba $698.920 con una factura de
   $311.080—. El chat dice "20.2 kg". `loQueDicenLosPapeles`, `estimadoAlPedir.js`. **[VERIFICADO]**
+  - Anulada dice lo mismo que antes (2027-01-02): cuentan las facturas que se
+    anularon con el pedido —las escribe la Bitácora; en los viejos, por las
+    fechas— y no una anulada antes. Lo cuida `scripts/pruebas-db/estimadoAlPedir.mjs`.
 - **Con una foto que no se pudo leer se carga a mano sin borrarla** (2026-12-31):
   «Cargar a mano, sin papel» aparece debajo del papel cuando ninguno trajo renglones,
   abre las mismas filas que «Llegó sin factura» y la foto queda en el pedido.
