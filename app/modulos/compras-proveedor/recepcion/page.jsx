@@ -51,6 +51,7 @@ import ElegirProveedor from "@/components/compras-proveedor/ElegirProveedor";
 import RecibirMercaderiaEscritorio from "@/components/compras-proveedor/RecibirMercaderiaEscritorio";
 import usePedidosProveedor, { NO_SE_PUDIERON_TRAER } from "@/components/compras-proveedor/usePedidosProveedor";
 import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/diasDePedidos";
+import { pedidosQueCoinciden, PLACEHOLDER_BUSCADOR } from "@/lib/compras-proveedor/buscarPedidos";
 import { claveParaElEnvio, INTENTO_VACIO } from "@/lib/compras-proveedor/claveDelIntento";
 import { consultaDeRetorno, consultaHaciaElPedido, leerRetorno } from "@/lib/compras-proveedor/volverARecibir";
 
@@ -59,8 +60,6 @@ import useContextoActivo from "@/hooks/useContextoActivo";
 import SinPermisos from "@/components/auth/SinPermisos";
 import { useAccionDePagina } from "@/app/context/AccionDePaginaContext";
 import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
-
-export const PLACEHOLDER_BUSCADOR = "Buscar pedido por número o proveedor";
 
 export default function RecepcionMercaderiaPage() {
   const router = useRouter();
@@ -160,17 +159,7 @@ export default function RecepcionMercaderiaPage() {
   });
 
   // ── LA BÚSQUEDA, EN EL CLIENTE ──────────────────────────────────────────
-  const visibles = useMemo(() => {
-    const texto = busqueda.trim().toLowerCase();
-    // La pantalla escribe "#1227", así que el número se busca con y sin el #.
-    const numero = texto.replace(/^#\s*/, "");
-    return items.filter(
-      (p) =>
-        !texto ||
-        String(p.id).includes(numero) ||
-        String(p.proveedorNombre || "").toLowerCase().includes(texto)
-    );
-  }, [items, busqueda]);
+  const visibles = useMemo(() => pedidosQueCoinciden(items, busqueda), [items, busqueda]);
 
   // La lista de proveedores se pide al entrar a elegir, no al abrir la
   // bandeja: el camino de todos los días es tocar un pedido de la lista, y

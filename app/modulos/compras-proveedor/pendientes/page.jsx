@@ -47,7 +47,6 @@ import { useAccionDePagina } from "@/app/context/AccionDePaginaContext";
 import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 
 import usePedidosProveedor, {
-  diasDesde,
   DIAS_OPERATIVO,
   ESTADOS_PENDIENTES,
   NO_SE_PUDIERON_TRAER,
@@ -58,10 +57,8 @@ import TarjetaPorEntrar from "@/components/compras-proveedor/TarjetaPorEntrar";
 import DiaDePedidos from "@/components/compras-proveedor/DiaDePedidos";
 import VentanaDeAnular from "@/components/compras-proveedor/VentanaDeAnular";
 import { porQueNoSeAnulo } from "@/lib/compras-proveedor/anularPedido";
+import { pedidosQueCoinciden, PLACEHOLDER_BUSCADOR } from "@/lib/compras-proveedor/buscarPedidos";
 import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/diasDePedidos";
-// El mismo texto que el buscador de Recibir. No se importa de su página para
-// no arrastrar una pantalla entera dentro de la otra.
-const PLACEHOLDER_BUSCADOR = "Buscar pedido por número o proveedor";
 
 /**
  * Lo que se pide en los dos anchos. Si el período elegido incluye hoy, además
@@ -138,11 +135,12 @@ function useAnular(recargar) {
 }
 
 /**
- * Lo que dice la línea de color de cada pedido. Uno de más de siete días se
- * marca igual que en el escritorio: no es operación normal.
+ * Lo que dice la línea de color de cada pedido. Pasados los días operativos no
+ * es operación normal. Cuenta días de calendario de Argentina, como los días
+ * que se muestran al lado: de a 24 horas podían no coincidir.
  */
 function estadoDelPendiente(pedido) {
-  if (diasDesde(pedido?.createdAt) > DIAS_OPERATIVO) return "Antiguo · revisar";
+  if (diasEsperando([pedido]) > DIAS_OPERATIVO) return "Antiguo · revisar";
   return pedido?.estado === "CONFIRMADO" ? "Listo para enviar" : "En curso";
 }
 
@@ -251,15 +249,7 @@ function PendientesCelular() {
   });
   const { preguntar, ventana } = useAnular(recargar);
 
-  const visibles = useMemo(() => {
-    const texto = busqueda.trim().toLowerCase();
-    return items.filter(
-      (p) =>
-        !texto ||
-        String(p.id).includes(texto) ||
-        String(p.proveedorNombre || "").toLowerCase().includes(texto)
-    );
-  }, [items, busqueda]);
+  const visibles = useMemo(() => pedidosQueCoinciden(items, busqueda), [items, busqueda]);
 
   const dias = useMemo(() => agruparPedidosPorDia(visibles), [visibles]);
   const total = useMemo(
