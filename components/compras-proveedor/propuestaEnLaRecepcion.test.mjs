@@ -268,9 +268,10 @@ test("LA RECEPCIÓN LO DIBUJA RECIBIENDO, ARRIBA DE LOS PRODUCTOS DEL PAPEL", ()
   // Colgado de la recepción con papel —no de la rama de consulta, que no
   // corre recibiendo: el defecto del bloque de corrección del #242—.
   assert.match(p, /\{esRecepcion && !sinPapel && \(\s*<PropuestaEnLaRecepcion/);
-  const ramaVieja = p.indexOf("{!esRecepcion && !sinPedidoPrevio && (");
-  assert.ok(ramaVieja > 0, "se perdió la rama de consulta; revisá este candado");
-  assert.ok(bloque < ramaVieja, "la propuesta quedó adentro de la rama que no corre recibiendo");
+  // Los estados de consulta salen antes, con su propia pantalla (2027-01-02).
+  const consulta = p.indexOf("if (!esRecepcion) {");
+  assert.ok(consulta > 0, "se perdió la salida de los estados de consulta; revisá este candado");
+  assert.ok(bloque > p.indexOf("\n  }\n", consulta), "la propuesta quedó adentro de la rama que no corre recibiendo");
   // Con los comprobantes del pedido, de donde sale el tipo que llegó.
   assert.match(p, /comprobantes=\{\(conciliacion\?\.grupos \|\| \[\]\)/);
   // Y el tipo viaja desde la conciliación: es la letra guardada.

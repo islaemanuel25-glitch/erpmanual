@@ -138,13 +138,16 @@ test("LA RAMA VIEJA DE ENVIADO NO SE DIBUJA PARA UN PEDIDO NACIDO DE FACTURA", (
   // Afirmaba el texto `(!esRecepcion || sinFactura) && !sinPedidoPrevio`: la
   // rama vieja se abría con "Llegó sin factura" y había que cerrarle la puerta
   // al pedido nacido de factura. Esa rama ya no se dibuja en ENVIADO —sin
-  // factura es la misma recepción, sin papel—, así que lo que defiende ahora
-  // son las dos puertas de hoy: la rama vieja, solo fuera de la recepción y
-  // nunca para un nacido de factura; y el camino sin papel, que tampoco se abre
-  // para él.
-  assert.match(
+  // factura es la misma recepción, sin papel—.
+  //
+  // Y el 2027-01-02 dejó de existir del todo: CONFIRMADO y ANULADO son
+  // `PedidoConfirmado`, que sale con `if (!esRecepcion)` y sí muestra los
+  // productos de un nacido de factura. Lo que se defiende: que recibiendo no
+  // vuelva ningún "Detalle" de consulta, ni con productos ni vacío.
+  assert.match(pagina, /if \(!esRecepcion\) \{\s+return \(\s+<div[^>]*>\s+<PedidoConfirmado/);
+  assert.doesNotMatch(
     pagina,
-    /\{!esRecepcion && !sinPedidoPrevio && \(/,
+    /\{!esRecepcion &&|Detalle \(/,
     "volvió a poder dibujarse el Detalle viejo recibiendo, o para un pedido nacido de factura"
   );
   assert.doesNotMatch(

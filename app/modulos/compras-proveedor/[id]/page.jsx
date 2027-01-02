@@ -2,10 +2,8 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback, use } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { fechaHoraAR } from "@/lib/fechas/formatearFechaHora";
 
 import SunmiCard from "@/components/sunmi/SunmiCard";
-import SunmiHeader from "@/components/sunmi/SunmiHeader";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiBackButton from "@/components/sunmi/SunmiBackButton";
 import SunmiInput from "@/components/sunmi/SunmiInput";
@@ -29,6 +27,7 @@ import {
   textoDeSurtidoSinDividir,
 } from "@/lib/compras-proveedor/recepcion/renglonDividido";
 import PedidoRecibido from "@/components/compras-proveedor/PedidoRecibido";
+import PedidoConfirmado from "@/components/compras-proveedor/PedidoConfirmado";
 import { DECISION_DE_PRECIO } from "@/lib/compras-proveedor/decisionDePrecio";
 import { reemplazarFilas, tocarCoincide } from "@/lib/compras-proveedor/recepcion/tocarCoincide";
 import { hayQuePedirLaConciliacion } from "@/lib/compras-proveedor/papelDelPedido";
@@ -87,19 +86,11 @@ import {
   ORIGENES,
 } from "@/lib/compras-proveedor/retornoPedido";
 
-const ESTADO_BADGE = {
-  BORRADOR: "sunmi-badge-muted",
-  CONFIRMADO: "sunmi-badge-accent",
-  ENVIADO: "sunmi-badge-link",
-  RECIBIDO: "sunmi-badge-success",
-  ANULADO: "sunmi-badge-danger",
+/** Los dos estados de `PedidoConfirmado`: su título en la computadora y la lista donde están. */
+const SIN_RECIBIR = {
+  CONFIRMADO: { titulo: "Pedido confirmado", volver: "/modulos/compras-proveedor/pendientes" },
+  ANULADO: { titulo: "Pedido anulado", volver: "/modulos/compras-proveedor/historial" },
 };
-
-function formatFecha(f) {
-  // Zona de Argentina y 24 horas: ver `lib/fechas/formatearFechaHora.js`. El año
-  // pasa de dos dígitos a cuatro, que es el formato del resto del sistema.
-  return fechaHoraAR(f, { vacio: "-" });
-}
 
 export default function DetallePedidoProveedorPage({ params }) {
   const { id } = use(params);
@@ -285,8 +276,17 @@ export default function DetallePedidoProveedorPage({ params }) {
   // Una recepción anulada se sigue viendo con esa pantalla (2026-12-07), y
   // lleva el mismo Volver.
   const yaRecibido = pedido?.estado === "RECIBIDO" || Boolean(pedido?.recepcionAnuladaEn);
-  const tituloDeEscritorio = enRecepcion ? "Recibir mercadería" : yaRecibido ? "Pedido recibido" : null;
-  useTituloDePagina(desdeMd ? tituloDeEscritorio : enRecepcion ? "Recibir pedido" : null);
+  // Confirmado sin enviar o anulado: `PedidoConfirmado`.
+  const sinRecibir = !yaRecibido && SIN_RECIBIR[pedido?.estado];
+  const tituloDeEscritorio = enRecepcion
+    ? "Recibir mercadería"
+    : yaRecibido
+      ? "Pedido recibido"
+      : sinRecibir
+        ? sinRecibir.titulo
+        : null;
+  const tituloDelCelular = enRecepcion ? "Recibir pedido" : sinRecibir ? `Pedido #${pedido.id}` : null;
+  useTituloDePagina(desdeMd ? tituloDeEscritorio : tituloDelCelular);
   // La vuelta a la lista lleva el período y la búsqueda que trajo la URL. En el
   // celular la URL no trae nada y es la ruta pelada.
   //
@@ -299,7 +299,9 @@ export default function DetallePedidoProveedorPage({ params }) {
       ? rutaDeRecibir
       : yaRecibido
         ? "/modulos/compras-proveedor"
-        : null;
+        : sinRecibir
+          ? sinRecibir.volver
+          : null;
   useAccionDePagina(
     () => (destinoDelVolver ? <SunmiBackButton href={destinoDelVolver} /> : null),
     [destinoDelVolver]
@@ -1330,9 +1332,7 @@ export default function DetallePedidoProveedorPage({ params }) {
       let url = "";
       let bodyData = {};
 
-      if (accion === "confirmar") {
-        url = `/api/compras-proveedor/confirmar/${id}`;
-      } else if (accion === "enviar") {
+      if (accion === "enviar") {
         url = `/api/compras-proveedor/marcar-enviado/${id}`;
       } else if (accion === "anular") {
         url = `/api/compras-proveedor/anular/${id}`;
@@ -1789,9 +1789,6 @@ export default function DetallePedidoProveedorPage({ params }) {
       {buscadorDeExtra}
     </SunmiPanel>
   );
-  const tieneFiambre = (pedido?.detalles || []).some(
-    (d) => d.producto?.base?.modoCompraProveedor === "UNIDAD"
-  );
 
   // ── ACÁ SE CONTABA "N líneas tienen un costo distinto del catálogo" ────────
   //
@@ -1898,7 +1895,8 @@ export default function DetallePedidoProveedorPage({ params }) {
             onPapeles={setFirmaDeLosPapeles}
             onOrden={setOrdenDeFacturas}
             recargarLista={recargarPapeles}
-            sinPapel={esRecepcion && sinFactura}
+            // Confirmado o anulado, sin ningún comprobante no dibuja nada.
+            sinPapel={esRecepcion ? sinFactura : true}
             onCargarAMano={
               esRecepcion && !sinFactura && conciliacion && filasDeFactura.length === 0 ? () => setSinFactura(true) : null
             }
@@ -1949,6 +1947,38 @@ export default function DetallePedidoProveedorPage({ params }) {
             }
           />
   );
+
+  // ── CONFIRMADO Y ANULADO SON OTRA PANTALLA, Y SALEN ACÁ ─────────────────
+  //
+  // Como el ya recibido: un componente propio. Lo de abajo es solo recibir.
+  if (!esRecepcion) {
+    return (
+      <div className={desdeMd ? "sunmi-bg w-full" : "sunmi-bg w-full min-h-full p-2 lg:p-3"}>
+        <PedidoConfirmado
+          pedido={pedido}
+          ubicacionDuena={ubicacionDuena}
+          enEscritorio={desdeMd}
+          volver={volverDeEscritorio}
+          comprobantes={losComprobantes}
+          ocupado={acting}
+          onEnviar={() => {
+            if (!confirm("¿Confirmás que este pedido ya fue enviado al proveedor?")) return;
+            ejecutarAccion("enviar");
+          }}
+          onAnular={() => {
+            if (!confirm("¿Anular este pedido? Esta acción no se puede deshacer.")) return;
+            ejecutarAccion("anular");
+          }}
+          // Los del proveedor van sin precios. Los de la prefactura llevan los
+          // costos y no se le mandan a nadie.
+          onPdfDelProveedor={descargarPdfDelProveedor}
+          onCopiarParaElProveedor={copiarTextoDelProveedor}
+          onDescargarPrefactura={descargarPrefactura}
+          onCopiarPrefactura={copiarTextoDeLaPrefactura}
+        />
+      </div>
+    );
+  }
 
   // ── EL PAPEL QUE NO CIERRA SE ARREGLA ACÁ, ARRIBA DE TODO ───────────────
   //
@@ -2208,90 +2238,19 @@ export default function DetallePedidoProveedorPage({ params }) {
           apoyan directo sobre el fondo de la página, y cada uno pone su propia
           tarjeta cuando le corresponde. */}
       <>
-        {/* ── EL ENCABEZADO Y LA FICHA SON DE LOS OTROS ESTADOS ───────────
-            Recibiendo, el título y el Volver los pone el shell —abajo, con
-            `useTituloDePagina` y `useAccionDePagina`— y la identidad del pedido
-            la dice la tarjeta de contexto. Acá quedan para CONFIRMADO,
-            RECIBIDO y ANULADO, que esta tanda no toca: son pantallas de
-            consulta y la ficha con sus fechas es lo que se va a mirar. */}
-        {!esRecepcion && (
-          <>
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-3">
-              <SunmiHeader title={`Pedido #${pedido.id}`} />
-              <span
-                className={`px-2 py-0.5 rounded text-xs font-medium ${
-                  ESTADO_BADGE[pedido.estado] || ""
-                }`}
-              >
-                {pedido.estado === "BORRADOR" ? "EN CURSO" : pedido.estado}
-              </span>
-            </div>
-
-            <SunmiBackButton href="/modulos/compras-proveedor" />
-          </div>
-
-          {/* Info del pedido */}
-          <SunmiPanel className="ring-2 ring-inset sunmi-ring shadow-sm mb-4">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-              <div>
-                <span className="sunmi-text-muted text-xs">Proveedor</span>
-                <p className="sunmi-text-strong">{pedido.proveedor?.nombre}</p>
-              </div>
-              <div>
-                <span className="sunmi-text-muted text-xs">Depósito</span>
-                <p className="sunmi-text-strong">{pedido.deposito?.nombre}</p>
-              </div>
-              <div>
-                <span className="sunmi-text-muted text-xs">Creado</span>
-                <p className="sunmi-text-strong">{formatFecha(pedido.createdAt)}</p>
-              </div>
-              <div>
-                <span className="sunmi-text-muted text-xs">Notas</span>
-                <p className="sunmi-text-strong">{pedido.notas || "-"}</p>
-              </div>
-            </div>
-
-            {/* Fechas de flujo */}
-            <div className="grid grid-cols-4 gap-4 text-sm mt-3 pt-3 border-t sunmi-divider">
-              <div>
-                <span className="sunmi-text-muted text-xs">Confirmado</span>
-                <p className="sunmi-text-strong">{formatFecha(pedido.fechaConfirmado)}</p>
-              </div>
-              <div>
-                <span className="sunmi-text-muted text-xs">Enviado</span>
-                <p className="sunmi-text-strong">{formatFecha(pedido.fechaEnviado)}</p>
-              </div>
-              <div>
-                <span className="sunmi-text-muted text-xs">Recibido</span>
-                <p className="sunmi-text-strong">{formatFecha(pedido.fechaRecibido)}</p>
-              </div>
-              <div>
-                <span className="sunmi-text-muted text-xs">Anulado</span>
-                <p className={pedido.fechaAnulado ? "sunmi-text-danger" : "sunmi-text-strong"}>
-                  {formatFecha(pedido.fechaAnulado)}
-                </p>
-              </div>
-            </div>
-          </SunmiPanel>
-          </>
-        )}
-
         {/* ── RECIBIENDO: DÓNDE ESTOY, EN DOS RENGLONES ───────────────────
             Reemplaza media pantalla de ficha —proveedor, depósito, creado,
             notas y cuatro fechas de las cuales dos están siempre vacías— por
             lo único que hace falta para saber dónde se está parado. */}
-        {esRecepcion && (
-          <TarjetaContextoDelPedido
-            proveedorNombre={pedido.proveedor?.nombre || "—"}
-            pedidoId={pedido.id}
-            {...contextoDelPedido}
-            // No hubo pedido: "0 ítems · $0,00 estimado al pedir" habla de algo
-            // que nunca se encargó, y el $0,00 se lee como un error.
-            nacidoDeFactura={sinPedidoPrevio}
-            estado={sinPedidoPrevio ? "Llegó sin pedido" : "Esperando mercadería"}
-          />
-        )}
+        <TarjetaContextoDelPedido
+          proveedorNombre={pedido.proveedor?.nombre || "—"}
+          pedidoId={pedido.id}
+          {...contextoDelPedido}
+          // No hubo pedido: "0 ítems · $0,00 estimado al pedir" habla de algo
+          // que nunca se encargó, y el $0,00 se lee como un error.
+          nacidoDeFactura={sinPedidoPrevio}
+          estado={sinPedidoPrevio ? "Llegó sin pedido" : "Esperando mercadería"}
+        />
 
         {/* ── ACÁ ESTABA EL CARTEL NARANJA DE TRES RENGLONES ──────────────
             Decía "Pedido enviado al proveedor. Esperando mercadería." y después
@@ -2485,126 +2444,11 @@ export default function DetallePedidoProveedorPage({ params }) {
         )}
         {confirmacionDeAnular}
 
-        {/* ── LA RAMA VIEJA YA NO EXISTE RECIBIENDO ───────────────────────
-            Acá caía "Llegó sin factura": "Detalle (N productos)" con las
-            líneas del pedido en tarjetas escritas a mano, "Agregar producto
-            extra" y un "Recibir mercadería" con `confirm()` que no podía
-            cerrar —mandaba el cierre sin total a pagar y el rechazo iba a una
-            hoja que acá no estaba montada—. Se borró: sin factura es la misma
-            recepción de arriba, sin papel.
-
-            Queda para los estados de consulta —CONFIRMADO y ANULADO—, que
-            esta tanda no toca. Nunca para un pedido nacido de factura: el
-            pedido 240 de Paty mostró acá "Detalle (0 productos)" con un
-            comprobante subido dos centímetros más arriba. */}
-        {!esRecepcion && !sinPedidoPrevio && (
-          <>
-          {/* ── ACÁ ESTABA "FACTURA Y GANANCIA" ────────────────────────────
-              Cuatro campos para teclear a mano: total factura (calculado),
-              total real, número y fecha. Los tres que se cargaban a mano los
-              trae la factura leída —`numero`, `fecha` y `totalLeido` de
-              `ComprobanteProveedor`— y ahora `recibir/[id]` los toma de ahí
-              cuando la pantalla no los manda.
-
-              Pedirlos al lado del botón que los completa solo era ofrecer dos
-              caminos para lo mismo, y el manual es el que se equivoca.
-
-              LO QUE LA FOTO NO PUEDE LLENAR: el total cuando el papel no trae
-              total impreso. Ese caso tiene su propio estado —SIN_TOTAL— y la
-              lectura devuelve `totalLeido` en null a propósito, sin inventar la
-              suma de las líneas. Queda anotado para la tanda del cierre, que es
-              donde se decide qué se exige antes de pasar a RECIBIDO. */}
-
-          {/* Detalle de productos */}
-          <SunmiPanel className="ring-2 ring-inset sunmi-ring shadow-sm mb-4">
-            <div className="flex items-center gap-2 flex-wrap pb-2 mb-3 border-b sunmi-divider">
-              <h3 className="text-[13px] font-semibold sunmi-text-strong">
-                Detalle ({pedido.detalles?.length || 0}{" "}
-                {pedido.detalles?.length === 1 ? "producto" : "productos"})
-              </h3>
-            </div>
-
-            {/* ── ACÁ VIVÍA EL EDITOR DE BORRADOR, Y SE BORRÓ ENTERO ──────────
-                La tabla de escritorio, las tarjetas de mobile y el banner "Estás
-                editando un borrador" colgaban todos de `esBorrador`, que es siempre
-                falso por el `return null` de más arriba: no se dibujaron nunca.
-
-                NO SE CONECTARON, SE BORRARON, y es una decisión de negocio y no de
-                plomería: BORRADOR es "todavía se está armando" y se edita en
-                `/nueva`; ENVIADO es "ya se armó". Lo que cambia después no lo hace
-                uno —lo hace el proveedor, que manda de menos o cobra distinto— y eso
-                se captura CONTRA LA BOLETA al recibir, que es a lo que vino el
-                módulo de comprobantes. Editar el pedido acá sería reescribir lo que
-                se pidió para que coincida con lo que llegó, y así la diferencia
-                —que es el dato— desaparece.
-
-                La recepción, con papel o sin él, es la lista de más arriba. */}
-          </SunmiPanel>
-
-          {/* Acciones */}
-          <div className="flex justify-end gap-3">
-            {["BORRADOR", "CONFIRMADO"].includes(pedido.estado) && (
-              <SunmiButton
-                color="red"
-                disabled={acting}
-                onClick={() => {
-                  if (!confirm("¿Anular este pedido? Esta acción no se puede deshacer.")) return;
-                  ejecutarAccion("anular");
-                }}
-              >
-                {acting ? "Procesando..." : "Anular pedido"}
-              </SunmiButton>
-            )}
-
-            {pedido.estado === "BORRADOR" && (
-              <SunmiButton
-                color="amber"
-                disabled={acting}
-                onClick={() => ejecutarAccion("confirmar")}
-              >
-                {acting ? "Procesando..." : "Confirmar pedido"}
-              </SunmiButton>
-            )}
-
-            {pedido.estado === "CONFIRMADO" && (
-              <>
-                {/* Los dos del proveedor: sin precios. */}
-                <SunmiButton color="slate" onClick={descargarPdfDelProveedor}>
-                  PDF para el proveedor
-                </SunmiButton>
-                <SunmiButton color="slate" onClick={copiarTextoDelProveedor}>
-                  Copiar para el proveedor
-                </SunmiButton>
-                {/* Y los dos de adentro. Van con la palabra "prefactura" porque es
-                    lo que distingue un documento del otro: el que lleva los costos
-                    no se le manda a nadie. */}
-                <SunmiButton color="slate" onClick={descargarPrefactura}>
-                  Descargar prefactura
-                </SunmiButton>
-                <SunmiButton color="slate" onClick={copiarTextoDeLaPrefactura}>
-                  Copiar prefactura
-                </SunmiButton>
-                <SunmiButton
-                  color="cyan"
-                  disabled={acting}
-                  onClick={() => {
-                    if (!confirm("¿Confirmás que este pedido ya fue enviado al proveedor?")) return;
-                    ejecutarAccion("enviar");
-                  }}
-                >
-                  {acting ? "Procesando..." : "Marcar como enviado"}
-                </SunmiButton>
-              </>
-            )}
-
-            {/* ── ACÁ ESTABA EL "RECIBIR MERCADERÍA" DE LA RAMA VIEJA ─────────
-                Con un `confirm()` del navegador y sin pasar por la hoja de
-                cierre, así que el cierre viajaba sin el total a pagar y la ruta
-                lo rechazaba. Recibir es siempre el botón de la lista de arriba,
-                que abre la hoja. */}
-          </div>
-          </>
-        )}
+        {/* ── ACÁ ESTABA LA RAMA VIEJA, Y NO VUELVE ───────────────────────
+            "Detalle (N productos)" sin ningún producto, con los botones de
+            CONFIRMADO en una fila. Recibiendo, sin factura es la misma lista de
+            arriba; CONFIRMADO y ANULADO son `PedidoConfirmado`, que la página
+            devuelve mucho antes. */}
       </>
     </div>
   );

@@ -302,15 +302,19 @@ test("EL BLOQUE DE CORRECCIÓN SE DIBUJA, Y NO ADENTRO DE UNA RAMA MUERTA", () =
   // Es el defecto que CLAUDE.md llama "un candado montado sobre algo que nunca
   // ocurre": no falla, no avisa, y cierra la pregunta.
   //
-  // La rama vieja ya no corre recibiendo: quedó para los estados de consulta,
-  // con `!esRecepcion`. El bloque tiene que seguir afuera de ella —adentro no
-  // se dibujaría nunca durante una recepción— y colgado de `esRecepcion`.
-  const ramaVieja = p.indexOf("{!esRecepcion && !sinPedidoPrevio && (");
-  assert.ok(ramaVieja > 0, "se perdió la rama de los estados de consulta; revisá este candado");
+  // Desde el 2027-01-02 los estados de consulta son otra pantalla, que la página
+  // devuelve con `if (!esRecepcion)`. El bloque tiene que estar DESPUÉS de esa
+  // salida —adentro no se dibujaría nunca durante una recepción— y colgado de
+  // `esRecepcion`; y no puede volver ninguna rama de consulta más abajo.
+  const consulta = p.indexOf("if (!esRecepcion) {");
+  assert.ok(consulta > 0, "se perdió la salida de los estados de consulta; revisá este candado");
+  const finDeLaConsulta = p.indexOf("\n  }\n", consulta);
+  assert.match(p.slice(consulta, finDeLaConsulta), /<PedidoConfirmado/);
   assert.ok(
-    corregir < ramaVieja,
+    corregir > finDeLaConsulta,
     "el bloque para arreglar un papel volvió a quedar adentro de la rama que no corre recibiendo"
   );
+  assert.ok(!p.includes("{!esRecepcion &&"), "volvió una rama de consulta adentro de la recepción");
   assert.match(p, /\{esRecepcion &&\s*malLeidos\.map\(/, "el bloque dejó de colgar de la recepción");
   // Y la lista de los que no cerraron sale del panel, que ya la tiene: pedirla
   // por segunda vez son dos consultas de lo mismo.
