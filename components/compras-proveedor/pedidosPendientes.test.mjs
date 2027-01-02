@@ -90,6 +90,16 @@ for (const px of [COMPU, CELU]) {
     }
   });
 
+  test(`${px} px · con compras.ver y sin compras.crear solo queda «Ver pedido»; con los dos, todo`, async () => {
+    const suyos = () => botones(document.querySelector("article")).filter((t) => ["Continuar pedido", "Ver pedido", "Anular"].includes(t)).sort();
+    await montar(px, LOS_TRES, { permisos: ["compras.ver"] });
+    assert.deepEqual(estan(), [1345, 1338, 1194], "la lista se ve igual");
+    assert.deepEqual(suyos(), ["Ver pedido"]);
+    await desmontarPagina();
+    await montar(px, LOS_TRES, { permisos: ["compras.ver", "compras.crear"] });
+    assert.deepEqual(suyos(), ["Anular", "Anular", "Anular", "Continuar pedido", "Continuar pedido", "Ver pedido"]);
+  });
+
   test(`${px} px · con más de 50 pedidos están todos, y el total los suma`, async () => {
     const muchos = Array.from({ length: 63 }, (_, i) => pedidoListado(2000 + i, { estado: "BORRADOR", creado: "2027-01-01T10:00:00-03:00", totalEstimado: 100 }));
     await montar(px, muchos);

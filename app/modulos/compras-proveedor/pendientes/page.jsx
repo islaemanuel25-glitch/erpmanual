@@ -54,7 +54,7 @@ import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/dia
 const comoSeAbre = (item) =>
   item.estado === "CONFIRMADO"
     ? { texto: "Ver pedido", ruta: `/modulos/compras-proveedor/${item.id}` }
-    : { texto: "Continuar pedido", ruta: `/modulos/compras-proveedor/nueva?pedidoId=${item.id}` };
+    : { texto: "Continuar pedido", ruta: `/modulos/compras-proveedor/nueva?pedidoId=${item.id}`, editando: true };
 
 /**
  * Anular desde la lista, con la misma ventana que la pantalla del pedido. Si
@@ -139,10 +139,12 @@ export default function PedidosPendientesPage() {
   // Mientras no se sabe el ancho no se monta ninguna: así nunca aparece la
   // equivocada para después cambiarla.
   if (desdeMd === null) return null;
-  return <Pendientes desdeMd={desdeMd} />;
+  // El permiso que piden la ruta de anular y la pantalla de editar.
+  const puedeCrear = esAdminP || permisosP.includes("compras.crear");
+  return <Pendientes desdeMd={desdeMd} puedeCrear={puedeCrear} />;
 }
 
-function Pendientes({ desdeMd }) {
+function Pendientes({ desdeMd, puedeCrear }) {
   const router = useRouter();
 
   // La fila del shell que lo dibuja es solo del celular; la computadora tiene
@@ -185,10 +187,13 @@ function Pendientes({ desdeMd }) {
     : busqueda.trim()
     ? `No hay pedidos que coincidan con “${busqueda.trim()}”.`
     : "No hay pedidos pendientes en este período.";
-  const accionesDe = (p) => [
-    { texto: comoSeAbre(p).texto, onClick: () => router.push(comoSeAbre(p).ruta) },
-    { texto: "Anular", peligro: true, onClick: () => preguntar(p) },
-  ];
+  const accionesDe = (p) => {
+    const { texto, ruta, editando } = comoSeAbre(p);
+    return [
+      (puedeCrear || !editando) && { texto, onClick: () => router.push(ruta) },
+      puedeCrear && { texto: "Anular", peligro: true, onClick: () => preguntar(p) },
+    ].filter(Boolean);
+  };
 
   if (desdeMd) {
     return (
