@@ -58,7 +58,9 @@ const comoSeAbre = (item) =>
 
 /**
  * Anular desde la lista, con la misma ventana que la pantalla del pedido. Si
- * sale, se recarga la lista; si no, el motivo queda en la ventana.
+ * sale, se recarga la lista; si no, el motivo queda en la ventana y la lista se
+ * recarga al cerrarla: puede haberlo anulado otro, o esta misma vez si se cortó
+ * la respuesta.
  *
  * @returns `{ preguntar, ventana }`: qué hace el botón de cada pedido, y la
  *   ventana para dibujar (null mientras no se preguntó)
@@ -90,6 +92,10 @@ function useAnular(recargar) {
     setPedido(null);
     recargar();
   };
+  const cerrar = () => {
+    setPedido(null);
+    if (error) recargar();
+  };
 
   const ventana = pedido && (
     <VentanaDeAnular
@@ -102,7 +108,7 @@ function useAnular(recargar) {
       }}
       error={error}
       trabajando={trabajando}
-      onNo={() => setPedido(null)}
+      onNo={cerrar}
       onSi={anular}
     />
   );

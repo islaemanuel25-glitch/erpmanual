@@ -107,6 +107,46 @@ for (const px of [COMPU, CELU]) {
     assert.equal(botones().filter((t) => t === "Anular").length, 63);
   });
 
+  test(`${px} px · si no se pudo anular, al cerrar la ventana se vuelve a pedir la lista; sin intentar, no`, async () => {
+    const ANULAR = "/api/compras-proveedor/anular/1338";
+    const listadas = () => visto.pedidas.filter((p) => p.ruta === LISTAR).length;
+    const ventana = () => document.querySelector("[data-sunmi-modal]");
+    /** El renglón de un botón: lo primero para arriba que dice un número de pedido. */
+    const renglonDe = (b) => {
+      let el = b;
+      while (!textoDe(el).includes("#")) el = el.parentElement;
+      return textoDe(el);
+    };
+    const abrir = async () => {
+      await tocar([...document.querySelectorAll("article button")].find((b) => textoDe(b) === "Anular" && renglonDe(b).includes("#1338")));
+      assert.ok(textoDe(ventana()).includes("anular el pedido #1338"), textoDe(ventana()));
+    };
+    for (const [motivo, contesta] of [
+      ["rechazo", () => ({ ok: false, error: "El pedido ya está anulado." })],
+      ["corte de conexión", sinRed],
+    ]) {
+      // Lo anuló otro, o salió y la respuesta se perdió: la base ya no lo tiene.
+      const enLaBase = [...LOS_TRES];
+      await montar(px, enLaBase, { rutas: { [ANULAR]: () => { enLaBase.splice(1, 1); return contesta(); } } });
+      assert.equal(listadas(), 1);
+
+      await abrir();
+      await tocar(boton("No, dejarlo"));
+      assert.ok(!ventana());
+      assert.equal(listadas(), 1, "abrir y cerrar sin intentar no pide nada");
+
+      await abrir();
+      await tocar(boton("Sí, anularlo"));
+      assert.ok(ventana(), `${motivo}: el motivo queda en la ventana`);
+      assert.deepEqual(estan(), [1345, 1338, 1194]);
+      await tocar(boton("No, dejarlo"));
+      assert.ok(!ventana());
+      assert.equal(listadas(), 2, motivo);
+      assert.deepEqual(estan(), [1345, 1194], motivo);
+      await desmontarPagina();
+    }
+  });
+
   test(`${px} px · con la red caída dice que no se pudieron traer, y no que no hay`, async () => {
     await montar(px, [], { rutas: { [LISTAR]: sinRed } });
     assert.ok(pantalla().includes("No se pudieron traer los pedidos. Probá de nuevo."), pantalla());
