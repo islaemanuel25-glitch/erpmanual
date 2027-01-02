@@ -60,6 +60,9 @@ export async function GET(req) {
     //                     pedidos vienen con sus renglones.
     //   · conLosDeAntes=1 el período no tiene principio: entran también todos
     //                     los anteriores.
+    //   · conFacturas=1   cuántas facturas tiene cada uno: lo dice la ventana
+    //                     de anular.
+    const conFacturas = url.searchParams.get("conFacturas") === "1";
     const conLosDeAntes = url.searchParams.get("conLosDeAntes") === "1";
     const porEnvio = url.searchParams.get("fechaPor") === "envio";
     const todos = url.searchParams.get("todos") === "1";
@@ -165,6 +168,7 @@ export async function GET(req) {
       fechaEnviado: p.fechaEnviado,
       fechaRecibido: p.fechaRecibido,
       createdAt: p.createdAt,
+      ...(conFacturas ? { facturas: papeles.facturas.get(p.id) ?? 0 } : {}),
     }));
 
     return NextResponse.json({ ok: true, items: mapped, total });

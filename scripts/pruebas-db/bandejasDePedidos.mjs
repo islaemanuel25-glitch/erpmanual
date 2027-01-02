@@ -65,7 +65,15 @@ await correr({ marca: "ci-bandejas", clienteId: 8153 }, async (E) => {
   igual("sin pedir los de antes, solo el de la semana", ids(await pedir(SEMANA, PENDIENTES)), [deEsos]);
   requerir("el de después existe", ids(await pedir(["2026-12-20", "2026-12-26"], PENDIENTES)).includes(futuro));
 
-  seccion("D · Sin pedirlo, como siempre: por creación y de a cincuenta");
+  seccion("D · Cuántas facturas tiene cada uno, sin las anuladas");
+  for (const estado of ["PENDIENTE_LECTURA", "ANULADO"]) {
+    await c.comprobanteProveedor.create({ data: { grupoId: grupo.id, proveedorId: proveedor.id, pedidoId: deEsos, localOperativoId: dep.id, estado } });
+  }
+  const conFacturas = (await pedir(SEMANA, { ...PENDIENTES, conLosDeAntes: "1", conFacturas: "1" })).items;
+  igual("una el que tiene una viva y una anulada, ninguna el otro", [viejo, deEsos].map((id) => conFacturas.find((x) => x.id === id).facturas), [0, 1]);
+  igual("sin pedirlo no viene", "facturas" in (await pedir(SEMANA, PENDIENTES)).items[0], false);
+
+  seccion("E · Sin pedirlo, como siempre: por creación y de a cincuenta");
   const comoAntes = await pedir(SEMANA, { pageSize: "200" });
   igual("cincuenta por página y el total de los creados en la semana", [comoAntes.items.length, comoAntes.total], [50, 71]);
   const segunda = await pedir(SEMANA, { pageSize: "200", page: "2" });

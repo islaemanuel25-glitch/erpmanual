@@ -56,6 +56,8 @@ import FiltrosPedidosProveedor from "@/components/compras-proveedor/FiltrosPedid
 import ListadoPedidosProveedor from "@/components/compras-proveedor/ListadoPedidosProveedor";
 import TarjetaPorEntrar from "@/components/compras-proveedor/TarjetaPorEntrar";
 import DiaDePedidos from "@/components/compras-proveedor/DiaDePedidos";
+import VentanaDeAnular from "@/components/compras-proveedor/VentanaDeAnular";
+import { porQueNoSeAnulo } from "@/lib/compras-proveedor/anularPedido";
 import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/diasDePedidos";
 // El mismo texto que el buscador de Recibir. No se importa de su página para
 // no arrastrar una pantalla entera dentro de la otra.
@@ -72,6 +74,7 @@ const pedidosDelPeriodo = (periodo) => ({
   fechaDesde: periodo.rango.desde,
   fechaHasta: periodo.rango.hasta,
   porEnvio: true,
+  conFacturas: true,
   ordenar: true,
 });
 
@@ -81,23 +84,57 @@ const comoSeAbre = (item) =>
     ? { texto: "Ver pedido", ruta: `/modulos/compras-proveedor/${item.id}` }
     : { texto: "Continuar pedido", ruta: `/modulos/compras-proveedor/nueva?pedidoId=${item.id}` };
 
-/** Anula el pedido, la misma llamada de siempre, y recarga la lista. */
-async function anularPedido(item, recargar) {
-  if (!window.confirm("¿Seguro que querés anular este pedido?")) return;
-  try {
-    const res = await fetch(`/api/compras-proveedor/anular/${item.id}`, {
-      method: "POST",
-      credentials: "include",
-    });
-    const data = await res.json();
-    if (data.ok) {
-      recargar();
-    } else {
-      alert(data.error || "No se pudo anular el pedido");
+/**
+ * Anular desde la lista, con la misma ventana que la pantalla del pedido. Si
+ * sale, se recarga la lista; si no, el motivo queda en la ventana.
+ *
+ * @returns `{ preguntar, ventana }`: qué hace el botón de cada pedido, y la
+ *   ventana para dibujar (null mientras no se preguntó)
+ */
+function useAnular(recargar) {
+  const [pedido, setPedido] = useState(null);
+  const [error, setError] = useState(null);
+  const [trabajando, setTrabajando] = useState(false);
+
+  const preguntar = (item) => {
+    setError(null);
+    setPedido(item);
+  };
+  const anular = async () => {
+    setError(null);
+    setTrabajando(true);
+    let data = null;
+    try {
+      const res = await fetch(`/api/compras-proveedor/anular/${pedido.id}`, {
+        method: "POST",
+        credentials: "include",
+      });
+      data = await res.json();
+    } catch {
+      data = null;
     }
-  } catch {
-    alert("Error de conexión al anular el pedido");
-  }
+    setTrabajando(false);
+    if (!data?.ok) return setError(porQueNoSeAnulo(data));
+    setPedido(null);
+    recargar();
+  };
+
+  const ventana = pedido && (
+    <VentanaDeAnular
+      pedido={{
+        pedidoId: pedido.id,
+        proveedor: pedido.proveedorNombre,
+        productos: pedido.cantItems,
+        facturas: pedido.facturas,
+        estado: pedido.estado,
+      }}
+      error={error}
+      trabajando={trabajando}
+      onNo={() => setPedido(null)}
+      onSi={anular}
+    />
+  );
+  return { preguntar, ventana };
 }
 
 /**
@@ -147,13 +184,14 @@ function PendientesEscritorio() {
     proveedorId,
     pageSize: 50,
   });
+  const { preguntar, ventana } = useAnular(recargar);
 
   const renderAccion = (item) => (
     <div className="flex flex-wrap items-center gap-2 justify-end">
       <SunmiButton type="button" color="cyan" onClick={() => router.push(comoSeAbre(item).ruta)}>
         {comoSeAbre(item).texto}
       </SunmiButton>
-      <SunmiButton type="button" color="red" onClick={() => anularPedido(item, recargar)}>
+      <SunmiButton type="button" color="red" onClick={() => preguntar(item)}>
         Anular
       </SunmiButton>
     </div>
@@ -191,6 +229,7 @@ function PendientesEscritorio() {
           onNext={() => setPage((p) => p + 1)}
         />
       </SunmiCard>
+      {ventana}
     </div>
   );
 }
@@ -210,6 +249,7 @@ function PendientesCelular() {
     ...pedidosDelPeriodo(periodo),
     todos: true,
   });
+  const { preguntar, ventana } = useAnular(recargar);
 
   const visibles = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
@@ -289,7 +329,7 @@ function PendientesCelular() {
                     <SunmiButton
                       type="button"
                       color="red"
-                      onClick={() => anularPedido(p, recargar)}
+                      onClick={() => preguntar(p)}
                       className={claseBoton}
                     >
                       Anular
@@ -301,6 +341,7 @@ function PendientesCelular() {
           )
         }
       />
+      {ventana}
     </div>
   );
 }

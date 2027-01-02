@@ -95,6 +95,9 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   - Si el período elegido incluye hoy, la lista trae además todos los pendientes
     de antes, sin límite (`conLosDeAntes=1`); yendo para atrás, solo los del
     período. Lo cuida `pendientesDeAntes.test.mjs`, en los dos anchos.
+  - Anular usa la misma ventana que la pantalla del pedido,
+    `components/compras-proveedor/VentanaDeAnular.jsx`. Si la ruta lo rechaza, el
+    motivo queda ahí y el pedido sigue en la lista.
 - **Recibir mercadería muestra y suma todos los pedidos del período**
   (2027-01-02). Abre en la semana en curso, sin los de antes. Cada período se le
   pide a la base (`fechaPor=envio`, `todos=1` en `listar`), por la fecha de envío

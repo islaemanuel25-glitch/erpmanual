@@ -143,8 +143,10 @@ test("2 · EL BOTÓN VA AL PIE DE LA RECEPCIÓN, CON PERMISO, Y USA LA RUTA DE S
   const boton = p.indexOf("Anular pedido\n");
   const lista = p.lastIndexOf("<ListaDeLaFactura");
   assert.ok(boton > lista, "el botón de anular quedó arriba de la lista");
-  // La confirmación es la misma pieza que la del borrado.
-  assert.match(p, /<ConfirmarConNumeros\s+titulo="¿Anular este pedido\?"/);
+  // La confirmación es la misma pieza que la del borrado, dentro de la ventana
+  // que comparte con Pedidos pendientes (2027-01-02).
+  assert.match(p, /anulando && \(\s*<VentanaDeAnular\b/);
+  assert.match(codigoDe("components/compras-proveedor/VentanaDeAnular.jsx"), /<ConfirmarConNumeros\s+titulo="¿Anular este pedido\?"/);
   // Por `ejecutarAccion("anular")`, la ruta que ya existía: no hay una nueva.
   assert.match(p, /const data = await ejecutarAccion\("anular"\);/);
   assert.match(p, /url = `\/api\/compras-proveedor\/anular\/\$\{id\}`/);

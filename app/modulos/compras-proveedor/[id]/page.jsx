@@ -16,8 +16,8 @@ import PanelComprobantes from "@/components/comprobantes/PanelComprobantes";
 import ListaDeLaFactura from "@/components/compras-proveedor/ListaDeLaFactura";
 import CorregirComprobante from "@/components/compras-proveedor/CorregirComprobante";
 import PropuestaEnLaRecepcion from "@/components/compras-proveedor/PropuestaEnLaRecepcion";
-import ConfirmarConNumeros from "@/components/compras-proveedor/ConfirmarConNumeros";
-import { sePuedeAnular, textoDeAnular } from "@/lib/compras-proveedor/anularPedido";
+import VentanaDeAnular from "@/components/compras-proveedor/VentanaDeAnular";
+import { porQueNoSeAnulo, sePuedeAnular } from "@/lib/compras-proveedor/anularPedido";
 import HojaCorregirLinea from "@/components/compras-proveedor/HojaCorregirLinea";
 import HojaCerrarRecepcion from "@/components/compras-proveedor/HojaCerrarRecepcion";
 import HojaDividirRenglon from "@/components/compras-proveedor/HojaDividirRenglon";
@@ -1420,9 +1420,9 @@ export default function DetallePedidoProveedorPage({ params }) {
         if (enRecepcion) router.push(rutaDeRecibir);
         return;
       }
-      setErrorAlAnular(data?.queHacer || data?.error || "No se pudo anular el pedido.");
+      setErrorAlAnular(porQueNoSeAnulo(data ?? {}));
     } catch {
-      setErrorAlAnular("Se cortó la conexión: el pedido quedó como estaba.");
+      setErrorAlAnular(porQueNoSeAnulo(null));
     }
   }
 
@@ -1973,32 +1973,23 @@ export default function DetallePedidoProveedorPage({ params }) {
     setErrorAlAnular(null);
     setAnulando(true);
   };
-  const confirmacionDeAnular = anulando && (() => {
-          const d = textoDeAnular({
-            pedidoId: pedido.id,
-            proveedor: pedido.proveedor?.nombre ?? null,
-            productos: pedido.detalles?.length ?? 0,
-            // Las facturas vivas del pedido: las de la conciliación, que ya
-            // deja afuera las anuladas. Sin conciliación cargada, las del panel.
-            facturas: conciliacion?.grupos?.length ?? hayComprobantes ?? 0,
-            estado: pedido.estado,
-          });
-          return (
-            <ConfirmarConNumeros
-              titulo="¿Anular este pedido?"
-              subtitulo={`Pedido #${pedido.id}`}
-              texto={d.texto}
-              aviso={d.aviso}
-              error={errorAlAnular}
-              textoNo="No, dejarlo"
-              textoSi="Sí, anularlo"
-              textoHaciendo="Anulando…"
-              trabajando={acting}
-              onNo={() => setAnulando(false)}
-              onSi={anularElPedido}
-            />
-          );
-  })();
+  const confirmacionDeAnular = anulando && (
+    <VentanaDeAnular
+      pedido={{
+        pedidoId: pedido.id,
+        proveedor: pedido.proveedor?.nombre ?? null,
+        productos: pedido.detalles?.length ?? 0,
+        // Las facturas vivas del pedido: las de la conciliación, que ya
+        // deja afuera las anuladas. Sin conciliación cargada, las del panel.
+        facturas: conciliacion?.grupos?.length ?? hayComprobantes ?? 0,
+        estado: pedido.estado,
+      }}
+      error={errorAlAnular}
+      trabajando={acting}
+      onNo={() => setAnulando(false)}
+      onSi={anularElPedido}
+    />
+  );
 
   // ── CONFIRMADO Y ANULADO SON OTRA PANTALLA, Y SALEN ACÁ ─────────────────
   //

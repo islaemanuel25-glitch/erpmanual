@@ -55,6 +55,7 @@ function ordenarPorPrioridad(list) {
  *  - porEnvio: boolean   la fecha que filtra es la de envío, o la de creación si
  *                        todavía no se envió (las bandejas)
  *  - conLosDeAntes: boolean  además del período, todos los anteriores
+ *  - conFacturas: boolean    cada pedido trae cuántas `facturas` tiene
  *  - todos: boolean      el período entero, sin páginas. La ruta corta en 50 por
  *                        página: una bandeja que pedía 200 mostraba 50 y sumaba 50
  *  - pageSize: number
@@ -72,6 +73,7 @@ export default function usePedidosProveedor({
   fechaHasta = "",
   porEnvio = false,
   conLosDeAntes = false,
+  conFacturas = false,
   todos = false,
   pageSize = 20,
   ordenar = false,
@@ -100,6 +102,7 @@ export default function usePedidosProveedor({
     if (porEnvio) qs.set("fechaPor", "envio");
     if (conLosDeAntes) qs.set("conLosDeAntes", "1");
   }
+  if (conFacturas) qs.set("conFacturas", "1");
   const consulta = qs.toString();
 
   const cargar = useCallback(async () => {
