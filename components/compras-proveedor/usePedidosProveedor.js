@@ -54,6 +54,7 @@ function ordenarPorPrioridad(list) {
  *  - fechaDesde, fechaHasta: string (YYYY-MM-DD); solo filtran si vienen ambos
  *  - porEnvio: boolean   la fecha que filtra es la de envío, o la de creación si
  *                        todavía no se envió (las bandejas)
+ *  - conLosDeAntes: boolean  además del período, todos los anteriores
  *  - todos: boolean      el período entero, sin páginas. La ruta corta en 50 por
  *                        página: una bandeja que pedía 200 mostraba 50 y sumaba 50
  *  - pageSize: number
@@ -70,6 +71,7 @@ export default function usePedidosProveedor({
   fechaDesde = "",
   fechaHasta = "",
   porEnvio = false,
+  conLosDeAntes = false,
   todos = false,
   pageSize = 20,
   ordenar = false,
@@ -96,6 +98,7 @@ export default function usePedidosProveedor({
     qs.set("fechaDesde", fechaDesde);
     qs.set("fechaHasta", fechaHasta);
     if (porEnvio) qs.set("fechaPor", "envio");
+    if (conLosDeAntes) qs.set("conLosDeAntes", "1");
   }
   const consulta = qs.toString();
 

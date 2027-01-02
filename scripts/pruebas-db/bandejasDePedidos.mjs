@@ -56,7 +56,16 @@ await correr({ marca: "ci-bandejas", clienteId: 8153 }, async (E) => {
   igual("el creado antes y enviado en la semana va en la semana, y el sin fecha de envío por la de creación", ids(await pedir(SEMANA, BANDEJA)), [...deLaSemana, cruzado, sinFecha]);
   igual("el del sábado a las 23:30 de Argentina es del sábado", ids(await pedir(ANTERIOR, BANDEJA)), [...anteriores, alBorde]);
 
-  seccion("C · Sin pedirlo, como siempre: por creación y de a cincuenta");
+  seccion("C · Con los de antes: sin principio, hasta el fin del período");
+  const viejo = await crear({ estado: "CONFIRMADO", creado: delDia("2026-10-01") });
+  const deEsos = await crear({ estado: "BORRADOR", creado: delDia("2026-12-16") });
+  const futuro = await crear({ estado: "BORRADOR", creado: delDia("2026-12-25") });
+  const PENDIENTES = { estado: "", estados: "BORRADOR,CONFIRMADO", ...BANDEJA };
+  igual("están el de octubre y el de la semana, y no el de después", ids(await pedir(SEMANA, { ...PENDIENTES, conLosDeAntes: "1" })), [viejo, deEsos]);
+  igual("sin pedir los de antes, solo el de la semana", ids(await pedir(SEMANA, PENDIENTES)), [deEsos]);
+  requerir("el de después existe", ids(await pedir(["2026-12-20", "2026-12-26"], PENDIENTES)).includes(futuro));
+
+  seccion("D · Sin pedirlo, como siempre: por creación y de a cincuenta");
   const comoAntes = await pedir(SEMANA, { pageSize: "200" });
   igual("cincuenta por página y el total de los creados en la semana", [comoAntes.items.length, comoAntes.total], [50, 71]);
   const segunda = await pedir(SEMANA, { pageSize: "200", page: "2" });

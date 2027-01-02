@@ -92,6 +92,9 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
 - **Pedidos pendientes trae `BORRADOR` y `CONFIRMADO`** (2027-01-02). Un
   confirmado sin enviar no estaba en ninguna lista. Se abre con «Ver pedido».
   Lo cuida `confirmadosEnPendientes.test.mjs`. **[VERIFICADO]**
+  - Si el período elegido incluye hoy, la lista trae además todos los pendientes
+    de antes, sin límite (`conLosDeAntes=1`); yendo para atrás, solo los del
+    período. Lo cuida `pendientesDeAntes.test.mjs`, en los dos anchos.
 - **Recibir mercadería muestra y suma todos los pedidos del período**
   (2027-01-02). Abre en la semana en curso, sin los de antes. Cada período se le
   pide a la base (`fechaPor=envio`, `todos=1` en `listar`), por la fecha de envío

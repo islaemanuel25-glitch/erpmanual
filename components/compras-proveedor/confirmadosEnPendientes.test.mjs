@@ -65,9 +65,6 @@ test("360 px · la línea de estado: «Listo para enviar» el confirmado, «En c
 
 test("360 px · pasados los siete días, «Antiguo · revisar» los dos", async () => {
   await montar(360, [fila(64, "CONFIRMADO", hace(20)), fila(65, "BORRADOR", hace(20))]);
-  // Arranca en la semana en curso: para verlos hay que ir para atrás.
-  const atras = document.querySelector("[aria-label*='nterior']");
-  for (let i = 0; i < 4 && !tarjetaDe(64); i++) await tocar(atras);
   const texto = textoDe(document.body);
   assert.equal(texto.split("Antiguo · revisar").length - 1, 2, texto);
   assert.ok(boton("Ver pedido") && boton("Continuar pedido"));

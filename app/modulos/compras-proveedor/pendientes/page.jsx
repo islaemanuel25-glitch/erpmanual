@@ -38,6 +38,7 @@ import SunmiPantallaDeTrabajo from "@/components/sunmi/SunmiPantallaDeTrabajo";
 
 import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
 import usePeriodoEnPantalla from "@/components/periodo/usePeriodoEnPantalla";
+import { periodoEnCurso } from "@/lib/transferencias/periodoDePago";
 
 import { useUser } from "@/app/context/UserContext";
 import useContextoActivo from "@/hooks/useContextoActivo";
@@ -60,9 +61,14 @@ import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/dia
 // no arrastrar una pantalla entera dentro de la otra.
 const PLACEHOLDER_BUSCADOR = "Buscar pedido por número o proveedor";
 
-/** Lo que se pide en los dos anchos: los pendientes del período elegido. */
+/**
+ * Lo que se pide en los dos anchos. Si el período elegido incluye hoy, además
+ * de los suyos van todos los pendientes de antes: uno del sábado desaparecía el
+ * domingo, y es justo el que hay que revisar. Yendo para atrás, solo el período.
+ */
 const pedidosDelPeriodo = (periodo) => ({
   estados: ESTADOS_PENDIENTES,
+  conLosDeAntes: periodoEnCurso(periodo.rango),
   fechaDesde: periodo.rango.desde,
   fechaHasta: periodo.rango.hasta,
   porEnvio: true,
