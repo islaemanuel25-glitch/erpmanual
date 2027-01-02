@@ -86,6 +86,7 @@ async function armar({ marca, clienteId, conLocal, recibeElLocal }) {
       res = await handler[metodo](req, params ? { params: Promise.resolve(params) } : undefined);
       await flushAuditoria(c, getStore());
     });
+    if (res.headers.get("content-type")?.includes("application/pdf")) return { status: res.status, pdf: await res.arrayBuffer() };
     return { status: res.status, ...(await res.json().catch(() => ({}))) };
   }
 

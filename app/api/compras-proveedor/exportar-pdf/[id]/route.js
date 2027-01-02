@@ -26,6 +26,9 @@ import {
   tituloDelDocumento,
 } from "@/lib/compras-proveedor/documentoDelPedido";
 import { cantidadParaElProveedor } from "@/lib/compras-proveedor/cantidadParaElProveedor";
+import { numeroEscrito } from "@/lib/compras-proveedor/cantidadesEnTexto";
+import { loQueDicenLosPapeles } from "@/lib/compras-proveedor/estimadoAlPedir";
+import { cuentaDelRenglon } from "@/lib/compras-proveedor/renglonDelPedido";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 function fmt(n) {
@@ -105,6 +108,9 @@ export async function GET(req, { params }) {
                     // Con él, un producto por kilo que se compra por pieza
                     // se pide en piezas y no en kilos (tanda 12).
                     modoCompraProveedor: true,
+                    // Con lo que pesa la pieza, la prefactura cobra los kilos.
+                    pesoReferenciaKg: true,
+                    pesoPromedioKg: true,
                   },
                 },
               },
@@ -122,6 +128,11 @@ export async function GET(req, { params }) {
         { status: 404 }
       );
     }
+
+    // Nacido de una factura, la cantidad que puso el papel puede ser en kilos:
+    // lo mismo que le dice `obtener` a la pantalla.
+    const enKilos =
+      conPrecios && pedido.nacidoDeFactura ? (await loQueDicenLosPapeles(prisma, [pedido])).enKilos : new Set();
 
     // ===========================================================
     // Armado del PDF (pdf-lib, mismo patrón que /transferencias/pdf)
@@ -243,9 +254,9 @@ export async function GET(req, { params }) {
       const sku = d.producto?.base?.sku || "-";
       const cantidad = Number(d.cantidad) || 0;
       const unidad = d.unidad || "BULTO";
-      const costo = Number(d.precioCosto) || 0;
-      const subtotal = cantidad * costo;
-      totalEstimado += subtotal;
+      // La misma cuenta que la pantalla y que el texto que se copia.
+      const { costo, subtotal, kg } = cuentaDelRenglon(enKilos.has(d.id) ? { ...d, cantidadEnKilos: true } : d);
+      totalEstimado += subtotal ?? 0;
 
       // Fondo alternado
       if (row % 2 === 0) {
@@ -262,7 +273,15 @@ export async function GET(req, { params }) {
       draw(String(sku), col.sku, y);
       if (conPrecios) {
         draw(String(cantidad), col.cant, y);
-        draw(unidad, col.unidad, y);
+        draw(enKilos.has(d.id) && kg != null ? "KG" : unidad, col.unidad, y);
+        // "3 (12 kg)": por pieza y pagado por kilo, los kilos al lado, en chico
+        // para que entren en su columna.
+        if (kg != null && !enKilos.has(d.id)) {
+          const kilos = `(${numeroEscrito(kg)} kg)`;
+          const x = col.cant + font.widthOfTextAtSize(String(cantidad), 10) + 2;
+          const entra = (col.unidad - 3 - x) / font.widthOfTextAtSize(kilos, 1);
+          draw(kilos, x, y, Math.min(8, entra));
+        }
       } else {
         // El MISMO módulo que arma el texto que se copia. Dos formas de decir
         // la misma cantidad en los dos documentos que salen del mismo pedido es
