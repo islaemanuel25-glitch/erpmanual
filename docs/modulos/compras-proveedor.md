@@ -81,6 +81,8 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   - El anulado no tiene ninguna acción. Marcar como enviado y anular aparecen con
     `compras.crear`, el permiso de sus rutas; si la ruta rechaza, el motivo queda
     en la misma ventana.
+  - Los botones del PDF, la prefactura y copiar van rellenos, del color de «Volver»
+    (`secundarioRelleno` de `SunmiBotonAncho`).
   - Lo cuida `pedidoConfirmado.test.mjs`, montando la página en los dos anchos.
 - **Cuánto vale un renglón sin recibir lo dice una función** (2027-01-02):
   `cuentaDelRenglon` (`lib/compras-proveedor/renglonDelPedido.js`), sobre

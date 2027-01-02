@@ -124,6 +124,18 @@ for (const px of ANCHOS) {
     assert.deepEqual(visto.empujadas, ["/modulos/compras-proveedor/pendientes"]);
   });
 
+  test(`${px} px · los cuatro de los papeles van rellenos, del color de Volver`, async () => {
+    await montar(px, pedido());
+    const color = (b) => b.className.split(/\s+/).filter((c) => /^sunmi-btn-(?!parte|base)/.test(c));
+    assert.deepEqual(color(boton("Volver")), ["sunmi-btn-slate"]);
+    const papeles = [...pantalla().querySelectorAll("button")].filter((b) => /^(PDF|Copiar|Descargar)/.test(textoDe(b)));
+    assert.equal(papeles.length, 4);
+    for (const b of papeles) {
+      assert.deepEqual(color(b), ["sunmi-btn-slate"], textoDe(b));
+      assert.ok(!/(^|\s)border(\s|$)/.test(b.className), `${textoDe(b)} sigue con contorno`);
+    }
+  });
+
   test(`${px} px · cómo se dice cada naturaleza, y lo que no se sabe va en raya`, async () => {
     const detalles = [
       linea("SALAME", 3, "UNIDAD", 8000, { ...FIAMBRE, pesoReferenciaKg: "4" }),

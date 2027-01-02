@@ -944,7 +944,8 @@ que hace falta para elegir una pieza y para dibujarla.
   `estado`, `href`, `atenuado`, `className`. Redondel `size-12 rounded-xl`, título
   18 px, descripción 14 px. Sin `href` no dibuja la flecha.
 - `SunmiBotonAncho` — 8 / 18. Props: `tipo` (`primario` | `secundario` |
-  `peligro` | `fantasma`), `children`, `className`, resto. Delega en
+  `secundarioRelleno` | `peligro` | `peligroRelleno` | `fantasma`), `children`,
+  `className`, resto. `secundarioRelleno` es el color de «Volver». Delega en
   `SunmiButton`: ancho completo, `min-h-toque`, `rounded-xl`, 14 px semibold.
   Exporta `TIPOS_DE_BOTON_ANCHO`. Era `BotonTesoreria`; lo usan Tesorería,
   Sueldos y Control de stock.

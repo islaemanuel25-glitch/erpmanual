@@ -88,10 +88,10 @@ function TarjetaDePapel({ titulo, bajada, textoPdf, onPdf, onCopiar }) {
     <SunmiCard className="p-4 space-y-3">
       <SunmiTituloSeccion title={titulo} subtitle={bajada} />
       <div className="flex gap-2">
-        <SunmiBotonAncho tipo="secundario" className={`flex-1 ${BOTON_DE_A_DOS}`} onClick={onPdf}>
+        <SunmiBotonAncho tipo="secundarioRelleno" className={`flex-1 ${BOTON_DE_A_DOS}`} onClick={onPdf}>
           {textoPdf}
         </SunmiBotonAncho>
-        <SunmiBotonAncho tipo="secundario" className="w-auto shrink-0 text-sm3" onClick={onCopiar}>
+        <SunmiBotonAncho tipo="secundarioRelleno" className="w-auto shrink-0 text-sm3" onClick={onCopiar}>
           Copiar
         </SunmiBotonAncho>
       </div>
@@ -284,16 +284,16 @@ export default function PedidoConfirmado({
             </SunmiBotonAncho>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <SunmiBotonAncho tipo="secundario" className={BOTON_DE_A_DOS} onClick={onPdfDelProveedor}>
+            <SunmiBotonAncho tipo="secundarioRelleno" className={BOTON_DE_A_DOS} onClick={onPdfDelProveedor}>
               PDF para el proveedor
             </SunmiBotonAncho>
-            <SunmiBotonAncho tipo="secundario" className={BOTON_DE_A_DOS} onClick={onCopiarParaElProveedor}>
+            <SunmiBotonAncho tipo="secundarioRelleno" className={BOTON_DE_A_DOS} onClick={onCopiarParaElProveedor}>
               Copiar para el proveedor
             </SunmiBotonAncho>
-            <SunmiBotonAncho tipo="secundario" className={BOTON_DE_A_DOS} onClick={onDescargarPrefactura}>
+            <SunmiBotonAncho tipo="secundarioRelleno" className={BOTON_DE_A_DOS} onClick={onDescargarPrefactura}>
               Descargar prefactura
             </SunmiBotonAncho>
-            <SunmiBotonAncho tipo="secundario" className={BOTON_DE_A_DOS} onClick={onCopiarPrefactura}>
+            <SunmiBotonAncho tipo="secundarioRelleno" className={BOTON_DE_A_DOS} onClick={onCopiarPrefactura}>
               Copiar prefactura
             </SunmiBotonAncho>
           </div>

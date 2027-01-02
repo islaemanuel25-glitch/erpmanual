@@ -1,8 +1,9 @@
 "use client";
 
-// EL BOTÓN ANCHO: 44 px de alto (`min-h-toque`), a ancho completo, en cinco
-// tipos — primario (relleno), secundario (contorno), peligro (contorno rojo del
-// tema), peligroRelleno (fondo rojo del tema) y fantasma (solo texto de acción).
+// EL BOTÓN ANCHO: 44 px de alto (`min-h-toque`), a ancho completo, en seis
+// tipos — primario (relleno), secundario (contorno), secundarioRelleno (relleno
+// como «Volver»), peligro (contorno rojo del tema), peligroRelleno (fondo rojo
+// del tema) y fantasma (solo texto de acción).
 //
 // ── DE DÓNDE SALIÓ (2026-12-02) ───────────────────────────────────────────
 //
@@ -35,10 +36,14 @@ import { declaraAncho } from "@/lib/sunmi/claseAncho";
  * fondo de peligro y texto de superficie, que es exactamente el color `red` de
  * `SunmiButton` (`--pos-danger` sobre `--app-bg`). `peligro` es el contorno que
  * abre la hoja; éste es el que escribe.
+ *
+ * `secundarioRelleno` (2027-01-02) es el de los papeles del pedido: relleno con
+ * el color de «Volver», `slate`. `secundario` sigue siendo el contorno.
  */
 export const TIPOS_DE_BOTON_ANCHO = Object.freeze({
   primario: { color: "primary", clase: "" },
   secundario: { color: "ghost", clase: "border sunmi-divider sunmi-text-strong" },
+  secundarioRelleno: { color: "slate", clase: "" },
   peligro: { color: "ghost", clase: "border sunmi-border-danger sunmi-text-danger" },
   peligroRelleno: { color: "red", clase: "" },
   fantasma: { color: "ghost", clase: "sunmi-text-accent" },

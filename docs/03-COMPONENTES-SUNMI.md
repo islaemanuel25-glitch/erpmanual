@@ -78,7 +78,8 @@ Layout de 3 columnas (left, center, right).
 Props: `left`, `right?`, `center?`, `align?` ("start"|"center"|"end"), `className?`
 
 ### SunmiSeparator
-Linea horizontal con label opcional.
+Linea horizontal con label opcional: sin label es una sola linea entera; con label,
+una de cada lado.
 ```jsx
 <SunmiSeparator label="Paso 1" className="!my-0" />
 ```
@@ -152,7 +153,8 @@ El botón de ancho completo de las pantallas del celular: alto de toque
 ```jsx
 <SunmiBotonAncho tipo="primario" onClick={confirmar}>Verificar efectivo</SunmiBotonAncho>
 ```
-Props: `tipo?` ("primario"|"secundario"|"peligro"|"fantasma"), `children`,
+Props: `tipo?` ("primario"|"secundario"|"secundarioRelleno"|"peligro"|
+"peligroRelleno"|"fantasma"; `secundarioRelleno` es el color de «Volver»), `children`,
 `className?` (cede ancho, alto mínimo, justificado, radio, tamaño y peso de
 letra), `...htmlButtonProps`. Exporta `TIPOS_DE_BOTON_ANCHO`.
 

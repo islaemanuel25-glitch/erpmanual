@@ -46,8 +46,9 @@ export default function SunmiSeparator({ label, className = "" }) {
       `}
     >
       <div className={`flex-1 h-px ${separatorColor}`} />
+      {/* Sin texto es una sola línea: con dos, el `gap-2` dejaba un hueco en el medio. */}
       {label && <span className="whitespace-nowrap">{label}</span>}
-      <div className={`flex-1 h-px ${separatorColor}`} />
+      {label && <div className={`flex-1 h-px ${separatorColor}`} />}
     </div>
   );
 }
