@@ -1830,8 +1830,9 @@ const CASOS = [
     n: "GL-4.1",
     defecto: "en la compra de un local, dice que gana el depósito",
     archivo: "app/modulos/compras-proveedor/[id]/page.jsx",
-    de: "          pedido={pedido}\n          ubicacionDuena={ubicacionDuena}\n",
-    a: "          pedido={pedido}\n",
+    // Con el nombre de la pieza: la del confirmado recibe las mismas dos props.
+    de: "<PedidoRecibido\n          pedido={pedido}\n          ubicacionDuena={ubicacionDuena}\n",
+    a: "<PedidoRecibido\n          pedido={pedido}\n",
     candado: "390 px · recibida: dice si gana el local o el depósito",
     suite: "components/compras-proveedor/recibirMercaderiaEscritorio.test.mjs",
     solo: "390 px · recibida: dice si gana",
