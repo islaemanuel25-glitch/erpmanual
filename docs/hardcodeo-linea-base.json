@@ -2,11 +2,11 @@
   "_lea_esto": "Línea de base del hardcodeo. La sella scripts/hardcodeo.mjs --linea-base --sellar; sin --sellar el mismo comando solo la muestra. NO se edita a mano: si un número sube, se arregla el código o se decide subir la base a propósito y se dice por qué en el commit.",
   "_commit": "`commit` es el árbol que se ESCANEÓ, no la fecha en que se selló: pueden diferir. Cuando se corrige un falso positivo del contador, la base se REEXPRESA desde el árbol histórico —no desde main— para no perdonar la deuda que entró después.",
   "_inventario": "El trinquete compara el INVENTARIO, no los totales: una ocurrencia es archivo + categoría + texto, con cantidad. Sin número de línea, para que mover código no invente violaciones. Un alta en cualquier clave pone rojo aunque el total baje.",
-  "generada": "2027-01-02 00:10",
-  "commit": "9ef384fa1ef4d26193cf1b44710a59fcc1659abb",
+  "generada": "2027-01-02 13:30",
+  "commit": "47fd7dcdec907acbe18111f526a6ad4dafdf3173",
   "total": {
     "color": 228,
-    "medida": 1207,
+    "medida": 1203,
     "modal": 29,
     "crudo": 245,
     "celda": 361,
@@ -97,7 +97,7 @@
     },
     "compras-proveedor": {
       "color": 15,
-      "medida": 144,
+      "medida": 140,
       "modal": 4,
       "crudo": 18,
       "celda": 26,
@@ -1185,8 +1185,7 @@
     },
     "components/compras-proveedor/FiltrosPedidosProveedor.jsx": {
       "medida": {
-        "text-[11px]": 3,
-        "text-[13px]": 1
+        "text-[11px]": 2
       }
     },
     "components/compras-proveedor/ListadoPedidosProveedor.jsx": {
@@ -1194,7 +1193,6 @@
         "<td>": 7
       },
       "medida": {
-        "text-[10px]": 2,
         "text-[11px]": 1,
         "text-[12px]": 1
       }
