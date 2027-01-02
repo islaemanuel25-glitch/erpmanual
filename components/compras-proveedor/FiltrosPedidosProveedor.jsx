@@ -8,11 +8,10 @@ import SelectorDePeriodo from "@/components/periodo/SelectorDePeriodo";
 import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 
 /**
- * Filtros compartidos de pedidos a proveedor.
+ * Los filtros de Historial.
  * Presentacional + carga propia del catálogo de proveedores.
  *
  * Props:
- *  - estadoFijoLabel: string|null  → si viene, muestra estado fijo (recepción) en vez de selector
  *  - estadoOpciones: string[]      → opciones del selector de estado
  *  - estadoTodosLabel: string      → etiqueta de la opción "todos"
  *  - estado, onEstado
@@ -22,13 +21,10 @@ import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
  *  - onLimpiar
  */
 export default function FiltrosPedidosProveedor({
-  estadoFijoLabel = null,
   estadoOpciones = [],
   estadoTodosLabel = "Todos",
   estado = "",
   onEstado,
-  mostrarEstado = true,
-  separadorLabel = "Filtros",
   proveedorId = "",
   onProveedor,
   periodo = null,
@@ -55,34 +51,25 @@ export default function FiltrosPedidosProveedor({
 
   return (
     <>
-      {separadorLabel && <SunmiSeparator label={separadorLabel} className="my-4" />}
+      <SunmiSeparator label="Filtros" className="my-4" />
 
       <div className="flex flex-col md:flex-row md:flex-wrap gap-3 px-2 mb-4 items-end">
         {/* Estado */}
-        {mostrarEstado && (estadoFijoLabel ? (
-          <div className="w-full md:w-48">
-            <label className="block text-[11px] sunmi-text-muted mb-1">Estado</label>
-            <div className="px-3 py-1.5 rounded-md sunmi-surface ring-1 ring-inset sunmi-ring text-[13px] sunmi-text-muted">
-              {estadoFijoLabel}
-            </div>
-          </div>
-        ) : (
-          <div className="w-full md:w-48">
-            <label className="block text-[11px] sunmi-text-muted mb-1">Estado</label>
-            <SunmiSelectAdv
-              value={estado}
-              onChange={onEstado}
-              className="[&_.sunmi-select-trigger]:!border-[var(--pos-link)]"
-            >
-              <SunmiSelectOption value="">{estadoTodosLabel}</SunmiSelectOption>
-              {estadoOpciones.map((e) => (
-                <SunmiSelectOption key={e} value={e}>
-                  {e === "BORRADOR" ? "EN CURSO" : e}
-                </SunmiSelectOption>
-              ))}
-            </SunmiSelectAdv>
-          </div>
-        ))}
+        <div className="w-full md:w-48">
+          <label className="block text-[11px] sunmi-text-muted mb-1">Estado</label>
+          <SunmiSelectAdv
+            value={estado}
+            onChange={onEstado}
+            className="[&_.sunmi-select-trigger]:!border-[var(--pos-link)]"
+          >
+            <SunmiSelectOption value="">{estadoTodosLabel}</SunmiSelectOption>
+            {estadoOpciones.map((e) => (
+              <SunmiSelectOption key={e} value={e}>
+                {e === "BORRADOR" ? "EN CURSO" : e}
+              </SunmiSelectOption>
+            ))}
+          </SunmiSelectAdv>
+        </div>
 
         {/* Proveedor */}
         <div className="w-full md:w-56">

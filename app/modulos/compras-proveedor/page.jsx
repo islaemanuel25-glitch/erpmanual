@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 //   ?vista=historial                 → /historial
 //   ?vista=activos&estado=ENVIADO     → /recepcion
 //   (resto)                          → /pendientes
-// Preserva proveedorId si viene.
+// Preserva proveedorId si viene, salvo hacia Pendientes, que no filtra por él.
 export default async function ComprasProveedorRedirect({ searchParams }) {
   const sp = (await searchParams) || {};
   const vista = sp.vista;
@@ -18,7 +18,7 @@ export default async function ComprasProveedorRedirect({ searchParams }) {
   } else if (vista === "activos" && estado === "ENVIADO") {
     dest = "/modulos/compras-proveedor/recepcion";
   } else {
-    dest = "/modulos/compras-proveedor/pendientes";
+    redirect("/modulos/compras-proveedor/pendientes");
   }
 
   if (proveedorId) {

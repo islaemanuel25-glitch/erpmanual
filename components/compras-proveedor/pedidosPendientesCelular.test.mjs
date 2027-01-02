@@ -68,7 +68,25 @@ test("P3 · la tarjeta del total dice pendientes, no esperando", async () => {
   assert.match(h(TarjetaPorEntrar, { ...props, pedidos: 2, diasDelMasViejo: 1 }), />2 pedidos pendientes · el más viejo hace 1 día</);
 });
 
-test("P4 · de hoy no es «hace 0 días», en Pendientes y en Recibir", async () => {
+test("P5 · los links viejos van a Pendientes sin el proveedor, y a Historial con él", async () => {
+  const { default: Compras } = await import("../../app/modulos/compras-proveedor/page.jsx");
+  const { default: Activos } = await import("../../app/modulos/compras-proveedor/activos/page.jsx");
+  const destino = async (Pagina, sp) => {
+    try {
+      await Pagina({ searchParams: Promise.resolve(sp) });
+    } catch (e) {
+      return e.digest.split(";")[2];
+    }
+    return null;
+  };
+  const M = "/modulos/compras-proveedor";
+  assert.equal(await destino(Compras, { vista: "historial", proveedorId: "7" }), `${M}/historial?proveedorId=7`);
+  assert.equal(await destino(Compras, { proveedorId: "7" }), `${M}/pendientes`);
+  assert.equal(await destino(Compras, {}), `${M}/pendientes`);
+  assert.equal(await destino(Activos, { proveedorId: "7" }), `${M}/pendientes`);
+});
+
+test("P4 ·de hoy no es «hace 0 días», en Pendientes y en Recibir", async () => {
   const { default: TarjetaPorEntrar } = await import("@/components/compras-proveedor/TarjetaPorEntrar.jsx");
   for (const [props, uno, varios] of [
     [{}, "pedido esperando", "pedidos esperando"],

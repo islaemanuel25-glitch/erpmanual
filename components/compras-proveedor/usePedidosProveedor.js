@@ -12,8 +12,9 @@ export const NO_SE_PUDIERON_TRAER = "No se pudieron traer los pedidos. Probá de
 // Umbral operativo: lo normal son los últimos 7 días.
 export const DIAS_OPERATIVO = 7;
 
-// Días transcurridos desde una fecha (heurística de UI, hora local del navegador).
-export function diasDesde(fecha) {
+// Días de a 24 horas, solo para el orden de la lista. Los que se muestran, el
+// rojo y el "Antiguo" salen de `diasEsperando`, que cuenta días de calendario.
+function diasDesde(fecha) {
   if (!fecha) return 0;
   const ms = Date.now() - new Date(fecha).getTime();
   return Math.floor(ms / 86400000);
