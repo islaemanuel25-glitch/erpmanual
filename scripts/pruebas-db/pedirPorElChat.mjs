@@ -9,6 +9,8 @@
 //     con el motivo, y no se crea nada; con 4 se crea.
 //  B. previsualizar_anular_pedido_proveedor dice lo mismo que la pantalla: solo
 //     un enviado sale de Recibir mercadería.
+//  C. Con unidad "kg" en un producto que va por kilo, un fiambre o sin producto
+//     elegido, no se vuelve a pedir la unidad. En un pack, o sin unidad, sí.
 
 import { correr, igual, json, ok, requerir, seccion } from "./lib/entregaPreparada.mjs";
 
@@ -53,6 +55,33 @@ await correr({ marca: "ci-pedir-chat", clienteId: 8154 }, async (E) => {
     const falta = r.datos?.pendientes?.[0]?.falta ?? [];
     ok("con el importe del papel: avisa que es el de la cantidad con coma", falta.some((f) => f.includes(MOTIVO) && f.includes("sin 'subtotal'")), json(falta));
     igual("y tampoco se crea", await pedidos(), antes);
+  }
+
+  seccion("C · Si ya se mandó el kg, no se vuelve a pedir la unidad");
+  {
+    const LA_UNIDAD = "unidad: indicá si la cantidad del papel es por bulto, unidad o kg (campo unidad)";
+    const [queso, porKilo, , pack] = CASOS.map(({ p }) => p);
+    const falta = async (p, extra, conProducto = true) => {
+      const codigo = conProducto ? { codigo: p.codigo, productoId: p.baseId, descripcion: p.nombre } : { descripcion: "ALGO QUE NO ESTÁ EN NINGÚN LADO" };
+      const r = await crear({ ...codigo, usarPrecio: "sistema", cantidad: 3.5, ...extra });
+      requerir("contesta con el renglón pendiente", r.datos?.creado === false && r.datos.pendientes?.length === 1, r.texto.slice(0, 400));
+      return r.datos.pendientes[0].falta;
+    };
+    const pideUnidad = (f) => f.includes(LA_UNIDAD);
+
+    for (const [que, p] of [["un producto por kilo", porKilo], ["un fiambre", queso]]) {
+      const f = await falta(p, { unidad: "kg" });
+      igual(`3,5 kg de ${que}: pide el entero y nada más`, [f.length, f[0].includes(MOTIVO)], [1, true]);
+    }
+    const sinProducto = await falta(null, { unidad: "kg" }, false);
+    ok("sin producto: pide el producto y no la unidad", sinProducto.some((f) => f.startsWith("producto:")) && !pideUnidad(sinProducto), json(sinProducto));
+    const enteroSinProducto = await falta(null, { unidad: "kg", cantidad: 4 }, false);
+    igual("4 kg sin producto: pide solo el producto", enteroSinProducto.map((f) => f.split(":")[0]), ["producto"]);
+    ok("3,5 kg de un pack: la pregunta sigue", pideUnidad(await falta(pack, { unidad: "kg" })));
+    for (const [que, p] of [["un producto por kilo", porKilo], ["un fiambre", queso], ["un pack", pack]]) {
+      ok(`sin unidad, ${que}: la pregunta sigue`, pideUnidad(await falta(p, {})));
+    }
+    ok("sin unidad ni producto: la pregunta sigue", pideUnidad(await falta(null, {}, false)));
   }
 
   seccion("B · Anular: un confirmado y un enviado, cada uno con su texto");
