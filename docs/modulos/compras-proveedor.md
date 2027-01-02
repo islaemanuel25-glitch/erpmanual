@@ -100,6 +100,12 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
   - Anular usa la misma ventana que la pantalla del pedido,
     `components/compras-proveedor/VentanaDeAnular.jsx`. Si la ruta lo rechaza, el
     motivo queda ahí y el pedido sigue en la lista.
+- **Por el chat, una cantidad con coma no se redondea** (2027-01-02). El pedido va
+  en enteros. `crear_pedido_proveedor` con 3,5 —kilos, piezas o bultos, con
+  `productoId` o sin él— deja el renglón pendiente con el motivo y no crea nada.
+  Antes, con `productoId`, guardaba 4 sin avisar. Y la previsualización de anular
+  dice lo mismo que la pantalla según el estado. Lo cuida
+  `scripts/pruebas-db/pedirPorElChat.mjs`. **[VERIFICADO]**
 - **Recibir mercadería muestra y suma todos los pedidos del período**
   (2027-01-02). Abre en la semana en curso, sin los de antes. Cada período se le
   pide a la base (`fechaPor=envio`, `todos=1` en `listar`), por la fecha de envío
