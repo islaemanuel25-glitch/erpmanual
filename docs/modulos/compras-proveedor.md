@@ -74,6 +74,24 @@ Estados: enum `EstadoPedidoProveedor` (`prisma/schema.prisma:648`) — `BORRADOR
 
 ## Reglas verificadas en código
 
+- **Cada estado tiene su pantalla en `/[id]`** (2027-01-02). `ENVIADO` es recibir;
+  recibido, o anulado después de recibido, `PedidoRecibido`; `CONFIRMADO` y
+  `ANULADO` sin recepción, `components/compras-proveedor/PedidoConfirmado.jsx`, en
+  el celular y en la computadora. `BORRADOR` se edita en `/nueva`. **[VERIFICADO]**
+  - El anulado no tiene ninguna acción. Marcar como enviado y anular aparecen con
+    `compras.crear`, el permiso de sus rutas; si la ruta rechaza, el motivo queda
+    en la misma ventana.
+  - Lo cuida `pedidoConfirmado.test.mjs`, montando la página en los dos anchos.
+- **Cuánto vale un renglón sin recibir lo dice una función** (2027-01-02):
+  `cuentaDelRenglon` (`lib/compras-proveedor/renglonDelPedido.js`), sobre
+  `subtotalLinea`. La usan la pantalla, el texto y el PDF de la prefactura y el
+  total de la ventana que se abre al guardar. Lo que va por pieza y se paga por
+  kilo vale sus kilos; sin costo, o sin el peso de la pieza, no tiene importe y no
+  suma. Antes la prefactura multiplicaba piezas por el costo del kilo. Lo cuida
+  `scripts/pruebas-db/prefacturaPorPieza.mjs`. **[VERIFICADO]**
+- **Pedidos pendientes trae `BORRADOR` y `CONFIRMADO`** (2027-01-02). Un
+  confirmado sin enviar no estaba en ninguna lista. Se abre con «Ver pedido».
+  Lo cuida `confirmadosEnPendientes.test.mjs`. **[VERIFICADO]**
 - **Solo se recibe un pedido `ENVIADO`** — `recibir/[id]/route.js:107`.
 - **El destino del stock no viene del body.** El `depositoId` es siempre el
   depósito del grupo, y el destino real lo fija `creadoEnLocalId` desde el
