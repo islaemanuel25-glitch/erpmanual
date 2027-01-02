@@ -713,8 +713,8 @@
    Cuando la tabla no entra se desplaza de costado, y lo que quedaba afuera era
    justo el botón. Se pregunta por el ancho de la CAJA y no el de la ventana:
    con el menú al costado o arriba la misma ventana deja lugares distintos. Los
-   890 px son `min-w-tablaRecibir` y los 650, `min-w-tablaProductos` (los
-   productos de un pedido); una consulta de contenedor no lee variables, y un
+   890 px son `min-w-tablaRecibir`, los 1100 `min-w-tablaPendientes` y los 650,
+   `min-w-tablaProductos` (los productos de un pedido); una consulta de contenedor no lee variables, y un
    candado compara los números. Donde entra entera no se aplica nada.
 
    El fondo es opaco porque las otras columnas pasan por abajo. Por eso repite
@@ -732,6 +732,9 @@
 }
 .sunmi-caja-de-productos {
   container: caja-de-productos / inline-size;
+}
+.sunmi-caja-de-pendientes {
+  container: caja-de-pendientes / inline-size;
 }
 @container caja-de-tabla (max-width: 889.98px) {
   .sunmi-columna-fija {
@@ -759,8 +762,22 @@
     background-image: linear-gradient(var(--table-header-bg), var(--table-header-bg));
   }
 }
+@container caja-de-pendientes (max-width: 1099.98px) {
+  .sunmi-columna-fija {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background-color: var(--app-bg);
+    background-image: var(--fondo-columna-fija);
+    box-shadow: var(--sombra-columna-fija);
+  }
+  th.sunmi-columna-fija {
+    background-image: linear-gradient(var(--table-header-bg), var(--table-header-bg));
+  }
+}
 .sunmi-caja-de-tabla,
-.sunmi-caja-de-productos {
+.sunmi-caja-de-productos,
+.sunmi-caja-de-pendientes {
   --sombra-columna-fija: -1px 0 0 var(--app-border), -8px 0 8px -4px color-mix(in srgb, var(--app-fg) 25%, transparent);
 }
 .sunmi-columna-fija {

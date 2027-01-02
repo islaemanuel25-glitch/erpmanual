@@ -275,6 +275,8 @@ module.exports = {
         // esto un importe de ocho cifras no entra en su columna, así que por
         // debajo se desplaza de costado. A 1024 con la barra lateral hay 915.
         tablaRecibir: "890px",
+        // La de Pedidos pendientes: una columna más y dos botones por pedido.
+        tablaPendientes: "1100px",
         // La de los productos de un pedido, en la misma pantalla: entra entera
         // desde 768 con el menú al costado, donde hay 673. Sus columnas están
         // en `styles/sunmi.css`.
@@ -331,18 +333,23 @@ module.exports = {
         // Proporciones de la tabla, que suman 100: fijas, para que no salte
         // según lo que tenga adentro. Las fracciones de Tailwind van de a
         // doceavos y ocho columnas no entran repartidas así.
+        // Las de Pedidos pendientes también salen de acá.
+        "7p": "7%",
         "8p": "8%",
         "9p": "9%",
         "10p": "10%",
         "11p": "11%",
+        "12p": "12%",
+        "13p": "13%",
         "14p": "14%",
         "15p": "15%",
         "18p": "18%",
+        "23p": "23%",
         // El recuadro del período con lugar fijo: entra "mié 23 de septiembre
         // al mar 29 de septiembre" con sus dos flechas.
         periodo: "300px",
-        // El resumen de Recibir mercadería, con dos cifras de pedidos y de días
-        // y un importe de ocho.
+        // El resumen de Recibir mercadería y de Pedidos pendientes, con dos
+        // cifras de pedidos y de días y un importe de ocho.
         resumenRecibir: "550px",
 
         // El cuadro del número del stepper. 62 tampoco cae en la grilla.

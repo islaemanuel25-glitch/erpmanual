@@ -453,7 +453,7 @@ test("la columna de Recibir es fija solo mientras la tabla no entra, y opaca", a
   const css = await leerCss("styles/sunmi.css");
   const { minWidth } = (await import("../../tailwind.config.js")).default.theme.extend;
   let sinCajas = css;
-  for (const [nombre, ancho] of [["caja-de-tabla", minWidth.tablaRecibir], ["caja-de-productos", minWidth.tablaProductos]]) {
+  for (const [nombre, ancho] of [["caja-de-tabla", minWidth.tablaRecibir], ["caja-de-productos", minWidth.tablaProductos], ["caja-de-pendientes", minWidth.tablaPendientes]]) {
     assert.match(css, new RegExp(`\\.sunmi-${nombre}\\s*\\{\\s*container: ${nombre} / inline-size;`));
     const caja = css.indexOf(`@container ${nombre} `);
     const tope = Number(/max-width: ([\d.]+)px/.exec(css.slice(caja))[1]);

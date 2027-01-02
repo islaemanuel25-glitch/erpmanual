@@ -6,30 +6,21 @@
 // que se cortó a la mitad no aparecía en ninguna lista. Un confirmado ya no se
 // edita, así que se abre en su pantalla con «Ver pedido».
 //
-// ── EN EL CELULAR ES COPIA DE RECIBIR MERCADERÍA ──────────────────────────
+// ── ES EL MOLDE DE RECIBIR MERCADERÍA, EN LOS DOS ANCHOS ──────────────────
 //
-// Mismo orden y mismas piezas que `recepcion/page.jsx`: la tarjeta del total
-// (`TarjetaPorEntrar`), los chips y el navegador del período, el buscador y la
-// tarjeta de día (`DiaDePedidos`). Lo único que cambia son las palabras, el
-// estado de cada pedido y sus dos botones —Continuar o Ver pedido, y Anular—,
-// que las piezas reciben por props.
+// En el celular, las mismas piezas que `recepcion/page.jsx`: la tarjeta del
+// total (`TarjetaPorEntrar`), el período, el buscador y la tarjeta de día
+// (`DiaDePedidos`). En la computadora, la misma bandeja
+// (`BandejaDePedidosEscritorio`). Lo que cambia son las palabras, el estado de
+// cada pedido y sus botones.
 //
-// Se sacaron, solo del celular: la cinta naranja con el título repetido, el
-// subtítulo, Desde / Hasta, Hoy / Ver todo / Limpiar, el desplegable de
-// proveedor y el paginador. El título lo pone el shell una vez.
-//
-// ── EL ESCRITORIO QUEDA COMO ESTABA ───────────────────────────────────────
-//
-// Se monta UNA versión según el ancho (`useDesdeMd`, el corte `md` de
-// Tailwind, el mismo donde Recibir esconde la suya), y no las dos escondiendo
-// una por CSS: cada versión pide su lista con sus propios filtros, y montar las
-// dos haría dos pedidos al servidor por cada visita.
+// Los datos se piden una vez y los calcula esta página para los dos anchos. Se
+// monta UNA versión según el ancho (`useDesdeMd`, el corte `md` de Tailwind),
+// y el título lo pone el shell.
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 
-import SunmiCard from "@/components/sunmi/SunmiCard";
-import SunmiHeader from "@/components/sunmi/SunmiHeader";
 import SunmiButton from "@/components/sunmi/SunmiButton";
 import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiLoader from "@/components/sunmi/SunmiLoader";
@@ -51,29 +42,13 @@ import usePedidosProveedor, {
   ESTADOS_PENDIENTES,
   NO_SE_PUDIERON_TRAER,
 } from "@/components/compras-proveedor/usePedidosProveedor";
-import FiltrosPedidosProveedor from "@/components/compras-proveedor/FiltrosPedidosProveedor";
-import ListadoPedidosProveedor from "@/components/compras-proveedor/ListadoPedidosProveedor";
+import PedidosPendientesEscritorio from "@/components/compras-proveedor/PedidosPendientesEscritorio";
 import TarjetaPorEntrar from "@/components/compras-proveedor/TarjetaPorEntrar";
 import DiaDePedidos from "@/components/compras-proveedor/DiaDePedidos";
 import VentanaDeAnular from "@/components/compras-proveedor/VentanaDeAnular";
 import { porQueNoSeAnulo } from "@/lib/compras-proveedor/anularPedido";
 import { pedidosQueCoinciden, PLACEHOLDER_BUSCADOR } from "@/lib/compras-proveedor/buscarPedidos";
 import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/diasDePedidos";
-
-/**
- * Lo que se pide en los dos anchos. Si el período elegido incluye hoy, además
- * de los suyos van todos los pendientes de antes: uno del sábado desaparecía el
- * domingo, y es justo el que hay que revisar. Yendo para atrás, solo el período.
- */
-const pedidosDelPeriodo = (periodo) => ({
-  estados: ESTADOS_PENDIENTES,
-  conLosDeAntes: periodoEnCurso(periodo.rango),
-  fechaDesde: periodo.rango.desde,
-  fechaHasta: periodo.rango.hasta,
-  porEnvio: true,
-  conFacturas: true,
-  ordenar: true,
-});
 
 /** Un borrador se sigue editando; un confirmado ya no, y se abre en su pantalla. */
 const comoSeAbre = (item) =>
@@ -164,99 +139,77 @@ export default function PedidosPendientesPage() {
   // Mientras no se sabe el ancho no se monta ninguna: así nunca aparece la
   // equivocada para después cambiarla.
   if (desdeMd === null) return null;
-  return desdeMd ? <PendientesEscritorio /> : <PendientesCelular />;
+  return <Pendientes desdeMd={desdeMd} />;
 }
 
-function PendientesEscritorio() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-
-  const [estado, setEstado] = useState(searchParams.get("estado") || "");
-  const [proveedorId, setProveedorId] = useState(searchParams.get("proveedorId") || "");
-  // Semana en curso de entrada, con el mismo selector que el celular.
-  const { periodo, selector } = usePeriodoEnPantalla();
-
-  const { loading, items, page, setPage, totalPages, recargar } = usePedidosProveedor({
-    ...pedidosDelPeriodo(periodo),
-    estado,
-    proveedorId,
-    pageSize: 50,
-  });
-  const { preguntar, ventana } = useAnular(recargar);
-
-  const renderAccion = (item) => (
-    <div className="flex flex-wrap items-center gap-2 justify-end">
-      <SunmiButton type="button" color="cyan" onClick={() => router.push(comoSeAbre(item).ruta)}>
-        {comoSeAbre(item).texto}
-      </SunmiButton>
-      <SunmiButton type="button" color="red" onClick={() => preguntar(item)}>
-        Anular
-      </SunmiButton>
-    </div>
-  );
-
-  return (
-    <div className="sunmi-bg w-full min-h-full p-4">
-      <SunmiCard>
-        <div className="mb-4">
-          <SunmiHeader title="Pedidos pendientes" />
-          <p className="text-xs sunmi-text-muted px-1">Pedidos en preparación o listos para enviar</p>
-        </div>
-
-        <FiltrosPedidosProveedor
-          mostrarEstado={false}
-          separadorLabel={null}
-          proveedorId={proveedorId}
-          onProveedor={setProveedorId}
-          periodo={selector}
-          onLimpiar={() => {
-            setEstado("");
-            setProveedorId("");
-          }}
-        />
-
-        <ListadoPedidosProveedor
-          items={items}
-          loading={loading}
-          renderAccion={renderAccion}
-          marcarAtrasados
-          agruparPorDia
-          page={page}
-          totalPages={totalPages}
-          onPrev={() => setPage((p) => p - 1)}
-          onNext={() => setPage((p) => p + 1)}
-        />
-      </SunmiCard>
-      {ventana}
-    </div>
-  );
-}
-
-function PendientesCelular() {
+function Pendientes({ desdeMd }) {
   const router = useRouter();
 
+  // La fila del shell que lo dibuja es solo del celular; la computadora tiene
+  // el suyo en la fila de arriba.
   useAccionDePagina(() => <SunmiBackButton href="/modulos/compras" />, []);
 
   // Arranca en Semana, igual que Recibir mercadería.
   const { periodo, selector } = usePeriodoEnPantalla();
   const [busqueda, setBusqueda] = useState("");
 
-  // La misma consulta que Recibir, con los estados de esta pantalla: el período
-  // lo filtra la base y vienen todos. El texto se busca acá sobre esa lista.
+  // El período lo filtra la base y vienen todos; el texto se busca acá sobre
+  // esa lista. Si el período incluye hoy, además van los pendientes de antes:
+  // uno del sábado desaparecía el domingo, y es justo el que hay que revisar.
+  // Yendo para atrás, solo el período.
   const { loading, error, items, recargar } = usePedidosProveedor({
-    ...pedidosDelPeriodo(periodo),
+    estados: ESTADOS_PENDIENTES,
+    conLosDeAntes: periodoEnCurso(periodo.rango),
+    fechaDesde: periodo.rango.desde,
+    fechaHasta: periodo.rango.hasta,
+    porEnvio: true,
+    conFacturas: true,
     todos: true,
+    ordenar: true,
   });
   const { preguntar, ventana } = useAnular(recargar);
 
   const visibles = useMemo(() => pedidosQueCoinciden(items, busqueda), [items, busqueda]);
-
   const dias = useMemo(() => agruparPedidosPorDia(visibles), [visibles]);
   const total = useMemo(
     () => visibles.reduce((acc, p) => acc + (Number(p.totalEstimado) || 0), 0),
     [visibles]
   );
   const masViejo = useMemo(() => diasEsperando(visibles), [visibles]);
+
+  // Lo que dicen las dos versiones.
+  const cargando = loading && !items.length;
+  const sinDatos = (loading || error) && !items.length;
+  const mensajeVacio = error
+    ? NO_SE_PUDIERON_TRAER
+    : busqueda.trim()
+    ? `No hay pedidos que coincidan con “${busqueda.trim()}”.`
+    : "No hay pedidos pendientes en este período.";
+  const accionesDe = (p) => [
+    { texto: comoSeAbre(p).texto, onClick: () => router.push(comoSeAbre(p).ruta) },
+    { texto: "Anular", peligro: true, onClick: () => preguntar(p) },
+  ];
+
+  if (desdeMd) {
+    return (
+      <>
+        <PedidosPendientesEscritorio
+          selector={selector}
+          busqueda={busqueda}
+          onBusqueda={setBusqueda}
+          pedidos={visibles}
+          total={total}
+          diasDelMasViejo={masViejo}
+          cargando={cargando}
+          sinDatos={sinDatos}
+          mensajeVacio={mensajeVacio}
+          estadoDe={estadoDelPendiente}
+          accionesDe={accionesDe}
+        />
+        {ventana}
+      </>
+    );
+  }
 
   return (
     <div className="md:hidden p-2">
@@ -288,44 +241,31 @@ function PendientesCelular() {
           </>
         }
         lista={
-          loading && !items.length ? (
+          cargando ? (
             <div className="py-12">
               <SunmiLoader />
             </div>
           ) : dias.length === 0 ? (
-            <p className="text-center py-6 sunmi-text-muted text-sm2">
-              {error
-                ? NO_SE_PUDIERON_TRAER
-                : busqueda.trim()
-                ? `No hay pedidos que coincidan con “${busqueda.trim()}”.`
-                : "No hay pedidos pendientes en este período."}
-            </p>
+            <p className="text-center py-6 sunmi-text-muted text-sm2">{mensajeVacio}</p>
           ) : (
             dias.map((dia) => (
               <DiaDePedidos
                 key={dia.fecha}
                 dia={dia}
                 estadoDe={estadoDelPendiente}
-                renderAccion={(p, claseBoton) => (
-                  <>
+                renderAccion={(p, claseBoton) =>
+                  accionesDe(p).map(({ texto, peligro, onClick }) => (
                     <SunmiButton
+                      key={texto}
                       type="button"
-                      color="primary"
-                      onClick={() => router.push(comoSeAbre(p).ruta)}
+                      color={peligro ? "red" : "primary"}
+                      onClick={onClick}
                       className={claseBoton}
                     >
-                      {comoSeAbre(p).texto}
+                      {texto}
                     </SunmiButton>
-                    <SunmiButton
-                      type="button"
-                      color="red"
-                      onClick={() => preguntar(p)}
-                      className={claseBoton}
-                    >
-                      Anular
-                    </SunmiButton>
-                  </>
-                )}
+                  ))
+                }
               />
             ))
           )

@@ -31,8 +31,8 @@ afterEach(desmontarPagina);
 const pantalla = () => textoDe(document.querySelector("article"));
 const atras = () => tocar(document.querySelector("[aria-label='Período anterior']"));
 const estan = (...ids) => ids.filter((id) => pantalla().includes(`Proveedor ${id}`));
-/** En la computadora cada pedido está dos veces: en la tabla y en la tarjeta que esconde el CSS. */
-const vecesCadaUno = (px) => (px < 768 ? 1 : 2);
+/** El resumen: en la computadora lleva el estimado en el medio y, con uno solo, cuándo se creó. */
+const dice = (px, celular, compu) => assert.ok(pantalla().includes(px < 768 ? celular : compu), pantalla());
 
 const TRES = () => [
   pedidoListado(61, { estado: "BORRADOR", creado: hace(1), totalEstimado: 1000 }),
@@ -44,8 +44,9 @@ for (const px of [1366, 360]) {
   test(`${px} px · recién abierta están el de ayer y los dos de hace 20 días, y los viejos dicen que hay que revisarlos`, async () => {
     await montar(px, TRES());
     assert.deepEqual(estan(61, 62, 63), [61, 62, 63]);
-    assert.equal(pantalla().split("Antiguo · revisar").length - 1, 2 * vecesCadaUno(px));
-    if (px < 768) assert.ok(pantalla().includes("$7.000,00") && pantalla().includes("3 pedidos pendientes · el más viejo hace 20 días"), pantalla());
+    assert.equal(pantalla().split("Antiguo · revisar").length - 1, 2);
+    assert.ok(pantalla().includes("$7.000,00"), pantalla());
+    dice(px, "3 pedidos pendientes · el más viejo hace 20 días", "3 pedidos pendientes · $7.000,00 estimado · el más viejo hace 20 días");
   });
 
   test(`${px} px · con Día, con Mes y con un «Otro» que llega a hoy también están los de antes`, async () => {
@@ -61,7 +62,8 @@ for (const px of [1366, 360]) {
     assert.deepEqual(estan(61, 62, 63, 64), [61, 62, 63, 64]);
     await atras();
     assert.deepEqual(estan(61, 62, 63, 64), [64]);
-    if (px < 768) assert.ok(pantalla().includes("$8.000,00") && pantalla().includes("1 pedido pendiente · el más viejo hace 7 días"), pantalla());
+    assert.ok(pantalla().includes("$8.000,00"), pantalla());
+    dice(px, "1 pedido pendiente · el más viejo hace 7 días", "1 pedido pendiente · $8.000,00 estimado · creado hace 7 días");
     await atras();
     assert.deepEqual(estan(61, 62, 63, 64), []);
     await atras();
@@ -73,7 +75,7 @@ for (const px of [1366, 360]) {
     try {
       await montar(px, [pedidoListado(65, { estado: "BORRADOR", creado: "2026-12-19T20:00:00-03:00" })]);
       assert.deepEqual(estan(65), [65]);
-      if (px < 768) assert.ok(pantalla().includes("1 pedido pendiente · el más viejo hace 1 día"), pantalla());
+      dice(px, "1 pedido pendiente · el más viejo hace 1 día", "1 pedido pendiente · $1.000,00 estimado · creado hace 1 día");
     } finally {
       mock.timers.setTime(new Date(JUEVES).getTime());
     }

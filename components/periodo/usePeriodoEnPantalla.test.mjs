@@ -94,15 +94,24 @@ test("Otro ya no miente: aparece el calendario, dice «Período elegido» y las 
 
 const sinComentarios = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 
-test("Historial y Pendientes en la compu: el selector de Tesorería y no Desde / Hasta / Ver todo", () => {
+test("Historial, y Pendientes en la compu: el selector de Tesorería y no Desde / Hasta / Ver todo", () => {
   const filtros = sinComentarios(readFileSync("components/compras-proveedor/FiltrosPedidosProveedor.jsx", "utf8"));
   assert.ok(filtros.includes("<SelectorDePeriodo"), "los filtros no dibujan el selector");
   for (const viejo of ['type="date"', "Ver todo", "onFechaDesde"]) {
     assert.ok(!filtros.includes(viejo), `a los filtros les quedó ${viejo}`);
   }
-  for (const ruta of ["app/modulos/compras-proveedor/historial/page.jsx", "app/modulos/compras-proveedor/pendientes/page.jsx"]) {
+  // Pendientes usa la bandeja que comparte con Recibir, y el período va adentro.
+  const bandeja = sinComentarios(readFileSync("components/compras-proveedor/BandejaDePedidosEscritorio.jsx", "utf8"));
+  assert.ok(bandeja.includes("<SelectorDePeriodo {...selector}"), "la bandeja no dibuja el selector");
+  for (const viejo of ['type="date"', "Ver todo", "<SunmiCampoFecha"]) {
+    assert.ok(!bandeja.includes(viejo), `a la bandeja le quedó ${viejo}`);
+  }
+  for (const [ruta, loPasa] of [
+    ["app/modulos/compras-proveedor/historial/page.jsx", /<FiltrosPedidosProveedor[\s\S]*?periodo=\{selector\}/],
+    ["app/modulos/compras-proveedor/pendientes/page.jsx", /<PedidosPendientesEscritorio[\s\S]*?selector=\{selector\}/],
+  ]) {
     const codigo = sinComentarios(readFileSync(ruta, "utf8"));
-    assert.match(codigo, /<FiltrosPedidosProveedor[\s\S]*?periodo=\{selector\}/, `${ruta} no le pasa el período a los filtros`);
+    assert.match(codigo, loPasa, `${ruta} no le pasa el período a la compu`);
     assert.match(codigo, /fechaDesde:\s*periodo\.rango\.desde/, `${ruta} no filtra la consulta por el período`);
   }
 });

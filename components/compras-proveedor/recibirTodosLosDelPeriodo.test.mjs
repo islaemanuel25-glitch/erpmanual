@@ -100,10 +100,12 @@ test("si contesta primero la semana que se pidió segunda, queda la que se está
   assert.deepEqual(numeros(), [66]);
 });
 
-test("360 px · Pedidos pendientes tampoco corta en cincuenta", async () => {
-  const setenta = Array.from({ length: 70 }, (_, i) => pedidoListado(i + 3001, { estado: "BORRADOR", creado: hace(1) }));
-  await montar(Pendientes, 360, setenta);
-  assert.equal([...document.querySelectorAll("button")].filter((b) => textoDe(b) === "Continuar pedido").length, 70);
-  assert.ok(pantalla().includes("70 pedidos pendientes") && pantalla().includes(plata(70000)));
-  assert.ok(boton("Anular"));
-});
+for (const px of [1366, 360]) {
+  test(`${px} px · Pedidos pendientes tampoco corta en cincuenta`, async () => {
+    const setenta = Array.from({ length: 70 }, (_, i) => pedidoListado(i + 3001, { estado: "BORRADOR", creado: hace(1) }));
+    await montar(Pendientes, px, setenta);
+    assert.equal([...document.querySelectorAll("button")].filter((b) => textoDe(b) === "Continuar pedido").length, 70);
+    assert.ok(pantalla().includes("70 pedidos pendientes") && pantalla().includes(plata(70000)));
+    assert.ok(boton("Anular"));
+  });
+}

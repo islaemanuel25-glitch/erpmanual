@@ -90,15 +90,17 @@ for (const px of [1366, 360]) {
   });
 }
 
-test("360 px · la línea de estado: «Listo para enviar» el confirmado, «En curso» el borrador", async () => {
-  await montar(360, [fila(64, "CONFIRMADO", hace(0)), fila(65, "BORRADOR", hace(0))]);
-  assert.ok(textoDe(tarjetaDe(64)).includes("Listo para enviar"));
-  assert.ok(textoDe(tarjetaDe(65)).includes("En curso"));
-});
+for (const px of [1366, 360]) {
+  test(`${px} px · el estado: «Listo para enviar» el confirmado, «En curso» el borrador`, async () => {
+    await montar(px, [fila(64, "CONFIRMADO", hace(0)), fila(65, "BORRADOR", hace(0))]);
+    assert.ok(textoDe(tarjetaDe(64)).includes("Listo para enviar"));
+    assert.ok(textoDe(tarjetaDe(65)).includes("En curso"));
+  });
 
-test("360 px · pasados los siete días, «Antiguo · revisar» los dos", async () => {
-  await montar(360, [fila(64, "CONFIRMADO", hace(20)), fila(65, "BORRADOR", hace(20))]);
-  const texto = textoDe(document.body);
-  assert.equal(texto.split("Antiguo · revisar").length - 1, 2, texto);
-  assert.ok(boton("Ver pedido") && boton("Continuar pedido"));
-});
+  test(`${px} px · pasados los siete días, «Antiguo · revisar» los dos`, async () => {
+    await montar(px, [fila(64, "CONFIRMADO", hace(20)), fila(65, "BORRADOR", hace(20))]);
+    const texto = textoDe(document.body);
+    assert.equal(texto.split("Antiguo · revisar").length - 1, 2, texto);
+    assert.ok(boton("Ver pedido") && boton("Continuar pedido"));
+  });
+}

@@ -15,18 +15,21 @@ import { renderToStaticMarkup } from "react-dom/server";
 const h = (C, p) => renderToStaticMarkup(React.createElement(C, p));
 const sinComentarios = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 const pagina = sinComentarios(readFileSync("app/modulos/compras-proveedor/pendientes/page.jsx", "utf8"));
-const celular = pagina.slice(pagina.indexOf("function PendientesCelular"));
+const celular = pagina.slice(pagina.indexOf('<div className="md:hidden p-2">'));
 
-test("P1 · el celular usa las piezas de Recibir y no los filtros viejos", () => {
-  assert.ok(pagina.indexOf("function PendientesCelular") > 0, "falta la versión del celular");
+test("P1 · el celular usa las piezas de Recibir, y en ningún ancho quedan los filtros viejos", () => {
+  assert.ok(pagina.indexOf('<div className="md:hidden p-2">') > 0, "falta la versión del celular");
   // El período es el selector estándar de Tesorería, el mismo que Recibir.
-  for (const pieza of ["<TarjetaPorEntrar", "<SelectorDePeriodo", "<SunmiInput", "<DiaDePedidos", "<SunmiPantallaDeTrabajo", "<SunmiBackButton"]) {
+  for (const pieza of ["<TarjetaPorEntrar", "<SelectorDePeriodo", "<SunmiInput", "<DiaDePedidos", "<SunmiPantallaDeTrabajo"]) {
     assert.ok(celular.includes(pieza), `el celular no usa ${pieza}`);
   }
-  for (const viejo of ["<FiltrosPedidosProveedor", "<ListadoPedidosProveedor", "<SunmiHeader", "fechaDesde", "proveedorId"]) {
-    assert.ok(!celular.includes(viejo), `al celular le quedó ${viejo}`);
+  assert.match(pagina, /useAccionDePagina\(\(\) => <SunmiBackButton href="\/modulos\/compras" \/>, \[\]\)/);
+  for (const viejo of ["<FiltrosPedidosProveedor", "<ListadoPedidosProveedor", "<SunmiHeader", "proveedorId", "pageSize"]) {
+    assert.ok(!pagina.includes(viejo), `le quedó ${viejo}`);
   }
-  assert.match(pagina, /desdeMd \? <PendientesEscritorio \/> : <PendientesCelular \/>/);
+  // Una sola versión montada, y ninguna hasta saber el ancho.
+  assert.match(pagina, /if \(desdeMd === null\) return null;/);
+  assert.match(pagina, /if \(desdeMd\) \{\s*return \(\s*<>\s*<PedidosPendientesEscritorio/);
 });
 
 test("P2 · cada pedido lleva su estado y los dos botones de siempre, con la medida del de Recibir", async () => {

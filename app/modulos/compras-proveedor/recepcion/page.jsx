@@ -259,7 +259,6 @@ export default function RecepcionMercaderiaPage() {
         selector={selector}
         busqueda={busqueda}
         onBusqueda={setBusqueda}
-        placeholder={PLACEHOLDER_BUSCADOR}
         pedidos={visibles}
         total={total}
         diasDelMasViejo={masViejo}
