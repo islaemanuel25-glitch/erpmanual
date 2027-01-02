@@ -1,14 +1,18 @@
 "use client";
 
-// PEDIDOS PENDIENTES — LOS BORRADORES QUE TODAVÍA NO SE MANDARON.
+// PEDIDOS PENDIENTES — LOS QUE TODAVÍA NO SE MANDARON.
+//
+// Los borradores y, desde el 2027-01-02, los confirmados sin enviar: un envío
+// que se cortó a la mitad no aparecía en ninguna lista. Un confirmado ya no se
+// edita, así que se abre en su pantalla con «Ver pedido».
 //
 // ── EN EL CELULAR ES COPIA DE RECIBIR MERCADERÍA ──────────────────────────
 //
 // Mismo orden y mismas piezas que `recepcion/page.jsx`: la tarjeta del total
 // (`TarjetaPorEntrar`), los chips y el navegador del período, el buscador y la
 // tarjeta de día (`DiaDePedidos`). Lo único que cambia son las palabras, el
-// estado de cada pedido y sus dos botones —Continuar pedido y Anular, los que
-// ya tenía esta pantalla—, que las piezas reciben por props.
+// estado de cada pedido y sus dos botones —Continuar o Ver pedido, y Anular—,
+// que las piezas reciben por props.
 //
 // Se sacaron, solo del celular: la cinta naranja con el título repetido, el
 // subtítulo, Desde / Hasta, Hoy / Ver todo / Limpiar, el desplegable de
@@ -45,6 +49,8 @@ import { useDesdeMd } from "@/lib/layout/useEsEscritorio";
 import usePedidosProveedor, {
   diasDesde,
   DIAS_OPERATIVO,
+  // Referencia estable: un array escrito en el render rehace la consulta sin fin.
+  ESTADOS_PENDIENTES,
 } from "@/components/compras-proveedor/usePedidosProveedor";
 import FiltrosPedidosProveedor from "@/components/compras-proveedor/FiltrosPedidosProveedor";
 import ListadoPedidosProveedor from "@/components/compras-proveedor/ListadoPedidosProveedor";
@@ -55,11 +61,11 @@ import { agruparPedidosPorDia, diasEsperando } from "@/lib/compras-proveedor/dia
 // no arrastrar una pantalla entera dentro de la otra.
 const PLACEHOLDER_BUSCADOR = "Buscar pedido por número o proveedor";
 
-// Referencia ESTABLE (fuera del componente): pasar el array inline al hook
-// recreaba la dependencia en cada render → loop de fetch/render.
-const ESTADOS_EN_CURSO = ["BORRADOR"];
-
-const rutaContinuar = (item) => `/modulos/compras-proveedor/nueva?pedidoId=${item.id}`;
+/** Un borrador se sigue editando; un confirmado ya no, y se abre en su pantalla. */
+const comoSeAbre = (item) =>
+  item.estado === "CONFIRMADO"
+    ? { texto: "Ver pedido", ruta: `/modulos/compras-proveedor/${item.id}` }
+    : { texto: "Continuar pedido", ruta: `/modulos/compras-proveedor/nueva?pedidoId=${item.id}` };
 
 /** Anula el pedido, la misma llamada de siempre, y recarga la lista. */
 async function anularPedido(item, recargar) {
@@ -81,11 +87,12 @@ async function anularPedido(item, recargar) {
 }
 
 /**
- * Lo que dice la línea de color de cada pedido. Un borrador de más de siete
- * días se marca igual que en el escritorio: no es operación normal.
+ * Lo que dice la línea de color de cada pedido. Uno de más de siete días se
+ * marca igual que en el escritorio: no es operación normal.
  */
 function estadoDelPendiente(pedido) {
-  return diasDesde(pedido?.createdAt) > DIAS_OPERATIVO ? "Antiguo · revisar" : "En curso";
+  if (diasDesde(pedido?.createdAt) > DIAS_OPERATIVO) return "Antiguo · revisar";
+  return pedido?.estado === "CONFIRMADO" ? "Listo para enviar" : "En curso";
 }
 
 export default function PedidosPendientesPage() {
@@ -121,7 +128,7 @@ function PendientesEscritorio() {
   const { periodo, selector } = usePeriodoEnPantalla();
 
   const { loading, items, page, setPage, totalPages, recargar } = usePedidosProveedor({
-    estados: ESTADOS_EN_CURSO,
+    estados: ESTADOS_PENDIENTES,
     estado,
     proveedorId,
     fechaDesde: periodo.rango.desde,
@@ -132,8 +139,8 @@ function PendientesEscritorio() {
 
   const renderAccion = (item) => (
     <div className="flex flex-wrap items-center gap-2 justify-end">
-      <SunmiButton type="button" color="cyan" onClick={() => router.push(rutaContinuar(item))}>
-        Continuar pedido
+      <SunmiButton type="button" color="cyan" onClick={() => router.push(comoSeAbre(item).ruta)}>
+        {comoSeAbre(item).texto}
       </SunmiButton>
       <SunmiButton type="button" color="red" onClick={() => anularPedido(item, recargar)}>
         Anular
@@ -190,7 +197,7 @@ function PendientesCelular() {
   // período y el texto se aplican en el cliente sobre esta lista, igual que
   // allá: sin proveedor ni fechas en la consulta.
   const { loading, items, recargar } = usePedidosProveedor({
-    estados: ESTADOS_EN_CURSO,
+    estados: ESTADOS_PENDIENTES,
     pageSize: 200,
     ordenar: true,
   });
@@ -266,10 +273,10 @@ function PendientesCelular() {
                     <SunmiButton
                       type="button"
                       color="primary"
-                      onClick={() => router.push(rutaContinuar(p))}
+                      onClick={() => router.push(comoSeAbre(p).ruta)}
                       className={claseBoton}
                     >
-                      Continuar pedido
+                      {comoSeAbre(p).texto}
                     </SunmiButton>
                     <SunmiButton
                       type="button"
