@@ -10,7 +10,8 @@ import SunmiInput from "@/components/sunmi/SunmiInput";
 import SunmiPanel from "@/components/sunmi/SunmiPanel";
 import SunmiTable from "@/components/sunmi/SunmiTable";
 import SunmiTableRow from "@/components/sunmi/SunmiTableRow";
-import { showError } from "@/components/sunmi/SunmiToast";
+import SunmiHojaDeConfirmacion from "@/components/sunmi/SunmiHojaDeConfirmacion";
+import { showError, showSuccess } from "@/components/sunmi/SunmiToast";
 import PanelComprobantes from "@/components/comprobantes/PanelComprobantes";
 import ListaDeLaFactura from "@/components/compras-proveedor/ListaDeLaFactura";
 import CorregirComprobante from "@/components/compras-proveedor/CorregirComprobante";
@@ -204,6 +205,8 @@ export default function DetallePedidoProveedorPage({ params }) {
   // servidor si no se pudo: se dice adentro de la hoja, donde se tocó.
   const [anulando, setAnulando] = useState(false);
   const [errorAlAnular, setErrorAlAnular] = useState(null);
+  // La ventana de marcar como enviado: null cerrada, o `{ error, saliendo }`.
+  const [envio, setEnvio] = useState(null);
 
   // El primer comprobante con líneas leídas. Con varios, se muestra el primero:
   // el caso de dos facturas en un mismo pedido existe y se resuelve en la tanda
@@ -1381,7 +1384,7 @@ export default function DetallePedidoProveedorPage({ params }) {
         // siga "tocando botones" hasta recibir por error.
         if (accion === "enviar") {
           router.push("/modulos/compras-proveedor");
-          return;
+          return data;
         }
         cargar();
       } else {
@@ -1403,23 +1406,40 @@ export default function DetallePedidoProveedorPage({ params }) {
   };
 
   /**
-   * ANULAR DESDE LA RECEPCIÓN: el mismo `ejecutarAccion("anular")` —la misma
-   * ruta, con sus reglas— y, si salió, de vuelta a Recibir mercadería, de
-   * donde el pedido ya no aparece.
+   * ANULAR: el mismo `ejecutarAccion("anular")` —la misma ruta, con sus reglas—
+   * y, si salió desde la recepción, de vuelta a Recibir mercadería, de donde el
+   * pedido ya no aparece. Desde un confirmado se queda: la pantalla recargada
+   * ya dice "Anulado".
    */
-  async function anularDesdeLaRecepcion() {
+  async function anularElPedido() {
     setErrorAlAnular(null);
     try {
       const data = await ejecutarAccion("anular");
       if (data?.ok) {
         setAnulando(false);
-        router.push(rutaDeRecibir);
+        if (enRecepcion) router.push(rutaDeRecibir);
         return;
       }
       setErrorAlAnular(data?.queHacer || data?.error || "No se pudo anular el pedido.");
     } catch {
       setErrorAlAnular("Se cortó la conexión: el pedido quedó como estaba.");
     }
+  }
+
+  /** Marcar como enviado. Si sale, `ejecutarAccion` se va de la pantalla y la ventana queda apagada hasta entonces. */
+  async function marcarComoEnviado() {
+    setEnvio({});
+    try {
+      const data = await ejecutarAccion("enviar");
+      setEnvio(data?.ok ? { saliendo: true } : { error: data?.queHacer || data?.error || "No se pudo marcar como enviado." });
+    } catch {
+      setEnvio({ error: "Se cortó la conexión. Fijate en Recibir mercadería si quedó enviado antes de probar de nuevo." });
+    }
+  }
+
+  async function copiarYAvisar(copiar, mensaje) {
+    if (await copiar()) showSuccess(mensaje);
+    else showError("No se pudo copiar. Probá con el PDF.");
   }
 
   // --- Buscar producto extra (debounced) ---
@@ -1948,12 +1968,63 @@ export default function DetallePedidoProveedorPage({ params }) {
           />
   );
 
+  // ── ANULAR SE CONFIRMA CON LA MISMA VENTANA EN TODOS LOS ESTADOS ────────
+  const abrirAnular = () => {
+    setErrorAlAnular(null);
+    setAnulando(true);
+  };
+  const confirmacionDeAnular = anulando && (() => {
+          const d = textoDeAnular({
+            pedidoId: pedido.id,
+            proveedor: pedido.proveedor?.nombre ?? null,
+            productos: pedido.detalles?.length ?? 0,
+            // Las facturas vivas del pedido: las de la conciliación, que ya
+            // deja afuera las anuladas. Sin conciliación cargada, las del panel.
+            facturas: conciliacion?.grupos?.length ?? hayComprobantes ?? 0,
+            estado: pedido.estado,
+          });
+          return (
+            <ConfirmarConNumeros
+              titulo="¿Anular este pedido?"
+              subtitulo={`Pedido #${pedido.id}`}
+              texto={d.texto}
+              aviso={d.aviso}
+              error={errorAlAnular}
+              textoNo="No, dejarlo"
+              textoSi="Sí, anularlo"
+              textoHaciendo="Anulando…"
+              trabajando={acting}
+              onNo={() => setAnulando(false)}
+              onSi={anularElPedido}
+            />
+          );
+  })();
+
   // ── CONFIRMADO Y ANULADO SON OTRA PANTALLA, Y SALEN ACÁ ─────────────────
   //
   // Como el ya recibido: un componente propio. Lo de abajo es solo recibir.
   if (!esRecepcion) {
     return (
       <div className={desdeMd ? "sunmi-bg w-full" : "sunmi-bg w-full min-h-full p-2 lg:p-3"}>
+        {confirmacionDeAnular}
+        {envio && (
+          <SunmiHojaDeConfirmacion
+            titulo="¿Marcar como enviado?"
+            puntos={[
+              `El pedido #${pedido.id} de ${pedido.proveedor?.nombre || "—"} pasa a Recibir mercadería.`,
+              "No le manda nada al proveedor: para eso están el PDF y Copiar.",
+            ]}
+            textoConfirmar="Marcar como enviado"
+            textoTrabajando="Marcando…"
+            trabajando={acting || envio.saliendo}
+            onConfirmar={marcarComoEnviado}
+            onVolver={() => setEnvio(null)}
+          >
+            {envio.error && (
+              <p role="alert" className="text-sm3 sunmi-text-danger leading-snug">{envio.error}</p>
+            )}
+          </SunmiHojaDeConfirmacion>
+        )}
         <PedidoConfirmado
           pedido={pedido}
           ubicacionDuena={ubicacionDuena}
@@ -1961,20 +2032,16 @@ export default function DetallePedidoProveedorPage({ params }) {
           volver={volverDeEscritorio}
           comprobantes={losComprobantes}
           ocupado={acting}
-          onEnviar={() => {
-            if (!confirm("¿Confirmás que este pedido ya fue enviado al proveedor?")) return;
-            ejecutarAccion("enviar");
-          }}
-          onAnular={() => {
-            if (!confirm("¿Anular este pedido? Esta acción no se puede deshacer.")) return;
-            ejecutarAccion("anular");
-          }}
+          // Las dos rutas piden `compras.crear`.
+          puedeCambiarlo={puedeAnularP}
+          onEnviar={() => setEnvio({})}
+          onAnular={abrirAnular}
           // Los del proveedor van sin precios. Los de la prefactura llevan los
           // costos y no se le mandan a nadie.
           onPdfDelProveedor={descargarPdfDelProveedor}
-          onCopiarParaElProveedor={copiarTextoDelProveedor}
+          onCopiarParaElProveedor={() => copiarYAvisar(copiarTextoDelProveedor, "Pedido copiado, sin precios.")}
           onDescargarPrefactura={descargarPrefactura}
-          onCopiarPrefactura={copiarTextoDeLaPrefactura}
+          onCopiarPrefactura={() => copiarYAvisar(copiarTextoDeLaPrefactura, "Prefactura copiada, con tus costos.")}
         />
       </div>
     );
@@ -2136,35 +2203,6 @@ export default function DetallePedidoProveedorPage({ params }) {
   // tienen lista. La confirmación es la del borrado de factura: con números, el
   // rojo debajo del que cancela.
   const ofreceAnular = esRecepcion && puedeAnularP && sePuedeAnular(pedido.estado);
-  const abrirAnular = () => {
-    setErrorAlAnular(null);
-    setAnulando(true);
-  };
-  const confirmacionDeAnular = anulando && (() => {
-          const d = textoDeAnular({
-            pedidoId: pedido.id,
-            proveedor: pedido.proveedor?.nombre ?? null,
-            productos: pedido.detalles?.length ?? 0,
-            // Las facturas vivas del pedido: las de la conciliación, que ya
-            // deja afuera las anuladas. Sin conciliación cargada, las del panel.
-            facturas: conciliacion?.grupos?.length ?? hayComprobantes ?? 0,
-          });
-          return (
-            <ConfirmarConNumeros
-              titulo="¿Anular este pedido?"
-              subtitulo={`Pedido #${pedido.id}`}
-              texto={d.texto}
-              aviso={d.aviso}
-              error={errorAlAnular}
-              textoNo="No, dejarlo"
-              textoSi="Sí, anularlo"
-              textoHaciendo="Anulando…"
-              trabajando={acting}
-              onNo={() => setAnulando(false)}
-              onSi={anularDesdeLaRecepcion}
-            />
-          );
-  })();
 
   if (desdeMd && esRecepcion) {
     return (

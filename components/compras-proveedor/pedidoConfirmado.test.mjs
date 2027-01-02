@@ -10,7 +10,7 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { boton, botones, desmontarPagina, montarPagina, textoDe, visto } from "../../scripts/test/montarPagina.mjs";
+import { boton, botones, desmontarPagina, montarPagina, textoDe, tocar, visto } from "../../scripts/test/montarPagina.mjs";
 
 const { default: Pedido } = await import("@/app/modulos/compras-proveedor/[id]/page.jsx");
 const { estimadoAlPedir } = await import("@/lib/compras-proveedor/estimadoAlPedir.js");
@@ -53,9 +53,10 @@ function pedido(detalles = DEL_DIBUJO, extra = {}) {
 }
 const DEPO = { id: 1, nombre: "depo", es_deposito: true };
 
-async function montar(px, item, { ubicacionDuena = DEPO, rutas = {} } = {}) {
+async function montar(px, item, { ubicacionDuena = DEPO, rutas = {}, permisos } = {}) {
   await montarPagina(Pedido, {
     px,
+    permisos,
     url: "/modulos/compras-proveedor/64",
     rutas: {
       "/api/compras-proveedor/obtener": { ok: true, item, ubicacionDuena, anulacionDeLaRecepcion: null, cuentaPorPagar: null, pagoParcial: false },
@@ -202,6 +203,114 @@ for (const px of ANCHOS) {
     await montar(px, pedido(), { rutas: { [LISTAR]: { ok: true, items: [papel], cobertura: null, cuota: null } } });
     const t = textoDe(pantalla());
     assert.ok(t.indexOf("Factura 1") > t.indexOf("Total estimado"), "no está, o no va debajo del detalle");
+  });
+}
+
+// ── LOS BOTONES ───────────────────────────────────────────────────────────
+
+const ENVIAR = "/api/compras-proveedor/marcar-enviado/64";
+const ANULAR = "/api/compras-proveedor/anular/64";
+const todo = () => textoDe(document.body);
+const veces = (ruta) => visto.pedidas.filter((p) => p.ruta === ruta).length;
+// Ninguno de estos caminos pasa por las ventanas del navegador.
+globalThis.confirm = window.confirm = () => assert.fail("abrió el confirm() del navegador");
+globalThis.alert = window.alert = () => assert.fail("abrió el alert() del navegador");
+
+/** La ventana de confirmar tiene el mismo texto en el botón que la pantalla: es el último. */
+const ultimo = (t) => [...document.querySelectorAll("button")].filter((b) => textoDe(b) === t).at(-1);
+
+for (const px of ANCHOS) {
+  test(`${px} px · sin compras.crear no están «Marcar como enviado» ni «Anular pedido», y el resto sí`, async () => {
+    await montar(px, pedido(), { permisos: ["compras.ver"] });
+    assert.ok(!boton("Marcar como enviado") && !boton("Anular pedido"));
+    assert.ok(boton("PDF para el proveedor") && boton("Descargar prefactura"));
+    await desmontarPagina();
+    await montar(px, pedido(), { permisos: ["compras.ver", "compras.crear"] });
+    assert.ok(boton("Marcar como enviado") && boton("Anular pedido"));
+  });
+
+  test(`${px} px · enviar: la ventana dice qué pasa, el rechazo se ve ahí, y al salir bien se va`, async () => {
+    let respuesta = { ok: false, error: "No se puede marcar como enviado un pedido en estado ANULADO" };
+    await montar(px, pedido(), { rutas: { [ENVIAR]: () => respuesta } });
+    await tocar(boton("Marcar como enviado"));
+    assert.ok(todo().includes("¿Marcar como enviado?"));
+    assert.ok(todo().includes("El pedido #64 de Dyssa pasa a Recibir mercadería."));
+    assert.ok(todo().includes("No le manda nada al proveedor: para eso están el PDF y Copiar."));
+    assert.equal(veces(ENVIAR), 0, "mandó sin confirmar");
+    await tocar(ultimo("Marcar como enviado"));
+    assert.equal(document.querySelector("[role=alert]")?.textContent, respuesta.error);
+    assert.ok(todo().includes("¿Marcar como enviado?"), "se cerró la ventana con el motivo");
+    assert.deepEqual(visto.empujadas, []);
+
+    respuesta = new Error("sin red");
+    const conError = globalThis.fetch;
+    globalThis.fetch = async (u, o) => (String(u).includes("marcar-enviado") ? Promise.reject(respuesta) : conError(u, o));
+    await tocar(ultimo("Marcar como enviado"));
+    assert.match(document.querySelector("[role=alert]")?.textContent ?? "", /Se cortó la conexión/);
+    globalThis.fetch = conError;
+
+    respuesta = { ok: true, item: {} };
+    await tocar(ultimo("Marcar como enviado"));
+    assert.deepEqual(visto.empujadas, ["/modulos/compras-proveedor"]);
+    assert.equal(boton("Marcando…")?.disabled, true, "mientras se va se puede volver a apretar");
+  });
+
+  test(`${px} px · mientras trabaja no se aprieta dos veces`, async () => {
+    for (const [abrir, ruta, si, haciendo] of [
+      ["Marcar como enviado", ENVIAR, "Marcar como enviado", "Marcando…"],
+      ["Anular pedido", ANULAR, "Sí, anularlo", "Anulando…"],
+    ]) {
+      await montar(px, pedido(), { rutas: { [ruta]: () => new Promise(() => {}) } });
+      await tocar(boton(abrir));
+      await tocar(ultimo(si));
+      assert.equal(boton(haciendo)?.disabled, true);
+      await tocar(boton(haciendo));
+      assert.equal(veces(ruta), 1);
+      await desmontarPagina();
+    }
+  });
+
+  test(`${px} px · anular: no habla de Recibir mercadería, el rechazo se ve ahí, y se queda en «Anulado»`, async () => {
+    let anulado = false;
+    let respuesta = { ok: false, error: "Este pedido tiene un pago registrado al proveedor." };
+    const obtener = () => ({
+      ok: true, ubicacionDuena: DEPO, anulacionDeLaRecepcion: null, cuentaPorPagar: null, pagoParcial: false,
+      item: pedido(DEL_DIBUJO, anulado ? { estado: "ANULADO", fechaAnulado: "2026-06-09T15:00:00.000Z" } : {}),
+    });
+    await montar(px, null, { rutas: { "/api/compras-proveedor/obtener": obtener, [ANULAR]: () => respuesta } });
+    await tocar(boton("Anular pedido"));
+    assert.ok(todo().includes("Vas a anular el pedido #64 de Dyssa. Tiene 8 productos. No se borra nada: queda anulado."));
+    assert.ok(!todo().includes("Recibir mercadería"));
+    await tocar(boton("Sí, anularlo"));
+    assert.ok(todo().includes(respuesta.error) && boton("Sí, anularlo"), "el motivo no quedó a la vista en la ventana");
+    respuesta = { ok: true, item: {} };
+    anulado = true;
+    await tocar(boton("Sí, anularlo"));
+    assert.ok(!todo().includes("¿Anular este pedido?"));
+    assert.match(pildora("Anulado").className, /sunmi-badge-danger/);
+    assert.equal(datos().Anulado, "09/06/2026");
+    assert.deepEqual(visto.empujadas, []);
+  });
+
+  test(`${px} px · copiar avisa, y si no se pudo lo dice`, async () => {
+    const copiados = [];
+    let anda = true;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (t) => { if (!anda) throw new Error("bloqueado"); copiados.push(t); } },
+    });
+    await montar(px, pedido());
+    const deLos = (t) => [...document.querySelectorAll("button")].filter((b) => textoDe(b) === t);
+    const [proveedor, prefactura] = px >= 768 ? deLos("Copiar") : [boton("Copiar para el proveedor"), boton("Copiar prefactura")];
+    await tocar(proveedor);
+    assert.ok(todo().includes("Pedido copiado, sin precios."));
+    assert.ok(!copiados[0].includes("$"));
+    await tocar(prefactura);
+    assert.ok(todo().includes("Prefactura copiada, con tus costos."));
+    assert.ok(copiados[1].includes("$491.200,00"));
+    anda = false;
+    await tocar(proveedor);
+    assert.ok(todo().includes("No se pudo copiar."));
   });
 }
 

@@ -144,7 +144,9 @@ test("LA RAMA VIEJA DE ENVIADO NO SE DIBUJA PARA UN PEDIDO NACIDO DE FACTURA", (
   // `PedidoConfirmado`, que sale con `if (!esRecepcion)` y sí muestra los
   // productos de un nacido de factura. Lo que se defiende: que recibiendo no
   // vuelva ningún "Detalle" de consulta, ni con productos ni vacío.
-  assert.match(pagina, /if \(!esRecepcion\) \{\s+return \(\s+<div[^>]*>\s+<PedidoConfirmado/);
+  const consulta = pagina.indexOf("if (!esRecepcion) {");
+  assert.ok(consulta > 0);
+  assert.match(pagina.slice(consulta, pagina.indexOf("\n  }\n", consulta)), /<PedidoConfirmado/);
   assert.doesNotMatch(
     pagina,
     /\{!esRecepcion &&|Detalle \(/,

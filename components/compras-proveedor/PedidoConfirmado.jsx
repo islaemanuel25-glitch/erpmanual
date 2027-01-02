@@ -112,6 +112,8 @@ export default function PedidoConfirmado({
   comprobantes = null,
   /** Mientras una acción está en curso. */
   ocupado = false,
+  /** El permiso de marcar como enviado y de anular, el que piden sus rutas. */
+  puedeCambiarlo = false,
   onEnviar,
   onAnular,
   onPdfDelProveedor,
@@ -120,6 +122,7 @@ export default function PedidoConfirmado({
   onCopiarPrefactura,
 }) {
   const anulado = pedido.estado === "ANULADO";
+  const ofreceCambiarlo = !anulado && puedeCambiarlo;
   const proveedor = pedido.proveedor?.nombre || "—";
   const renglones = (pedido.detalles ?? []).map(renglonDelPedido);
   const total = totalDeLosRenglones(renglones);
@@ -151,7 +154,7 @@ export default function PedidoConfirmado({
             </p>
           </div>
           <div className="shrink-0 flex items-center gap-3">
-            {!anulado && (
+            {ofreceCambiarlo && (
               <SunmiButton
                 color="ghost"
                 type="button"
@@ -163,7 +166,7 @@ export default function PedidoConfirmado({
               </SunmiButton>
             )}
             {volver}
-            {!anulado && (
+            {ofreceCambiarlo && (
               <SunmiButton color="primary" type="button" disabled={ocupado} onClick={onEnviar} className="font-semibold">
                 Marcar como enviado
               </SunmiButton>
@@ -275,9 +278,11 @@ export default function PedidoConfirmado({
 
       {!anulado && (
         <div className="space-y-2">
-          <SunmiBotonAncho className="min-h-principal" disabled={ocupado} onClick={onEnviar}>
-            Marcar como enviado
-          </SunmiBotonAncho>
+          {ofreceCambiarlo && (
+            <SunmiBotonAncho className="min-h-principal" disabled={ocupado} onClick={onEnviar}>
+              Marcar como enviado
+            </SunmiBotonAncho>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <SunmiBotonAncho tipo="secundario" className={BOTON_DE_A_DOS} onClick={onPdfDelProveedor}>
               PDF para el proveedor
@@ -292,9 +297,11 @@ export default function PedidoConfirmado({
               Copiar prefactura
             </SunmiBotonAncho>
           </div>
-          <SunmiBotonAncho tipo="peligro" disabled={ocupado} onClick={onAnular}>
-            Anular pedido
-          </SunmiBotonAncho>
+          {ofreceCambiarlo && (
+            <SunmiBotonAncho tipo="peligro" disabled={ocupado} onClick={onAnular}>
+              Anular pedido
+            </SunmiBotonAncho>
+          )}
         </div>
       )}
     </section>

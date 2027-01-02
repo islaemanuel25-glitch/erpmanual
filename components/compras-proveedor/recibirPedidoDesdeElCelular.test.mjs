@@ -152,11 +152,12 @@ test("2 · EL BOTÓN VA AL PIE DE LA RECEPCIÓN, CON PERMISO, Y USA LA RUTA DE S
   // 2026-12-30 es la misma ruta que la del Volver: en la computadora lleva el
   // período y la búsqueda, y sin nada en la dirección —el celular— va pelada.
   assert.match(p, /const rutaDeRecibir = rutaDeVueltaARecibir\(useSearchParams\(\)\);/);
-  assert.match(p, /if \(data\?\.ok\) \{\s+setAnulando\(false\);\s+router\.push\(rutaDeRecibir\);/);
+  // Solo recibiendo: un confirmado anulado se queda en su pantalla (2027-01-02).
+  assert.match(p, /if \(data\?\.ok\) \{\s+setAnulando\(false\);\s+if \(enRecepcion\) router\.push\(rutaDeRecibir\);/);
   assert.equal(rutaDeVueltaARecibir(new URLSearchParams()), "/modulos/compras-proveedor/recepcion");
-  // Sin el `confirm()` del navegador en este camino.
-  const handler = p.slice(p.indexOf("async function anularDesdeLaRecepcion"), p.indexOf("const buscarExtra"));
-  assert.ok(!/confirm\(/.test(handler));
+  // Sin el `confirm()` del navegador en ningún camino de esta pantalla.
+  assert.ok(p.includes("onSi={anularElPedido}"));
+  assert.ok(!/\bconfirm\(/.test(p));
 });
 
 test("2 · RECIBIR MERCADERÍA SOLO LISTA LOS ENVIADOS: el anulado sale solo", () => {
