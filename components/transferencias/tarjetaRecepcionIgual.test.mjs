@@ -43,8 +43,18 @@ test("la foto cubre las dos formas: abierta y colapsada, coincidente y corregida
   assert.ok(foto.casos.some((c) => c.nombre === "AGUA X6"), "falta la de bulto");
 });
 
+// LO ÚNICO QUE CAMBIÓ DESDE LA FOTO (Emanuel, 2027-01-02): el separador sin
+// texto dibujaba dos líneas con un hueco en el medio y ahora es una sola. La foto
+// queda como se tomó; acá se le saca la segunda línea y el resto se compara igual.
+const LINEA = '<div class="flex-1 h-px bg-slate-800"></div>';
+const conUnaSolaLinea = (html) => {
+  const partes = html.split(LINEA + LINEA);
+  assert.ok(partes.length <= 2, "más de un separador en la tarjeta");
+  return partes.join(LINEA);
+};
+
 for (const caso of foto.casos) {
   test(`${caso.momento} · ${caso.nombre} · ${caso.puedeRecibir ? "con" : "sin"} permiso: el mismo HTML`, () => {
-    assert.equal(pintar(caso), caso.html);
+    assert.equal(pintar(caso), conUnaSolaLinea(caso.html));
   });
 }
